@@ -1,302 +1,129 @@
+[English](README.md) · [Português (Brasil)](README.pt-BR.md)
+
 # PATHOS
 
-<p align="center">
-  <img src="./public/og-card.svg" alt="PATHOS: Transfer the working bond" width="100%" />
-</p>
+Local project continuity for Codex, Claude Code and Antigravity. Carry approved decisions, test results and next steps into the next chat, with enough evidence to pick up the work.
 
-<p align="center">
-  <a href="https://github.com/maxkle1nz/pathos/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxkle1nz/pathos/ci.yml?branch=main&label=ci&style=for-the-badge"></a>
-  <a href="https://github.com/maxkle1nz/pathos/deployments/github-pages"><img alt="Pages" src="https://img.shields.io/github/deployments/maxkle1nz/pathos/github-pages?label=pages&style=for-the-badge"></a>
-  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/maxkle1nz/pathos?style=for-the-badge"></a>
-  <a href="https://github.com/maxkle1nz/pathos/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/maxkle1nz/pathos?style=for-the-badge"></a>
-  <a href="https://github.com/maxkle1nz/pathos/issues"><img alt="Issues" src="https://img.shields.io/github/issues/maxkle1nz/pathos?style=for-the-badge"></a>
-</p>
-
-<p align="center">
-  <strong>The continuity layer for serious human/agent work.</strong>
-</p>
-
-<p align="center">
-  Created by <a href="https://github.com/maxkle1nz">Max Kleinschmidt</a> ·
-  <a href="mailto:kleinz@cosmophonix.com">kleinz@cosmophonix.com</a>
-</p>
-
-PATHOS preserves the operational truth that normal handoffs lose: working
-cadence, proof discipline, access map, project state, known traps, and the
-next-agent prompt that let another model continue without becoming generic.
-
-It is not "memory magic." It is an operational handoff format for agent-era work.
-
-The category is **Human/Agent Continuity**: session handoff and agent-session
-hygiene for long-running AI work.
-
-Long Codex windows can get heavy before the work is finished. PATHOS gives you a
-clean continuation point before the current window becomes painful to use:
-capture, sanitize, backup, and resume in a fresh session with the exact operating
-context preserved.
+In the example below, one chat approves atomic checkpoint writes, verifies recovery after an interruption, and leaves the desktop restart test pending. A new chat recovers all three records and opens the proof for the interruption test. The pending test stays pending.
 
 ## Quickstart
 
-```bash
+Use Node.js 24 and Git. The example uses a separate local database inside the checkout. The bundled events and evidence are synthetic.
+
+### POSIX shells
+
+```sh
 git clone https://github.com/maxkle1nz/pathos.git
-mkdir -p ~/.codex/skills/pathos
-cp -R pathos/skill/. ~/.codex/skills/pathos/
 cd pathos
-npm install
-npm run pathos -- status
+export PATHOS_MEMORY_HOME="$PWD/.pathos/lighthouse-demo"
+cd docs/examples
+node ../../bin/pathos.mjs memory init lighthouse-demo
+node ../../bin/pathos.mjs memory record --file lighthouse-events.json
+node ../../bin/pathos.mjs memory resume
+node ../../bin/pathos.mjs memory show checkpoint-interruption
 ```
 
-Then invoke it in Codex:
+### PowerShell
 
-```text
-$pathos
+```powershell
+git clone https://github.com/maxkle1nz/pathos.git
+Set-Location pathos
+$env:PATHOS_MEMORY_HOME = Join-Path $PWD '.pathos/lighthouse-demo'
+Set-Location docs/examples
+node ../../bin/pathos.mjs memory init lighthouse-demo
+node ../../bin/pathos.mjs memory record --file lighthouse-events.json
+node ../../bin/pathos.mjs memory resume
+node ../../bin/pathos.mjs memory show checkpoint-interruption
 ```
 
-Or reference the packaged skill from this repo:
-
-```text
-[$pathos](./skill/SKILL.md)
-```
+`resume` returns a short checkpoint. `show` opens the revision history and tells you whether the evidence is available. Try the resume command from another chat in the same checkout and environment. Use `memory status` to inspect conflicts before continuing.
 
 ## Install
 
-### As a Codex skill
+The repository launcher is `node bin/pathos.mjs`. Run `npm run pathos -- status` from the checkout or install the skill by copying the contents of `skill/` into your client's skills directory under the name `pathos`. For Codex and Claude Code, that directory is normally `~/.codex/skills/pathos` and `~/.claude/skills/pathos`, respectively. Invoke `$pathos` in a client that loads the skill, or run its CLI directly.
 
-```bash
-mkdir -p ~/.codex/skills/pathos
-cp -R skill/. ~/.codex/skills/pathos/
+In a regular project, first enroll it with `memory init <project>`. Then run the hook preview from the PATHOS checkout, review the changes and apply them if desired.
+
+```sh
+node skill/bin/memory-install.mjs codex --preview
+node skill/bin/memory-install.mjs codex --apply
 ```
 
-### As a project protocol
-
-Copy the handoff template into any repo:
-
-```bash
-cp skill/references/pathos-handoff-template.md docs/PATHOS.md
-```
-
-Then fill the concrete state: branch, proofs, paths, commands, known problems,
-first files to read, first commands to run, and the next-agent prompt.
-
-## Why PATHOS Exists
-
-Long agent sessions accumulate more than context. They build a relationship:
-
-- when to move fast;
-- when to push back;
-- what the human means by "prove it";
-- what phrases encode the project's method;
-- what claims are still only compatible with the system, not proven by it;
-- which paths, tools, MCPs, builds, and artifacts actually matter.
-
-Most handoffs preserve tasks. PATHOS preserves tasks plus the working pattern
-that made the tasks succeed.
-
-## Why It Is Different
-
-| Layer | Primary job |
-| --- | --- |
-| Memory tools | Store and retrieve facts |
-| Observability | Trace what happened |
-| Prompt/rule files | Tell agents how to behave |
-| PATHOS | Transfer operational continuity: state, proof, risk, access, and next moves |
+The installer accepts `claude` and `antigravity` as well. Use the client's hook trust flow. Install from a stable location since the hook points to the script there. Roll back by removing the PATHOS entries or restoring the installer backup if there were no later changes. For a client without automatic hooks, run `memory resume` at the start and `memory record` at milestones. See the [hook implementation](skill/bin/memory-hook.mjs) and [setup guide](skill/references/continuous-memory.md).
 
 ## What PATHOS Captures
 
-| Layer | What gets preserved |
-| --- | --- |
-| North star | The durable objective and why the work matters |
-| Current state | Repo, branch, dirty files, proofs, generated outputs, servers |
-| Human/agent pathos | Tone, trust rules, pushback style, decision rhythm |
-| Operating doctrine | How to scope, decide, verify, document, and report |
-| Access map | Repos, local paths, MCPs, skills, commands, env var names |
-| Known problems | Stale indexes, model quota, disk, ports, flaky proof, path moves |
-| Proof standard | Tests, runtime checks, artifact gates, browser smoke, non-claims |
-| Next prompt | A pasteable startup prompt for the next agent |
-
-## Custodian Mode
-
-PATHOS can also operate as a backup-first session hygiene protocol:
-
-```text
-✦ PATHOS CUSTODIAN
-
-SESSION / ARTIFACT              AGE      SIZE      STATUS
-current-work                    now      --        handoff ready
-old-runs/                       12d      1.4GB     archive candidate
-screenshots/                    9d       220MB     dry-run clean
-
-[1] write handoff   [2] backup sanitized
-[3] dry-run clean   [4] request approval
+```mermaid
+flowchart LR
+    Guide["PATHOS.md"] --> Chat["Agent / Agente"]
+    Chat -->|"record"| CLI["PATHOS CLI"]
+    CLI --> DB[("Local SQLite / SQLite local")]
+    DB -->|"resume"| CLI
+    CLI --> Hooks["Hooks"]
+    Hooks --> Chat
+    CLI -->|"reviewed export / exportação revisada"| Transfer["JSON"]
 ```
 
-Custodian Mode is intentionally conservative: handoff first, sanitized backup
-second, dry-run cleanup third, and destructive cleanup only after explicit user
-approval.
+- **Project guide.** Keep objectives, work preferences and the proof standard in `PATHOS.md`. A new enrollment can import its existence as an unverified reference. Use the [handoff template](skill/references/pathos-handoff-template.md) to start.
+- **Working records.** Approved decisions, observed tests, pending work and next steps live in local SQLite. A test can include its branch or scope, environment, build, observed result and evidence. The default resume is capped at about 8 KB so a new chat can orient itself and open only the records it needs.
+- **Revisions and parallel work.** Replaying an event is idempotent. An explicit parent revises a record. Two incompatible revisions of the same parent stay visible until resolved with `memory resolve`. Worktrees share a project through Git's common directory. Tests in different environments retain their own results.
+- **Evidence and transfer.** `memory show <id>` labels local proof as available or unavailable. A reviewed JSON export carries portable records. On the receiving host, enroll the same project ID before importing. Evidence stored only on the sending host is shown as unavailable.
 
-## CLI
+From the quickstart directory, preview the bundle, read it, and then write a new export file:
 
-PATHOS ships with an executable CLI:
-
-```bash
-npm run pathos -- status
-npm run pathos -- handoff --write docs/PATHOS.md
-npm run pathos -- custodian scan --dry-run
-npm run pathos -- custodian backup
-npm run pathos -- custodian clean --dry-run
+```sh
+node ../../bin/pathos.mjs memory export
+node ../../bin/pathos.mjs memory export --out ../../.pathos/lighthouse-transfer.json --reviewed
 ```
 
-If installed as a package, the same commands are available as:
+Use `memory import --file <bundle>` in the receiving project. See [memory commands and data contracts](skill/references/continuous-memory.md) and the [SQLite implementation](skill/bin/memory.mjs).
 
-```bash
-pathos status
-pathos handoff --write docs/PATHOS.md
-pathos custodian scan --dry-run
+## Usage and PATHOS PANNEL
+
+`pathos usage sample opening` reads a client's native usage at a milestone. Codex can identify the current chat via `CODEX_THREAD_ID`. For a specific recording use `--client` and `--session`. Compare deltas within one session. Input, cache read, cache write and output are kept separately. Reasoning is part of output. Context measures current window occupancy, and quota measures the account limit reported by the client.
+
+For Codex, pricing follows the request's model, service tier and length. Separate compact events are matched by response ID and priced once. The native counter remains available alongside the breakdown. USD estimates use [published API rates](skill/references/openai-rates.json), with coverage and assumptions shown separately. Standard is the reference when a tier is absent. A partially priced reading shows the covered amount. API estimates and account quotas are separate. See the [Codex ledger](skill/bin/usage-codex.mjs) and [sample format](skill/references/continuous-memory.md).
+
+The browser dashboard shows saved milestones. **PATHOS PANNEL** is the Windows x64 session and round browser. From the repository root, with Tkinter available:
+
+```powershell
+Set-Location windows
+npm ci
+python -m pip install -r requirements.txt
+python painel.pyw
 ```
 
-Cleanup is safe by default. `custodian clean` only inventories artifacts unless
-you pass `--apply --yes`, and even then it moves cleanable artifacts into
-`.pathos/trash/<timestamp>` instead of permanently deleting them.
-Write commands refuse paths outside the current repository.
+Select Codex, a session and a round. The compactation check shows the historical report, native tokens, separate compaction tokens and the residual for that round.
 
-The CLI is part of CI, not only documentation. GitHub Actions runs the CLI smoke
-test and production build on Node 24 so the public page and command surface stay
-future-proof as GitHub moves JavaScript actions forward.
-
-## Session State Example
-
-```text
-✦ PATHOS SESSION STATE
-
-PROJECT                 pathos
-LOCAL REPO              /path/to/pathos
-BRANCH                  main
-GIT STATE               clean
-LATEST COMMIT           <commit> <subject>
-CUSTODIAN               2 cleanable / 3 candidates
-```
-
-`pathos status` is intentionally literal: it reports repo state, package
-metadata, latest commit, remote, and custodian candidate counts from local
-commands.
-
-## Output Shape
-
-PATHOS handoffs use this default structure:
-
-```md
-# PATHOS Handoff
-
-## North Star
-## Current State
-## Human/Agent Pathos
-## Operating Doctrine
-## Access Map
-## Known Problems
-## Proof Standard
-## Next Agent Prompt
-## First Commands
-## Do Not Do
-## Open Questions
-```
-
-## Example Prompt
-
-```text
-Use $pathos to preserve this session's working style, project state, access map,
-proof standards, known problems, and next-agent prompt. Do not include secret
-values. Record env var names and recovery paths only.
-```
-
-## Public Landing Page
-
-The repo includes a Vite landing page for PATHOS:
-
-```bash
-npm install
-npm run dev
-npm run build
-```
-
-Live site:
-
-```text
-https://maxkle1nz.github.io/pathos/
-```
-
-## Widgets
-
-The README includes repository badges at the top. A fuller public profile widget
-wall is documented in [docs/PROFILE_WIDGETS.md](./docs/PROFILE_WIDGETS.md),
-including GitHub stats, streak, trophies, top languages, contribution graph,
-profile views, and badge options.
-
-<details>
-<summary>Optional public profile widgets</summary>
-
-<p align="center">
-  <img src="https://github-readme-stats.vercel.app/api?username=maxkle1nz&show_icons=true&theme=dark&hide_border=true" alt="GitHub stats" />
-</p>
-
-<p align="center">
-  <img src="https://streak-stats.demolab.com?user=maxkle1nz&theme=dark&hide_border=true" alt="GitHub streak" />
-</p>
-
-<p align="center">
-  <img src="https://github-profile-trophy.vercel.app/?username=maxkle1nz&theme=onedark&no-frame=true&row=1&column=6" alt="GitHub trophies" />
-</p>
-
-</details>
-
-## Repo Map
-
-```text
-.
-├── bin/                   # PATHOS CLI
-├── skill/                 # The Codex skill package
-├── src/                   # Landing page source
-├── public/                # Favicon and Open Graph card
-├── docs/                  # Protocol and widget docs
-├── scripts/               # README and CLI checks
-└── .github/workflows/     # CI and GitHub Pages deploy
-```
+![PATHOS PANNEL showing a synthetic Codex session and its round reconciliation](docs/pathos-pannel-example.png)
 
 ## Known Limits
 
-- PATHOS transfers observable continuity, not hidden model state.
-- It is a handoff protocol, not a secrets manager.
-- It records secret names and setup locations, never secret values.
-- It improves continuity, but the next agent still needs to verify current repo
-  state with real commands.
-- The public landing page is a static Vite site; the protocol itself is the
-  skill in `skill/`.
+| Client | Verified integration |
+| --- | --- |
+| Codex Desktop on Windows | Live startup, resume after compaction and native sampling. Session and round reconciliation verified in the Windows panel. |
+| Claude Code | Startup and pre-compaction hook contracts tested with fixtures. End-to-end live verification is pending. |
+| Antigravity | Startup checkpoint received in a live run. The full response and usage round trip remain pending. Hook output contracts are tested with fixtures. |
+| macOS | The portable CLI and manual flow are available. A PATHOS transfer and live hook run on a Mac are pending. |
+
+The Windows panel lists Codex and Claude Code. The round reconciliation shown above applies to Codex. The CLI can also read supported Antigravity telemetry. Client schemas and hook support can change. Confirm a fresh session resumes correctly before relying on an automatic hook. When a hook fails, the last valid checkpoint remains available through the CLI.
 
 ## Security
 
-Never put the following into a PATHOS handoff:
+Records and usage samples are stored locally. Reviewed exports carry structured records and omit native usage logs and local evidence paths. Inspect the preview for project-specific private information before transferring it. Keep secrets and raw transcripts out of records. The browser dashboard listens on loopback.
 
-- API keys;
-- passwords;
-- cookies;
-- private keys;
-- personal tokens;
-- raw `.env` values.
+The optional proposal extractor works with offline fixtures. A Cerebras call is opt-in and requires a reviewed excerpt hash, explicit pricing and a spending limit. Its suggestions remain proposals until a human or agent reviews them. See the [export and extraction guide](skill/references/continuous-memory.md) and [security policy](SECURITY.md).
 
-Do include:
+Custodian starts with an inventory. An explicit apply moves eligible artifacts into a local archive, with a receipt. Run `custodian scan --dry-run` before making changes and inspect the paths. See the [Custodian procedure](skill/SKILL.md).
 
-- environment variable names;
-- where credentials are configured;
-- who owns access;
-- how to recover missing access;
-- what is intentionally unavailable.
+## Repository and contributing
 
-See [SECURITY.md](./SECURITY.md).
+| Location | Responsibility |
+| --- | --- |
+| [`skill/`](skill/) | Skill, runtime, hook installer, reference material and tests |
+| [`bin/`](bin/) | Public CLI launcher |
+| [`windows/`](windows/) | Windows panel and round comparison |
+| [`docs/examples/`](docs/examples/) | Synthetic quickstart records and evidence |
+| [`src/`](src/) | Public landing page |
 
-## Contributing
-
-PATHOS is small on purpose. Good contributions make continuity safer, clearer,
-and easier to verify. Before opening a PR, read [CONTRIBUTING.md](./CONTRIBUTING.md).
-
-## License
-
-MIT. See [LICENSE](./LICENSE).
+Run `node --test skill/test/*.test.mjs`, `npm run test:cli` and `npm run lint:docs` before opening a PR. Include the environment and actual result for changes that affect proof or usage attribution. See [Contributing](CONTRIBUTING.md), the [project site](https://maxkle1nz.github.io/pathos/) and the [MIT license](LICENSE).

@@ -3,10 +3,12 @@ name: pathos
 description: >-
   Use when a long human/agent session needs to preserve and transfer its working
   relationship, project state, access paths, operating doctrine, proof standard,
-  known problems, emotional/intellectual cadence, and next-agent prompt into
-  another chat, agent, model, repo, or project. Trigger when the user asks to
-  transfer consciousness, pathos, vibe, continuity, handoff, session memory,
-  agent doctrine, working style, or prevent drift between sessions.
+  known problems, intellectual cadence, and next-agent prompt into another chat,
+  subagent, model, repo, or project — or to keep several Claude Code chats,
+  background agents, or worktrees coexisting on the same project without drift.
+  Trigger when the user asks to transfer consciousness, pathos, vibe, continuity,
+  handoff, session memory, agent doctrine, working style, hand off to another
+  chat/agent, coordinate parallel sessions, or prevent drift between sessions.
 ---
 
 # PATHOS
@@ -26,19 +28,55 @@ Never transfer secrets. Record secret names, environment variable names, vault
 locations, connector names, or setup paths only. Do not write token values,
 passwords, private keys, cookies, or credentials.
 
+## Multiple Chats, Subagents, and Worktrees
+
+In Claude Code a project is rarely one chat. Several sessions, background agents
+(the Agent tool), and git worktrees can touch the same repo at once. PATHOS is
+the shared truth surface that keeps them coherent:
+
+- The durable handoff file (`PATHOS.md` / `docs/PATHOS.md`) is the single source
+  every new chat reads first before acting, so parallel sessions do not re-derive
+  state or contradict each other.
+- When spawning a subagent, hand it the relevant slice of the handoff (north
+  star, access map, proof standard, do-not-do) in its prompt instead of letting
+  it rediscover the project cold.
+- When a chat gets heavy or you start a fresh window, refresh the handoff first
+  so the next session inherits proven state, not a blank slate.
+- This is complementary to Claude's auto-memory: auto-memory is cross-project and
+  about the user; the PATHOS handoff is project-local and about *this* work's
+  state, doctrine, and next moves.
+
+## Continuous memory
+
+For an enrolled project, read `pathos memory resume` at the start of a mission
+when the client has not provided the checkpoint. Keep `PATHOS.md` for durable
+working agreements. Record decisions the user approved, scoped proof results,
+pending work, and the next step as they happen. Before compaction or handoff,
+check the current state with `pathos memory status`. Use `show` to retrieve the
+proof instead of loading the full transcript.
+
+Use `pathos usage sample` at mission start, milestones and final verification.
+It reads the current client's native session counters. Report deltas separately
+from context occupancy and account quota. On Windows, use **PATHOS PANNEL** for
+session and round details. Use `pathos usage dashboard` for saved samples. Usage
+and evidence stay local.
+
+Read [continuous memory commands and examples](references/continuous-memory.md)
+when using these modes. Only enroll a project when intended by the user.
+
 ## When Invoked
 
 Create or update the smallest durable handoff artifact that fits the project:
 
 - Existing repo convention: update its current `AGENT_HANDOFF.md`, `PATHOS.md`,
-  `AGENT_BEHAVIOR_DOCTRINE.md`, or equivalent.
+  `AGENT_BEHAVIOR_DOCTRINE.md`, `CLAUDE.md`, or equivalent.
 - Docs directory exists: prefer `docs/PATHOS.md` or `docs/AGENT_HANDOFF.md`.
 - No convention exists: create `PATHOS.md` at the project root.
 - User wants a prompt only: produce a copy/paste next-agent prompt instead of
   editing files.
 - User wants universal reuse: create or update a skill, doctrine, or template
   in the requested shared location.
-- User wants session hygiene, cleanup, or a lighter next Codex window: run
+- User wants session hygiene, cleanup, or a lighter next Claude Code session: run
   Custodian Mode.
 
 If an existing handoff file exists, read it before editing. Preserve still-true
@@ -48,22 +86,33 @@ continuity and replace stale claims with dated, concrete state.
 
 Use this mode when the user says a session is getting slow, heavy, impossible to
 use, or asks PATHOS to clean, backup, archive, sanitize, or prepare a fresh
-window.
+session.
 
 Custodian Mode is backup-first and confirmation-gated:
 
 1. Write or refresh the PATHOS handoff before any cleanup.
 2. Inventory candidate session artifacts, generated outputs, logs, proof
-   bundles, caches, screenshots, or old workspace folders with read-only
-   commands first.
+   bundles, screenshots, or old workspace folders with read-only commands first.
 3. Present a compact ASCII/ANSI-style report with age, size, purpose, risk, and
    proposed action.
 4. Create a sanitized backup bundle or manifest before cleanup when feasible.
 5. Run cleanup as `dry-run` first.
 6. Ask for explicit user approval before deleting or moving anything.
-7. Never delete unknown Codex internal history, secrets, credentials, or user
-   work. If the path is ambiguous, stop and ask.
+7. Never delete unknown session/agent internal history, secrets, credentials, or
+   user work. If the path is ambiguous, stop and ask.
 8. Prefer reversible moves to a dated archive over permanent deletion.
+
+The CLI only archives candidates after Git tracking is verified. Tracked files
+and directories containing tracked files stay review-only; without Git tracking,
+inventory remains available but applying cleanup is refused. Scan and clean do not
+follow symlinks; nested repositories and `.pathos` archives are protected from traversal
+and enclosing-directory cleanup. Git metadata is never an archive destination. An explicit
+`--dry-run` always takes precedence over `--apply --yes`.
+
+An archive destination must be a new directory strictly inside the project,
+with no symlink components and no overlap with a selected source. These checks
+protect normal local use, not hostile concurrent filesystem replacement. Keep
+the project quiescent while archiving; this is not a filesystem sandbox.
 
 Suggested terminal report shape:
 
@@ -79,19 +128,24 @@ screenshots/                    9d       220MB     dry-run clean
 [3] dry-run clean   [4] request approval
 ```
 
-Do not claim Codex has been cleaned unless cleanup actually ran and the affected
-paths are named in the final report.
+Do not claim the session or workspace has been cleaned unless cleanup actually
+ran and the affected paths are named in the final report.
 
-When this skill is available from the PATHOS repo, prefer the executable CLI for
-local truth:
+Prefer the executable CLI for local truth (installed as `pathos` on PATH; falls
+back to `node ~/.claude/skills/pathos/bin/pathos.mjs` if the command is not
+found):
 
 ```bash
-node bin/pathos.mjs status
-node bin/pathos.mjs handoff --write docs/PATHOS.md
-node bin/pathos.mjs custodian scan --dry-run
-node bin/pathos.mjs custodian backup
-node bin/pathos.mjs custodian clean --dry-run
+pathos status
+pathos handoff --write docs/PATHOS.md
+pathos custodian scan --dry-run
+pathos custodian backup
+pathos custodian clean --dry-run
 ```
+
+`handoff --write` creates a new scaffold only; it refuses an existing destination.
+To refresh an existing handoff, read and edit it while preserving still-true
+continuity. Use a new output path if a separate scaffold is useful.
 
 ## Workflow
 

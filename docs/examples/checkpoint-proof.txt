@@ -1,0 +1,4 @@
+Synthetic Lighthouse demo, build demo-1.
+Fixture: stop the writer before it replaces the checkpoint.
+Observed: the previous checkpoint remained readable.
+This fixture describes an example outcome, not a production test.

@@ -1,0 +1,143 @@
+import { readFileSync } from "node:fs";
+
+const RATES = JSON.parse(readFileSync(new URL("../references/openai-rates.json", import.meta.url), "utf8"));
+const COUNTS = {
+  input_tokens: "inputTokens", cached_input_tokens: "cacheReadTokens",
+  cache_write_input_tokens: "cacheCreationTokens", output_tokens: "outputTokens",
+  reasoning_output_tokens: "reasoningOutputTokens", total_tokens: "totalTokens",
+};
+const COST_FIELDS = ["inputTokens", "cacheReadTokens", "cacheCreationTokens", "outputTokens"];
+const tierName = (tier) => ({default: "standard", standard: "standard", priority: "fast", fast: "fast"})[tier] ??
+  (tier ?? "standard");
+
+function price(usage, model, tier) {
+  const rates = Object.hasOwn(RATES.models, model) ? RATES.models[model] : {};
+  if (!Object.hasOwn(rates, tier)) return undefined;
+  const counts = normalize(usage);
+  if (counts.inputTokens < counts.cacheCreationTokens) return undefined;
+  counts.inputTokens -= counts.cacheCreationTokens;
+  const long = usage.input_tokens > RATES.longContext.aboveInputTokens;
+  return COST_FIELDS.reduce((money, field) => {
+    const multiplier = !long ? 1 : field === "outputTokens" ?
+      RATES.longContext.outputMultiplier : RATES.longContext.inputMultiplier;
+    return money + counts[field] * rates[tier][field] * multiplier / 1e6;
+  }, 0);
+}
+
+function normalize(usage) {
+  const counts = Object.fromEntries(Object.entries(COUNTS).map(([raw, key]) => [key, usage[raw] ?? 0]));
+  counts.inputTokens -= counts.cacheReadTokens;
+  return counts;
+}
+
+function difference(total, previous) {
+  return Object.fromEntries(Object.keys(COUNTS).map((field) => [field, (total[field] ?? 0) - (previous[field] ?? 0)]));
+}
+
+function matches(left, right) {
+  return Object.keys(COUNTS).every((field) => (left[field] ?? 0) === (right[field] ?? 0));
+}
+
+export function codexUsage(entries) {
+  const models = Object.create(null);
+  const responses = new Map(), pendingCompactions = new Map(), seenCompactions = new Set();
+  let total = {}, context, currentModel, activeModel, selectedModel, selectedTier, activeTier, quota = {};
+  let pricedTokens = 0, estimatedUsd = 0, compactionTokens = 0, assumedStandardTokens = 0;
+  let incompleteEvents = 0;
+
+  function add(usage, model, tier, compaction = false, priceable = true) {
+    const counts = normalize(usage);
+    const row = models[model ?? "indisponível"] ??= { ...normalize({}), compactionTokens: 0, tiers: Object.create(null) };
+    const tierBreakdown = row.tiers[tierName(tier)] ??= normalize({});
+    for (const [key, value] of Object.entries(counts)) {
+      row[key] += value;
+      tierBreakdown[key] += value;
+    }
+    if (compaction) {
+      row.compactionTokens += counts.totalTokens;
+      compactionTokens += counts.totalTokens;
+    }
+    const amount = priceable ? price(usage, model, tierName(tier)) : undefined;
+    if (amount === undefined) return;
+    if (tier == null) assumedStandardTokens += counts.totalTokens;
+    row.estimatedUsd = (row.estimatedUsd ?? 0) + amount;
+    estimatedUsd += amount;
+    pricedTokens += counts.totalTokens;
+  }
+
+  for (const event of entries) {
+    const data = event.payload ?? {};
+    if (event.type === "turn_context") {
+      currentModel = activeModel = data.model ?? activeModel;
+      activeTier = data.service_tier ?? activeTier;
+    } else if (event.type === "token_usage_record" && data.response_id && data.usage) {
+      // The next distinct response closes the preceding compaction's accounting interval.
+      for (const [id, record] of pendingCompactions) {
+        if (id === data.response_id) continue;
+        add(record.usage, record.model, record.tier, true);
+        pendingCompactions.delete(id);
+      }
+      responses.set(data.response_id, { usage: data.usage, model: data.model ?? data.model_slug ?? activeModel,
+        tier: data.service_tier ?? activeTier });
+    } else if (event.type === "compacted" && !seenCompactions.has(data.compaction_response_id)) {
+      const id = data.compaction_response_id;
+      const embedded = data.latest_token_usage_record;
+      const record = responses.get(id) ?? (id && embedded?.response_id === id && embedded?.usage ?
+        { usage: embedded.usage, model: embedded.model ?? embedded.model_slug ?? activeModel,
+          tier: embedded.service_tier ?? activeTier } : undefined);
+      if (!id || !record) {
+        incompleteEvents++;
+        continue;
+      }
+      seenCompactions.add(id);
+      pendingCompactions.set(id, record);
+    } else if (event.type === "event_msg" && data.type === "task_started") {
+      activeModel = selectedModel ?? activeModel;
+      activeTier = selectedTier;
+    } else if (event.type === "event_msg" && data.type === "thread_settings_applied") {
+      selectedModel = data.thread_settings?.model ?? selectedModel;
+      selectedTier = data.thread_settings?.service_tier ?? selectedTier;
+    } else if (event.type === "event_msg" && data.type === "token_count") {
+      const rates = data.rate_limits;
+      if (rates) quota = Object.fromEntries(["primary", "secondary"].flatMap((name) => {
+        const entry = rates[name];
+        return typeof entry?.used_percent === "number" ?
+          [[name, { usedPercent: entry.used_percent, windowMinutes: entry.window_minutes, resetsAt: entry.resets_at }]] : [];
+      }));
+      const info = data.info;
+      if (typeof info?.total_token_usage?.total_tokens !== "number") continue;
+      const delta = difference(info.total_token_usage, total);
+      total = info.total_token_usage;
+      context = { inputTokens: info.last_token_usage?.input_tokens, windowTokens: info.model_context_window };
+      if (Object.values(delta).some((count) => count < 0)) {
+        incompleteEvents++;
+        pendingCompactions.clear();
+        continue;
+      }
+      if (delta.total_tokens > 0) {
+        const included = [...pendingCompactions].find(([, record]) => matches(delta, record.usage));
+        if (included) pendingCompactions.delete(included[0]);
+        add(delta, included?.[1].model ?? activeModel, included?.[1].tier ?? activeTier, false,
+          !info.last_token_usage || matches(delta, info.last_token_usage));
+      }
+      if (delta.total_tokens === 0) {
+        for (const record of pendingCompactions.values()) record.unchanged = true;
+      }
+    }
+  }
+  for (const record of pendingCompactions.values()) {
+    if (record.unchanged) add(record.usage, record.model, record.tier, true);
+    else incompleteEvents++;
+  }
+  if (typeof total.total_tokens !== "number") return undefined;
+  const coveredTokens = total.total_tokens + compactionTokens;
+  const attributedTokens = Object.values(models).reduce((sum, row) => sum + row.totalTokens, 0);
+  const complete = !incompleteEvents && attributedTokens === coveredTokens && pricedTokens === coveredTokens;
+  return { ...normalize(total), currentModel, context, quota, models,
+    ...(complete ? { totalCost: estimatedUsd } : {}),
+    pricing: { basis: "openai-api-estimate", method: "codex-response-v1", catalog: RATES.id,
+      status: complete ? "complete" : "partial",
+      ...(pricedTokens ? { coveredUsd: estimatedUsd } : {}),
+      pricedTokens, coveredTokens, compactionTokens, assumedStandardTokens, incompleteEvents },
+  };
+}

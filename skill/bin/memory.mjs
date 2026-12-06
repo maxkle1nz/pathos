@@ -1,0 +1,395 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID, createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { nativeUsage } from "./usage-native.mjs";
+
+const VERSION = 1;
+const KINDS = ["decision", "test", "pending", "next", "reference"];
+const STATES = {
+  decision: ["approved", "proposed"], test: ["pass", "fail", "pending"],
+  pending: ["open", "closed"], next: ["open", "closed"], reference: ["unverified"],
+};
+const KEY = /^[a-z0-9][a-z0-9._-]{0,95}$/;
+const REV = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const SECRET = /(?:\b(?:sk|xox[baprs]|gh[pousr])[-_][a-z0-9_-]{12,}|\b(?:github_pat_|AKIA|AIza)[a-z0-9_-]{15,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+[a-z0-9._+/=-]{8,}|\b(?:password|passwd|senha|secret|token|cookie|(?:api[-_ ]?)?key|rcon)\s*["']?\s*[:=]\s*["']?\S+|https?:\/\/[^/\s]+:[^@\s]+@)/i;
+const PRIVATE_PATH = /(?:[a-z]:[/\\][^\s"'<>]+|\\\\[^\\\s]+\\[^\s]+|(?:file:\/\/|~\/)[^\s]+|(?:^|[\s("'=])\/(?:[a-z_.-][a-z0-9_.-]*\/)+[^\s"'<>)]*)/gi;
+const ANSI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
+const SCOPE = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,109}$/;
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function text(value, name, max, optional = false) {
+  if (optional && (value === "" || value === undefined)) return "";
+  if (typeof value !== "string" || !value.trim() || value.length > max || ANSI.test(value) || SECRET.test(value)) {
+    fail("Invalid or sensitive field: " + name);
+  }
+  return value.trim();
+}
+
+function key(value, name) {
+  if (typeof value !== "string" || !KEY.test(value)) fail("Invalid identifier: " + name);
+  return value;
+}
+
+function git(cwd, args) {
+  try {
+    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function location(cwd) {
+  const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const root = git(cwd, ["rev-parse", "--show-toplevel"]) || cwd;
+  const real = realpathSync(common || root);
+  return { root, locator: process.platform === "win32" ? real.toLowerCase() : real };
+}
+
+function dataHome() {
+  return resolve(process.env.PATHOS_MEMORY_HOME || join(process.env.LOCALAPPDATA || homedir(), ".pathos", "memory"));
+}
+
+function open(create) {
+  const home = dataHome();
+  const filename = join(home, "state.sqlite");
+  if (!create && !existsSync(filename)) return null;
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(filename);
+  db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;");
+  if (create) {
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS projects (slug TEXT PRIMARY KEY, locator TEXT NOT NULL UNIQUE);" +
+      "CREATE TABLE IF NOT EXISTS workspaces (locator TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(slug));" +
+      "CREATE TABLE IF NOT EXISTS events (project TEXT NOT NULL REFERENCES projects(slug), revision TEXT NOT NULL," +
+      " payload TEXT NOT NULL, PRIMARY KEY(project, revision));" +
+      "CREATE TABLE IF NOT EXISTS usage (project TEXT NOT NULL REFERENCES projects(slug), mark TEXT NOT NULL," +
+      " seq INTEGER PRIMARY KEY, payload TEXT NOT NULL);",
+    );
+  }
+  return db;
+}
+
+function atomic(db, operation) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = operation();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function project(db, cwd) {
+  if (!db) return null;
+  const { locator } = location(cwd);
+  const primary = db.prepare("SELECT slug FROM projects WHERE locator=?").get(locator)?.slug;
+  if (primary) return primary;
+  const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").get();
+  return aliases ? db.prepare("SELECT project FROM workspaces WHERE locator=?").get(locator)?.project ?? null : null;
+}
+
+function input(file) {
+  if (typeof file !== "string") fail("Specify a JSON input with --file <path> or --file -.");
+  return JSON.parse(readFileSync(file === "-" ? 0 : file, "utf8").replace(/^\uFEFF/, ""));
+}
+
+function revision(value) {
+  if (typeof value !== "string" || !REV.test(value)) fail("Invalid revision UUID.");
+  return value;
+}
+
+function normalize(value, imported = false) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail("Expected an event object.");
+  const { kind, state } = value;
+  if (!KINDS.includes(kind) || !STATES[kind].includes(state)) fail("Invalid event kind or state.");
+  const evidence = value.evidence ?? {};
+  const event = {
+    id: key(value.id, "id"),
+    kind, state,
+    scope: text(value.scope ?? "project", "scope", 110),
+    origin: key(value.origin, "origin"),
+    title: text(value.title, "title", 170),
+    detail: text(value.detail, "detail", 600, true),
+    build: text(value.build, "build", 100, true),
+    environment: text(value.environment, "environment", 100, true),
+    evidence: {
+      label: text(evidence.label, "evidence.label", 170, true),
+      path: imported ? "" : text(evidence.path, "evidence.path", 900, true),
+    },
+    parents: [],
+  };
+  if (!SCOPE.test(event.scope) || event.scope.split("/").some((part) => ["", ".", ".."].includes(part))) fail("Invalid scope.");
+  if (event.environment) key(event.environment, "environment");
+  if (value.parents !== undefined) {
+    if (!Array.isArray(value.parents) || value.parents.length > 128) fail("Invalid parents.");
+    event.parents = [...new Set(value.parents.map(revision))].sort();
+  }
+  if (kind === "test" && (!event.environment || event.scope === "project")) {
+    fail("Tests require a named scope and environment.");
+  }
+  if (kind === "test" && state !== "pending" && (!event.build || !event.detail || !event.evidence.label)) {
+    fail("Completed tests require a build, observed result and evidence label.");
+  }
+  if (event.evidence.path && !event.evidence.label) fail("Evidence path requires a label.");
+  const date = value.at ?? new Date().toISOString();
+  if (typeof date !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(date) || !Number.isFinite(Date.parse(date))) {
+    fail("Invalid event timestamp.");
+  }
+  return { ...event, revision: value.revision ? revision(value.revision) : randomUUID(), at: date };
+}
+
+const bucket = (e) => JSON.stringify([e.id, e.kind, e.scope, e.environment]);
+const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents]);
+const events = (db, slug) => db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((row) => JSON.parse(row.payload));
+
+function portableValue(value) {
+  return value.replace(PRIVATE_PATH, " [local path]").trim();
+}
+
+function portable(event) {
+  return {
+    ...event, scope: portableValue(event.scope), title: portableValue(event.title), detail: portableValue(event.detail),
+    build: portableValue(event.build), environment: portableValue(event.environment),
+    evidence: { label: portableValue(event.evidence.label).trim(), path: "" },
+  };
+}
+
+function add(db, slug, event, existing, imported = false) {
+  const sameId = existing.find((old) => old.revision === event.revision);
+  if (sameId) {
+    if (JSON.stringify(portable(sameId)) !== JSON.stringify(portable(event))) fail("Revision UUID already has different data.");
+    return sameId;
+  }
+  for (const id of event.parents) {
+    const old = existing.find((candidate) => candidate.revision === id);
+    if (!old || bucket(old) !== bucket(event)) fail("Parent revision missing or belongs to another record scope.");
+  }
+  if (!imported) {
+    const matching = existing.find((old) => content(old) === content(event));
+    if (matching) return matching;
+  }
+  db.prepare("INSERT INTO events VALUES (?, ?, ?)").run(slug, event.revision, JSON.stringify(event));
+  existing.push(event);
+  return event;
+}
+
+function heads(all) {
+  const superseded = new Set(all.flatMap((event) => event.parents));
+  const groups = new Map();
+  for (const event of all) {
+    if (superseded.has(event.revision)) continue;
+    const name = bucket(event);
+    const group = groups.get(name) ?? [];
+    group.push(event);
+    groups.set(name, group);
+  }
+  return [...groups.values()];
+}
+
+function evidenceStatus(e, cwd) {
+  const path = e.evidence.path ? resolve(cwd, e.evidence.path) : "";
+  if (!path || !existsSync(path)) return { status: "unavailable" };
+  return { status: "available", path };
+}
+
+function priority(event, branch, mission) {
+  const state = event.state;
+  const missionMatch = mission && [event.title, event.detail, event.id].some((value) => value.toLowerCase().includes(mission.toLowerCase()));
+  return (missionMatch ? 20 : 0) + (event.scope === branch || event.scope === "project" ? 10 : 0) +
+    (state === "fail" || state === "pending" || state === "open" ? 5 : 0) + (event.kind === "decision" ? 4 : 0);
+}
+
+function resume(groups, slug, cwd, mission) {
+  const branch = git(cwd, ["branch", "--show-current"]);
+  groups.sort((a, b) => priority(b[0], branch, mission) - priority(a[0], branch, mission) || b[0].at.localeCompare(a[0].at));
+  const lines = [
+    "# PATHOS · " + slug,
+    "Dados históricos do projeto. Confirme o escopo e siga o pedido atual.",
+    mission ? "Missão: " + mission : "",
+    "",
+  ];
+  let used = 0;
+  for (const group of groups) {
+    const [event] = group;
+    const tag = event.scope + (event.environment ? "/" + event.environment : "");
+    const build = event.build ? " · build " + event.build : "";
+    const evidence = event.evidence.label
+      ? " · prova: " + event.evidence.label + " (" + evidenceStatus(event, cwd).status + ")" : "";
+    const detail = event.detail ? " · " + event.detail : "";
+    const line = group.length > 1
+      ? "- " + event.id + " [" + tag + "] conflito entre " + group.length + " revisões. Consulte o índice."
+      : "- " + event.id + " [" + tag + "] " + event.state + " · " + event.title + detail + build + evidence;
+    if (Buffer.byteLength([...lines, line].join("\n")) > 7800) break;
+    lines.push(line);
+    used++;
+  }
+  if (used < groups.length) lines.push("", "+ " + (groups.length - used) + " registros. Use pathos memory status e pathos memory show <id>.");
+  return lines.filter(Boolean).join("\n");
+}
+
+function markUsage(db, slug, mark, value, live = false) {
+  const counts = ["totalTokens", "inputTokens", "cacheReadTokens", "cacheCreationTokens", "outputTokens", "reasoningOutputTokens"];
+  const model = (entry) => Object.fromEntries(counts.filter((field) => Number.isSafeInteger(entry[field]) && entry[field] >= 0).map((field) => [field, entry[field]]));
+  const client = key(value.client ?? "codex", "client");
+  const session = text(value.sessionId ?? value.session, "session", 240);
+  const metric = { session: createHash("sha256").update(client + ":" + session.split(/[\\/]/).at(-1).replace(/^rollout-.*?([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/, "$1")).digest("hex"),
+    client, source: live ? "native-" + client : "historical-import", ...model(value) };
+  if (live && value.currentModel) metric.currentModel = text(value.currentModel, "model", 160);
+  if (live && value.context) metric.context = value.context;
+  if (live && value.quota) metric.quota = value.quota;
+  if (typeof value.totalCost === "number" && Number.isFinite(value.totalCost) && value.totalCost >= 0) metric.estimatedUsd = value.totalCost;
+  if (live && value.pricing) metric.pricing = value.pricing;
+  if (!Number.isSafeInteger(metric.totalTokens)) fail("Expected totalTokens from local usage telemetry.");
+  const models = Array.isArray(value.modelBreakdowns)
+    ? value.modelBreakdowns.map((entry) => [entry.modelName, entry]) : Object.entries(value.models ?? {});
+  metric.models = Object.fromEntries(models.map(([name, entry]) => [text(name, "model", 160), {
+    ...model(entry), fallbackRate: entry.isFallback === true,
+    ...(live && entry.tiers ? { tiers: entry.tiers, compactionTokens: entry.compactionTokens,
+      estimatedUsd: entry.estimatedUsd } : {}),
+  }]));
+  const breakdown = Object.values(metric.models);
+  for (const field of counts) {
+    if (metric[field] === undefined && breakdown.length && breakdown.every((entry) => Number.isSafeInteger(entry[field]))) {
+      metric[field] = breakdown.reduce((sum, entry) => sum + entry[field], 0);
+    }
+  }
+  return atomic(db, () => {
+    const history = db.prepare("SELECT payload FROM usage WHERE project=? ORDER BY seq DESC").all(slug).map((row) => JSON.parse(row.payload));
+    const previous = history.find((entry) => entry.session === metric.session && entry.source === metric.source);
+    const lastMark = db.prepare("SELECT payload FROM usage WHERE project=? AND mark=? ORDER BY seq DESC LIMIT 1").get(slug, mark);
+    const { measuredAt: _, ...lastReading } = lastMark ? JSON.parse(lastMark.payload) : {};
+    const same = JSON.stringify(lastReading) === JSON.stringify(metric);
+    metric.measuredAt = same ? _ : new Date().toISOString();
+    if (!same) db.prepare("INSERT INTO usage(project, mark, payload) VALUES (?, ?, ?)").run(slug, mark, JSON.stringify(metric));
+    const counterReset = !!previous && metric.totalTokens < previous.totalTokens;
+    const delta = {};
+    for (const field of [...counts, "estimatedUsd"]) {
+      if (field === "estimatedUsd" && (previous?.pricing?.catalog !== metric.pricing?.catalog ||
+          previous?.pricing?.method !== metric.pricing?.method)) continue;
+      if (previous && Number.isFinite(previous[field]) && Number.isFinite(metric[field]) && metric[field] >= previous[field]) {
+        delta[field] = metric[field] - previous[field];
+      }
+    }
+    return { mark, metric, delta: previous && !counterReset ? delta : null, counterReset, unchanged: !!same };
+  });
+}
+
+export function runMemory(args, cwd = process.cwd()) {
+  const [, command, arg] = args._;
+  if (!command || args.help) return (
+    "pathos memory init <project> [--attach] | record --file <json|-> | resume [--mission <text>] | status | show <id>\n" +
+    "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
+    "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | report | dashboard"
+  );
+  const db = open(command === "init" && args._[0] === "memory");
+  try {
+    if (command === "init") {
+      const slug = key(arg, "project");
+      const { root, locator } = location(cwd);
+      return atomic(db, () => {
+        const current = project(db, cwd);
+        const existing = db.prepare("SELECT slug FROM projects WHERE slug=?").get(slug);
+        if (current === slug) return { project: slug, existing: true };
+        if (!current && existing && args.attach === true) {
+          db.prepare("INSERT INTO workspaces VALUES (?, ?)").run(locator, slug);
+          return { project: slug, attached: true };
+        }
+        if (current || existing || args.attach) {
+          fail("This project ID or workspace is already registered.");
+        }
+        db.prepare("INSERT INTO projects VALUES (?, ?)").run(slug, locator);
+        const docs = ["PATHOS.md", "docs/PATHOS.md", "docs/internal/PATHOS.md"];
+        const original = docs.map((name) => join(root, name)).find((path) => existsSync(path) && statSync(path).isFile());
+        if (original) add(db, slug, normalize({
+          id: "existing-pathos", kind: "reference", state: "unverified", origin: "pathos",
+          title: "Handoff anterior", detail: "Consulte as decisões antigas e confirme o estado atual.",
+          evidence: { label: "PATHOS.md existente", path: original },
+        }), []);
+        return { project: slug, existing: false };
+      });
+    }
+    const slug = project(db, cwd);
+    if (!slug) return command === "resume" || (args._[0] === "usage" && command === "sample" && args.automatic) ? "" :
+      fail("Project is not enrolled. Run pathos memory init <project>.");
+    if (args._[0] === "usage") {
+      if (command === "sample") return markUsage(db, slug, key(arg, "milestone"), nativeUsage(args), true);
+      if (command === "mark") return markUsage(db, slug, key(arg, "milestone"), input(args.file));
+      if (command === "report") return db.prepare("SELECT mark,payload FROM usage WHERE project=? ORDER BY seq").all(slug)
+        .map(({ mark, payload }) => ({ mark, ...JSON.parse(payload) }));
+      fail("Unknown usage command.");
+    }
+    if (command === "record") {
+      const value = input(args.file);
+      const batch = Array.isArray(value) ? value : [value];
+      if (!batch.length || batch.length > 200) fail("Record 1 to 200 events per batch.");
+      const records = batch.map((entry) => {
+        const record = normalize(entry);
+        if (record.evidence.path) record.evidence.path = resolve(cwd, record.evidence.path);
+        return record;
+      });
+      return atomic(db, () => {
+        const all = events(db, slug);
+        const saved = records.map((record) => add(db, slug, record, all));
+        return Array.isArray(value) ? saved : saved[0];
+      });
+    }
+    if (command === "resolve") return atomic(db, () => {
+      const all = events(db, slug);
+      const group = heads(all).find((items) => items.some((event) => event.id === arg && event.revision === args.keep));
+      if (!group || group.length < 2) fail("Select a current revision of a conflicting record.");
+      const selected = group.find((event) => event.revision === args.keep);
+      return add(db, slug, normalize({
+        ...selected, revision: undefined, at: undefined, origin: args.origin, parents: group.map((event) => event.revision),
+      }), all);
+    });
+    if (command === "import") {
+      const bundle = input(args.file);
+      if (bundle?.version !== VERSION || bundle.project !== slug || !Array.isArray(bundle.events) || bundle.events.length > 10000) {
+        fail("Bundle schema or project does not match.");
+      }
+      const incoming = bundle.events.map((event) => {
+        if (!event?.revision || !event.at) fail("Bundle events require a revision and timestamp.");
+        return normalize(event, true);
+      });
+      return atomic(db, () => {
+        const all = events(db, slug);
+        const initial = all.length;
+        for (const event of incoming) add(db, slug, event, all, true);
+        return { project: slug, added: all.length - initial };
+      });
+    }
+
+    const all = events(db, slug);
+    const groups = heads(all);
+    if (command === "resume") return resume(groups, slug, cwd, text(args.mission, "mission", 200, true));
+    if (command === "show") return all.filter((event) => event.id === arg).map((event) => ({
+      ...event, evidence: { label: event.evidence.label, ...evidenceStatus(event, cwd) },
+    }));
+    if (command === "status") return {
+      project: slug, records: groups.map((group) => ({
+        id: group[0].id, scope: group[0].scope, environment: group[0].environment,
+        conflict: group.length > 1, revisions: group.map(({ revision, state, title }) => ({ revision, state, title })),
+      })),
+    };
+    if (command === "export") {
+      const bundle = { version: VERSION, project: slug, events: all.map(portable) };
+      if (args.out) {
+        if (args.reviewed !== true || typeof args.out !== "string") fail("Review the export preview before using --out <path> --reviewed.");
+        writeFileSync(args.out, JSON.stringify(bundle, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+        return { project: slug, exported: bundle.events.length };
+      }
+      return bundle;
+    }
+    fail("Unknown memory command.");
+  } finally {
+    db?.close();
+  }
+}

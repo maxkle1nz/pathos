@@ -1,0 +1,34 @@
+[
+  {
+    "id": "atomic-checkpoint",
+    "kind": "decision",
+    "state": "approved",
+    "origin": "synthetic-demo",
+    "title": "Use atomic writes for checkpoint files",
+    "detail": "Write a temporary file before replacing the existing checkpoint."
+  },
+  {
+    "id": "checkpoint-interruption",
+    "kind": "test",
+    "state": "pass",
+    "origin": "synthetic-demo",
+    "scope": "main",
+    "environment": "fixture",
+    "build": "demo-1",
+    "title": "Restore the previous checkpoint after interruption",
+    "detail": "The previous checkpoint opened after the simulated interruption.",
+    "evidence": {
+      "label": "Synthetic interruption result",
+      "path": "checkpoint-proof.txt"
+    }
+  },
+  {
+    "id": "checkpoint-desktop",
+    "kind": "test",
+    "state": "pending",
+    "origin": "synthetic-demo",
+    "scope": "main",
+    "environment": "desktop",
+    "title": "Verify restart from the desktop shortcut"
+  }
+]

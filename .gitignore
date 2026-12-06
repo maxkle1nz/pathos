@@ -12,3 +12,12 @@ proof-*.png
 .pathos/
 ingest_roots.json
 DESIGN.md
+vendor/
+rounds-tmp/
+__pycache__/
+.venv/
+*.sqlite
+*.sqlite-*
+*.jsonl
+*.jsonl.zst
+*.lnk
