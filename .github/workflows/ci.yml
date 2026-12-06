@@ -21,4 +21,5 @@ jobs:
       - run: npm ci
       - run: npm run lint:docs
       - run: npm run test:cli
+      - run: node --test skill/test/*.test.mjs
       - run: npm run build

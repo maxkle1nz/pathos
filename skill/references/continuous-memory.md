@@ -1,0 +1,103 @@
+# Continuous memory
+
+Requires Node.js 24. Run the existing PATHOS CLI as pathos or as node followed by the
+absolute path to bin/pathos.mjs. The public repository also supports npm run pathos --. The project-local PATHOS.md remains the reference for
+working agreements. When enrollment finds this file it adds an unverified reference.
+
+- pathos memory init lighthouse-demo
+- pathos memory init lighthouse-demo --attach (link a separate local clone explicitly)
+- pathos memory resume --mission replay
+- pathos memory record --file event.json (or --file - for stdin)
+- pathos memory status
+- pathos memory show export-final
+- pathos memory resolve export-final --keep REVISION --origin codex
+- pathos memory export (review the sanitized preview)
+- pathos memory export --out transfer.json --reviewed (fresh destination)
+- pathos memory import --file transfer.json (enroll under the same ID on the other host first)
+
+Use one line per text field. Kinds and states are decision (approved, proposed),
+test (pass, fail, pending), pending/next (open, closed), reference (unverified).
+The scope defaults to project. For test, use the branch or an explicit fixture
+scope and give each environment its own slug. The same id, kind, scope and
+environment form the revision chain. Supply the current revision in parents
+to revise it. Two concurrent revisions of a shared parent remain in conflict
+until explicitly resolved. Keep check IDs stable and separate unlike proof types.
+If a result applies to a different build, record that build and keep the proof
+scoped to it. A missing proof remains unavailable.
+The record command accepts one event or an array of up to 200 events in a
+single transaction.
+
+Example event (the relative evidence path is resolved against the current working directory):
+
+    {
+      "id": "export-final",
+      "kind": "test",
+      "state": "pass",
+      "scope": "dev/hall",
+      "environment": "fixture",
+      "origin": "codex",
+      "title": "Export do Hall of Frags",
+      "build": "a1b2c3d",
+      "detail": "Arquivo MP4 abriu e mostrou o clipe selecionado.",
+      "evidence": {"label": "Resultado do smoke", "path": "build/test/export.log"}
+    }
+
+Use pathos usage sample opening (Codex session from CODEX_THREAD_ID), then
+pathos usage sample milestone and pathos usage sample closing. For Claude and
+Antigravity supply --client and --session explicitly. PATHOS samples native
+session telemetry and registers an automatic sample on supported Stop hooks.
+pathos usage mark LABEL --file snapshot.json imports an older snapshot.
+pathos usage report shows the local history. For a live local dashboard use
+pathos usage dashboard --serve, or --out usage.html for a portable snapshot.
+The default listener is 127.0.0.1:7815.
+
+On Windows, launch **PATHOS PANNEL** from the repository's windows directory. In Codex, select a
+session and a round. **Conferir compactações** is on by default. It compares the
+historical report and native counters from the same local snapshot and shows
+compactations linked by response ID. The existing session total remains the
+displayed total. Use the round selection to inspect a residual or tariff fallback.
+
+Native occupancy and account quota are separate counters. Missing metrics stay
+empty. A reset in a native cumulative counter starts a new comparison baseline.
+The Codex sample uses the bundled [OpenAI API rate catalog](openai-rates.json).
+It prices each request by the active model, service tier and input size.
+Separately logged compaction usage is included in pricing and in the model
+breakdown while the top-level token counters retain the native session total.
+The `pricing` block reports coverage, compaction tokens and the number of tokens
+priced at Standard because the log did not specify a tier. Cache writes use the
+30-minute rate. Unsupported models or tiers produce a partial estimate with
+`coveredUsd` and no `estimatedUsd`. These estimates use API list prices.
+
+For Claude and Antigravity, set `PATHOS_USAGE_RATES` to a local JSON file keyed
+by client and model. Use verified rates per million for `inputTokens`,
+`cacheReadTokens`, `cacheCreationTokens` and `outputTokens`. A total requires
+coverage of every billable field. Only compare USD deltas across readings
+using the same catalog and calculation method.
+
+SQLite defaults to ~/.pathos/memory on POSIX and %LOCALAPPDATA%/.pathos/memory
+on Windows. Set PATHOS_MEMORY_HOME to override the local storage directory.
+Avoid registering a clone or a worktree under a different ID when it represents
+the same working project. Linked worktrees are resolved by Git's common directory.
+Standalone folders are registered individually. Projects with the same name on
+another host use a reviewed export/import. Usage entries and absolute evidence
+locations are not part of that export. Redaction checks catch common patterns;
+review the entire preview to catch project-specific private information.
+Use short facts and local evidence references. Avoid raw transcripts.
+
+To configure a client, run node bin/memory-install.mjs CLIENT --preview and
+then --apply after reviewing the exact additions. CLIENT is codex, claude or
+antigravity. An optional final config-file argument targets a test profile.
+A previous file is backed up before edits. Roll back by removing only the
+PATHOS hook entries or restoring that backup if there were no later changes.
+Follow the client's hook trust flow. When automatic hooks are absent or
+unsupported, the CLI and this skill are the supported fallback.
+
+Optional excerpt extraction starts with pathos memory propose --file excerpt.txt.
+This outputs the checked excerpt and its hash for review without sending it.
+With a synthetic response fixture use --response proposals.json to test the
+validation pipeline offline. To perform an authorized Cerebras call, supply
+--send-reviewed SHA256 --model MODEL --input-usd-per-million RATE
+--output-usd-per-million RATE --max-usd LIMIT and configure CEREBRAS_API_KEY
+outside PATHOS. Use current official rates for the specific model. The limit
+is a conservative per-request estimate based on the declared rates. The CLI
+validates exact evidence quotes and returns pending proposals only.
