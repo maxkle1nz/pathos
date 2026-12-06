@@ -39,6 +39,26 @@ const proof = (state = "pass", rest = {}) => ({
   build: "deadbeef", title: "Exportou o clipe", detail: "MP4 reproduziu", evidence: { label: "clip.log", path: "proof.log" }, ...rest,
 });
 
+test("reviewed assistance stays local for a conflict or pending proof", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "assist-proof"]);
+  const file = join(box.cwd, "notes.json");
+  const notes = { mission: "main", stage: "review", record: "export-clip",
+    task: "Check what source verifies the export.", notes: [{ id: "a", note: "Look for the runtime proof." }] };
+  const args = ["memory", "assist", "--file", file];
+  writeFileSync(file, JSON.stringify(notes));
+  const pending = box.record(proof("pending"));
+  assert.deepEqual(box.json(args), { source: "local", status: "verify-proof", revision: pending.revision });
+  const first = box.record(proof("pass", { parents: [pending.revision] }));
+  const second = box.record(proof("fail", { parents: [pending.revision] }));
+  const conflict = box.json([...args, "--send-reviewed", "irrelevant"]);
+  assert.equal(conflict.status, "verify-record");
+  assert.deepEqual(new Set(conflict.revisions), new Set([first.revision, second.revision]));
+  writeFileSync(file, JSON.stringify({ ...notes, record: undefined }));
+  assert.equal(box.json(args).status, "review-excerpt");
+  assert.notEqual(box.raw([...args, "--send-reviewed", "wrong"]).status, 0);
+});
+
 test("two local writers preserve checkpoint proof gaps, independent stages and their shared revision history", async (t) => {
   const box = sandbox(t);
   box.json(["memory", "init", "local-writers"]);

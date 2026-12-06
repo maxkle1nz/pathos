@@ -127,6 +127,28 @@ store described below. The limit
 is a conservative per-request estimate based on the declared rates. The CLI
 validates exact evidence quotes and returns pending proposals only.
 
+For a checkpoint that needs interpretation, `pathos memory assist --file notes.json`
+checks the mission and stage first. A ready checkpoint, conflict or missing
+recorded proof is handled locally. To check a particular legacy record as well,
+include its ID in the optional `record` field. It must be in the same mission
+scope.
+
+```json
+{
+  "mission": "preview",
+  "stage": "verify-release",
+  "task": "Choose the first source to verify this release.",
+  "notes": [{"id": "a", "note": "The release receipt names the build and its scope."}]
+}
+```
+
+Review the preview and use `--send-reviewed <hash>` to send the task and short
+notes to Cerebras GPT-OSS 120B. Keep actual file paths and sensitive data in
+the local project. The output is a proposed source ID, pending review. Open
+the original before recording the checkpoint. On abstention, a changed
+revision or an unavailable provider, continue locally. Startup hooks run
+locally and this command never saves a checkpoint.
+
 ## Local credentials on Windows
 
 Copy the Cerebras key into the clipboard, then run
