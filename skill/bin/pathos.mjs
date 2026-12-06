@@ -547,7 +547,7 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
-  pathos memory <init|record|checkpoint|resume|show|status|resolve|export|import|propose|assist>
+  pathos memory <init|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|rotate>
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|report|dashboard>

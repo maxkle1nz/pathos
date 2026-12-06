@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -364,7 +364,7 @@ function markUsage(db, slug, mark, value, live = false) {
 }
 
 // ---- Autoclear: advisory session rotation. Local table only; never an external action. ----
-const ROTATION_VERSION = 1;
+const ROTATION_VERSION = 2;
 const ROTATION_CLIENTS = ["claude", "codex", "antigravity"];
 const ROTATION_REASONS = ["stage-closed", "context-threshold", "context-ceiling"];
 const LEAN_BYTES = 12000;
@@ -422,7 +422,7 @@ export function rotationEvent(type, fields) {
   const context = fields.context ?? {};
   return {
     type, version: ROTATION_VERSION, project: fields.project, client: fields.client, session: fields.session,
-    previousSession: fields.previousSession ?? null, mission: fields.mission, stage: fields.stage,
+    previousSession: fields.previousSession ?? null, role: fields.role ?? "main", worktree: fields.worktree ?? null, mission: fields.mission, stage: fields.stage,
     revision: fields.revision, reason: fields.reason,
     context: { inputTokens: context.inputTokens ?? null, ceilingTokens: context.ceilingTokens ?? null,
       ratio: context.ratio ?? null },
@@ -431,7 +431,7 @@ export function rotationEvent(type, fields) {
 }
 
 // Pure policy. stage = resumeStage(); closed = stage-closed signal for the current head.
-export function rotationDecision({ policy, stage, client, closed, context, busy, newerInScope, now = Date.now() }) {
+export function rotationDecision({ policy, stage, client, closed, context, busy, newerInScope, checks = [], now = Date.now() }) {
   const rules = rotationPolicy(policy);
   const ceiling = rules.ceilingTokens ?? context?.windowTokens ?? FALLBACK_CEILING;
   const input = Number.isFinite(context?.inputTokens) ? context.inputTokens : null;
@@ -443,7 +443,7 @@ export function rotationDecision({ policy, stage, client, closed, context, busy,
   const base = { mission: stage.mission, stage: stage.stage, revision: stage.revision ?? null, context: measured };
   if (!reason) return { ...base, action: "none", reason: ratio === null ? "context-unavailable" : "below-threshold" };
 
-  const problems = [];
+  const problems = [...checks];
   if (stage.status !== "ready") problems.push("stage-" + stage.status);
   else {
     if (stage.origin !== client) problems.push("handoff-other-agent");
@@ -464,35 +464,78 @@ function closedFor(db, slug, stage) {
     .some((row) => row.mission === stage.mission && row.stage === stage.stage && row.revision === stage.revision);
 }
 
-function pendingRequests(db, slug, client, ttlHours, now = Date.now()) {
-  const done = new Set(rows(db, slug, "rotated").map((row) => row.request));
-  return rows(db, slug, "rotate-requested").filter((row) => row.client === client && !done.has(row.seq) &&
-    now - Date.parse(row.at) <= ttlHours * 3600000);
+const BIND_PREFIX = "pathos-bind-";
+const PROBE_FILE = "autoclear-probe.ndjson";
+
+function allRows(db, kind) {
+  return db.prepare("SELECT seq, project, payload FROM autoclear WHERE kind=? ORDER BY seq").all(kind)
+    .map(({ seq, project, payload }) => ({ ...JSON.parse(payload), seq, project }));
 }
 
-function binding(db, slug, client, session, claim) {
-  const all = rows(db, slug, "binding").filter((row) => row.client === client && row.active !== false);
+function updateRow(db, row, changes) {
+  const { seq, ...payload } = { ...row, ...changes };
+  db.prepare("UPDATE autoclear SET payload=? WHERE seq=?").run(JSON.stringify(payload), seq);
+}
+
+function policyFor(db, slug) {
+  return rotationPolicy(rows(db, slug, "policy").at(-1)?.policy ?? {});
+}
+
+// Pending main-session requests, all projects unless slug is given. Subagent requests never feed a /clear.
+function pendingRequests(db, slug, client, now = Date.now()) {
+  const done = new Set(allRows(db, "rotated").map((row) => row.request));
+  const ttl = new Map();
+  return allRows(db, "rotate-requested").filter((row) => {
+    if ((slug && row.project !== slug) || row.client !== client || row.role === "subagent" || done.has(row.seq)) return false;
+    if (!ttl.has(row.project)) ttl.set(row.project, policyFor(db, row.project).requestTtlHours);
+    return now - Date.parse(row.at) <= ttl.get(row.project) * 3600000;
+  });
+}
+
+// A binding belongs to a session only by its hash, or by the watch token found in that session's own transcript.
+// Another window cannot claim it: its transcript never printed the token.
+function sessionBinding(db, client, session, transcriptText, role) {
+  if (!session) return null;
+  const all = allRows(db, "binding").filter((row) => row.client === client && row.active !== false);
   const own = all.filter((row) => row.session === session);
-  if (own.length) return own.at(-1);
-  const open = all.filter((row) => !row.session);
-  if (!claim || open.length !== 1 || !session) return null;
-  const claimed = { ...open[0], session, claimedAt: new Date().toISOString() };
-  db.prepare("UPDATE autoclear SET payload=? WHERE seq=?").run(JSON.stringify({ ...claimed, seq: undefined }), open[0].seq);
-  return claimed;
+  const claimable = transcriptText
+    ? all.filter((row) => !row.session && row.token && transcriptText.includes(BIND_PREFIX + row.token)) : [];
+  if (!claimable.length) return own.at(-1) ?? null;
+  const pick = claimable.at(-1);
+  if (own.length && own.at(-1).seq > pick.seq) {
+    for (const row of claimable) updateRow(db, row, { active: false });
+    return own.at(-1);
+  }
+  for (const row of [...own, ...claimable.slice(0, -1)]) updateRow(db, row, { active: false });
+  const claimedAt = new Date().toISOString();
+  updateRow(db, pick, { session, role, claimedAt });
+  return { ...pick, session, role, claimedAt };
 }
 
-export function leanResume({ slug, stage, request, client, pending = 1, requests = [] }) {
+function worktreeOk(path) {
+  try {
+    return typeof path === "string" && isAbsolute(path) && statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+  } catch {
+    return false;
+  }
+}
+
+export function leanResume({ slug, stage, request, client, pending = 1, requests = [], worktree = true }) {
   const lines = ["# PATHOS · retomada pós-rotação · " + slug,
     "Dados históricos. A rotação é local e consultiva; ela não autoriza ação externa."];
-  const reopen = (mission, id) => "Abra a etapa com: pathos memory resume --mission " + mission + " --stage " + id;
+  const command = (mission, id) => "pathos memory resume --mission " + mission + " --stage " + id;
+  const reopen = (mission, id) => "Abra a etapa com: " + command(mission, id);
   if (pending > 1) {
     lines.push("Há " + pending + " pedidos de rotação pendentes para " + client + ". Sem próximo passo automático.",
-      ...requests.map((row) => "- " + reopen(row.mission, row.stage)), "Escolha a etapa com o usuário.");
+      ...requests.map((row) => "- [" + row.seq + "] " + row.project + " · " + reopen(row.mission, row.stage)),
+      "Escolha a etapa com o usuário e retome com: pathos memory rotate resume --pick <n> --client " + client + ".");
     return { text: lines.join("\n"), gate: "ambiguous" };
   }
   lines.push("Missão: " + request.mission + " · etapa: " + request.stage + " · motivo: " + request.reason);
+  if (request.worktree) lines.push("Worktree de origem: " + request.worktree + ". Trabalhe nele; confirme a pasta antes da primeira ação.");
   let gate = "pass";
-  if (stage.status === "missing") gate = "stage-missing";
+  if (!worktree) gate = "worktree-missing";
+  else if (stage.status === "missing") gate = "stage-missing";
   else if (stage.status === "conflict") gate = "stage-conflict";
   else if (stage.revision !== request.revision) gate = "head-moved";
   else if (stage.origin !== request.client) gate = "other-agent";
@@ -507,10 +550,216 @@ export function leanResume({ slug, stage, request, client, pending = 1, requests
     stage.build || stage.environment ? "Build: " + (stage.build || "-") + " · ambiente: " + (stage.environment || "-") : "",
     stage.proof ? "Prova: " + stage.proof.label + " (" + stage.proof.status + ")" : "",
     "Handoff: " + detail, "Próximo passo: " + stage.next,
-    "Detalhes sob demanda: " + reopen(request.mission, request.stage).slice(19));
+    "Detalhes sob demanda: " + command(request.mission, request.stage));
   let output = lines.filter(Boolean).join("\n");
   while (Buffer.byteLength(output) > LEAN_BYTES) output = output.slice(0, Math.floor(output.length * 0.9));
   return { text: output, gate };
+}
+
+function evaluateBinding(db, bound, { client, session, rawSession, context, transcript, transcriptText, busy, role }) {
+  const slug = bound.project;
+  const worktree = worktreeOk(bound.worktree);
+  const cwd = worktree ? bound.worktree : process.cwd();
+  const all = events(db, slug);
+  const stage = resumeStage(heads(all), all, cwd, slug, bound.mission, bound.stage);
+  const headAt = stage.revision ? stageAt(all, stage.revision) : undefined;
+  const newerInScope = Boolean(headAt) && all.some((event) => event.scope === bound.mission &&
+    event.revision !== stage.revision && event.at > headAt && !event.checkpoint);
+  if (!context && transcript) {
+    try { context = nativeUsage({ client, session: rawSession, transcript })?.context; } catch { context = undefined; }
+  }
+  const checks = [];
+  if (!worktree) checks.push("worktree-missing");
+  // The session must have written or read this head itself; a window never fixes another window's revision.
+  if (transcriptText !== undefined && stage.revision && !transcriptText.includes(stage.revision)) checks.push("handoff-not-seen");
+  const policy = policyFor(db, slug);
+  // A closed head that already rotated once does not ask again: the successor resumed it and needs a new head first.
+  const rotatedHead = Boolean(stage.revision) && rows(db, slug, "rotated").some((row) => row.mission === bound.mission &&
+    row.stage === bound.stage && row.revision === stage.revision);
+  const decision = rotationDecision({ policy, stage: { ...stage, at: headAt }, client,
+    closed: closedFor(db, slug, stage) && !rotatedHead, context, busy, newerInScope, checks });
+  if (decision.action === "none" || decision.action === "defer") return decision;
+  const noticeKey = [session, decision.action, decision.revision, decision.reason].join("|");
+  const first = !rows(db, slug, "notice").some((row) => row.key === noticeKey);
+  if (first) insertRow(db, slug, "notice", { key: noticeKey, at: new Date().toISOString() });
+  if (decision.action !== "rotate") return { ...decision, first };
+  const existing = rows(db, slug, "rotate-requested").find((row) => row.session === session &&
+    row.revision === decision.revision && row.reason === decision.reason);
+  const event = existing ?? rotationEvent("rotate-requested", { project: slug, client, session, role: role ?? "main",
+    worktree: bound.worktree, mission: decision.mission, stage: decision.stage, revision: decision.revision,
+    reason: decision.reason, context: decision.context });
+  if (!existing) insertRow(db, slug, "rotate-requested", event);
+  const { seq, ...shown } = event;
+  return { ...decision, first, event: shown };
+}
+
+// Delivers the lean resume to exactly one successor session. Idempotent per successor; never consumes on doubt.
+function resumeFor(db, { client, successor, predecessor, pick, channel }) {
+  const deliveries = allRows(db, "delivery").filter((row) => row.client === client && row.successor === successor);
+  if (deliveries.length) {
+    const last = deliveries.at(-1);
+    if (channel === "prompt" && last.printed) return null;
+    return { text: last.text, gate: last.gate, delivery: last.seq, repeat: true };
+  }
+  const pending = pendingRequests(db, null, client);
+  const candidates = pick !== undefined ? pending.filter((row) => row.seq === pick)
+    : predecessor ? pending.filter((row) => row.session === predecessor) : [];
+  if (!candidates.length) return null;
+  const stages = [...new Map(candidates.map((row) => [row.project + "\u0000" + row.mission + "\u0000" + row.stage, row])).values()];
+  const request = candidates.at(-1);
+  let lean;
+  if (stages.length > 1) lean = leanResume({ slug: request.project, client, pending: stages.length, requests: stages });
+  else {
+    const worktree = worktreeOk(request.worktree);
+    const all = events(db, request.project);
+    const stage = resumeStage(heads(all), all, worktree ? request.worktree : process.cwd(), request.project,
+      request.mission, request.stage);
+    lean = leanResume({ slug: request.project, stage, request, client, worktree });
+  }
+  const at = new Date().toISOString();
+  if (lean.gate === "pass") {
+    for (const row of candidates) {
+      insertRow(db, row.project, "rotated", { ...rotationEvent("rotated", { ...row, session: successor,
+        previousSession: row.session, gate: lean.gate, at }), request: row.seq });
+    }
+    for (const row of allRows(db, "binding")) {
+      if (row.client === client && row.active !== false && row.session === request.session) updateRow(db, row, { active: false });
+    }
+    insertRow(db, request.project, "binding", { client, session: successor, role: "main", mission: request.mission,
+      stage: request.stage, worktree: request.worktree, from: request.session, at });
+  }
+  const delivery = insertRow(db, request.project, "delivery", { client, successor, predecessor: predecessor ?? null,
+    requests: candidates.map((row) => row.seq), gate: lean.gate, channel, text: lean.text, printed: false, at });
+  return { text: lean.text, gate: lean.gate, delivery };
+}
+
+// Claude: the first derived-from line names the direct predecessor of a /clear. Compaction entries come later.
+export function clearPredecessor(transcriptPath, sessionId) {
+  if (typeof transcriptPath !== "string" || !transcriptPath) return null;
+  let head;
+  try {
+    const fd = openSync(transcriptPath, "r");
+    try {
+      const buffer = Buffer.alloc(65536);
+      head = buffer.subarray(0, readSync(fd, buffer, 0, buffer.length, 0)).toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  for (const line of head.split("\n")) {
+    if (!line.includes('"derived-from"')) continue;
+    try {
+      const entry = JSON.parse(line);
+      if (entry.type !== "derived-from" || (sessionId && entry.sessionId !== sessionId)) continue;
+      const clears = (entry.sessions ?? []).filter((s) => s?.via === "clear" && typeof s.id === "string" && s.id !== sessionId);
+      return clears.length === 1 ? clears[0].id : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function readTranscript(path) {
+  try {
+    const size = statSync(path, { throwIfNoEntry: false })?.size;
+    return size && size < 256 * 1024 * 1024 ? readFileSync(path, "utf8") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function probe(entry) {
+  try {
+    appendFileSync(join(dataHome(), PROBE_FILE), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
+  } catch {
+    // The probe is diagnostic only.
+  }
+}
+
+// Hook entry point, independent of the cwd: bindings and requests are found by session across all projects.
+export function rotationHook(client, event, payload = {}) {
+  rotationClient(client);
+  const resuming = event === "SessionStart" || event === "UserPromptSubmit";
+  // Cheap exit before touching the store: only a /clear successor of Claude can receive a lean resume.
+  if (resuming && (client !== "claude" || (event === "SessionStart" && payload.source !== "clear"))) return null;
+  const predecessorId = resuming ? clearPredecessor(payload.transcript_path, payload.session_id) : null;
+  if (event === "UserPromptSubmit" && !predecessorId) return null;
+  const db = open(false);
+  if (!db) return null;
+  try {
+    rotationTable(db);
+    const rawSession = payload.session_id ?? payload.conversationId;
+    if (event === "Stop" || event === "SubagentStop") {
+      const subagent = event === "SubagentStop";
+      if (subagent && !payload.agent_id) return { action: "none", reason: "subagent-unidentified" };
+      const raw = subagent ? "agent:" + payload.agent_id : rawSession;
+      const session = sessionHash(client, raw);
+      if (!session) return { action: "none", reason: "unbound" };
+      const transcript = subagent ? payload.agent_transcript_path : payload.transcript_path ?? payload.transcriptPath;
+      const transcriptText = transcript ? readTranscript(transcript) : undefined;
+      return atomic(db, () => {
+        const bound = sessionBinding(db, client, session, transcriptText, subagent ? "subagent" : "main");
+        if (!bound) return { action: "none", reason: "unbound" };
+        return evaluateBinding(db, bound, { client, session, rawSession: subagent ? payload.agent_id : rawSession,
+          transcript, transcriptText, busy: activityBusy(client, payload), role: subagent ? "subagent" : "main" });
+      });
+    }
+    if (resuming) {
+      // Only Claude has a proven successor link (derived-from). Other clients resume by explicit --pick.
+      const channel = event === "SessionStart" ? "session-start" : "prompt";
+      const successor = sessionHash(client, rawSession);
+      if (!successor || !predecessorId) {
+        if (channel === "session-start") probe({ client, event, source: payload.source, derivedFrom: false,
+          transcript: Boolean(payload.transcript_path && existsSync(payload.transcript_path)) });
+        return null;
+      }
+      const result = atomic(db, () => resumeFor(db, { client, successor, predecessor: sessionHash(client, predecessorId), channel }));
+      if (result && !result.repeat) probe({ client, event, source: payload.source, derivedFrom: true, gate: result.gate });
+      return result;
+    }
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+// Clients without a proven successor link learn about pending rotations at start, but resume only by explicit --pick.
+// Claude after /clear is skipped: its UserPromptSubmit delivers by derived-from.
+export function rotationPendingNotice(client, payload = {}) {
+  rotationClient(client);
+  if (client === "claude" && payload.source === "clear") return "";
+  const raw = payload.session_id ?? payload.conversationId;
+  if (typeof raw !== "string" || !raw) return "";
+  const db = open(false);
+  if (!db) return "";
+  try {
+    rotationTable(db);
+    const pending = pendingRequests(db, null, client);
+    if (client !== "claude") probe({ client, event: "SessionStart", source: payload.source ?? null, pending: pending.length });
+    if (!pending.length) return "";
+    return ["PATHOS: " + (pending.length === 1 ? "há 1 pedido de rotação pendente" : "há " + pending.length +
+      " pedidos de rotação pendentes") + " para " + client + ". Não retome sozinho: confirme com o usuário qual etapa continuar.",
+    ...pending.map((row) => "- [" + row.seq + "] " + row.project + " · " + row.mission + " / " + row.stage + " · " + row.reason +
+      " · retomar: pathos memory rotate resume --client " + client + " --session " + raw + " --pick " + row.seq)].join("\n");
+  } finally {
+    db.close();
+  }
+}
+
+export function markDelivered(delivery) {
+  const db = open(false);
+  if (!db) return;
+  try {
+    atomic(db, () => {
+      const row = allRows(db, "delivery").find((item) => item.seq === delivery);
+      if (row && !row.printed) updateRow(db, row, { printed: true, printedAt: new Date().toISOString() });
+    });
+  } finally {
+    db.close();
+  }
 }
 
 function rotate(db, slug, cwd, sub, args) {
@@ -532,73 +781,55 @@ function rotate(db, slug, cwd, sub, args) {
   if (sub === "status") return {
     project: slug, policy,
     bindings: rows(db, slug, "binding").filter((row) => row.active !== false)
-      .map(({ client, mission, stage, session }) => ({ client, mission, stage, claimed: Boolean(session) })),
-    pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, slug, client, policy.requestTtlHours)),
+      .map(({ client, mission, stage, session, role }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session) })),
+    pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, slug, client)),
   };
-  const all = events(db, slug);
-  const groups = heads(all);
   const client = rotationClient(args.client);
   const session = sessionHash(client, args.session);
   if (sub === "watch" || sub === "close") {
     const mission = text(args.mission, "mission", 110);
     const stage = key(args.stage, "stage");
     if (sub === "watch") {
-      for (const row of rows(db, slug, "binding")) {
-        if (row.client === client && (row.session || "") === session && row.active !== false) {
-          db.prepare("UPDATE autoclear SET payload=? WHERE seq=?")
-            .run(JSON.stringify({ ...row, seq: undefined, active: false }), row.seq);
+      const at = new Date().toISOString();
+      const worktree = location(cwd).root;
+      if (session) {
+        for (const row of allRows(db, "binding")) {
+          if (row.client === client && row.session === session && row.active !== false) updateRow(db, row, { active: false });
         }
+        insertRow(db, slug, "binding", { client, session, role: "main", mission, stage, worktree, at });
+        return { project: slug, client, mission, stage, claimed: true };
       }
-      insertRow(db, slug, "binding", { client, session, mission, stage, at: new Date().toISOString() });
-      return { project: slug, client, mission, stage, claimed: Boolean(session) };
+      // Unclaimed: only the session whose transcript shows this token can claim it at its own Stop.
+      const token = randomUUID().replace(/-/g, "").slice(0, 16);
+      insertRow(db, slug, "binding", { client, session: "", token, mission, stage, worktree, at });
+      return { project: slug, client, mission, stage, claimed: false, bind: BIND_PREFIX + token };
     }
-    const head = resumeStage(groups, all, cwd, slug, mission, stage);
+    const all = events(db, slug);
+    const head = resumeStage(heads(all), all, cwd, slug, mission, stage);
     if (head.status === "missing" || head.status === "conflict") fail("Close requires one current checkpoint for this stage.");
     insertRow(db, slug, "stage-closed", { client, mission, stage, revision: head.revision, at: new Date().toISOString() });
     return { project: slug, mission, stage, revision: head.revision, closed: true };
   }
-  if (sub === "evaluate") {
-    const bound = binding(db, slug, client, session, true);
+  fail("Unknown rotate command.");
+}
+
+// Session-scoped rotate commands work from any folder: the session, not the cwd, names the project.
+function rotateSession(db, sub, args) {
+  rotationTable(db);
+  const client = rotationClient(args.client);
+  const session = sessionHash(client, args.session);
+  if (sub === "evaluate") return atomic(db, () => {
+    const bound = sessionBinding(db, client, session, args.transcriptText, "main");
     if (!bound) return { action: "none", reason: "unbound" };
-    const stage = resumeStage(groups, all, cwd, slug, bound.mission, bound.stage);
-    const headAt = stage.revision ? stageAt(all, stage.revision) : undefined;
-    const newerInScope = Boolean(headAt) && all.some((event) => event.scope === bound.mission &&
-      event.revision !== stage.revision && event.at > headAt && !event.checkpoint);
-    let context = args.context;
-    if (!context && args.transcript) {
-      try { context = nativeUsage({ client, session: args.session, transcript: args.transcript })?.context; } catch { context = undefined; }
-    }
-    const decision = rotationDecision({ policy, stage: { ...stage, at: headAt }, client,
-      closed: closedFor(db, slug, stage), context, busy: args.busy, newerInScope });
-    if (decision.action === "none" || decision.action === "defer") return decision;
-    const notices = rows(db, slug, "notice");
-    const noticeKey = [session, decision.action, decision.revision, decision.reason].join("|");
-    const first = !notices.some((row) => row.key === noticeKey);
-    if (first) insertRow(db, slug, "notice", { key: noticeKey, at: new Date().toISOString() });
-    if (decision.action === "rotate") {
-      const existing = rows(db, slug, "rotate-requested").find((row) => row.session === session &&
-        row.revision === decision.revision && row.reason === decision.reason);
-      const event = existing ?? rotationEvent("rotate-requested", { project: slug, client, session,
-        mission: decision.mission, stage: decision.stage, revision: decision.revision, reason: decision.reason,
-        context: decision.context });
-      if (!existing) insertRow(db, slug, "rotate-requested", event);
-      return { ...decision, first, event: { ...event, seq: undefined } };
-    }
-    return { ...decision, first };
-  }
+    return evaluateBinding(db, bound, { client, session, rawSession: args.session, context: args.context,
+      transcript: args.transcript, busy: args.busy });
+  });
   if (sub === "resume") {
-    const source = args.source;
-    if (client !== "antigravity" && !["clear", "startup"].includes(source)) return "";
-    const pending = pendingRequests(db, slug, client, policy.requestTtlHours);
-    if (!pending.length) return "";
-    const request = pending.at(-1);
-    const stage = resumeStage(groups, all, cwd, slug, request.mission, request.stage);
-    const lean = leanResume({ slug, stage, request, client, pending: pending.length, requests: pending });
-    for (const row of pending) {
-      insertRow(db, slug, "rotated", { ...rotationEvent("rotated", { ...row, session,
-        previousSession: row.session, gate: lean.gate, at: undefined }), request: row.seq });
-    }
-    return lean.text;
+    if (!session) fail("Resume requires --session for the new session.");
+    const pick = args.pick === undefined ? undefined : positive(args.pick, "pick");
+    const predecessor = args.predecessor === undefined ? undefined : sessionHash(client, args.predecessor);
+    if (pick === undefined && !predecessor) fail("Resume requires --pick <n> or --predecessor <session>.");
+    return atomic(db, () => resumeFor(db, { client, successor: session, predecessor, pick, channel: "cli" }))?.text ?? "";
   }
   fail("Unknown rotate command.");
 }
@@ -610,6 +841,7 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory resume [--mission <text> [--stage <id>]] | status | show <id>\n" +
     "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] | status\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +
+    "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)\n" +
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
     "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | report | dashboard"
   );
@@ -640,10 +872,15 @@ export function runMemory(args, cwd = process.cwd()) {
         return { project: slug, existing: false };
       });
     }
+    if (command === "rotate" && ["evaluate", "resume"].includes(arg)) {
+      if (!db) return args.automatic ? "" : fail("Project is not enrolled. Run pathos memory init <project>.");
+      return rotateSession(db, arg, args);
+    }
     const slug = project(db, cwd);
     if (!slug) return command === "resume" || (command === "rotate" && args.automatic) || (args._[0] === "usage" && command === "sample" && args.automatic) ? "" :
       fail("Project is not enrolled. Run pathos memory init <project>.");
     if (args._[0] === "usage") {
+      if (["sample", "mark"].includes(command) && arg === undefined) fail("Missing milestone. Usage: pathos usage " + command + " <milestone>");
       if (command === "sample") return markUsage(db, slug, key(arg, "milestone"), nativeUsage(args), true);
       if (command === "mark") return markUsage(db, slug, key(arg, "milestone"), input(args.file));
       if (command === "report") return db.prepare("SELECT mark,payload FROM usage WHERE project=? ORDER BY seq").all(slug)
