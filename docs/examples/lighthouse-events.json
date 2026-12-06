@@ -9,6 +9,8 @@
   },
   {
     "id": "checkpoint-interruption",
+    "revision": "979957f9-2441-4f6a-8298-e9ce07c88875",
+    "at": "2026-12-06T00:00:00.000Z",
     "kind": "test",
     "state": "pass",
     "origin": "synthetic-demo",

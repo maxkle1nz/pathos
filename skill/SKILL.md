@@ -55,6 +55,14 @@ pending work, and the next step as they happen. Before compaction or handoff,
 check the current state with `pathos memory status`. Use `show` to retrieve the
 proof instead of loading the full transcript.
 
+On a mission that spans sessions or has independently verifiable stages, use
+`pathos memory checkpoint --file checkpoint.json` after meaningful changes.
+Give each stage a stable ID and bind any test proof to the revision, build and
+environment it covers. Write the first action and what to do if the proof is
+unavailable. Resume with `pathos memory resume --mission <scope> --stage <id>`.
+Open the proof before using it and resolve conflicting revisions explicitly.
+The local workflow works with model-assisted writing disabled.
+
 Use `pathos usage sample` at mission start, milestones and final verification.
 It reads the current client's native session counters. Report deltas separately
 from context occupancy and account quota. On Windows, use **PATHOS PANNEL** for

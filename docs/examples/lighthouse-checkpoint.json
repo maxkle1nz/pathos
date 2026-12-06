@@ -1,0 +1,15 @@
+{
+  "id": "restart-check",
+  "scope": "main",
+  "run": "demo-run",
+  "origin": "synthetic-demo",
+  "title": "Desktop restart remains open",
+  "detail": "Interruption recovery passed on the fixture build. Desktop restart is still pending.",
+  "build": "demo-1",
+  "environment": "fixture",
+  "proof": "979957f9-2441-4f6a-8298-e9ce07c88875",
+  "next": "Open the interruption report and run the desktop restart check.",
+  "ifUnavailable": "Recover or rerun the interruption check on demo-1 before using its result.",
+  "revision": "04a23927-d014-4cc4-9fd0-b6fd85a60279",
+  "at": "2026-12-06T00:01:00.000Z"
+}

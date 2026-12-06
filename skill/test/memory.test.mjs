@@ -39,6 +39,72 @@ const proof = (state = "pass", rest = {}) => ({
   build: "deadbeef", title: "Exportou o clipe", detail: "MP4 reproduziu", evidence: { label: "clip.log", path: "proof.log" }, ...rest,
 });
 
+test("two local writers preserve checkpoint proof gaps, independent stages and their shared revision history", async (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "local-writers"]);
+  const testResult = box.record(proof());
+  const file = join(box.cwd, "proof.log");
+  writeFileSync(file, "Synthetic result for deadbeef.");
+  const save = ["memory", "checkpoint", "--file", "-"];
+  const fixture = {
+    id: "functional", scope: "main", run: "run-1", origin: "codex", title: "Functional check",
+    build: "deadbeef", environment: "synthetic", proof: testResult.revision,
+    next: "Open the test result and verify the export.",
+    ifUnavailable: "Recover or rerun the export test for deadbeef.",
+  };
+  const write = (checkpoint) => new Promise((resolve, reject) => {
+    const child = execFile(node, [...args, cli, ...save], { cwd: box.cwd, env: box.env }, (error, stdout) => {
+      if (error) reject(error);
+      else resolve(JSON.parse(stdout));
+    });
+    child.stdin.end(JSON.stringify(checkpoint));
+  });
+  const read = (id) => box.json(["memory", "resume", "--mission", "main", "--stage", id]);
+  const [functional, visual] = await Promise.all([
+    write(fixture),
+    write({ id: "visual", scope: "main", run: "run-2", origin: "claude", title: "Visual check", next: "Inspect the layout." }),
+  ]);
+  assert.equal(read("functional").proof.status, "present");
+  assert.equal(read("functional").next, fixture.next);
+  assert.equal(read("visual").next, "Inspect the layout.");
+  assert.equal(visual.checkpoint.run, "run-2");
+  assert.equal(box.json(["memory", "resume", "--mission", "other", "--stage", "visual"]).status, "missing");
+  assert.match(box.run(["memory", "resume"]), /memory resume --mission main --stage visual/u);
+  assert.notEqual(box.raw(save, { input: JSON.stringify({ ...fixture, build: "other" }) }).status, 0);
+
+  rmSync(file);
+  assert.equal(read("functional").proof.status, "unavailable");
+  assert.equal(read("functional").next, fixture.ifUnavailable);
+  assert.equal(read("functional").proof.result, "pass");
+  assert.equal(read("visual").status, "ready");
+  const amended = { ...fixture, parents: [functional.revision] };
+  const siblings = await Promise.all([
+    write({ ...amended, title: "Writer A", next: "Check the current result." }),
+    write({ ...amended, origin: "claude", title: "Writer B", next: "Check the older result." }),
+  ]);
+  const conflict = read("functional");
+  assert.equal(conflict.status, "conflict");
+  assert.equal(conflict.next, undefined);
+  assert.deepEqual(new Set(conflict.revisions), new Set(siblings.map(({ revision }) => revision)));
+  const resolved = box.json(["memory", "resolve", "functional", "--keep", siblings[0].revision, "--origin", "codex"]);
+
+  const bundle = box.json(["memory", "export"]);
+  assert.equal(bundle.version, 2);
+  assert.equal(bundle.events.find(({ revision }) => revision === resolved.revision).checkpoint.run, "run-1");
+  assert.equal(bundle.events.find(({ revision }) => revision === testResult.revision).evidence.path, "");
+  const copy = sandbox(t);
+  copy.json(["memory", "init", "local-writers"]);
+  const file2 = join(box.base, "transfer.json");
+  writeFileSync(file2, JSON.stringify(bundle));
+  assert.equal(copy.json(["memory", "import", "--file", file2]).added, bundle.events.length);
+  assert.equal(copy.json(["memory", "import", "--file", file2]).added, 0);
+  assert.equal(copy.json(["memory", "resume", "--mission", "main", "--stage", "functional"]).next, fixture.ifUnavailable);
+  assert.deepEqual(copy.json(["memory", "export"]), bundle);
+  const superseding = box.record(proof("fail", { parents: [testResult.revision] }));
+  assert.notEqual(superseding.revision, testResult.revision);
+  assert.equal(read("functional").proof.status, "superseded");
+});
+
 test("portable checkpoint, revision graph, independent environments, fail-closed export", (t) => {
   const box = sandbox(t);
   assert.equal(box.run(["memory", "resume"]), "");
