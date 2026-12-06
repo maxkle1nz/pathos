@@ -8,6 +8,8 @@ import { nativeUsage } from "./usage-native.mjs";
 
 const VERSION = 1;
 const CHECKPOINT_BUNDLE_VERSION = 2;
+// Highest PRAGMA user_version this code understands (1 = optional sync-pilot tables beside the CLI tables).
+const SCHEMA = 1;
 const KINDS = ["decision", "test", "pending", "next", "reference"];
 const STATES = {
   decision: ["approved", "proposed"], test: ["pass", "fail", "pending"],
@@ -63,6 +65,10 @@ function open(create) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(filename);
   db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;");
+  if (db.prepare("PRAGMA user_version").get().user_version > SCHEMA) {
+    db.close();
+    fail("This memory store uses a newer schema. Upgrade PATHOS before using it.");
+  }
   if (create) {
     db.exec(
       "CREATE TABLE IF NOT EXISTS projects (slug TEXT PRIMARY KEY, locator TEXT NOT NULL UNIQUE);" +
@@ -205,13 +211,19 @@ function add(db, slug, event, existing, imported = false) {
     }
   }
   if (!imported && !event.checkpoint) {
-    const matching = existing.find((old) => content(old) === content(event));
+    // Only a current head of the same record can absorb an identical write; a superseded match must not.
+    const superseded = new Set(existing.flatMap((old) => old.parents));
+    const matching = existing.find((old) => !superseded.has(old.revision) && bucket(old) === bucket(event) &&
+      content(old) === content(event));
     if (matching) return matching;
   }
   db.prepare("INSERT INTO events VALUES (?, ?, ?)").run(slug, event.revision, JSON.stringify(event));
   existing.push(event);
   return event;
 }
+
+// Shared validation for the isolated sync pilot (pilot/sync). The CLI behaviour does not depend on these exports.
+export { normalize, add, heads, bucket, portable, SCHEMA };
 
 function heads(all) {
   const superseded = new Set(all.flatMap((event) => event.parents));

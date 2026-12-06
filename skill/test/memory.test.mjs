@@ -125,6 +125,26 @@ test("two local writers preserve checkpoint proof gaps, independent stages and t
   assert.equal(read("functional").proof.status, "superseded");
 });
 
+test("a repeated write of superseded content behaves the same on the origin and on an imported copy", (t) => {
+  const origin = sandbox(t);
+  origin.json(["memory", "init", "rev-replay"]);
+  const rev1 = origin.record(proof("pass", { evidence: { label: "clip.log" } }));
+  const rev2 = origin.record(proof("fail", { parents: [rev1.revision], evidence: { label: "clip.log" } }));
+  const copy = sandbox(t);
+  copy.json(["memory", "init", "rev-replay"]);
+  const file = join(copy.base, "transfer.json");
+  writeFileSync(file, JSON.stringify(origin.json(["memory", "export"])));
+  copy.json(["memory", "import", "--file", file]);
+  for (const box of [origin, copy]) {
+    const rev3 = box.record(proof("pass", { evidence: { label: "clip.log" } }));
+    assert.notEqual(rev3.revision, rev1.revision);
+    const [record] = box.json(["memory", "status"]).records.filter(({ id }) => id === "export-clip");
+    assert.equal(record.conflict, true);
+    assert.deepEqual(new Set(record.revisions.map(({ revision }) => revision)), new Set([rev2.revision, rev3.revision]));
+  }
+  assert.equal(origin.record(proof("fail", { parents: [rev1.revision], evidence: { label: "clip.log" } })).revision, rev2.revision);
+});
+
 test("portable checkpoint, revision graph, independent environments, fail-closed export", (t) => {
   const box = sandbox(t);
   assert.equal(box.run(["memory", "resume"]), "");
