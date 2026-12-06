@@ -8,6 +8,8 @@ working agreements. When enrollment finds this file it adds an unverified refere
 - pathos memory init lighthouse-demo --attach (link a separate local clone explicitly)
 - pathos memory resume --mission replay
 - pathos memory record --file event.json (or --file - for stdin)
+- pathos memory checkpoint --file checkpoint.json (or --file - for stdin)
+- pathos memory resume --mission main --stage restart-check
 - pathos memory status
 - pathos memory show export-final
 - pathos memory resolve export-final --keep REVISION --origin codex
@@ -26,6 +28,28 @@ If a result applies to a different build, record that build and keep the proof
 scoped to it. A missing proof remains unavailable.
 The record command accepts one event or an array of up to 200 events in a
 single transaction.
+
+## Stage checkpoints
+
+Use the same `scope` for the mission and its test records. The checkpoint's
+`id` is the stable stage ID within that scope. Give a new execution a new
+`run` ID. Leave `next` as a concrete action and add the revision you read to
+`parents` when updating a checkpoint. Keep independent stages on separate IDs.
+Two writers can create competing revisions by updating the same parent.
+`resume --mission <scope> --stage <id>` returns those revisions and withholds
+the next action until the conflict is resolved.
+
+Optional `proof` names a completed test revision within the same mission,
+build and environment. Include `ifUnavailable` as the action when the file is
+absent, the test has conflicting heads or the linked revision was superseded.
+The test result remains historical. A file marked `present` still needs to be
+opened and checked before applying the result. For replaying an identical
+checkpoint, use the same `revision` UUID and UTC `at` timestamp. See the
+[synthetic example](../../docs/examples/lighthouse-checkpoint.json).
+
+Reviewed export uses version 2 when it includes checkpoints. Upgrade all CLI
+copies sharing the database before writing checkpoints. The current CLI
+imports version 1 and 2, and older versions refuse version 2 imports.
 
 Example event (the relative evidence path is resolved against the current working directory):
 
@@ -97,7 +121,22 @@ This outputs the checked excerpt and its hash for review without sending it.
 With a synthetic response fixture use --response proposals.json to test the
 validation pipeline offline. To perform an authorized Cerebras call, supply
 --send-reviewed SHA256 --model MODEL --input-usd-per-million RATE
---output-usd-per-million RATE --max-usd LIMIT and configure CEREBRAS_API_KEY
-outside PATHOS. Use current official rates for the specific model. The limit
+--output-usd-per-million RATE --max-usd LIMIT. Use current official rates for the
+model. Set CEREBRAS_API_KEY in the process environment or use the local Windows
+store described below. The limit
 is a conservative per-request estimate based on the declared rates. The CLI
 validates exact evidence quotes and returns pending proposals only.
+
+## Local credentials on Windows
+
+Copy the Cerebras key into the clipboard, then run
+`pathos credentials set cerebras --clipboard`. An existing credential for that
+provider is replaced. Use `pathos credentials status cerebras` to check whether
+it is configured. Automation with a trusted secret provider can pipe the value
+using `--stdin`. Avoid putting secret values in shell arguments or chat.
+
+The store uses per-user Windows DPAPI under `%LOCALAPPDATA%/.pathos/credentials`.
+It can be used by the same Windows user in Codex or Claude Code and is outside
+the memory database and export. Each provider needs its own integration to
+consume a stored credential. On other platforms, configure the provider's
+environment variable. PATHOS checks the environment before the local store.

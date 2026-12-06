@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { nativeUsage } from "./usage-native.mjs";
 
 const VERSION = 1;
+const CHECKPOINT_BUNDLE_VERSION = 2;
 const KINDS = ["decision", "test", "pending", "next", "reference"];
 const STATES = {
   decision: ["approved", "proposed"], test: ["pass", "fail", "pending"],
@@ -14,7 +15,7 @@ const STATES = {
 };
 const KEY = /^[a-z0-9][a-z0-9._-]{0,95}$/;
 const REV = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const SECRET = /(?:\b(?:sk|xox[baprs]|gh[pousr])[-_][a-z0-9_-]{12,}|\b(?:github_pat_|AKIA|AIza)[a-z0-9_-]{15,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+[a-z0-9._+/=-]{8,}|\b(?:password|passwd|senha|secret|token|cookie|(?:api[-_ ]?)?key|rcon)\s*["']?\s*[:=]\s*["']?\S+|https?:\/\/[^/\s]+:[^@\s]+@)/i;
+const SECRET = /(?:\b(?:csk|sk|xox[baprs]|gh[pousr])[-_][a-z0-9_-]{12,}|\b(?:github_pat_|AKIA|AIza)[a-z0-9_-]{15,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+[a-z0-9._+/=-]{8,}|\b(?:password|passwd|senha|secret|token|cookie|(?:api[-_ ]?)?key|rcon)\s*["']?\s*[:=]\s*["']?\S+|https?:\/\/[^/\s]+:[^@\s]+@)/i;
 const PRIVATE_PATH = /(?:[a-z]:[/\\][^\s"'<>]+|\\\\[^\\\s]+\\[^\s]+|(?:file:\/\/|~\/)[^\s]+|(?:^|[\s("'=])\/(?:[a-z_.-][a-z0-9_.-]*\/)+[^\s"'<>)]*)/gi;
 const ANSI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 const SCOPE = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,109}$/;
@@ -139,6 +140,23 @@ function normalize(value, imported = false) {
     fail("Completed tests require a build, observed result and evidence label.");
   }
   if (event.evidence.path && !event.evidence.label) fail("Evidence path requires a label.");
+  if (value.checkpoint !== undefined) {
+    const checkpoint = value.checkpoint;
+    if (kind !== "next" || state !== "open" || event.scope === "project" || !checkpoint ||
+        checkpoint.version !== 1 || typeof checkpoint !== "object" || Array.isArray(checkpoint)) {
+      fail("Invalid checkpoint or missing mission scope.");
+    }
+    event.checkpoint = {
+      version: 1,
+      run: key(checkpoint.run, "run"),
+      next: text(checkpoint.next, "next", 400),
+    };
+    if (checkpoint.proof !== undefined) {
+      if (!event.environment || !event.build) fail("A checkpoint with proof requires its build and environment.");
+      event.checkpoint.proof = revision(checkpoint.proof);
+      event.checkpoint.ifUnavailable = text(checkpoint.ifUnavailable, "ifUnavailable", 400);
+    }
+  }
   const date = value.at ?? new Date().toISOString();
   if (typeof date !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(date) || !Number.isFinite(Date.parse(date))) {
     fail("Invalid event timestamp.");
@@ -146,7 +164,7 @@ function normalize(value, imported = false) {
   return { ...event, revision: value.revision ? revision(value.revision) : randomUUID(), at: date };
 }
 
-const bucket = (e) => JSON.stringify([e.id, e.kind, e.scope, e.environment]);
+const bucket = (e) => JSON.stringify(e.checkpoint ? [e.id, "checkpoint", e.scope] : [e.id, e.kind, e.scope, e.environment]);
 const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents]);
 const events = (db, slug) => db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((row) => JSON.parse(row.payload));
 
@@ -159,6 +177,13 @@ function portable(event) {
     ...event, scope: portableValue(event.scope), title: portableValue(event.title), detail: portableValue(event.detail),
     build: portableValue(event.build), environment: portableValue(event.environment),
     evidence: { label: portableValue(event.evidence.label).trim(), path: "" },
+    ...(event.checkpoint ? {
+      checkpoint: {
+        ...event.checkpoint,
+        next: portableValue(event.checkpoint.next),
+        ...(event.checkpoint.proof ? { ifUnavailable: portableValue(event.checkpoint.ifUnavailable) } : {}),
+      },
+    } : {}),
   };
 }
 
@@ -172,7 +197,14 @@ function add(db, slug, event, existing, imported = false) {
     const old = existing.find((candidate) => candidate.revision === id);
     if (!old || bucket(old) !== bucket(event)) fail("Parent revision missing or belongs to another record scope.");
   }
-  if (!imported) {
+  if (event.checkpoint?.proof) {
+    const proof = existing.find((candidate) => candidate.revision === event.checkpoint.proof);
+    if (!proof || proof.kind !== "test" || proof.state === "pending" || proof.scope !== event.scope ||
+        proof.build !== event.build || proof.environment !== event.environment) {
+      fail("Checkpoint proof must be a recorded test result for this mission, build and environment.");
+    }
+  }
+  if (!imported && !event.checkpoint) {
     const matching = existing.find((old) => content(old) === content(event));
     if (matching) return matching;
   }
@@ -200,6 +232,42 @@ function evidenceStatus(e, cwd) {
   return { status: "available", path };
 }
 
+function proofFile(path) {
+  try {
+    return path && statSync(path, { throwIfNoEntry: false })?.isFile();
+  } catch {
+    return false;
+  }
+}
+
+function resumeStage(groups, all, cwd, slug, scope, stage) {
+  const mission = text(scope, "mission", 110);
+  const id = key(stage, "stage");
+  const group = groups.find(([event]) => event.checkpoint && event.scope === mission && event.id === id);
+  const identity = { project: slug, mission, stage: id };
+  if (!group) return { ...identity, status: "missing" };
+  if (group.length > 1) {
+    return { ...identity, status: "conflict", revisions: group.map(({ revision }) => revision) };
+  }
+  const [event] = group;
+  const { checkpoint, revision, title, detail, build, environment, origin } = event;
+  const result = { ...identity, status: "ready", revision, run: checkpoint.run, origin, title, detail, build, environment };
+  if (!checkpoint.proof) return { ...result, next: checkpoint.next };
+
+  const proof = all.find((candidate) => candidate.revision === checkpoint.proof);
+  const proofHeads = groups.find(([candidate]) => bucket(candidate) === bucket(proof));
+  const location = proof.evidence.path ? resolve(cwd, proof.evidence.path) : "";
+  const status = proofHeads?.length > 1 ? "conflict"
+    : proofHeads?.[0]?.revision !== proof.revision ? "superseded"
+    : proofFile(location) ? "present" : "unavailable";
+  return {
+    ...result, status: status === "present" ? "ready" : "check-proof",
+    proof: { id: proof.id, revision: proof.revision, result: proof.state, label: proof.evidence.label, status,
+      ...(status === "present" ? { path: location } : {}) },
+    next: status === "present" ? checkpoint.next : checkpoint.ifUnavailable,
+  };
+}
+
 function priority(event, branch, mission) {
   const state = event.state;
   const missionMatch = mission && [event.title, event.detail, event.id].some((value) => value.toLowerCase().includes(mission.toLowerCase()));
@@ -224,9 +292,10 @@ function resume(groups, slug, cwd, mission) {
     const evidence = event.evidence.label
       ? " · prova: " + event.evidence.label + " (" + evidenceStatus(event, cwd).status + ")" : "";
     const detail = event.detail ? " · " + event.detail : "";
+    const stage = event.checkpoint ? " · etapa: memory resume --mission " + event.scope + " --stage " + event.id : "";
     const line = group.length > 1
       ? "- " + event.id + " [" + tag + "] conflito entre " + group.length + " revisões. Consulte o índice."
-      : "- " + event.id + " [" + tag + "] " + event.state + " · " + event.title + detail + build + evidence;
+      : "- " + event.id + " [" + tag + "] " + event.state + " · " + event.title + detail + build + evidence + stage;
     if (Buffer.byteLength([...lines, line].join("\n")) > 7800) break;
     lines.push(line);
     used++;
@@ -285,7 +354,8 @@ function markUsage(db, slug, mark, value, live = false) {
 export function runMemory(args, cwd = process.cwd()) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
-    "pathos memory init <project> [--attach] | record --file <json|-> | resume [--mission <text>] | status | show <id>\n" +
+    "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
+    "pathos memory resume [--mission <text> [--stage <id>]] | status | show <id>\n" +
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
     "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | report | dashboard"
   );
@@ -326,12 +396,18 @@ export function runMemory(args, cwd = process.cwd()) {
         .map(({ mark, payload }) => ({ mark, ...JSON.parse(payload) }));
       fail("Unknown usage command.");
     }
-    if (command === "record") {
+    if (command === "record" || command === "checkpoint") {
       const value = input(args.file);
+      if (command === "checkpoint" && (!value || typeof value !== "object" || Array.isArray(value))) {
+        fail("Provide one checkpoint object.");
+      }
       const batch = Array.isArray(value) ? value : [value];
       if (!batch.length || batch.length > 200) fail("Record 1 to 200 events per batch.");
       const records = batch.map((entry) => {
-        const record = normalize(entry);
+        const record = normalize(command === "checkpoint" ? {
+          ...entry, kind: "next", state: "open",
+          checkpoint: { version: 1, run: entry.run, next: entry.next, proof: entry.proof, ifUnavailable: entry.ifUnavailable },
+        } : entry);
         if (record.evidence.path) record.evidence.path = resolve(cwd, record.evidence.path);
         return record;
       });
@@ -352,11 +428,15 @@ export function runMemory(args, cwd = process.cwd()) {
     });
     if (command === "import") {
       const bundle = input(args.file);
-      if (bundle?.version !== VERSION || bundle.project !== slug || !Array.isArray(bundle.events) || bundle.events.length > 10000) {
+      if (![VERSION, CHECKPOINT_BUNDLE_VERSION].includes(bundle?.version) || bundle.project !== slug ||
+          !Array.isArray(bundle.events) || bundle.events.length > 10000) {
         fail("Bundle schema or project does not match.");
       }
       const incoming = bundle.events.map((event) => {
         if (!event?.revision || !event.at) fail("Bundle events require a revision and timestamp.");
+        if (event.checkpoint !== undefined && bundle.version !== CHECKPOINT_BUNDLE_VERSION) {
+          fail("A checkpoint requires a version 2 bundle.");
+        }
         return normalize(event, true);
       });
       return atomic(db, () => {
@@ -369,18 +449,22 @@ export function runMemory(args, cwd = process.cwd()) {
 
     const all = events(db, slug);
     const groups = heads(all);
-    if (command === "resume") return resume(groups, slug, cwd, text(args.mission, "mission", 200, true));
+    if (command === "resume") return args.stage === undefined
+      ? resume(groups, slug, cwd, text(args.mission, "mission", 200, true))
+      : resumeStage(groups, all, cwd, slug, args.mission, args.stage);
     if (command === "show") return all.filter((event) => event.id === arg).map((event) => ({
       ...event, evidence: { label: event.evidence.label, ...evidenceStatus(event, cwd) },
     }));
     if (command === "status") return {
       project: slug, records: groups.map((group) => ({
         id: group[0].id, scope: group[0].scope, environment: group[0].environment,
+        ...(group[0].checkpoint ? { checkpoint: true } : {}),
         conflict: group.length > 1, revisions: group.map(({ revision, state, title }) => ({ revision, state, title })),
       })),
     };
     if (command === "export") {
-      const bundle = { version: VERSION, project: slug, events: all.map(portable) };
+      const version = all.some((event) => event.checkpoint) ? CHECKPOINT_BUNDLE_VERSION : VERSION;
+      const bundle = { version, project: slug, events: all.map(portable) };
       if (args.out) {
         if (args.reviewed !== true || typeof args.out !== "string") fail("Review the export preview before using --out <path> --reviewed.");
         writeFileSync(args.out, JSON.stringify(bundle, null, 2) + "\n", { flag: "wx", mode: 0o600 });

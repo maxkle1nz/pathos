@@ -2,24 +2,26 @@
 
 # PATHOS
 
-Local project continuity for Codex, Claude Code and Antigravity. Carry approved decisions, test results and next steps into the next chat, with enough evidence to pick up the work.
+PATHOS gives a new agent a place to start when work crosses chats, worktrees or coding clients. It keeps project decisions, scoped test results and checkpoints in a local SQLite catalog. Start the next chat with the active stage, its proof and the first action to take.
 
-In the example below, one chat approves atomic checkpoint writes, verifies recovery after an interruption, and leaves the desktop restart test pending. A new chat recovers all three records and opens the proof for the interruption test. The pending test stays pending.
+Use the CLI on its own, or load the skill and optional startup hooks in Codex or Claude Code. The core workflow runs locally with Node.js and Git.
 
 ## Quickstart
 
-Use Node.js 24 and Git. The example uses a separate local database inside the checkout. The bundled events and evidence are synthetic.
+Use Node.js 24 and Git. The example uses synthetic records in a separate local database. One test proves interruption recovery for the fixture build. The next chat still has to check desktop restart.
 
 ### POSIX shells
 
 ```sh
 git clone https://github.com/maxkle1nz/pathos.git
 cd pathos
-export PATHOS_MEMORY_HOME="$PWD/.pathos/lighthouse-demo"
+export PATHOS_MEMORY_HOME="$PWD/.pathos/lighthouse-checkpoint-demo"
 cd docs/examples
 node ../../bin/pathos.mjs memory init lighthouse-demo
 node ../../bin/pathos.mjs memory record --file lighthouse-events.json
+node ../../bin/pathos.mjs memory checkpoint --file lighthouse-checkpoint.json
 node ../../bin/pathos.mjs memory resume
+node ../../bin/pathos.mjs memory resume --mission main --stage restart-check
 node ../../bin/pathos.mjs memory show checkpoint-interruption
 ```
 
@@ -28,35 +30,48 @@ node ../../bin/pathos.mjs memory show checkpoint-interruption
 ```powershell
 git clone https://github.com/maxkle1nz/pathos.git
 Set-Location pathos
-$env:PATHOS_MEMORY_HOME = Join-Path $PWD '.pathos/lighthouse-demo'
+$env:PATHOS_MEMORY_HOME = Join-Path $PWD '.pathos/lighthouse-checkpoint-demo'
 Set-Location docs/examples
 node ../../bin/pathos.mjs memory init lighthouse-demo
 node ../../bin/pathos.mjs memory record --file lighthouse-events.json
+node ../../bin/pathos.mjs memory checkpoint --file lighthouse-checkpoint.json
 node ../../bin/pathos.mjs memory resume
+node ../../bin/pathos.mjs memory resume --mission main --stage restart-check
 node ../../bin/pathos.mjs memory show checkpoint-interruption
 ```
 
-`resume` returns a short checkpoint. `show` opens the revision history and tells you whether the evidence is available. Try the resume command from another chat in the same checkout and environment. Use `memory status` to inspect conflicts before continuing.
+`resume` gives the project overview. With `--mission` and `--stage`, it returns the exact stage, its current revision, the linked test and a proposed next action. Try the command from a new chat. Inspect the linked artifact and confirm its build before applying the result.
 
 ## Install
 
-The repository launcher is `node bin/pathos.mjs`. Run `npm run pathos -- status` from the checkout or install the skill by copying the contents of `skill/` into your client's skills directory under the name `pathos`. For Codex and Claude Code, that directory is normally `~/.codex/skills/pathos` and `~/.claude/skills/pathos`, respectively. Invoke `$pathos` in a client that loads the skill, or run its CLI directly.
+The CLI has no npm install step. From a project directory, call `node /absolute/path/to/pathos/bin/pathos.mjs` and enroll that directory with `memory init <project>`. In a separate terminal, remove the demo's `PATHOS_MEMORY_HOME` override to use the default local catalog.
 
-In a regular project, first enroll it with `memory init <project>`. Then run the hook preview from the PATHOS checkout, review the changes and apply them if desired.
+To teach the client the workflow, copy the contents of `skill/` into `~/.codex/skills/pathos` for Codex or `~/.claude/skills/pathos` for Claude Code. Keep the checkout or installed copy at a stable path. From the PATHOS checkout, preview and apply the hook for the client you use.
 
 ```sh
 node skill/bin/memory-install.mjs codex --preview
 node skill/bin/memory-install.mjs codex --apply
+node skill/bin/memory-install.mjs claude --preview
+node skill/bin/memory-install.mjs claude --apply
 ```
 
-The installer accepts `claude` and `antigravity` as well. Use the client's hook trust flow. Install from a stable location since the hook points to the script there. Roll back by removing the PATHOS entries or restoring the installer backup if there were no later changes. For a client without automatic hooks, run `memory resume` at the start and `memory record` at milestones. See the [hook implementation](skill/bin/memory-hook.mjs) and [setup guide](skill/references/continuous-memory.md).
+Enable the hook through your client's trust flow and confirm the next session receives the checkpoint. The installer also accepts `antigravity`. To roll back, remove the PATHOS entries or restore the installer backup if the settings have had no further edits. The manual commands work with hooks disabled. [Setup and command reference](skill/references/continuous-memory.md)
+
+## Daily workflow
+
+1. **Start or resume.** Read `memory resume`, or resume a specific mission and stage when an agent has already handed it off.
+2. **Record a milestone.** Write the test result with `memory record`. Include the scope, environment, build and artifact. Keep the working agreements and acceptance criteria in `PATHOS.md`.
+3. **Leave the next action.** Use `memory checkpoint` after a meaningful change, before a handoff or before a long session is compacted. A checkpoint can point to the test revision and give a recovery action if its proof goes missing.
+4. **Continue across clients.** For stages that can proceed independently, give each writer a separate stage ID. For the same stage, revise the head you read. A conflict in one stage still leaves other stages readable.
+
+The new reader should open the evidence before relying on it. A file marked present may still be stale or may have changed at the same path. A test result or a proposed next action carries its original scope and gives no authority to publish or deploy.
 
 ## What PATHOS Captures
 
 ```mermaid
 flowchart LR
     Guide["PATHOS.md"] --> Chat["Agent / Agente"]
-    Chat -->|"record"| CLI["PATHOS CLI"]
+    Chat -->|"record / checkpoint"| CLI["PATHOS CLI"]
     CLI --> DB[("Local SQLite / SQLite local")]
     DB -->|"resume"| CLI
     CLI --> Hooks["Hooks"]
@@ -65,9 +80,9 @@ flowchart LR
 ```
 
 - **Project guide.** Keep objectives, work preferences and the proof standard in `PATHOS.md`. A new enrollment can import its existence as an unverified reference. Use the [handoff template](skill/references/pathos-handoff-template.md) to start.
-- **Working records.** Approved decisions, observed tests, pending work and next steps live in local SQLite. A test can include its branch or scope, environment, build, observed result and evidence. The default resume is capped at about 8 KB so a new chat can orient itself and open only the records it needs.
+- **Working records.** Decisions, test results, open work and the next action live in local SQLite. A stage checkpoint can point to a specific test revision. The project overview is capped at about 8 KB.
 - **Revisions and parallel work.** Replaying an event is idempotent. An explicit parent revises a record. Two incompatible revisions of the same parent stay visible until resolved with `memory resolve`. Worktrees share a project through Git's common directory. Tests in different environments retain their own results.
-- **Evidence and transfer.** `memory show <id>` labels local proof as available or unavailable. A reviewed JSON export carries portable records. On the receiving host, enroll the same project ID before importing. Evidence stored only on the sending host is shown as unavailable.
+- **Evidence and transfer.** A reviewed JSON export carries portable records. Enroll the same project ID on the receiving host before importing. Evidence stored solely on the sending host is unavailable after transfer. Checkpoint bundles use version 2 and require the updated CLI.
 
 From the quickstart directory, preview the bundle, read it, and then write a new export file:
 
@@ -102,7 +117,7 @@ Select Codex, a session and a round. The compactation check shows the historical
 | Client | Verified integration |
 | --- | --- |
 | Codex Desktop on Windows | Live startup, resume after compaction and native sampling. Session and round reconciliation verified in the Windows panel. |
-| Claude Code | Startup and pre-compaction hook contracts tested with fixtures. End-to-end live verification is pending. |
+| Claude Code on Windows | Live startup checkpoint verified in a separate test configuration. Pre-compaction output tested with fixtures. |
 | Antigravity | Startup checkpoint received in a live run. The full response and usage round trip remain pending. Hook output contracts are tested with fixtures. |
 | macOS | The portable CLI and manual flow are available. A PATHOS transfer and live hook run on a Mac are pending. |
 
@@ -112,7 +127,7 @@ The Windows panel lists Codex and Claude Code. The round reconciliation shown ab
 
 Records and usage samples are stored locally. Reviewed exports carry structured records and omit native usage logs and local evidence paths. Inspect the preview for project-specific private information before transferring it. Keep secrets and raw transcripts out of records. The browser dashboard listens on loopback.
 
-The optional proposal extractor works with offline fixtures. A Cerebras call is opt-in and requires a reviewed excerpt hash, explicit pricing and a spending limit. Its suggestions remain proposals until a human or agent reviews them. See the [export and extraction guide](skill/references/continuous-memory.md) and [security policy](SECURITY.md).
+The optional proposal extractor works with offline fixtures. A Cerebras call requires a reviewed excerpt hash, explicit pricing and a spending limit. It produces suggestions that need review. On Windows, `pathos credentials set cerebras --clipboard` can save the key with per-user DPAPI protection. The credential remains outside the project catalog and is read for explicitly requested inference. [Credential and extraction setup](skill/references/continuous-memory.md) · [Security policy](SECURITY.md)
 
 Custodian starts with an inventory. An explicit apply moves eligible artifacts into a local archive, with a receipt. Run `custodian scan --dry-run` before making changes and inspect the paths. See the [Custodian procedure](skill/SKILL.md).
 

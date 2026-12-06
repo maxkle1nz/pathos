@@ -547,7 +547,9 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
-  pathos memory <init|record|resume|show|status|resolve|export|import|propose>
+  pathos memory <init|record|checkpoint|resume|show|status|resolve|export|import|propose>
+  pathos credentials status <provider>
+  pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|report|dashboard>
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]
@@ -574,6 +576,11 @@ async function main() {
     if (command === "memory" && subcommand === "propose") {
       const { extract } = await import("./memory-extract.mjs");
       console.log(JSON.stringify(await extract(args), null, 2));
+      return;
+    }
+    if (command === "credentials") {
+      const { credentialCommand } = await import("./credentials.mjs");
+      console.log(JSON.stringify(credentialCommand(args), null, 2));
       return;
     }
     if (command === "usage" && subcommand === "dashboard") {

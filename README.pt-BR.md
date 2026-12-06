@@ -2,24 +2,26 @@
 
 # PATHOS
 
-Continuidade local de projetos no Codex, Claude Code e Antigravity. Leve decisões aprovadas, resultados de testes e próximos passos para o próximo chat, com a evidência que permite retomar o trabalho.
+O PATHOS dá ao próximo agente um ponto de partida quando o trabalho passa por chats, worktrees ou clientes diferentes. Decisões, resultados de testes e checkpoints ficam num catálogo SQLite local. Abra o próximo chat com a etapa em andamento, a prova e a primeira ação a tomar.
 
-No exemplo abaixo, um chat aprova gravações atômicas de checkpoints, verifica a recuperação após uma interrupção e deixa pendente o teste de reinício pelo atalho. O chat seguinte recupera os três registros e abre a prova do teste de interrupção. O teste pendente continua pendente.
+Use o CLI diretamente ou carregue a skill e os hooks opcionais de abertura no Codex ou no Claude Code. O fluxo principal roda localmente com Node.js e Git.
 
 ## Primeiros passos
 
-Use Node.js 24 e Git. O exemplo usa um banco local separado dentro do checkout. Os registros e a evidência do exemplo são sintéticos.
+Use Node.js 24 e Git. O exemplo usa dados sintéticos num banco local separado. Um teste comprova que o checkpoint foi recuperado após uma interrupção no build de bancada. O próximo chat ainda precisa verificar o reinício pelo atalho.
 
 ### Shells POSIX
 
 ```sh
 git clone https://github.com/maxkle1nz/pathos.git
 cd pathos
-export PATHOS_MEMORY_HOME="$PWD/.pathos/lighthouse-demo"
+export PATHOS_MEMORY_HOME="$PWD/.pathos/lighthouse-checkpoint-demo"
 cd docs/examples
 node ../../bin/pathos.mjs memory init lighthouse-demo
 node ../../bin/pathos.mjs memory record --file lighthouse-events.json
+node ../../bin/pathos.mjs memory checkpoint --file lighthouse-checkpoint.json
 node ../../bin/pathos.mjs memory resume
+node ../../bin/pathos.mjs memory resume --mission main --stage restart-check
 node ../../bin/pathos.mjs memory show checkpoint-interruption
 ```
 
@@ -28,35 +30,48 @@ node ../../bin/pathos.mjs memory show checkpoint-interruption
 ```powershell
 git clone https://github.com/maxkle1nz/pathos.git
 Set-Location pathos
-$env:PATHOS_MEMORY_HOME = Join-Path $PWD '.pathos/lighthouse-demo'
+$env:PATHOS_MEMORY_HOME = Join-Path $PWD '.pathos/lighthouse-checkpoint-demo'
 Set-Location docs/examples
 node ../../bin/pathos.mjs memory init lighthouse-demo
 node ../../bin/pathos.mjs memory record --file lighthouse-events.json
+node ../../bin/pathos.mjs memory checkpoint --file lighthouse-checkpoint.json
 node ../../bin/pathos.mjs memory resume
+node ../../bin/pathos.mjs memory resume --mission main --stage restart-check
 node ../../bin/pathos.mjs memory show checkpoint-interruption
 ```
 
-O comando `resume` retorna um resumo curto. O `show` abre o histórico de revisões e indica se a evidência está disponível. Experimente rodar o comando de retomada em outro chat, no mesmo checkout e ambiente. Use `memory status` para conferir conflitos antes de seguir.
+O `resume` retorna a visão do projeto. Com `--mission` e `--stage`, ele devolve a etapa exata, sua revisão vigente, o teste vinculado e uma proposta de próxima ação. Experimente rodar a retomada em outro chat. Abra a prova e confira o build antes de aplicar o resultado.
 
 ## Instalação
 
-O comando de entrada do repositório é `node bin/pathos.mjs`. Rode `npm run pathos -- status` no checkout ou instale a skill copiando o conteúdo de `skill/` para o diretório de skills do cliente com o nome `pathos`. Para Codex e Claude Code, esses diretórios normalmente são `~/.codex/skills/pathos` e `~/.claude/skills/pathos`. Invoque `$pathos` no cliente que carrega a skill ou execute o CLI diretamente.
+O CLI funciona direto com Node.js. Na pasta do projeto, use `node /caminho/absoluto/pathos/bin/pathos.mjs` e cadastre o projeto com `memory init <project>`. Em outro terminal, deixe `PATHOS_MEMORY_HOME` sem o valor usado na demonstração para trabalhar com o catálogo local padrão.
 
-Num projeto de trabalho, comece com `memory init <project>`. Depois, rode a prévia dos hooks no checkout do PATHOS, confira as mudanças e aplique se quiser.
+Para ensinar o fluxo ao cliente, copie o conteúdo de `skill/` para `~/.codex/skills/pathos` no Codex ou `~/.claude/skills/pathos` no Claude Code. Mantenha o checkout ou a instalação num caminho estável. A partir do checkout do PATHOS, confira a prévia e aplique a configuração do cliente que você usa.
 
 ```sh
 node skill/bin/memory-install.mjs codex --preview
 node skill/bin/memory-install.mjs codex --apply
+node skill/bin/memory-install.mjs claude --preview
+node skill/bin/memory-install.mjs claude --apply
 ```
 
-O instalador também aceita `claude` e `antigravity`. Siga o fluxo de confiança do cliente. Instale a partir de um local estável, pois o hook aponta para o script ali. Para reverter, remova as entradas do PATHOS ou restaure o backup do instalador se o arquivo não tiver mudado desde então. Num cliente sem hooks automáticos, rode `memory resume` na abertura e `memory record` nos marcos. Veja a [implementação dos hooks](skill/bin/memory-hook.mjs) e o [guia de configuração](skill/references/continuous-memory.md).
+Habilite o hook pelo fluxo de confiança do cliente e confirme que o próximo chat recebe o checkpoint. O instalador também aceita `antigravity`. Para reverter, remova as entradas do PATHOS ou restaure o backup do instalador se a configuração não tiver mudado desde então. Os comandos manuais funcionam com os hooks desligados. [Guia de configuração e comandos](skill/references/continuous-memory.md)
+
+## No dia a dia
+
+1. **Comece ou retome.** Leia `memory resume`. Quando houver um handoff, consulte a missão e a etapa específicas.
+2. **Registre o marco.** Grave o resultado do teste com `memory record`. Inclua escopo, ambiente, build e artefato. Guarde os acordos de trabalho e critérios de aceite em `PATHOS.md`.
+3. **Deixe a primeira ação.** Use `memory checkpoint` quando houver mudança relevante, na passagem de trabalho ou antes de compactar uma sessão longa. O checkpoint pode apontar para a revisão de um teste e indicar o que fazer se a prova estiver indisponível.
+4. **Continue em outro cliente.** Dê um ID próprio para cada etapa que possa avançar de forma independente. Ao atualizar a mesma etapa, use a revisão que você leu. Um conflito nessa revisão ainda permite consultar outras etapas.
+
+O próximo agente precisa abrir a prova antes de se apoiar nela. Um arquivo presente pode estar desatualizado ou ter mudado no mesmo caminho. Um resultado de teste ou próximo passo vale dentro do escopo registrado. A autorização para publicar ou implantar precisa vir do responsável pela ação.
 
 ## O que o PATHOS registra
 
 ```mermaid
 flowchart LR
     Guide["PATHOS.md"] --> Chat["Agent / Agente"]
-    Chat -->|"record"| CLI["PATHOS CLI"]
+    Chat -->|"record / checkpoint"| CLI["PATHOS CLI"]
     CLI --> DB[("Local SQLite / SQLite local")]
     DB -->|"resume"| CLI
     CLI --> Hooks["Hooks"]
@@ -65,9 +80,9 @@ flowchart LR
 ```
 
 - **Guia do projeto.** Guarde objetivos, preferências de trabalho e padrão de prova em `PATHOS.md`. No cadastro, o arquivo pode entrar como referência ainda sem verificação. Comece pelo [modelo de handoff](skill/references/pathos-handoff-template.md).
-- **Registros de trabalho.** Decisões aprovadas, testes observados, pendências e próximos passos ficam no SQLite local. Um teste pode ter branch ou escopo, ambiente, build, resultado observado e evidência. A retomada padrão tem cerca de 8 KB, para o próximo chat se orientar e abrir os registros relevantes.
+- **Registros de trabalho.** Decisões, resultados de testes, pendências e próximos passos ficam no SQLite local. O checkpoint de uma etapa pode apontar para a revisão de um teste. A visão geral tem limite de cerca de 8 KB.
 - **Revisões e trabalho paralelo.** Reimportar um evento é idempotente. Um pai explícito cria uma revisão. Duas revisões incompatíveis do mesmo pai ficam visíveis até a resolução com `memory resolve`. Worktrees compartilham o projeto pelo diretório comum do Git. Testes em ambientes diferentes mantêm resultados próprios.
-- **Provas e transferência.** `memory show <id>` indica se a prova local está disponível. A exportação JSON revisada leva os registros portáteis. No destino, cadastre o mesmo ID de projeto antes de importar. Se a evidência existir apenas na máquina de origem, aparece como indisponível.
+- **Provas e transferência.** A exportação JSON revisada leva os registros portáteis. No destino, cadastre o mesmo ID de projeto antes de importar. A prova armazenada só na origem aparece como indisponível. Pacotes com checkpoints usam a versão 2 e exigem o CLI atualizado.
 
 No diretório do exemplo, gere a prévia, revise o conteúdo e só então grave um novo arquivo de exportação:
 
@@ -102,7 +117,7 @@ Selecione Codex, uma sessão e uma rodada. A conferência mostra o relatório hi
 | Cliente | Integração verificada |
 | --- | --- |
 | Codex Desktop no Windows | Abertura real, retomada após compactação e amostra nativa. Conciliação de sessão e rodada verificada no painel Windows. |
-| Claude Code | Contratos dos hooks de abertura e pré-compactação testados com dados sintéticos. Validação ao vivo de ponta a ponta pendente. |
+| Claude Code no Windows | Checkpoint de abertura verificado ao vivo numa configuração de teste separada. Saída de pré-compactação testada com dados sintéticos. |
 | Antigravity | Checkpoint de abertura recebido numa execução real. Resposta completa e leitura de uso na mesma rodada ainda pendentes. Contratos de saída dos hooks testados com dados sintéticos. |
 | macOS | O CLI portátil e o fluxo manual estão disponíveis. Transferência do PATHOS e ensaio dos hooks num Mac ainda pendentes. |
 
@@ -112,7 +127,7 @@ O painel Windows lista Codex e Claude Code. A conciliação por rodada acima se 
 
 Registros e amostras de uso ficam armazenados localmente. Exportações revisadas levam registros estruturados e omitem logs nativos de consumo e caminhos locais de evidência. Revise a prévia para encontrar informações privadas específicas do projeto antes de transferir. Mantenha segredos e transcrições completas fora dos registros. O painel no navegador escuta apenas no endereço local de loopback.
 
-O extrator opcional de propostas funciona com dados sintéticos offline. Uma chamada à Cerebras exige aprovação pelo hash do trecho revisado, tarifa explícita e limite de gasto. As sugestões ficam como propostas até revisão. Veja o [guia de exportação e extração](skill/references/continuous-memory.md) e a [política de segurança](SECURITY.md).
+O extrator opcional funciona com dados sintéticos offline. Uma chamada ao Cerebras exige o hash do trecho revisado, tarifa explícita e limite de gasto. As sugestões precisam de revisão. No Windows, `pathos credentials set cerebras --clipboard` guarda a chave com proteção DPAPI por usuário. A credencial fica fora do catálogo do projeto e é lida quando a inferência é solicitada. [Configuração da credencial e do extrator](skill/references/continuous-memory.md) · [Política de segurança](SECURITY.md)
 
 O Custodian começa pelo inventário. A aplicação explícita move artefatos elegíveis para um arquivo local e grava um recibo. Rode `custodian scan --dry-run` antes de qualquer alteração e confira os caminhos. Veja o [procedimento do Custodian](skill/SKILL.md).
 
