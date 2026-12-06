@@ -40,6 +40,12 @@ the shared truth surface that keeps them coherent:
 - When spawning a subagent, hand it the relevant slice of the handoff (north
   star, access map, proof standard, do-not-do) in its prompt instead of letting
   it rediscover the project cold.
+- Pass the enrolled project, exact mission scope, assigned stage ID, starting
+  revision, expected proof, and whether the worker may write. Each writer owns
+  its stage and uses the revision it read as a parent. The lead opens submitted
+  proof, reconciles conflicts with the stage owner, and verifies integration.
+  For a missing proof, follow the recovery action. Treat approvals in the
+  catalog as historical and check current authority before external effects.
 - When a chat gets heavy or you start a fresh window, refresh the handoff first
   so the next session inherits proven state, not a blank slate.
 - This is complementary to Claude's auto-memory: auto-memory is cross-project and
@@ -61,7 +67,14 @@ Give each stage a stable ID and bind any test proof to the revision, build and
 environment it covers. Write the first action and what to do if the proof is
 unavailable. Resume with `pathos memory resume --mission <scope> --stage <id>`.
 Open the proof before using it and resolve conflicting revisions explicitly.
-The local workflow works with model-assisted writing disabled.
+The local workflow handles confirmed checkpoints, conflicts and missing proof.
+When a project opts in to assisted writing, use `pathos memory assist --file
+<excerpt.json>` for a missing checkpoint that needs interpretation. The file has `mission`, `stage`, optional
+`record` for the exact evidence record, `task` and `notes` containing
+`{id,note}` objects. Send only short, reviewed facts with opaque source IDs.
+Preview and inspect the outbound excerpt, then pass `--send-reviewed <hash>`.
+Open the proposed source yourself before saving. For an abstention, stale
+state or API failure, continue using the local catalogue. Hooks stay local.
 
 Use `pathos usage sample` at mission start, milestones and final verification.
 It reads the current client's native session counters. Report deltas separately
