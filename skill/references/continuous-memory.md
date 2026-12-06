@@ -149,6 +149,57 @@ the original before recording the checkpoint. On abstention, a changed
 revision or an unavailable provider, continue locally. Startup hooks run
 locally and this command never saves a checkpoint.
 
+## Session rotation (autoclear)
+
+Rotation is opt-in, local and advisory. It never runs `/clear`, never
+pushes and never counts as authorization for an external action; its events
+carry `"externalAction": false`.
+
+1. Bind the session to its stage: `pathos memory rotate watch --client
+   claude|codex|antigravity --mission <scope> --stage <id> [--session <id>]`.
+   Without `--session`, the first Stop of that client claims the binding.
+   Two unclaimed bindings for one client are ambiguous, and the hook does nothing.
+2. Optional project policy: `pathos memory rotate policy --threshold 0.6
+   --hard 0.85 --ceiling <tokens> --max-age 30 --ttl 12`. When no ceiling is
+   set, PATHOS uses the client's native window (Codex reports it) or 200000.
+3. Signal a finished stage with `"stageClosed": true` in the checkpoint, or
+   with `pathos memory rotate close --client <c> --mission <scope> --stage <id>`.
+   The signal only applies while that revision is the stage head.
+
+On Stop, the hook measures the context from the native transcript.
+- It asks for a rotation when the stage is closed or the context reaches the
+  threshold. The handoff must be complete and recent: the stage is `ready`,
+  this client wrote it, it is within `--max-age` minutes, and no newer record
+  exists in the mission. Nothing may be running either (Claude
+  `background_tasks`, Antigravity `fullyIdle`/`continuationActive`; this is
+  unknown on Codex).
+- If the handoff is not ready, the agent is asked to write the checkpoint.
+
+| Client | User message | Agent message |
+|---|---|---|
+| Claude | `systemMessage` | `additionalContext` once, never when `stop_hook_active` is set |
+| Codex | `systemMessage` | `decision: "block"` + `reason` once per request |
+| Antigravity | none (relayed by the agent) | `decision: "continue"` + `reason` once |
+
+`rotate-requested` and `rotated` share one fixed format: `type, version,
+project, client, session (hash), previousSession, mission, stage, revision,
+reason, context{inputTokens, ceilingTokens, ratio}, gate, at, advisory,
+externalAction`.
+
+After `/clear` (Claude/Codex `source: "clear"`, or `startup` with a pending
+request; any SessionStart on Antigravity), the hook injects a lean resume of at
+most 12000 bytes. It passes the same gate as `resume --stage`. The next action
+appears only when the head is still the requested revision, written by the
+same client, with its proof present. A moved head, a conflict, another agent's
+stage, missing proof or several pending requests give no next step. Instead,
+the text points to `memory resume --mission --stage`. Each request is consumed once.
+
+Subagent protocol: the parent binds the child's stage with `--session
+<agent_id>`. On SubagentStop the child is told to end its report with
+`rotacionar <mission> <stage> <revision>`. The parent does not continue the child.
+It reopens the stage in a fresh agent with `pathos memory resume --mission
+<mission> --stage <stage>` and checks that the returned revision matches.
+
 ## Local credentials on Windows
 
 Copy the Cerebras key into the clipboard, then run

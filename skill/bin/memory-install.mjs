@@ -7,8 +7,8 @@ import { randomUUID } from "node:crypto";
 const [client, mode, customFile] = process.argv.slice(2);
 const home = homedir();
 const profiles = {
-  codex: { file: join(process.env.CODEX_HOME || join(home, ".codex"), "hooks.json"), events: ["SessionStart", "PreCompact", "Stop"] },
-  claude: { file: join(process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "settings.json"), events: ["SessionStart", "PreCompact", "Stop"] },
+  codex: { file: join(process.env.CODEX_HOME || join(home, ".codex"), "hooks.json"), events: ["SessionStart", "PreCompact", "Stop", "SubagentStop"] },
+  claude: { file: join(process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "settings.json"), events: ["SessionStart", "PreCompact", "Stop", "SubagentStop"] },
   antigravity: { file: join(home, ".gemini", "config", "hooks.json"), events: ["SessionStart", "Stop"] },
 };
 const profile = profiles[client];

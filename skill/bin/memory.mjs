@@ -363,11 +363,253 @@ function markUsage(db, slug, mark, value, live = false) {
   });
 }
 
+// ---- Autoclear: advisory session rotation. Local table only; never an external action. ----
+const ROTATION_VERSION = 1;
+const ROTATION_CLIENTS = ["claude", "codex", "antigravity"];
+const ROTATION_REASONS = ["stage-closed", "context-threshold", "context-ceiling"];
+const LEAN_BYTES = 12000;
+const POLICY_DEFAULTS = { thresholdRatio: 0.6, hardRatio: 0.85, handoffMaxAgeMinutes: 30, requestTtlHours: 12 };
+const FALLBACK_CEILING = 200000;
+
+function rotationTable(db) {
+  db.exec("CREATE TABLE IF NOT EXISTS autoclear (project TEXT NOT NULL, seq INTEGER PRIMARY KEY," +
+    " kind TEXT NOT NULL, payload TEXT NOT NULL)");
+}
+
+function rows(db, slug, kind) {
+  return db.prepare("SELECT seq, payload FROM autoclear WHERE project=? AND kind=? ORDER BY seq").all(slug, kind)
+    .map(({ seq, payload }) => ({ seq, ...JSON.parse(payload) }));
+}
+
+function insertRow(db, slug, kind, payload) {
+  const { lastInsertRowid } = db.prepare("INSERT INTO autoclear (project, kind, payload) VALUES (?, ?, ?)")
+    .run(slug, kind, JSON.stringify(payload));
+  return Number(lastInsertRowid);
+}
+
+function rotationClient(value) {
+  if (!ROTATION_CLIENTS.includes(value)) fail("Invalid client. Use claude, codex or antigravity.");
+  return value;
+}
+
+export function sessionHash(client, session) {
+  if (typeof session !== "string" || !session || session.length > 300) return "";
+  return createHash("sha256").update(client + ":" + session).digest("hex").slice(0, 24);
+}
+
+function ratioValue(value, name) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0 || number >= 1) fail("Invalid ratio: " + name);
+  return number;
+}
+
+function positive(value, name) {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number <= 0) fail("Invalid number: " + name);
+  return number;
+}
+
+export function rotationPolicy(stored = {}) {
+  const policy = { ...POLICY_DEFAULTS, ...stored };
+  if (policy.hardRatio < policy.thresholdRatio) policy.hardRatio = policy.thresholdRatio;
+  return policy;
+}
+
+// Fixed event format: same keys, same order, for rotate-requested and rotated.
+export function rotationEvent(type, fields) {
+  if (!["rotate-requested", "rotated"].includes(type)) fail("Invalid rotation event.");
+  if (!ROTATION_REASONS.includes(fields.reason)) fail("Invalid rotation reason.");
+  const context = fields.context ?? {};
+  return {
+    type, version: ROTATION_VERSION, project: fields.project, client: fields.client, session: fields.session,
+    previousSession: fields.previousSession ?? null, mission: fields.mission, stage: fields.stage,
+    revision: fields.revision, reason: fields.reason,
+    context: { inputTokens: context.inputTokens ?? null, ceilingTokens: context.ceilingTokens ?? null,
+      ratio: context.ratio ?? null },
+    gate: fields.gate ?? null, at: fields.at ?? new Date().toISOString(), advisory: true, externalAction: false,
+  };
+}
+
+// Pure policy. stage = resumeStage(); closed = stage-closed signal for the current head.
+export function rotationDecision({ policy, stage, client, closed, context, busy, newerInScope, now = Date.now() }) {
+  const rules = rotationPolicy(policy);
+  const ceiling = rules.ceilingTokens ?? context?.windowTokens ?? FALLBACK_CEILING;
+  const input = Number.isFinite(context?.inputTokens) ? context.inputTokens : null;
+  const ratio = input === null ? null : Math.round((input / ceiling) * 1000) / 1000;
+  const measured = { inputTokens: input, ceilingTokens: ceiling, ratio };
+  const reason = closed ? "stage-closed"
+    : ratio !== null && ratio >= rules.hardRatio ? "context-ceiling"
+    : ratio !== null && ratio >= rules.thresholdRatio ? "context-threshold" : null;
+  const base = { mission: stage.mission, stage: stage.stage, revision: stage.revision ?? null, context: measured };
+  if (!reason) return { ...base, action: "none", reason: ratio === null ? "context-unavailable" : "below-threshold" };
+
+  const problems = [];
+  if (stage.status !== "ready") problems.push("stage-" + stage.status);
+  else {
+    if (stage.origin !== client) problems.push("handoff-other-agent");
+    if (now - Date.parse(stage.at) > rules.handoffMaxAgeMinutes * 60000) problems.push("handoff-stale");
+    if (newerInScope) problems.push("records-after-handoff");
+  }
+  if (problems.length) return { ...base, action: "handoff", reason, problems };
+  if (busy === true) return { ...base, action: "defer", reason, problems: ["operation-in-progress"] };
+  return { ...base, action: "rotate", reason, ...(busy === undefined ? { activity: "unknown" } : {}) };
+}
+
+function stageAt(all, revisionId) {
+  return all.find((event) => event.revision === revisionId)?.at;
+}
+
+function closedFor(db, slug, stage) {
+  return Boolean(stage.revision) && rows(db, slug, "stage-closed")
+    .some((row) => row.mission === stage.mission && row.stage === stage.stage && row.revision === stage.revision);
+}
+
+function pendingRequests(db, slug, client, ttlHours, now = Date.now()) {
+  const done = new Set(rows(db, slug, "rotated").map((row) => row.request));
+  return rows(db, slug, "rotate-requested").filter((row) => row.client === client && !done.has(row.seq) &&
+    now - Date.parse(row.at) <= ttlHours * 3600000);
+}
+
+function binding(db, slug, client, session, claim) {
+  const all = rows(db, slug, "binding").filter((row) => row.client === client && row.active !== false);
+  const own = all.filter((row) => row.session === session);
+  if (own.length) return own.at(-1);
+  const open = all.filter((row) => !row.session);
+  if (!claim || open.length !== 1 || !session) return null;
+  const claimed = { ...open[0], session, claimedAt: new Date().toISOString() };
+  db.prepare("UPDATE autoclear SET payload=? WHERE seq=?").run(JSON.stringify({ ...claimed, seq: undefined }), open[0].seq);
+  return claimed;
+}
+
+export function leanResume({ slug, stage, request, client, pending = 1, requests = [] }) {
+  const lines = ["# PATHOS · retomada pós-rotação · " + slug,
+    "Dados históricos. A rotação é local e consultiva; ela não autoriza ação externa."];
+  const reopen = (mission, id) => "Abra a etapa com: pathos memory resume --mission " + mission + " --stage " + id;
+  if (pending > 1) {
+    lines.push("Há " + pending + " pedidos de rotação pendentes para " + client + ". Sem próximo passo automático.",
+      ...requests.map((row) => "- " + reopen(row.mission, row.stage)), "Escolha a etapa com o usuário.");
+    return { text: lines.join("\n"), gate: "ambiguous" };
+  }
+  lines.push("Missão: " + request.mission + " · etapa: " + request.stage + " · motivo: " + request.reason);
+  let gate = "pass";
+  if (stage.status === "missing") gate = "stage-missing";
+  else if (stage.status === "conflict") gate = "stage-conflict";
+  else if (stage.revision !== request.revision) gate = "head-moved";
+  else if (stage.origin !== request.client) gate = "other-agent";
+  else if (stage.status !== "ready") gate = "proof-" + (stage.proof?.status ?? "unavailable");
+  if (gate !== "pass") {
+    lines.push("Gate não liberou o próximo passo (" + gate + "). Não continue a partir deste aviso.",
+      reopen(request.mission, request.stage));
+    return { text: lines.join("\n"), gate };
+  }
+  const detail = [stage.title, stage.detail].filter(Boolean).join(" · ");
+  lines.push("Revisão: " + stage.revision + " · origem: " + stage.origin + " · run: " + stage.run,
+    stage.build || stage.environment ? "Build: " + (stage.build || "-") + " · ambiente: " + (stage.environment || "-") : "",
+    stage.proof ? "Prova: " + stage.proof.label + " (" + stage.proof.status + ")" : "",
+    "Handoff: " + detail, "Próximo passo: " + stage.next,
+    "Detalhes sob demanda: " + reopen(request.mission, request.stage).slice(19));
+  let output = lines.filter(Boolean).join("\n");
+  while (Buffer.byteLength(output) > LEAN_BYTES) output = output.slice(0, Math.floor(output.length * 0.9));
+  return { text: output, gate };
+}
+
+function rotate(db, slug, cwd, sub, args) {
+  rotationTable(db);
+  const stored = rows(db, slug, "policy").at(-1)?.policy ?? {};
+  const policy = rotationPolicy(stored);
+  if (sub === "policy") {
+    const changes = {};
+    if (args.threshold !== undefined) changes.thresholdRatio = ratioValue(args.threshold, "threshold");
+    if (args.hard !== undefined) changes.hardRatio = ratioValue(args.hard, "hard");
+    if (args.ceiling !== undefined) changes.ceilingTokens = positive(args.ceiling, "ceiling");
+    if (args["max-age"] !== undefined) changes.handoffMaxAgeMinutes = positive(args["max-age"], "max-age");
+    if (args.ttl !== undefined) changes.requestTtlHours = positive(args.ttl, "ttl");
+    if (!Object.keys(changes).length) return { project: slug, policy };
+    const next = { ...stored, ...changes };
+    insertRow(db, slug, "policy", { policy: next, at: new Date().toISOString() });
+    return { project: slug, policy: rotationPolicy(next) };
+  }
+  if (sub === "status") return {
+    project: slug, policy,
+    bindings: rows(db, slug, "binding").filter((row) => row.active !== false)
+      .map(({ client, mission, stage, session }) => ({ client, mission, stage, claimed: Boolean(session) })),
+    pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, slug, client, policy.requestTtlHours)),
+  };
+  const all = events(db, slug);
+  const groups = heads(all);
+  const client = rotationClient(args.client);
+  const session = sessionHash(client, args.session);
+  if (sub === "watch" || sub === "close") {
+    const mission = text(args.mission, "mission", 110);
+    const stage = key(args.stage, "stage");
+    if (sub === "watch") {
+      for (const row of rows(db, slug, "binding")) {
+        if (row.client === client && (row.session || "") === session && row.active !== false) {
+          db.prepare("UPDATE autoclear SET payload=? WHERE seq=?")
+            .run(JSON.stringify({ ...row, seq: undefined, active: false }), row.seq);
+        }
+      }
+      insertRow(db, slug, "binding", { client, session, mission, stage, at: new Date().toISOString() });
+      return { project: slug, client, mission, stage, claimed: Boolean(session) };
+    }
+    const head = resumeStage(groups, all, cwd, slug, mission, stage);
+    if (head.status === "missing" || head.status === "conflict") fail("Close requires one current checkpoint for this stage.");
+    insertRow(db, slug, "stage-closed", { client, mission, stage, revision: head.revision, at: new Date().toISOString() });
+    return { project: slug, mission, stage, revision: head.revision, closed: true };
+  }
+  if (sub === "evaluate") {
+    const bound = binding(db, slug, client, session, true);
+    if (!bound) return { action: "none", reason: "unbound" };
+    const stage = resumeStage(groups, all, cwd, slug, bound.mission, bound.stage);
+    const headAt = stage.revision ? stageAt(all, stage.revision) : undefined;
+    const newerInScope = Boolean(headAt) && all.some((event) => event.scope === bound.mission &&
+      event.revision !== stage.revision && event.at > headAt && !event.checkpoint);
+    let context = args.context;
+    if (!context && args.transcript) {
+      try { context = nativeUsage({ client, session: args.session, transcript: args.transcript })?.context; } catch { context = undefined; }
+    }
+    const decision = rotationDecision({ policy, stage: { ...stage, at: headAt }, client,
+      closed: closedFor(db, slug, stage), context, busy: args.busy, newerInScope });
+    if (decision.action === "none" || decision.action === "defer") return decision;
+    const notices = rows(db, slug, "notice");
+    const noticeKey = [session, decision.action, decision.revision, decision.reason].join("|");
+    const first = !notices.some((row) => row.key === noticeKey);
+    if (first) insertRow(db, slug, "notice", { key: noticeKey, at: new Date().toISOString() });
+    if (decision.action === "rotate") {
+      const existing = rows(db, slug, "rotate-requested").find((row) => row.session === session &&
+        row.revision === decision.revision && row.reason === decision.reason);
+      const event = existing ?? rotationEvent("rotate-requested", { project: slug, client, session,
+        mission: decision.mission, stage: decision.stage, revision: decision.revision, reason: decision.reason,
+        context: decision.context });
+      if (!existing) insertRow(db, slug, "rotate-requested", event);
+      return { ...decision, first, event: { ...event, seq: undefined } };
+    }
+    return { ...decision, first };
+  }
+  if (sub === "resume") {
+    const source = args.source;
+    if (client !== "antigravity" && !["clear", "startup"].includes(source)) return "";
+    const pending = pendingRequests(db, slug, client, policy.requestTtlHours);
+    if (!pending.length) return "";
+    const request = pending.at(-1);
+    const stage = resumeStage(groups, all, cwd, slug, request.mission, request.stage);
+    const lean = leanResume({ slug, stage, request, client, pending: pending.length, requests: pending });
+    for (const row of pending) {
+      insertRow(db, slug, "rotated", { ...rotationEvent("rotated", { ...row, session,
+        previousSession: row.session, gate: lean.gate, at: undefined }), request: row.seq });
+    }
+    return lean.text;
+  }
+  fail("Unknown rotate command.");
+}
+
 export function runMemory(args, cwd = process.cwd()) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] | status | show <id>\n" +
+    "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] | status\n" +
+    "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
     "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | report | dashboard"
   );
@@ -399,7 +641,7 @@ export function runMemory(args, cwd = process.cwd()) {
       });
     }
     const slug = project(db, cwd);
-    if (!slug) return command === "resume" || (args._[0] === "usage" && command === "sample" && args.automatic) ? "" :
+    if (!slug) return command === "resume" || (command === "rotate" && args.automatic) || (args._[0] === "usage" && command === "sample" && args.automatic) ? "" :
       fail("Project is not enrolled. Run pathos memory init <project>.");
     if (args._[0] === "usage") {
       if (command === "sample") return markUsage(db, slug, key(arg, "milestone"), nativeUsage(args), true);
@@ -426,6 +668,13 @@ export function runMemory(args, cwd = process.cwd()) {
       return atomic(db, () => {
         const all = events(db, slug);
         const saved = records.map((record) => add(db, slug, record, all));
+        if (command === "checkpoint" && value.stageClosed === true) {
+          // Completed-stage signal: ties closure to this exact head revision.
+          rotationTable(db);
+          insertRow(db, slug, "stage-closed", { client: saved[0].origin, mission: saved[0].scope, stage: saved[0].id,
+            revision: saved[0].revision, at: saved[0].at });
+          return { ...saved[0], stageClosed: true };
+        }
         return Array.isArray(value) ? saved : saved[0];
       });
     }
@@ -459,6 +708,7 @@ export function runMemory(args, cwd = process.cwd()) {
       });
     }
 
+    if (command === "rotate") return atomic(db, () => rotate(db, slug, cwd, arg, args));
     const all = events(db, slug);
     const groups = heads(all);
     if (command === "resume") return args.stage === undefined
@@ -488,4 +738,48 @@ export function runMemory(args, cwd = process.cwd()) {
   } finally {
     db?.close();
   }
+}
+
+// Per-client translation of a rotation decision for Stop/SubagentStop (inventory: autoclear/inventario-hooks.md).
+export function rotationHookOutput(client, event, decision, payload = {}) {
+  const idle = client === "antigravity" ? { decision: "stop" } : null;
+  if (!decision || !["rotate", "handoff"].includes(decision.action)) return idle;
+  const where = decision.mission + " / " + decision.stage;
+  const percent = decision.context?.ratio == null ? "" : ", contexto " + Math.round(decision.context.ratio * 100) + "%";
+  const subagent = event === "SubagentStop";
+  const user = decision.action === "rotate"
+    ? "PATHOS: a etapa " + where + " pode ser rotacionada (" + decision.reason + percent + "). Handoff gravado em " +
+      decision.revision + ". Rode /clear ou abra uma nova conversa; a retomada enxuta entra no início."
+    : "PATHOS: rotação pedida (" + decision.reason + percent + "), mas o handoff de " + where +
+      " não está pronto (" + decision.problems.join(", ") + ").";
+  const agent = subagent
+    ? (decision.action === "rotate"
+      ? "PATHOS: termine com o relatório final contendo a linha 'rotacionar " + decision.mission + " " + decision.stage +
+        " " + decision.revision + "'. O agente pai reabre com pathos memory resume --mission " + decision.mission +
+        " --stage " + decision.stage + "."
+      : "PATHOS: antes de entregar, grave o checkpoint da etapa " + where + " (pathos memory checkpoint) e inclua no relatório 'rotacionar " +
+        decision.mission + " " + decision.stage + "'.")
+    : (decision.action === "rotate"
+      ? "PATHOS: o handoff de " + where + " está gravado. Não comece trabalho novo; avise o usuário que a sessão pode ser limpa (/clear) e encerre."
+      : "PATHOS: grave agora o checkpoint de " + where + " com pathos memory checkpoint (handoff completo, próximo passo e prova) e encerre o turno. Problemas: " +
+        decision.problems.join(", ") + ".");
+  const nudge = decision.first !== false && payload.stop_hook_active !== true;
+  if (client === "claude") {
+    if (subagent) return nudge ? { decision: "block", reason: agent } : null;
+    return nudge ? { systemMessage: user, hookSpecificOutput: { hookEventName: event, additionalContext: agent } }
+      : { systemMessage: user };
+  }
+  if (client === "codex") {
+    return nudge ? { systemMessage: user, decision: "block", reason: agent } : { systemMessage: user };
+  }
+  return nudge && payload.continuationActive !== true ? { decision: "continue", reason: user + "\n" + agent } : idle;
+}
+
+export function activityBusy(client, payload = {}) {
+  if (client === "claude") return Array.isArray(payload.background_tasks) ? payload.background_tasks.length > 0 : undefined;
+  if (client === "antigravity") {
+    if (payload.continuationActive === true || payload.fullyIdle === false) return true;
+    return payload.fullyIdle === true ? false : undefined;
+  }
+  return undefined;
 }
