@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { nativeUsage } from "./usage-native.mjs";
+import { antigravityQuota, quotaLine, saveQuota } from "./usage-quota.mjs";
 
 const VERSION = 1;
 const CHECKPOINT_BUNDLE_VERSION = 2;
@@ -105,7 +106,12 @@ function project(db, cwd) {
 
 function input(file) {
   if (typeof file !== "string") fail("Specify a JSON input with --file <path> or --file -.");
-  return JSON.parse(readFileSync(file === "-" ? 0 : file, "utf8").replace(/^\uFEFF/, ""));
+  const raw = readFileSync(file === "-" ? 0 : file, "utf8").replace(/^\uFEFF/, "");
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    fail("Invalid JSON input: " + error.message);
+  }
 }
 
 function revision(value) {
@@ -870,8 +876,15 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +
     "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)\n" +
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
-    "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | report | dashboard"
+    "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
   );
+  if (args._[0] === "usage" && command === "quota") {
+    if (arg !== "antigravity") fail("Unsupported quota client. Usage: pathos usage quota antigravity --file <json|->");
+    const quota = antigravityQuota(input(args.file));
+    if (!quota) fail("No valid Antigravity quota buckets in input.");
+    saveQuota("antigravity", quota);
+    return quotaLine(quota);
+  }
   const db = open(command === "init" && args._[0] === "memory");
   try {
     if (command === "init") {
