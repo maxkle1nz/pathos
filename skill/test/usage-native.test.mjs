@@ -101,6 +101,6 @@ test("PATHOS panel prints escaped labels and renders native context separately",
   }], true);
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /<progress max="100" value="40">/);
-  assert.match(html, /74% usados/);
+  assert.match(html, /<span>primary<\/span><b>74%<\/b>/);
   assert.match(html, /Sem amostras neste projeto/);
 });

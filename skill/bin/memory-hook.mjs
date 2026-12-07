@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { markDelivered, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
+import { responseLine } from "./usage-quota.mjs";
 
 const EVENTS = ["PreCompact", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"];
 const client = process.argv[2];
@@ -29,14 +30,18 @@ try {
   };
 
   if (event === "Stop" || event === "SubagentStop") {
+    let line = "";
     if (event === "Stop" && session && cwd) {
       try {
-        runMemory({ _: ["usage", "sample", "auto-stop"], automatic: true, client, session, transcript }, cwd);
+        const sample = runMemory({ _: ["usage", "sample", "auto-stop"], automatic: true, client, session, transcript }, cwd);
+        if (process.env.PATHOS_USAGE_LINE !== "0" && ["claude", "codex"].includes(client)) line = responseLine(sample);
       } catch {
         // Some clients or startup states do not expose a usable token sample.
       }
     }
-    const output = rotationHookOutput(client, event, rotation(), payload);
+    let output = rotationHookOutput(client, event, rotation(), payload);
+    // The usage line is shown to the user only; the model never receives it as an instruction.
+    if (line) output = { ...(output ?? {}), systemMessage: [output?.systemMessage, line].filter(Boolean).join("\n") };
     if (output) console.log(JSON.stringify(output));
     process.exit(0);
   }
