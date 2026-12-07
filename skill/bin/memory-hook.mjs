@@ -47,7 +47,7 @@ try {
   if (event === "SessionEnd") {
     if (client === "claude") {
       try {
-        spawnHeadlight(client, transcript, session);
+        spawnHeadlight(client, transcript, session, process.env, "SessionEnd");
       } catch {
         // Headlights never block SessionEnd.
       }
@@ -57,7 +57,7 @@ try {
   if (event === "Stop" || event === "SubagentStop") {
     if (event === "Stop" && ["claude", "codex"].includes(client)) {
       try {
-        if (shouldRollHeadlight(client, transcript, session)) spawnHeadlight(client, transcript, session);
+        if (shouldRollHeadlight(client, transcript, session)) spawnHeadlight(client, transcript, session, process.env, "Stop");
       } catch {
         // Headlights never delay or break Stop.
       }
@@ -89,7 +89,7 @@ try {
     if (!["claude", "codex"].includes(client)) process.exit(0);
     try {
       // Capture attunement moments from the raw transcript before it is compressed; detached, best effort.
-      spawnHeadlight(client, transcript, session);
+      spawnHeadlight(client, transcript, session, process.env, event);
     } catch {
       // Headlights never block the checkpoint below.
     }

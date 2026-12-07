@@ -1,6 +1,6 @@
 // Headlights capture attunement moments and commitments from the raw transcript before compaction.
 // The Cerebras key is read in-process (env or the local credential store) and only ever sent in the Authorization header.
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -681,12 +681,18 @@ export function shouldRollHeadlight(client, transcript, session, now = Date.now(
 }
 
 // Starts `pathos memory headlight` detached; never blocks or fails the hook. Output goes to a log file in the PATHOS home.
-export function spawnHeadlight(client, transcript, session, env = process.env) {
-  if (!["claude", "codex"].includes(client) || typeof transcript !== "string" || !transcript || !existsSync(transcript)) return false;
-  if (!hasCredential(env)) return false;
+// Every call leaves one dated line naming the hook event, so a missing headlight can be traced to "never fired" or "skipped".
+export function spawnHeadlight(client, transcript, session, env = process.env, trigger = "manual") {
+  // Without a credential headlights are not set up: stay silent and leave no folder behind.
+  if (!["claude", "codex"].includes(client) || !hasCredential(env)) return false;
+  const skip = !(typeof transcript === "string" && transcript && existsSync(transcript)) ? "transcript not found" : "";
   mkdirSync(headlightHome(), { recursive: true, mode: 0o700 });
+  const sid = typeof session === "string" && session ? session.slice(0, 8) : "?";
   const log = openSync(join(headlightHome(), "hook.log"), "a");
   try {
+    writeSync(log, "[" + new Date().toISOString() + "] " + trigger + " · " + client + " · session " + sid +
+      (skip ? " · skipped: " + skip : " · started") + "\n");
+    if (skip) return false;
     const cli = fileURLToPath(new URL("./pathos.mjs", import.meta.url));
     const args = ["--disable-warning=ExperimentalWarning", cli, "memory", "headlight", "--transcript", transcript, "--client", client];
     if (typeof session === "string" && session) args.push("--session", session);

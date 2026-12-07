@@ -469,7 +469,8 @@ test("SessionEnd spawns headlight silently only for claude and exits 0", async (
   assert.equal(noCred.status, 0);
   assert.equal(noCred.stdout, "");
   assert.equal(noCred.stderr, "");
-  assert.equal(existsSync(join(box.home, "headlights")), false);
+  assert.equal(existsSync(join(box.home, "headlights")), false, "no credential: nothing logged");
+  const hookLog = join(box.home, "headlights", "hook.log");
 
   const mock = box.file("mock.json", { delayMs: 2500, responses: [{ moments: [
     { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved the migration.", effect: "Go on 'vai'." },
@@ -490,6 +491,13 @@ test("SessionEnd spawns headlight silently only for claude and exits 0", async (
   const offsets = join(box.home, "headlights", "offsets.json");
   for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(existsSync(offsets), "detached SessionEnd headlight finished and saved its offset");
+  assert.match(readFileSync(hookLog, "utf8"), /^\[\d{4}-\d\d-\d\dT[^\]]+\] SessionEnd · claude · session abcdef12 · started$/m,
+    "the log names the hook event, the session and the time");
+
+  const gone = { ...JSON.parse(payload), transcript_path: join(box.base, "missing.jsonl") };
+  spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: JSON.stringify(gone), encoding: "utf8" });
+  assert.match(readFileSync(hookLog, "utf8"), /\] SessionEnd · claude · session abcdef12 · skipped: transcript not found$/m,
+    "a SessionEnd that cannot run still says why");
 });
 
 test("memory-install claude --preview lists SessionEnd without touching target file", (t) => {
