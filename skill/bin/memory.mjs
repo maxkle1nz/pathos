@@ -547,11 +547,17 @@ export function promisesNotice(cwd) {
   }
 }
 
-function sintoniaSection(event, label) {
+// The header and source line share SINTONIA_BYTES with the card body; this is what is left for the body.
+function sintoniaFrame(event, label) {
   const head = "## Sintonia · " + label + " · " + event.at.slice(0, 10);
-  const source = event.evidence.path ? "Fonte completa: " + event.evidence.path : "";
+  const source = event.evidence?.path ? "Fonte completa: " + event.evidence.path : "";
   const fixed = Buffer.byteLength([head, source].filter(Boolean).join("\n") + "\n", "utf8");
-  const body = clipBytes(event.detail, Math.max(0, SINTONIA_BYTES - fixed - 1));
+  return { head, source, room: Math.max(0, SINTONIA_BYTES - fixed - 1) };
+}
+
+function sintoniaSection(event, label) {
+  const { head, source, room } = sintoniaFrame(event, label);
+  const body = clipBytes(event.detail, room);
   return [head, body, source].filter(Boolean).join("\n");
 }
 
@@ -1475,6 +1481,10 @@ function sintoniaCommand(db, cwd, sub, args) {
     if (!current) fail("Sintonia card has conflicting revisions; run pathos memory resolve sintonia --keep <revision> --origin <client>.");
     return sintoniaSection(current, label);
   }
+  // Refuse here a card that SessionStart would clip under its header and source line.
+  const { room } = sintoniaFrame({ at: new Date().toISOString(), evidence: source ? { path: source } : {} }, label);
+  const size = Buffer.byteLength(card, "utf8");
+  if (size > room) fail("Sintonia card is " + size + " bytes; with its header and source line the limit is " + room + ". Trim it and keep the full letter as --source.");
   return atomic(db, () => {
     if (slug === USER_SLUG) ensureUserProject(db);
     const all = events(db, slug);

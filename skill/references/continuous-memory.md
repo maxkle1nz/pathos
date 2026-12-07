@@ -75,8 +75,9 @@ the trust level reached (what to do without asking, what to always ask), and
 turning points with verbatim quotes. Use verbatim examples, not adjectives, and
 never imitate the user's slang. The user approves or cuts, then the agent runs
 `pathos memory sintonia set --file card.md --user` (or for the project). Each
-card is at most 1500 bytes and passes the secret check; keep the full letter in a
-file and pass it as `--source`. A new `set` supersedes the previous card (the
+card fits in 1500 bytes together with its header and source line (`set` refuses one
+that `SessionStart` would clip) and passes the secret check; keep the full letter
+in a file and pass it as `--source`. A new `set` supersedes the previous card (the
 reference `sintonia`, kept as history: `show --history`). On `SessionStart`,
 Claude and Codex receive a Sintonia block (user card, then the
 current project's card) before the active decisions. Show it in 3 to 5 lines of

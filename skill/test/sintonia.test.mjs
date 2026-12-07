@@ -85,16 +85,24 @@ test("sintonia set/show roundtrip for --user and --project, supersede keeps hist
   assert.doesNotMatch(box.run(["memory", "resume"]), /Humor do projeto/);
 });
 
-test("sintonia refuses cards over 1500 bytes and secret-looking text", (t) => {
+test("sintonia refuses cards that SessionStart would clip under the header and source line", (t) => {
   const box = sandbox(t);
-  const big = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("big.md", "é".repeat(751))]);
+  // User header "## Sintonia · usuário · YYYY-MM-DD" is 38 bytes; with its newline and the body's, 1461 bytes are left.
+  const big = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("big.md", "é".repeat(731))]);
   assert.notEqual(big.status, 0);
-  assert.match(big.stderr, /1502 bytes; the limit is 1500/);
+  assert.match(big.stderr, /1462 bytes; with its header and source line the limit is 1461/);
   const secret = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("s.md", "Notas\napi_key = abcdef123456")]);
   assert.notEqual(secret.status, 0);
   assert.match(secret.stderr, /sensitive field: sintonia card/);
-  const exact = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("ok.md", "é".repeat(750))]);
+  const exact = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("ok.md", "é".repeat(730))]);
   assert.equal(exact.status, 0, exact.stderr);
+  const shown = box.run(["memory", "sintonia", "show", "--user"]);
+  assert.ok(shown.endsWith("é".repeat(730)), "a card at the limit is shown whole");
+  assert.ok(Buffer.byteLength(shown, "utf8") <= 1500);
+  // The source line counts too: the same card no longer fits once a source path is named.
+  const sourced = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("ok2.md", "é".repeat(730)), "--source", "SINTONIA-full.md"]);
+  assert.notEqual(sourced.status, 0);
+  assert.match(sourced.stderr, /with its header and source line the limit is/);
 });
 
 test("SessionStart injects the Sintonia block (user, then project) within the cap for claude and codex", (t) => {
@@ -102,7 +110,7 @@ test("SessionStart injects the Sintonia block (user, then project) within the ca
   box.run(["memory", "init", "alpha"]);
   assert.doesNotMatch(box.context("claude"), /Sintonia/);
 
-  box.run(["memory", "sintonia", "set", "--user", "--file", box.card("u.md", "U".repeat(1500)), "--source", "SINTONIA-full.md"]);
+  box.run(["memory", "sintonia", "set", "--user", "--file", box.card("u.md", "U".repeat(1300) + " fim do cartão."), "--source", "SINTONIA-full.md"]);
   box.run(["memory", "sintonia", "set", "--file", box.card("p.md", "Projeto alpha: humor calmo.")]);
   for (const client of ["claude", "codex"]) {
     const text = box.context(client);
@@ -112,7 +120,7 @@ test("SessionStart injects the Sintonia block (user, then project) within the ca
     assert.ok(userAt > 0 && projectAt > userAt, client + ": user card before project card");
     const userSection = text.slice(userAt, text.indexOf("\n\n", userAt));
     assert.ok(Buffer.byteLength(userSection, "utf8") <= 1500, client + ": user section within 1500 bytes");
-    assert.match(userSection, /U…\nFonte completa: .*SINTONIA-full\.md$/, client + ": clipped body keeps the source line");
+    assert.match(userSection, /U fim do cartão\.\nFonte completa: .*SINTONIA-full\.md$/, client + ": an accepted card arrives whole, above the source line");
     assert.match(text, /Projeto alpha: humor calmo\./);
   }
 });
