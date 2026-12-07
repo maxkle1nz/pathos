@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { activeDecisionsNotice, markDelivered, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
+import { activeDecisionsNotice, markDelivered, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
 
 const EVENTS = ["PreCompact", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"];
@@ -86,7 +86,13 @@ try {
   const { text: decisionsText, shownRevisions } = decisions();
   // A /clear without a matching request starts clean: no general checkpoint that could belong to another agent.
   const resumeText = payload.source === "clear" ? "" : checkpoint(shownRevisions);
-  const context = [decisionsText, resumeText, pending].filter(Boolean).join("\n\n");
+  let sintoniaText = "";
+  try {
+    sintoniaText = sintoniaNotice(cwd);
+  } catch {
+    sintoniaText = "";
+  }
+  const context = [sintoniaText, decisionsText, resumeText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
