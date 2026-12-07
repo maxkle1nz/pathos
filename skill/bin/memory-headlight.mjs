@@ -189,6 +189,62 @@ function saveOffset(name, value) {
   writeFileSync(join(headlightHome(), "offsets.json"), JSON.stringify(offsets, null, 2));
 }
 
+const LAST_ERROR = "last-error.json";
+const lastErrorPath = () => join(headlightHome(), LAST_ERROR);
+
+function safeErrorMessage(error) {
+  const raw = String(error?.message ?? error ?? "");
+  if (isSensitive(raw)) return "erro com conteúdo sensível omitido";
+  const clean = ws(raw.replace(CONTROL, " ")).slice(0, 200);
+  if (!clean) return "erro desconhecido";
+  return isSensitive(clean) ? "erro com conteúdo sensível omitido" : clean;
+}
+
+function recordLastError({ session, client, transcript, error }) {
+  try {
+    mkdirSync(headlightHome(), { recursive: true, mode: 0o700 });
+    const entry = {
+      at: new Date().toISOString(),
+      session: session.short,
+      client,
+      message: safeErrorMessage(error),
+      ...(typeof transcript === "string" && transcript && !isSensitive(transcript) ? { transcript } : {}),
+      ...(session.id && !isSensitive(session.id) ? { sessionId: session.id } : {}),
+    };
+    writeFileSync(lastErrorPath(), JSON.stringify(entry, null, 2));
+  } catch {
+    // Error recording is best-effort and must not mask the original failure.
+  }
+}
+
+function clearLastError() {
+  try {
+    rmSync(lastErrorPath(), { force: true });
+  } catch {
+    // Best-effort cleanup.
+  }
+}
+
+export function headlightErrorNotice() {
+  const path = lastErrorPath();
+  if (!existsSync(path)) return "";
+  const err = JSON.parse(readFileSync(path, "utf8"));
+  if (!err || typeof err !== "object" || Array.isArray(err)) return "";
+  const rawAt = typeof err.at === "string" ? ws(err.at.replace(CONTROL, " ")) : "";
+  const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(rawAt) ? rawAt.slice(0, 16) + "Z" : rawAt.slice(0, 24) || "?";
+  const session = typeof err.session === "string" && ws(err.session) ? ws(err.session.replace(CONTROL, " ")).slice(0, 8) : "?";
+  const client = ["claude", "codex"].includes(err.client) ? err.client : "<cliente>";
+  const rawMsg = typeof err.message === "string" ? ws(err.message.replace(CONTROL, " ")) : "";
+  const message = (!rawMsg ? "erro desconhecido" : isSensitive(rawMsg) ? "erro com conteúdo sensível omitido" : rawMsg.slice(0, 200)).replace(/\.$/, "");
+  const rawTranscript = typeof err.transcript === "string" ? ws(err.transcript.replace(CONTROL, " ")) : "";
+  const transcript = rawTranscript && !isSensitive(rawTranscript)
+    ? (/\s/.test(rawTranscript) ? `"${rawTranscript}"` : rawTranscript)
+    : "<caminho>";
+  const rawSessionId = typeof err.sessionId === "string" ? ws(err.sessionId.replace(CONTROL, " ")) : "";
+  const sessionId = rawSessionId && !isSensitive(rawSessionId) ? rawSessionId : "<id>";
+  return `⚠ Último headlight falhou em ${at} (sessão ${session}): ${message}. Refaça com: pathos memory headlight --transcript ${transcript} --client ${client} --session ${sessionId}`;
+}
+
 // Reads complete lines after the stored offset; a shrunken file starts over.
 export function readSlice(path, start) {
   const size = statSync(path).size;
@@ -480,7 +536,11 @@ export async function headlight(args) {
       });
     }
     saveOffset(name, { offset: slice.end, at: new Date().toISOString() });
+    clearLastError();
     return { ...report, stored: stored ? { id: stored.id, revision: stored.revision } : null };
+  } catch (error) {
+    if (!dry) recordLastError({ session, client, transcript: args.transcript, error });
+    throw error;
   } finally {
     release();
   }
