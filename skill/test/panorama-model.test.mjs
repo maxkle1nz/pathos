@@ -546,3 +546,86 @@ test("buildModel extracts weekly and 5h Gemini quota from agy quota --raw", () =
   assert.equal(modelFail.quotas.antigravity[0].usedPercent, null);
   assert.equal(modelFail.quotas.antigravity[0].source, "sem leitura");
 });
+
+test("buildModel populates ethos.items from raw.fichas without score and excludes ficha records from changes/mandala", () => {
+  const now = Date.parse("2026-12-07T20:00:00.000Z");
+  const model = buildModel(
+    {
+      status: {
+        project: "pathos-sintonia",
+        records: [
+          {
+            id: "ficha-abc123def456",
+            scope: "m1",
+            revisions: [{ revision: "rev-ficha-1", state: "unverified", title: "Ficha do agente: sessão Teste" }],
+          },
+          {
+            id: "prova-real",
+            scope: "m1",
+            revisions: [{ revision: "rev-prova-1", state: "pass", title: "Teste real" }],
+          },
+        ],
+      },
+      showsById: {
+        "ficha-abc123def456": [
+          {
+            id: "ficha-abc123def456",
+            kind: "reference",
+            state: "unverified",
+            scope: "m1",
+            origin: "codex",
+            title: "Ficha do agente: sessão Teste",
+            detail: "- Errado: usou fachada",
+            ficha: { version: 1, mission: "m1", stage: "", lines: [{ text: "Errado: usou fachada", verdict: "wrong" }] },
+            revision: "rev-ficha-1",
+            at: "2026-12-07T19:50:00.000Z",
+          },
+        ],
+        "prova-real": [
+          {
+            id: "prova-real",
+            kind: "test",
+            state: "pass",
+            scope: "m1",
+            origin: "codex",
+            title: "Teste real",
+            detail: "",
+            evidence: { label: "ok", status: "available" },
+            revision: "rev-prova-1",
+            at: "2026-12-07T19:55:00.000Z",
+          },
+        ],
+      },
+      fichas: [
+        {
+          id: "ficha-abc123def456",
+          project: "pathos-sintonia",
+          mission: "m1",
+          stage: "etapa-2",
+          title: "Sessão Teste · Bearer supersecret1234",
+          origin: "codex",
+          at: "2026-12-07T19:50:00.000Z",
+          lines: [
+            { text: "Certo: verificou no navegador real", verdict: "right" },
+            { text: "Errado: exibiu placeholder com sk-ant-api03-12345678901234567890", verdict: "wrong" },
+          ],
+        },
+      ],
+    },
+    { now, ...quotaHelpers }
+  );
+
+  assert.equal(model.changes.some((c) => c.id === "ficha-abc123def456"), false);
+  assert.equal(model.changes.some((c) => c.id === "prova-real"), true);
+  assert.equal(model.ethos.items.length, 1);
+  assert.equal(model.ethos.score, undefined);
+  const item = model.ethos.items[0];
+  assert.equal(item.id, "ficha-abc123def456");
+  assert.equal(item.mission, "m1");
+  assert.equal(item.stage, "etapa-2");
+  assert.doesNotMatch(item.title, /supersecret1234/);
+  assert.equal(item.lines.length, 2);
+  assert.equal(item.lines[0].verdict, "right");
+  assert.equal(item.lines[1].verdict, "wrong");
+  assert.doesNotMatch(item.lines[1].text, /sk-ant-api03-/);
+});
