@@ -341,6 +341,9 @@ def fake_rpc_factory(replies, calls=None):
     return fake
 
 
+REAL_AGY_GIT_REV = agy._agy_git_rev
+
+
 class OfflineBase(unittest.TestCase):
     """Every daemon/network/subprocess path blocked; tests opt into synthetic RPC replies."""
     def setUp(self):
@@ -356,6 +359,9 @@ class OfflineBase(unittest.TestCase):
         self.stack.enter_context(patch.object(agy.time, "sleep", lambda s: None))
         self.daemon = agy.Daemon(pid=1, port=2, token="synthetic-test-token", version="t")
         self.stack.enter_context(patch.object(agy, "discover", return_value=self.daemon))
+        # Vendored copies (e.g. inside pathos) have no .git beside agy.py, so the real
+        # _agy_git_rev() falls back to v<version>. Pin the synthetic rev the fixtures use.
+        self.stack.enter_context(patch.object(agy, "_agy_git_rev", return_value="abc1234"))
         self.temp = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         # Hermetic app binaries: doctor must not depend on whether this host has Antigravity.
         fake_bin = self.temp / "app_bin"
@@ -2192,7 +2198,8 @@ class DoctorTests(OfflineBase):
             "GetCascadeModelConfigData": CONFIG,
             "RetrieveUserQuotaSummary": self.quota_ok,
         })
-        with patch.object(agy, "_run", side_effect=OSError("no git")):
+        with patch.object(agy, "_agy_git_rev", REAL_AGY_GIT_REV), \
+                patch.object(agy, "_run", side_effect=OSError("no git")):
             code, out, _ = self.run_main("doctor", "--json")
         self.assertEqual(code, 0)
         by_name = {(c["section"], c["name"]): c for c in json.loads(out)["checks"]}
