@@ -551,6 +551,7 @@ Usage:
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|report|dashboard>
+  pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]
   pathos custodian clean --dry-run [--json]
@@ -586,6 +587,11 @@ async function main() {
     if (command === "credentials") {
       const { credentialCommand } = await import("./credentials.mjs");
       console.log(JSON.stringify(credentialCommand(args), null, 2));
+      return;
+    }
+    if (command === "statusline") {
+      const { runStatusline } = await import("./statusline.mjs");
+      runStatusline();
       return;
     }
     if (command === "usage" && subcommand === "dashboard") {

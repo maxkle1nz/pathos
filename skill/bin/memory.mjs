@@ -316,6 +316,29 @@ function resume(groups, slug, cwd, mission) {
   return lines.filter(Boolean).join("\n");
 }
 
+// Plan quota spent between two readings, in percentage points of each window. Clients report whole
+// points, so a single answer usually moves 0 or 1; `estimate` spreads the points this session already
+// moved in the same window over its tokens. Other sessions on the account share the window, so it is
+// an upper bound, not a meter.
+export function quotaDelta(history, previous, metric, tokens) {
+  const sameWindow = (a, b) => Number.isFinite(a?.usedPercent) && Number.isFinite(b?.usedPercent) &&
+    (!Number.isFinite(a.resetsAt) || !Number.isFinite(b.resetsAt) || Math.abs(a.resetsAt - b.resetsAt) <= 120);
+  const result = {};
+  for (const [name, now] of Object.entries(metric.quota)) {
+    const before = previous.quota?.[name];
+    if (!sameWindow(before, now)) continue;
+    const entry = { points: Math.max(0, now.usedPercent - before.usedPercent) };
+    // History is newest first; the last match is this session's oldest reading in the window.
+    const anchor = history.filter((item) => item.session === metric.session && item.source === metric.source &&
+      sameWindow(item.quota?.[name], now)).at(-1);
+    const points = anchor ? now.usedPercent - anchor.quota[name].usedPercent : 0;
+    const spent = anchor ? metric.totalTokens - anchor.totalTokens : 0;
+    if (points > 0 && spent > 0 && Number.isFinite(tokens)) entry.estimate = Math.round(tokens * points / spent * 100) / 100;
+    result[name] = entry;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
 function markUsage(db, slug, mark, value, live = false) {
   const counts = ["totalTokens", "inputTokens", "cacheReadTokens", "cacheCreationTokens", "outputTokens", "reasoningOutputTokens"];
   const model = (entry) => Object.fromEntries(counts.filter((field) => Number.isSafeInteger(entry[field]) && entry[field] >= 0).map((field) => [field, entry[field]]));
@@ -359,6 +382,8 @@ function markUsage(db, slug, mark, value, live = false) {
         delta[field] = metric[field] - previous[field];
       }
     }
+    if (previous && !counterReset && metric.quota) delta.quota = quotaDelta(history, previous, metric, delta.totalTokens);
+    if (!delta.quota) delete delta.quota;
     return { mark, metric, delta: previous && !counterReset ? delta : null, counterReset, unchanged: !!same };
   });
 }

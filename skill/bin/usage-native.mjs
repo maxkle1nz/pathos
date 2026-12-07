@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { codexUsage } from "./usage-codex.mjs";
+import { loadQuota } from "./usage-quota.mjs";
 
 const COUNTERS = {
   inputTokens: "input_tokens", cacheReadTokens: "cache_read_input_tokens",
@@ -172,6 +173,11 @@ export function nativeUsage(args) {
   if (!file) throw new Error("Telemetria nativa indisponível para essa sessão.");
   const result = client === "codex" ? codexUsage(codexEntries(file)) : usageByMessage(file, client);
   if (!result || result.totalTokens === undefined) throw new Error("Esse log ainda não tem contadores nativos reconhecidos.");
+  // Claude logs carry no plan quota; the status line caches the last account-wide reading.
+  if (client !== "codex" && !result.quota) {
+    const quota = loadQuota(client);
+    if (quota) result.quota = quota;
+  }
   const catalog = process.env.PATHOS_USAGE_RATES;
   if (client !== "codex" && catalog && result.models && Object.keys(result.models).length) {
     const pricing = parse(readFileSync(catalog, "utf8"))?.[client];
