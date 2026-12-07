@@ -53,7 +53,7 @@ function tx(db, fn) {
 
 const meta = (db, key, fallback = null) => db.prepare("SELECT value FROM pilot_meta WHERE key=?").get(key)?.value ?? fallback;
 const setMeta = (db, key, value) => db.prepare("INSERT INTO pilot_meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, String(value));
-const slugOf = (db) => db.prepare("SELECT slug FROM projects").get()?.slug ?? fail("Device store is not enrolled.");
+const slugOf = (db) => db.prepare("SELECT slug FROM projects WHERE slug != '_user'").get()?.slug ?? fail("Device store is not enrolled.");
 const allEvents = (db, slug) => db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((r) => JSON.parse(r.payload));
 
 // Outbox = every local event without a hub receipt, in local commit order. Writes by any CLI copy are included.

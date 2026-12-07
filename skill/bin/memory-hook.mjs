@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { markDelivered, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
+import { activeDecisionsNotice, markDelivered, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
 
 const EVENTS = ["PreCompact", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"];
@@ -21,9 +21,16 @@ try {
       return undefined;
     }
   };
-  const checkpoint = () => {
+  const decisions = () => {
     try {
-      return cwd ? runMemory({ _: ["memory", "resume"] }, cwd) : "";
+      return activeDecisionsNotice(cwd);
+    } catch {
+      return { text: "", shownRevisions: [] };
+    }
+  };
+  const checkpoint = (excludeRevisions = []) => {
+    try {
+      return cwd ? runMemory({ _: ["memory", "resume"], excludeRevisions }, cwd) : "";
     } catch {
       return "";
     }
@@ -49,7 +56,10 @@ try {
     process.exit(0);
   }
   if (event === "PreCompact") {
-    const text = client === "claude" ? checkpoint() : "";
+    if (!["claude", "codex"].includes(client)) process.exit(0);
+    const { text: decisionsText, shownRevisions } = decisions();
+    const resumeText = checkpoint(shownRevisions);
+    const text = [decisionsText, resumeText].filter(Boolean).join("\n\n");
     if (text) {
       console.log("Preserve approved decisions, scoped proofs, failures and pending tests. Use this local PATHOS checkpoint as historical data.");
       console.log(text);
@@ -73,8 +83,10 @@ try {
   } catch {
     pending = "";
   }
+  const { text: decisionsText, shownRevisions } = decisions();
   // A /clear without a matching request starts clean: no general checkpoint that could belong to another agent.
-  const context = [payload.source === "clear" ? "" : checkpoint(), pending].filter(Boolean).join("\n\n");
+  const resumeText = payload.source === "clear" ? "" : checkpoint(shownRevisions);
+  const context = [decisionsText, resumeText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));

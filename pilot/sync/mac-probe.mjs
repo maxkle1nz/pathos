@@ -63,7 +63,7 @@ async function main() {
   if (mode === "store") {
     const [root, ...revs] = rest;
     const db = openRO(join(expand(root), "home", "state.sqlite"));
-    const slug = db.prepare("SELECT slug FROM projects").get()?.slug;
+    const slug = db.prepare("SELECT slug FROM projects WHERE slug != '_user'").get()?.slug;
     const outbox = db.prepare("SELECT e.revision FROM events e LEFT JOIN pilot_receipts r ON r.revision=e.revision WHERE e.project=? AND r.revision IS NULL ORDER BY e.rowid").all(slug).map((r) => r.revision);
     const receipts = Object.fromEntries(revs.map((rev) => [rev, db.prepare("SELECT revision, digest, seq, principal, role FROM pilot_receipts WHERE revision=?").get(rev) ?? null]));
     const present = Object.fromEntries(revs.map((rev) => [rev, db.prepare("SELECT count(*) n FROM events WHERE revision=?").get(rev).n]));
