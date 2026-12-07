@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 const CLIENTS = ["claude", "codex", "antigravity"];
 const FRESH_MS = 30 * 60 * 1000;
 const WINDOWS = { five_hour: 300, seven_day: 10080, seven_day_opus: 10080, seven_day_sonnet: 10080 };
+const AGY_WINDOWS = { "5h": 300, weekly: 10080 };
+const BASE_NAMES = new Set(["", "primary", "secondary", "five_hour", "seven_day"]);
 
 const percent = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.min(value, 100) : undefined;
 
@@ -38,6 +40,34 @@ export function claudeQuota(payload, now = Date.now()) {
   return Object.keys(quota).length ? quota : undefined;
 }
 
+// Antigravity (`agy quota --raw`) -> { name: { usedPercent, windowMinutes, resetsAt?, observedAt } }.
+export function antigravityQuota(raw, now = Date.now()) {
+  if (!raw || typeof raw !== "object") return undefined;
+  const groups = (raw.response && typeof raw.response === "object" ? raw.response : raw)?.groups;
+  if (!Array.isArray(groups)) return undefined;
+  const quota = {};
+  const observedAt = Math.round(now / 1000);
+  for (const group of groups) {
+    if (!group || !Array.isArray(group.buckets)) continue;
+    for (const bucket of group.buckets) {
+      if (!bucket || typeof bucket !== "object") continue;
+      if (typeof bucket.bucketId !== "string" || !bucket.bucketId) continue;
+      const windowMinutes = AGY_WINDOWS[bucket.window];
+      if (!windowMinutes) continue;
+      if (typeof bucket.remainingFraction !== "number" || !Number.isFinite(bucket.remainingFraction)) continue;
+      const usedPercent = Math.min(100, Math.max(0, Math.round((1 - bucket.remainingFraction) * 1000) / 10)) || 0;
+      const resetsAt = resetSeconds(bucket.resetTime);
+      quota[bucket.bucketId.replace(/-/g, "_")] = {
+        usedPercent,
+        windowMinutes,
+        ...(resetsAt ? { resetsAt } : {}),
+        observedAt,
+      };
+    }
+  }
+  return Object.keys(quota).length ? quota : undefined;
+}
+
 export function saveQuota(client, quota) {
   if (!CLIENTS.includes(client) || !quota) return false;
   const folder = quotaHome();
@@ -64,11 +94,24 @@ export function loadQuota(client, now = Date.now(), freshMs = FRESH_MS) {
 
 // Short labels shared by the status line, the per-response line and the dashboard.
 export function windowLabel(entry, name = "") {
-  if (entry?.windowMinutes === 300) return "5h";
-  if (entry?.windowMinutes === 10080) return name.endsWith("_opus") ? "sem·opus" : name.endsWith("_sonnet") ? "sem·sonnet" : "sem";
-  if (Number.isFinite(entry?.windowMinutes)) return entry.windowMinutes >= 1440
-    ? Math.round(entry.windowMinutes / 1440) + "d" : Math.round(entry.windowMinutes / 60) + "h";
-  return name || "cota";
+  const base = entry?.windowMinutes === 300 ? "5h"
+    : entry?.windowMinutes === 10080 ? "sem"
+    : Number.isFinite(entry?.windowMinutes)
+      ? (entry.windowMinutes >= 1440 ? Math.round(entry.windowMinutes / 1440) + "d" : Math.round(entry.windowMinutes / 60) + "h")
+      : "";
+  if (!base) return name || "cota";
+  if (name.endsWith("_opus")) return base + "·opus";
+  if (name.endsWith("_sonnet")) return base + "·sonnet";
+  const scoped = name.match(/^(.+)_(?:5h|weekly)$/);
+  if (scoped) return base + "·" + scoped[1];
+  return BASE_NAMES.has(name) ? base : base + "·" + name;
+}
+
+export function quotaLine(quota, now = Date.now(), timeZone) {
+  return quotaEntries(quota).map(([name, entry]) => {
+    const reset = resetLabel(entry.resetsAt, now, timeZone);
+    return windowLabel(entry, name) + " " + Math.round(entry.usedPercent) + "%" + (reset ? " até " + reset : "");
+  }).join(" · ");
 }
 
 export function resetLabel(resetsAt, now = Date.now(), timeZone) {
@@ -122,14 +165,7 @@ export function responseLine(sample, now = Date.now()) {
     parts.push("ctx " + count(context.inputTokens) + (context.windowTokens ? "/" + count(context.windowTokens) +
       " (" + Math.round(context.inputTokens / context.windowTokens * 100) + "%)" : ""));
   }
-  const quota = quotaEntries(metric.quota);
-  if (quota.length) {
-    parts.push("cota " + quota.map(([name, entry]) => {
-      const reset = resetLabel(entry.resetsAt, now);
-      return windowLabel(entry, name) + " " + Math.round(entry.usedPercent) + "%" + (reset ? " até " + reset : "");
-    }).join(" · "));
-  } else {
-    parts.push("cota indisponível");
-  }
+  const summary = quotaLine(metric.quota, now);
+  parts.push(summary ? "cota " + summary : "cota indisponível");
   return "PATHOS · " + parts.join(" · ");
 }
