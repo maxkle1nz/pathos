@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, basename, isAbsolute, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { nativeUsage } from "./usage-native.mjs";
 import { antigravityQuota, quotaLine, saveQuota } from "./usage-quota.mjs";
@@ -22,6 +22,8 @@ const SECRET = /(?:\b(?:csk|sk|xox[baprs]|gh[pousr])[-_][a-z0-9_-]{12,}|\b(?:git
 const PRIVATE_PATH = /(?:[a-z]:[/\\][^\s"'<>]+|\\\\[^\\\s]+\\[^\s]+|(?:file:\/\/|~\/)[^\s]+|(?:^|[\s("'=])\/(?:[a-z_.-][a-z0-9_.-]*\/)+[^\s"'<>)]*)/gi;
 const ANSI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 const SCOPE = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,109}$/;
+const USER_SLUG = "_user";
+const USER_LOCATOR = "pathos:user";
 
 function fail(message) {
   throw new Error(message);
@@ -49,10 +51,16 @@ function git(cwd, args) {
 }
 
 function location(cwd) {
-  const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  let common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (!common) {
+    const relCommon = git(cwd, ["rev-parse", "--git-common-dir"]);
+    if (relCommon) common = resolve(cwd, relCommon);
+  }
   const root = git(cwd, ["rev-parse", "--show-toplevel"]) || cwd;
   const real = realpathSync(common || root);
-  return { root, locator: process.platform === "win32" ? real.toLowerCase() : real };
+  const format = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
+  const altReal = common && basename(real).toLowerCase() === ".git" ? dirname(real) : "";
+  return { root, locator: format(real), ...(altReal ? { fallbackLocator: format(altReal) } : {}) };
 }
 
 function dataHome() {
@@ -97,11 +105,34 @@ function atomic(db, operation) {
 
 function project(db, cwd) {
   if (!db) return null;
-  const { locator } = location(cwd);
-  const primary = db.prepare("SELECT slug FROM projects WHERE locator=?").get(locator)?.slug;
-  if (primary) return primary;
-  const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").get();
-  return aliases ? db.prepare("SELECT project FROM workspaces WHERE locator=?").get(locator)?.project ?? null : null;
+  const { locator, fallbackLocator } = location(cwd);
+  const findByLocator = (loc) => {
+    const primary = db.prepare("SELECT slug FROM projects WHERE locator=?").get(loc)?.slug;
+    if (primary) return primary;
+    const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").get();
+    return aliases ? db.prepare("SELECT project FROM workspaces WHERE locator=?").get(loc)?.project ?? null : null;
+  };
+  return findByLocator(locator) ?? (fallbackLocator ? findByLocator(fallbackLocator) : null);
+}
+
+function enrolledProjects(db) {
+  if (!db) return [];
+  return db.prepare("SELECT slug FROM projects WHERE slug != ? ORDER BY slug").all(USER_SLUG).map((row) => row.slug);
+}
+
+function ensureUserProject(db) {
+  db.prepare("INSERT OR IGNORE INTO projects VALUES (?, ?)").run(USER_SLUG, USER_LOCATOR);
+}
+
+function resolveProject(db, cwd, args) {
+  if (args.project !== undefined) {
+    const slug = key(args.project, "project");
+    if (!db || !db.prepare("SELECT slug FROM projects WHERE slug=?").get(slug)) {
+      fail("Unknown project: " + slug + ".");
+    }
+    return slug;
+  }
+  return project(db, cwd);
 }
 
 function input(file) {
@@ -852,8 +883,215 @@ function rotate(db, slug, cwd, sub, args) {
   fail("Unknown rotate command.");
 }
 
+function detectClient(env = process.env) {
+  if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT) return "claude";
+  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return "codex";
+  if (env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID) return "antigravity";
+  return "cli";
+}
+
+function decisionId(raw) {
+  const slug = raw
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+  return (slug || "decision") + "-" + randomUUID().replace(/-/g, "").slice(0, 6);
+}
+
+function splitDecisionText(raw) {
+  const body = text(raw, "text", 770);
+  if (body.length <= 170) return { title: body, detail: "" };
+  const minSplit = Math.max(0, body.length - 600);
+  const cut = body.lastIndexOf(" ", 170);
+  const splitAt = cut > 80 && cut >= minSplit ? cut : Math.max(170, minSplit);
+  return { title: body.slice(0, splitAt).trim(), detail: body.slice(splitAt).trim() };
+}
+
+function activeDecisions(db, slug) {
+  const rowsWithOrder = db.prepare("SELECT rowid, payload FROM events WHERE project=? ORDER BY rowid").all(slug);
+  const all = [];
+  const rowidByRev = new Map();
+  for (const row of rowsWithOrder) {
+    const parsed = JSON.parse(row.payload);
+    all.push(parsed);
+    rowidByRev.set(parsed.revision, row.rowid);
+  }
+  const active = [];
+  for (const group of heads(all)) {
+    if (group[0].kind !== "decision") continue;
+    for (const event of group) {
+      if (event.state === "approved") active.push({ event, rowid: rowidByRev.get(event.revision) ?? 0 });
+    }
+  }
+  return active;
+}
+
+function listDecisions(db, cwd, args) {
+  if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
+  if (args.user && args.all) fail("Cannot combine --user with --all.");
+  let projectSlug = null;
+  let targets;
+  if (args.user) {
+    targets = [USER_SLUG];
+  } else {
+    projectSlug = resolveProject(db, cwd, args);
+    if (!projectSlug) fail("Project is not enrolled. Run pathos memory init <project>.");
+    targets = args.all ? [projectSlug, USER_SLUG] : [projectSlug];
+  }
+  const collected = [];
+  if (db) {
+    for (const slug of targets) {
+      for (const entry of activeDecisions(db, slug)) {
+        collected.push({ ...entry, label: slug === USER_SLUG ? "user" : slug });
+      }
+    }
+  }
+  collected.sort((a, b) => b.event.at.localeCompare(a.event.at) || b.rowid - a.rowid);
+  if (args.json) {
+    return {
+      scope: args.user ? "user" : args.all ? "all" : "project",
+      ...(projectSlug ? { project: projectSlug } : {}),
+      decisions: collected.map(({ event, label }) => ({
+        id: event.id, project: label, scope: event.scope, title: event.title, detail: event.detail,
+        origin: event.origin, state: event.state, at: event.at, revision: event.revision, parents: event.parents,
+      })),
+    };
+  }
+  return collected.map(({ event }) => "[" + event.id + "] " + event.title + " (" + event.at.slice(0, 10) + ", " + event.origin + ")").join("\n");
+}
+
+function dismissRotationRequest(db, { pick, client, reason = null, at = new Date().toISOString() }) {
+  const clients = client ? [rotationClient(client)] : ROTATION_CLIENTS;
+  const request = clients.flatMap((c) => pendingRequests(db, null, c)).find((row) => row.seq === pick);
+  if (!request) fail("No pending rotation request #" + pick + (client ? " for " + client : "") + ".");
+  insertRow(db, request.project, "rotate-dismissed", { client: request.client, request: pick, reason, at });
+  return { dismissed: pick, project: request.project, mission: request.mission, stage: request.stage, client: request.client };
+}
+
+function parseDecisionArgs(arg, args) {
+  if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
+  const closesRaw = args.closes === undefined ? [] : Array.isArray(args.closes) ? args.closes : [args.closes];
+  const closes = closesRaw.map((item) => {
+    if (typeof item !== "string" || !item.trim()) fail("Invalid --closes target.");
+    return item.trim();
+  });
+  const { title, detail } = splitDecisionText(arg);
+  const rawOrigin = args.origin ?? args.client;
+  const origin = rawOrigin !== undefined ? key(rawOrigin, "origin") : detectClient();
+  const explicitId = args.id !== undefined ? key(args.id, "id") : undefined;
+  const supersedes = args.supersedes !== undefined ? key(args.supersedes, "supersedes") : undefined;
+  if (explicitId && supersedes && explicitId !== supersedes) {
+    fail("--supersedes updates the same decision id; omit --id or match --supersedes.");
+  }
+  const scope = args.scope !== undefined ? text(args.scope, "scope", 110) : "project";
+  return { closes, title, detail, origin, explicitId, supersedes, scope };
+}
+
+function decideCommand(db, cwd, parsed, args) {
+  return atomic(db, () => {
+    let targetSlug;
+    if (args.user) {
+      ensureUserProject(db);
+      targetSlug = USER_SLUG;
+    } else {
+      targetSlug = resolveProject(db, cwd, args);
+      if (!targetSlug) fail("Project is not enrolled. Run pathos memory init <project>.");
+    }
+    const all = events(db, targetSlug);
+    const currentHeads = heads(all);
+    let id = parsed.explicitId;
+    let eventScope = parsed.scope;
+    let environment = "";
+    let parents = [];
+    if (parsed.supersedes) {
+      const matches = currentHeads.filter((group) => group[0].kind === "decision" && group[0].id === parsed.supersedes &&
+        (args.scope === undefined || group[0].scope === parsed.scope));
+      if (!matches.length) fail("Decision not found in target scope: " + parsed.supersedes + ".");
+      if (matches.length > 1) fail("Decision exists in multiple scopes; specify --scope: " + parsed.supersedes + ".");
+      const group = matches[0];
+      if (group.length > 1) fail("Decision has conflicting revisions; run pathos memory resolve first: " + parsed.supersedes + ".");
+      const oldHead = group[0];
+      id = oldHead.id;
+      eventScope = oldHead.scope;
+      environment = oldHead.environment;
+      parents = [oldHead.revision];
+    } else {
+      id = id ?? decisionId(parsed.title);
+    }
+    const candidate = normalize({
+      id, kind: "decision", state: "approved", scope: eventScope, environment,
+      origin: parsed.origin, title: parsed.title, detail: parsed.detail, parents,
+    });
+    if (!parsed.supersedes) {
+      const existingGroup = currentHeads.find((group) => bucket(group[0]) === bucket(candidate));
+      if (existingGroup && !existingGroup.some((event) => content(event) === content(candidate))) {
+        fail("Decision '" + id + "' already exists; pass --supersedes " + id + " to update it.");
+      }
+    }
+    const saved = add(db, targetSlug, candidate, all);
+    const closed = [];
+    if (parsed.closes.length) rotationTable(db);
+    for (const target of [...new Set(parsed.closes)]) {
+      if (target.startsWith("rotate:")) {
+        const seq = positive(target.slice("rotate:".length), "closes");
+        closed.push({ type: "rotate", ...dismissRotationRequest(db, { pick: seq, reason: "decision:" + saved.id }) });
+      } else {
+        const closeId = key(target, "closes");
+        const matches = heads(all).filter((group) => group[0].id === closeId);
+        if (!matches.length) fail("No open pending or next record found for --closes: " + closeId + ".");
+        if (matches.length > 1) fail("Multiple records match --closes: " + closeId + ".");
+        const group = matches[0];
+        if (group.length > 1) fail("Record has conflicting revisions; resolve before closing: " + closeId + ".");
+        const head = group[0];
+        if (head.checkpoint) fail("Cannot close a stage checkpoint with --closes; use pathos memory rotate close instead: " + closeId + ".");
+        if (!["pending", "next"].includes(head.kind) || head.state !== "open") {
+          fail("--closes only closes open pending or next records: " + closeId + ".");
+        }
+        const closedEvent = add(db, targetSlug, normalize({
+          ...head, state: "closed", origin: parsed.origin, revision: undefined, at: undefined, parents: [head.revision],
+        }), all);
+        closed.push({ type: head.kind, id: closedEvent.id, revision: closedEvent.revision });
+      }
+    }
+    return closed.length ? { ...saved, closed } : saved;
+  });
+}
+
 // Session-scoped rotate commands work from any folder: the session, not the cwd, names the project.
-function rotateSession(db, sub, args) {
+function rotateSession(db, sub, args, cwd) {
+  if (sub === "status") {
+    if (!db) {
+      if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
+      return { project: null, projects: [], bindings: [], pending: [] };
+    }
+    rotationTable(db);
+    const slug = resolveProject(db, cwd, args);
+    if (slug) {
+      return {
+        project: slug, policy: policyFor(db, slug),
+        bindings: rows(db, slug, "binding").filter((row) => row.active !== false)
+          .map(({ client, mission, stage, session, role }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session) })),
+        pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, slug, client)),
+      };
+    }
+    const slugs = enrolledProjects(db);
+    return {
+      project: null,
+      projects: slugs.map((s) => ({
+        project: s, policy: policyFor(db, s),
+        bindings: rows(db, s, "binding").filter((row) => row.active !== false)
+          .map(({ client, mission, stage, session, role }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session) })),
+        pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, s, client)),
+      })),
+      bindings: allRows(db, "binding").filter((row) => row.active !== false)
+        .map(({ project: proj, client, mission, stage, session, role }) => ({ project: proj, client, mission, stage, role: role ?? null, claimed: Boolean(session) })),
+      pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, null, client)),
+    };
+  }
   rotationTable(db);
   const client = rotationClient(args.client);
   const session = sessionHash(client, args.session);
@@ -874,13 +1112,7 @@ function rotateSession(db, sub, args) {
     if (args.pick === undefined || typeof args.pick === "boolean") fail("Dismiss requires --pick <n>.");
     const pick = positive(args.pick, "pick");
     const reason = text(args.reason, "reason", 200, true) || null;
-    return atomic(db, () => {
-      const request = pendingRequests(db, null, client).find((row) => row.seq === pick);
-      if (!request) fail("No pending rotation request #" + pick + " for " + client + ".");
-      const at = new Date().toISOString();
-      insertRow(db, request.project, "rotate-dismissed", { client, request: pick, reason, at });
-      return { dismissed: pick, project: request.project, mission: request.mission, stage: request.stage, client };
-    });
+    return atomic(db, () => dismissRotationRequest(db, { pick, client, reason }));
   }
   fail("Unknown rotate command.");
 }
@@ -889,8 +1121,10 @@ export function runMemory(args, cwd = process.cwd()) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
-    "pathos memory resume [--mission <text> [--stage <id>]] | status | show <id>\n" +
-    "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] | status\n" +
+    "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]\n" +
+    "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
+    "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
+    "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>] | status [--project <slug>]\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +
     "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)\n" +
     "pathos memory rotate dismiss --client <c> --pick <n> [--reason <text>]\n" +
@@ -904,7 +1138,8 @@ export function runMemory(args, cwd = process.cwd()) {
     saveQuota("antigravity", quota);
     return quotaLine(quota);
   }
-  const db = open(command === "init" && args._[0] === "memory");
+  const parsedDecision = args._[0] === "memory" && command === "decide" ? parseDecisionArgs(arg, args) : null;
+  const db = open(args._[0] === "memory" && (command === "init" || (command === "decide" && Boolean(args.user))));
   try {
     if (command === "init") {
       const slug = key(arg, "project");
@@ -931,13 +1166,21 @@ export function runMemory(args, cwd = process.cwd()) {
         return { project: slug, existing: false };
       });
     }
-    if (command === "rotate" && ["evaluate", "resume", "dismiss"].includes(arg)) {
-      if (!db) return args.automatic ? "" : fail("Project is not enrolled. Run pathos memory init <project>.");
-      return rotateSession(db, arg, args);
+    if (args._[0] === "memory" && command === "decide") return decideCommand(db, cwd, parsedDecision, args);
+    if (args._[0] === "memory" && command === "decisions") return listDecisions(db, cwd, args);
+    if (args._[0] === "memory" && command === "rotate" && ["status", "evaluate", "resume", "dismiss"].includes(arg)) {
+      if (arg !== "status" && !db) return args.automatic ? "" : fail("Project is not enrolled. Run pathos memory init <project>.");
+      return rotateSession(db, arg, args, cwd);
     }
-    const slug = project(db, cwd);
-    if (!slug) return command === "resume" || (command === "rotate" && args.automatic) || (args._[0] === "usage" && command === "sample" && args.automatic) ? "" :
-      fail("Project is not enrolled. Run pathos memory init <project>.");
+    const projectScoped = args._[0] === "memory" && (["status", "resume"].includes(command) || (command === "rotate" && arg === "policy"));
+    const slug = projectScoped ? resolveProject(db, cwd, args) : project(db, cwd);
+    if (!slug) {
+      if (command === "status" && args._[0] === "memory") {
+        return { enrolled: false, locator: location(cwd).locator, projects: enrolledProjects(db) };
+      }
+      return command === "resume" || (command === "rotate" && args.automatic) || (args._[0] === "usage" && command === "sample" && args.automatic) ? "" :
+        fail("Project is not enrolled. Run pathos memory init <project>.");
+    }
     if (args._[0] === "usage") {
       if (["sample", "mark"].includes(command) && arg === undefined) fail("Missing milestone. Usage: pathos usage " + command + " <milestone>");
       if (command === "sample") return markUsage(db, slug, key(arg, "milestone"), nativeUsage(args), true);
