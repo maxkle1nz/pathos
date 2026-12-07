@@ -97,7 +97,15 @@ On Windows, use **PATHOS PANNEL** for session and round details. Use
 
 ### Fechamento Delegador (sintonia)
 
-At session close, draft two short cards for the user to approve: an updated user
+During the session, the `PreCompact` hook (Claude Code and Codex) starts
+`pathos memory headlight` in the background: it reads the raw transcript slice
+since the last run, before compaction, and stores attunement moments (verbatim
+user quotes with what they answered) as a `_user` reference
+`headlight-<session8>-<n>`. It needs the Cerebras credential and is a no-op
+without it. At session close, start from `pathos memory sintonia draft --user
+--since-card`: it drafts the updated user card from the headlights and prints
+what changed; it never stores. Show the draft to the user, who approves or cuts.
+The cards: an updated user
 card (how they write, how they treat the agent, dated state of mind, trust level,
 turning points with verbatim quotes) and the project mood card. Use verbatim
 examples, not adjectives; date the state of mind; never imitate the user's slang.
