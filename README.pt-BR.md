@@ -46,14 +46,16 @@ O `resume` retorna a visão do projeto. Com `--mission` e `--stage`, ele devolve
 
 O CLI funciona direto com Node.js. Na pasta do projeto, use `node /caminho/absoluto/pathos/bin/pathos.mjs` e cadastre o projeto com `memory init <project>`. Em outro terminal, deixe `PATHOS_MEMORY_HOME` sem o valor usado na demonstração para trabalhar com o catálogo local padrão.
 
-Para ensinar o fluxo ao cliente, copie o conteúdo de `skill/` para `~/.codex/skills/pathos` no Codex ou `~/.claude/skills/pathos` no Claude Code. Mantenha o checkout ou a instalação num caminho estável. A partir do checkout do PATHOS, confira a prévia e aplique a configuração do cliente que você usa.
+Para ensinar o fluxo ao cliente, copie o conteúdo de `skill/` para `~/.codex/skills/pathos` no Codex ou `~/.claude/skills/pathos` no Claude Code. Depois, confira a prévia e aplique o hook do cliente que você usa. Rode o instalador a partir da cópia instalada: o hook chama o `memory-hook.mjs` da pasta de onde o instalador rodou, então um instalador rodado no checkout prende todas as sessões ao checkout, e não à cópia que você atualiza.
 
 ```sh
-node skill/bin/memory-install.mjs codex --preview
-node skill/bin/memory-install.mjs codex --apply
-node skill/bin/memory-install.mjs claude --preview
-node skill/bin/memory-install.mjs claude --apply
+node ~/.codex/skills/pathos/bin/memory-install.mjs codex --preview
+node ~/.codex/skills/pathos/bin/memory-install.mjs codex --apply
+node ~/.codex/skills/pathos/bin/memory-install.mjs claude --preview
+node ~/.codex/skills/pathos/bin/memory-install.mjs claude --apply
 ```
+
+Para atualizar, faça `git pull` no checkout e copie `skill/` de novo sobre as pastas instaladas. Os hooks usam a versão nova a partir da próxima sessão.
 
 Habilite o hook pelo fluxo de confiança do cliente e confirme que o próximo chat recebe o checkpoint. O instalador também aceita `antigravity`. Para reverter, remova as entradas do PATHOS ou restaure o backup do instalador se a configuração não tiver mudado desde então. Os comandos manuais funcionam com os hooks desligados. [Guia de configuração e comandos](skill/references/continuous-memory.md)
 
