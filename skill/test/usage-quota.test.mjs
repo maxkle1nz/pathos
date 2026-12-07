@@ -167,10 +167,13 @@ test("Antigravity quota maps buckets, clamps percentages, and skips invalid entr
       ],
     }],
   }, NOW);
-  assert.deepEqual(Object.keys(unwrapped), ["low_5h", "high_weekly", "dec_5h"]);
+  assert.deepEqual(Object.keys(unwrapped), ["low_5h", "high_weekly", "dec_5h", "missing_frac", "nan_frac"]);
   assert.equal(unwrapped.low_5h.usedPercent, 0);
   assert.equal(unwrapped.high_weekly.usedPercent, 100);
   assert.equal(unwrapped.dec_5h.usedPercent, 12.4);
+  // Protobuf zero omission: no fraction means an exhausted bucket.
+  assert.equal(unwrapped.missing_frac.usedPercent, 100);
+  assert.equal(unwrapped.nan_frac.usedPercent, 100);
 
   assert.equal(antigravityQuota(null), undefined);
   assert.equal(antigravityQuota({}), undefined);

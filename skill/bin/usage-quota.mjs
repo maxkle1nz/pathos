@@ -54,8 +54,9 @@ export function antigravityQuota(raw, now = Date.now()) {
       if (typeof bucket.bucketId !== "string" || !bucket.bucketId) continue;
       const windowMinutes = AGY_WINDOWS[bucket.window];
       if (!windowMinutes) continue;
-      if (typeof bucket.remainingFraction !== "number" || !Number.isFinite(bucket.remainingFraction)) continue;
-      const usedPercent = Math.min(100, Math.max(0, Math.round((1 - bucket.remainingFraction) * 1000) / 10)) || 0;
+      // Protobuf JSON omits zero values: a missing fraction means the bucket is exhausted, not unknown.
+      const remaining = Number.isFinite(bucket.remainingFraction) ? bucket.remainingFraction : 0;
+      const usedPercent = Math.min(100, Math.max(0, Math.round((1 - remaining) * 1000) / 10)) || 0;
       const resetsAt = resetSeconds(bucket.resetTime);
       quota[bucket.bucketId.replace(/-/g, "_")] = {
         usedPercent,
