@@ -127,6 +127,38 @@ test("decide -> decisions, title split, guards, origin detection, and --supersed
   assert.notEqual(box.raw(["memory", "decide", "Nope", "--supersedes", "missing-id"]).status, 0);
 });
 
+test("conflicted decisions are not listed or injected and resolve restores them", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "conflict-proj"]);
+
+  const base = box.json(["memory", "decide", "Original choice", "--id", "conf-dec"]);
+  const branchA = box.json(["memory", "record", "--file", "-"], {
+    input: JSON.stringify({ id: "conf-dec", kind: "decision", state: "approved", origin: "codex", title: "Option A", parents: [base.revision] }),
+  });
+  box.json(["memory", "record", "--file", "-"], {
+    input: JSON.stringify({ id: "conf-dec", kind: "decision", state: "approved", origin: "claude", title: "Option B", parents: [base.revision] }),
+  });
+
+  // Neither decisions listing nor hook Active Decisions notice includes the conflicted decision.
+  assert.equal(box.json(["memory", "decisions", "--json"]).decisions.length, 0);
+  assert.equal(box.run(["memory", "decisions"]), "");
+  const notice = activeDecisionsNotice(box.cwd);
+  assert.equal(notice.text, "");
+
+  // SessionStart omits Active Decisions while resume() still surfaces the conflict line.
+  const startOut = JSON.parse(box.sendHook("codex", {
+    hook_event_name: "SessionStart", session_id: "s-conf", source: "startup", cwd: box.cwd,
+  })).hookSpecificOutput.additionalContext;
+  assert.doesNotMatch(startOut, /# PATHOS · Active Decisions/);
+  assert.doesNotMatch(startOut, /Option A|Option B/);
+  assert.match(startOut, /conf-dec.*conflito entre 2 revisões/);
+
+  // Resolving restores the decision to activeDecisions and hooks.
+  box.json(["memory", "resolve", "conf-dec", "--keep", branchA.revision, "--origin", "codex"]);
+  assert.deepEqual(box.json(["memory", "decisions", "--json"]).decisions.map((d) => d.title), ["Option A"]);
+  assert.match(activeDecisionsNotice(box.cwd).text, /- \[conf-dec\] \(conflict-proj\) Option A/);
+});
+
 test("PATHOS USER (_user) scope: visible everywhere, init _user refused, fail closed on unenrolled cwd, --all ordering", (t) => {
   const box = sandbox(t);
 

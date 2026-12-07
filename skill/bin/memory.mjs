@@ -1002,9 +1002,10 @@ function activeDecisions(db, slug) {
   }
   const active = [];
   for (const group of heads(all)) {
-    if (group[0].kind !== "decision") continue;
-    for (const event of group) {
-      if (event.state === "approved") active.push({ event, rowid: rowidByRev.get(event.revision) ?? 0 });
+    if (group.length !== 1) continue;
+    const [event] = group;
+    if (event.kind === "decision" && event.state === "approved") {
+      active.push({ event, rowid: rowidByRev.get(event.revision) ?? 0 });
     }
   }
   return active;
