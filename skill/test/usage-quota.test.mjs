@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { claudeQuota, loadQuota, responseLine, saveQuota } from "../bin/usage-quota.mjs";
+import { antigravityQuota, claudeQuota, loadQuota, quotaEntries, responseLine, saveQuota, windowLabel } from "../bin/usage-quota.mjs";
 import { renderStatusline, statusline } from "../bin/statusline.mjs";
 import { renderDashboard } from "../bin/usage-dashboard.mjs";
 import { quotaDelta } from "../bin/memory.mjs";
@@ -118,4 +118,109 @@ test("Quota delta measures whole points and estimates the share of one answer", 
   assert.deepEqual(delta.seven_day, { points: 0 });
   // A window that reset between readings has no comparable delta.
   assert.equal(quotaDelta(history, history[0], reading(4000, 2, SEC + 99999), 1000).five_hour, undefined);
+});
+
+test("Antigravity quota maps buckets, clamps percentages, and skips invalid entries", () => {
+  const sample = {
+    response: {
+      groups: [
+        {
+          displayName: "Gemini Models",
+          buckets: [
+            { bucketId: "gemini-weekly", window: "weekly", remainingFraction: 0.750186, resetTime: "2026-12-12T21:57:42Z" },
+            { bucketId: "gemini-5h", window: "5h", remainingFraction: 1, resetTime: "2026-12-07T05:41:27Z" },
+          ],
+        },
+        {
+          displayName: "Claude and GPT models",
+          buckets: [
+            { bucketId: "3p-weekly", window: "weekly", remainingFraction: 1 },
+            { bucketId: "3p-5h", window: "5h", remainingFraction: 1 },
+          ],
+        },
+      ],
+    },
+  };
+  const wrapped = antigravityQuota(sample, NOW);
+  assert.deepEqual(Object.keys(wrapped), ["gemini_weekly", "gemini_5h", "3p_weekly", "3p_5h"]);
+  assert.equal(wrapped.gemini_weekly.usedPercent, 25);
+  assert.equal(wrapped.gemini_weekly.windowMinutes, 10080);
+  assert.equal(wrapped.gemini_weekly.resetsAt, Math.round(Date.parse("2026-12-12T21:57:42Z") / 1000));
+  assert.equal(wrapped.gemini_weekly.observedAt, SEC);
+  assert.equal(wrapped["3p_5h"].usedPercent, 0);
+  assert.equal(wrapped["3p_5h"].windowMinutes, 300);
+  assert.equal("resetsAt" in wrapped["3p_5h"], false);
+  assert.deepEqual(
+    quotaEntries(wrapped).map(([name, entry]) => [name, windowLabel(entry, name)]),
+    [["gemini_5h", "5h·gemini"], ["3p_5h", "5h·3p"], ["gemini_weekly", "sem·gemini"], ["3p_weekly", "sem·3p"]],
+  );
+
+  const unwrapped = antigravityQuota({
+    groups: [{
+      buckets: [
+        { bucketId: "low-5h", window: "5h", remainingFraction: 1.4 },
+        { bucketId: "high-weekly", window: "weekly", remainingFraction: -0.2 },
+        { bucketId: "dec-5h", window: "5h", remainingFraction: 0.876 },
+        { bucketId: "missing-frac", window: "5h" },
+        { bucketId: "nan-frac", window: "5h", remainingFraction: Number.NaN },
+        { bucketId: "bad-win", window: "daily", remainingFraction: 0.5 },
+      ],
+    }],
+  }, NOW);
+  assert.deepEqual(Object.keys(unwrapped), ["low_5h", "high_weekly", "dec_5h", "missing_frac", "nan_frac"]);
+  assert.equal(unwrapped.low_5h.usedPercent, 0);
+  assert.equal(unwrapped.high_weekly.usedPercent, 100);
+  assert.equal(unwrapped.dec_5h.usedPercent, 12.4);
+  // Protobuf zero omission: no fraction means an exhausted bucket.
+  assert.equal(unwrapped.missing_frac.usedPercent, 100);
+  assert.equal(unwrapped.nan_frac.usedPercent, 100);
+
+  assert.equal(antigravityQuota(null), undefined);
+  assert.equal(antigravityQuota({}), undefined);
+  assert.equal(antigravityQuota({ groups: [{ buckets: [{ bucketId: "x", window: "daily", remainingFraction: 0.5 }] }] }), undefined);
+});
+
+test("CLI usage quota antigravity round-trips JSON to cache and rejects invalid JSON", (t) => {
+  const folder = home(t);
+  const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
+  const payloadFile = join(folder, "agy-quota.json");
+  const payload = {
+    response: {
+      groups: [
+        {
+          displayName: "Gemini Models",
+          buckets: [
+            { bucketId: "gemini-weekly", window: "weekly", remainingFraction: 0.750186, resetTime: "2026-12-12T21:57:42Z" },
+            { bucketId: "gemini-5h", window: "5h", remainingFraction: 1, resetTime: "2026-12-07T05:41:27Z" },
+          ],
+        },
+        {
+          displayName: "Claude and GPT models",
+          buckets: [
+            { bucketId: "3p-weekly", window: "weekly", remainingFraction: 1 },
+            { bucketId: "3p-5h", window: "5h", remainingFraction: 1 },
+          ],
+        },
+      ],
+    },
+  };
+  writeFileSync(payloadFile, JSON.stringify(payload));
+
+  const ok = spawnSync(process.execPath, [cli, "usage", "quota", "antigravity", "--file", payloadFile], {
+    env: { ...process.env, PATHOS_MEMORY_HOME: folder, NO_COLOR: "1" }, encoding: "utf8",
+  });
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /^5h·gemini 0% até .+ · 5h·3p 0% · sem·gemini 25% até .+ · sem·3p 0%\r?\n$/);
+  const cached = loadQuota("antigravity", Date.now(), 60 * 1000);
+  assert.equal(cached.gemini_weekly.usedPercent, 25);
+  assert.equal(cached["3p_5h"].windowMinutes, 300);
+
+  const emptyFolder = home(t);
+  const bad = spawnSync(process.execPath, [cli, "usage", "quota", "antigravity", "--file", "-"], {
+    input: "{not json",
+    env: { ...process.env, PATHOS_MEMORY_HOME: emptyFolder, NO_COLOR: "1" }, encoding: "utf8",
+  });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /Invalid JSON/);
+  assert.equal(existsSync(join(emptyFolder, "quota", "antigravity.json")), false);
 });

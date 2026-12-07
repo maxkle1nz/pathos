@@ -71,6 +71,7 @@ pathos usage sample milestone and pathos usage sample closing. For Claude and
 Antigravity supply --client and --session explicitly. PATHOS samples native
 session telemetry and registers an automatic sample on supported Stop hooks.
 pathos usage mark LABEL --file snapshot.json imports an older snapshot.
+pathos usage quota antigravity --file <json|-> caches Antigravity plan quota from JSON (e.g. `agy quota --raw`).
 pathos usage report shows the local history. For a live local dashboard use
 pathos usage dashboard --serve, or --out usage.html for a portable snapshot.
 The default listener is 127.0.0.1:7815.

@@ -550,7 +550,7 @@ Usage:
   pathos memory <init|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|rotate>
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
-  pathos usage <sample|mark|report|dashboard>
+  pathos usage <sample|mark|quota|report|dashboard>
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]
