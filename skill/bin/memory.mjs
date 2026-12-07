@@ -28,7 +28,7 @@ const PROMISE_SCOPE = "falado";
 const PROMISE_BYTES = 600;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SINTONIA_ID = "sintonia";
-const SINTONIA_BYTES = 1500;
+export const SINTONIA_BYTES = 1400;
 const CARD_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 
 function fail(message) {
@@ -547,21 +547,14 @@ export function promisesNotice(cwd) {
   }
 }
 
-// The header and source line share SINTONIA_BYTES with the card body; this is what is left for the body.
-function sintoniaFrame(event, label) {
-  const head = "## Sintonia · " + label + " · " + event.at.slice(0, 10);
-  const source = event.evidence?.path ? "Fonte completa: " + event.evidence.path : "";
-  const fixed = Buffer.byteLength([head, source].filter(Boolean).join("\n") + "\n", "utf8");
-  return { head, source, room: Math.max(0, SINTONIA_BYTES - fixed - 1) };
-}
-
 function sintoniaSection(event, label) {
-  const { head, source, room } = sintoniaFrame(event, label);
-  const body = clipBytes(event.detail, room);
+  const head = "## Sintonia · " + label + " · " + event.at.slice(0, 10);
+  const source = event.evidence.path ? "Fonte completa: " + event.evidence.path : "";
+  const body = clipBytes(event.detail, SINTONIA_BYTES);
   return [head, body, source].filter(Boolean).join("\n");
 }
 
-// SessionStart block: the user card first, then the current project's card; each section stays within 1500 bytes.
+// SessionStart block: the user card first, then the current project's card; only the card body is bounded by SINTONIA_BYTES.
 export function sintoniaNotice(cwd) {
   const db = open(false);
   if (!db) return "";
@@ -1481,10 +1474,6 @@ function sintoniaCommand(db, cwd, sub, args) {
     if (!current) fail("Sintonia card has conflicting revisions; run pathos memory resolve sintonia --keep <revision> --origin <client>.");
     return sintoniaSection(current, label);
   }
-  // Refuse here a card that SessionStart would clip under its header and source line.
-  const { room } = sintoniaFrame({ at: new Date().toISOString(), evidence: source ? { path: source } : {} }, label);
-  const size = Buffer.byteLength(card, "utf8");
-  if (size > room) fail("Sintonia card is " + size + " bytes; with its header and source line the limit is " + room + ". Trim it and keep the full letter as --source.");
   return atomic(db, () => {
     if (slug === USER_SLUG) ensureUserProject(db);
     const all = events(db, slug);
