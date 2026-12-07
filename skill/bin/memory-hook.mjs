@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { activeDecisionsNotice, markDelivered, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
+import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight } from "./memory-headlight.mjs";
 
-const EVENTS = ["PreCompact", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"];
+const EVENTS = ["PreCompact", "SessionStart", "SessionEnd", "Stop", "SubagentStop", "UserPromptSubmit"];
 const client = process.argv[2];
 try {
   const payload = JSON.parse(readFileSync(0, "utf8"));
@@ -36,7 +37,24 @@ try {
     }
   };
 
+  if (event === "SessionEnd") {
+    if (client === "claude") {
+      try {
+        spawnHeadlight(client, transcript, session);
+      } catch {
+        // Headlights never block SessionEnd.
+      }
+    }
+    process.exit(0);
+  }
   if (event === "Stop" || event === "SubagentStop") {
+    if (event === "Stop" && ["claude", "codex"].includes(client)) {
+      try {
+        if (shouldRollHeadlight(client, transcript, session)) spawnHeadlight(client, transcript, session);
+      } catch {
+        // Headlights never delay or break Stop.
+      }
+    }
     let line = "";
     if (event === "Stop" && session && cwd) {
       try {
@@ -57,6 +75,12 @@ try {
   }
   if (event === "PreCompact") {
     if (!["claude", "codex"].includes(client)) process.exit(0);
+    try {
+      // Capture attunement moments from the raw transcript before it is compressed; detached, best effort.
+      spawnHeadlight(client, transcript, session);
+    } catch {
+      // Headlights never block the checkpoint below.
+    }
     const { text: decisionsText, shownRevisions } = decisions();
     const resumeText = checkpoint(shownRevisions);
     const text = [decisionsText, resumeText].filter(Boolean).join("\n\n");
@@ -83,12 +107,21 @@ try {
   } catch {
     pending = "";
   }
+  if (["claude", "codex"].includes(client)) {
+    try {
+      const headlightErr = headlightErrorNotice();
+      if (headlightErr) pending = [pending, headlightErr].filter(Boolean).join("\n");
+    } catch {
+      // Headlight errors are advisory and must never break SessionStart.
+    }
+  }
   const { text: decisionsText, shownRevisions } = decisions();
   // A /clear without a matching request starts clean: no general checkpoint that could belong to another agent.
   const resumeText = payload.source === "clear" ? "" : checkpoint(shownRevisions);
+  // Antigravity is an executor, not a conversation partner: it gets decisions and resume, never the Sintonia card.
   let sintoniaText = "";
   try {
-    sintoniaText = sintoniaNotice(cwd);
+    if (client !== "antigravity") sintoniaText = sintoniaNotice(cwd);
   } catch {
     sintoniaText = "";
   }

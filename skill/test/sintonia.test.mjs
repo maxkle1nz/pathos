@@ -97,14 +97,14 @@ test("sintonia refuses cards over 1500 bytes and secret-looking text", (t) => {
   assert.equal(exact.status, 0, exact.stderr);
 });
 
-test("SessionStart injects the Sintonia block (user, then project) within the cap for every client", (t) => {
+test("SessionStart injects the Sintonia block (user, then project) within the cap for claude and codex", (t) => {
   const box = sandbox(t);
   box.run(["memory", "init", "alpha"]);
   assert.doesNotMatch(box.context("claude"), /Sintonia/);
 
   box.run(["memory", "sintonia", "set", "--user", "--file", box.card("u.md", "U".repeat(1500)), "--source", "SINTONIA-full.md"]);
   box.run(["memory", "sintonia", "set", "--file", box.card("p.md", "Projeto alpha: humor calmo.")]);
-  for (const client of ["claude", "codex", "antigravity"]) {
+  for (const client of ["claude", "codex"]) {
     const text = box.context(client);
     assert.match(text, /^# PATHOS · Sintonia/, client);
     const userAt = text.indexOf("## Sintonia · usuário");
@@ -115,4 +115,17 @@ test("SessionStart injects the Sintonia block (user, then project) within the ca
     assert.match(userSection, /U…\nFonte completa: .*SINTONIA-full\.md$/, client + ": clipped body keeps the source line");
     assert.match(text, /Projeto alpha: humor calmo\./);
   }
+});
+
+test("SessionStart never injects the Sintonia block for antigravity, but keeps decisions", (t) => {
+  const box = sandbox(t);
+  box.run(["memory", "init", "alpha"]);
+  box.run(["memory", "sintonia", "set", "--user", "--file", box.card("u.md", "Cartão do usuário.")]);
+  box.run(["memory", "sintonia", "set", "--file", box.card("p.md", "Projeto alpha: humor calmo.")]);
+  box.run(["memory", "decide", "Usar SQLite local", "--client", "codex"]);
+  for (const client of ["claude", "codex"]) assert.match(box.context(client), /PATHOS · Sintonia/, client);
+  const agy = box.context("antigravity");
+  assert.doesNotMatch(agy, /PATHOS · Sintonia/);
+  assert.doesNotMatch(agy, /Cartão do usuário|humor calmo/);
+  assert.match(agy, /Usar SQLite local/);
 });
