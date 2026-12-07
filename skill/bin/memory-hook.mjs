@@ -34,7 +34,10 @@ try {
     if (event === "Stop" && session && cwd) {
       try {
         const sample = runMemory({ _: ["usage", "sample", "auto-stop"], automatic: true, client, session, transcript }, cwd);
-        if (process.env.PATHOS_USAGE_LINE !== "0" && ["claude", "codex"].includes(client)) line = responseLine(sample);
+        const usageLine = ["claude", "codex"].includes(client)
+          ? process.env.PATHOS_USAGE_LINE !== "0"
+          : client === "antigravity" && process.env.PATHOS_USAGE_LINE === "1";
+        if (usageLine) line = responseLine(sample);
       } catch {
         // Some clients or startup states do not expose a usable token sample.
       }
