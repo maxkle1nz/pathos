@@ -829,3 +829,22 @@ test("SessionStart spawns sweep detached, logs pending count, skips active sessi
   assert.equal(second.status, 0);
   assert.match(readFileSync(hookLog, "utf8"), /\] SessionStart-sweep · 0 pendentes · claude · session 34343434 · skipped: nothing pending$/m);
 });
+
+test("headlight streams multi-chunk slices and skips oversized lines without hitting string limits", (t) => {
+  const box = sandbox(t);
+  const bigToolLine = claudeUser([{ type: "tool_result", tool_use_id: "t1", content: "x".repeat(9 * 1024 * 1024) }]);
+  const transcript = box.file("78787878-7878-4787-8787-787878787878.jsonl",
+    claudeAssistant("Posso prosseguir?", "2026-12-07T10:00:00.000Z") +
+    bigToolLine +
+    claudeUser("sim, pode seguir", { at: "2026-12-07T10:01:00.000Z" }) +
+    claudeAssistant("Seguindo.", "2026-12-07T10:01:30.000Z"));
+  const mock = box.file("big-mock.json", { responses: [{ moments: [
+    { quote: "sim, pode seguir", kind: "approval", novelty: "new", observation: "Approved proceeding.", effect: "Proceed on confirmation." },
+  ] }] });
+  const res = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.estimate.turns, 1);
+  assert.equal(report.moments, 1);
+  assert.equal(report.end, statSync(transcript).size);
+});

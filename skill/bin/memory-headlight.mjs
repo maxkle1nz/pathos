@@ -98,8 +98,7 @@ const head = (text, max) => {
   return flat.length > max ? flat.slice(0, max) + "…" : flat;
 };
 
-// Turns: the user's own words verbatim (after stripping), what they answered ([asked]) and how the assistant reacted ([reacted]).
-export function parseTranscript(text, client) {
+function createTranscriptParser(client) {
   if (!["claude", "codex"].includes(client)) throw new Error("Use --client claude or --client codex.");
   const turns = [];
   let assistant = "";
@@ -108,28 +107,39 @@ export function parseTranscript(text, client) {
     const previous = turns[turns.length - 1];
     if (previous && previous.reacted === undefined) previous.reacted = head(assistant, REACTED_CHARS);
   };
-  for (const line of String(text).split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let obj;
-    try {
-      obj = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (typeof obj?.timestamp === "string") lastAt = obj.timestamp;
-    const said = client === "claude" ? claudeAssistant(obj) : codexMessage(obj, "assistant") ?? "";
-    if (said) assistant += (assistant ? "\n" : "") + said;
-    const raw = client === "claude" ? claudeUser(obj) : codexMessage(obj, "user");
-    if (raw === null || injected(raw)) continue;
-    const user = stripUserText(raw);
-    if (!user || injected(user) || !user.replace(/\[(?:pasted block|long code block) removed\]/g, "").trim()) continue;
-    close();
-    turns.push({ at: typeof obj.timestamp === "string" ? obj.timestamp : "", user, asked: askedTail(assistant), changed: [] });
-    assistant = "";
-  }
-  close();
-  turns.endAt = lastAt;
-  return turns;
+  return {
+    push(line) {
+      if (!line.trim()) return;
+      let obj;
+      try {
+        obj = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (typeof obj?.timestamp === "string") lastAt = obj.timestamp;
+      const said = client === "claude" ? claudeAssistant(obj) : codexMessage(obj, "assistant") ?? "";
+      if (said) assistant += (assistant ? "\n" : "") + said;
+      const raw = client === "claude" ? claudeUser(obj) : codexMessage(obj, "user");
+      if (raw === null || injected(raw)) return;
+      const user = stripUserText(raw);
+      if (!user || injected(user) || !user.replace(/\[(?:pasted block|long code block) removed\]/g, "").trim()) return;
+      close();
+      turns.push({ at: typeof obj.timestamp === "string" ? obj.timestamp : "", user, asked: askedTail(assistant), changed: [] });
+      assistant = "";
+    },
+    finish() {
+      close();
+      turns.endAt = lastAt;
+      return turns;
+    },
+  };
+}
+
+// Turns: the user's own words verbatim (after stripping), what they answered ([asked]) and how the assistant reacted ([reacted]).
+export function parseTranscript(text, client) {
+  const parser = createTranscriptParser(client);
+  for (const line of String(text).split(/\r?\n/)) parser.push(line);
+  return parser.finish();
 }
 
 // [changed] facts (decisions, checkpoints) go after the user message that preceded them, inside the slice's time window.
@@ -471,6 +481,60 @@ export function readSlice(path, start) {
   return { text: buffer.subarray(0, used).toString("utf8"), from, end: from + used, size };
 }
 
+// Streams complete lines after the stored offset without loading multi-hundred-MB slices into one string.
+function parseSlice(path, start, client) {
+  const size = statSync(path).size;
+  const from = start > size ? 0 : start;
+  const parser = createTranscriptParser(client);
+  const maxLineBytes = 8 * 1024 * 1024;
+  const chunk = Buffer.allocUnsafe(65536);
+  const fd = openSync(path, "r");
+  let pos = from;
+  let used = 0;
+  let pendingBytes = 0;
+  let parts = [];
+  let oversized = false;
+  try {
+    let n;
+    while ((n = readSync(fd, chunk, 0, chunk.length, pos)) > 0) {
+      pos += n;
+      let offset = 0;
+      while (offset < n) {
+        const nl = chunk.indexOf(0x0a, offset);
+        if (nl < 0) {
+          const tailLen = n - offset;
+          pendingBytes += tailLen;
+          if (!oversized) {
+            if (pendingBytes > maxLineBytes) {
+              oversized = true;
+              parts = [];
+            } else {
+              parts.push(Buffer.from(chunk.subarray(offset, n)));
+            }
+          }
+          break;
+        }
+        const partLen = nl - offset;
+        const lineBytes = pendingBytes + partLen + 1;
+        if (!oversized && pendingBytes + partLen <= maxLineBytes) {
+          const segment = chunk.subarray(offset, nl);
+          let lineBuf = parts.length ? Buffer.concat([...parts, segment]) : segment;
+          if (lineBuf.length && lineBuf[lineBuf.length - 1] === 0x0d) lineBuf = lineBuf.subarray(0, -1);
+          parser.push(lineBuf.toString("utf8"));
+        }
+        used += lineBytes;
+        pendingBytes = 0;
+        parts = [];
+        oversized = false;
+        offset = nl + 1;
+      }
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return { turns: parser.finish(), from, end: from + used, size };
+}
+
 export function sessionOf(path, explicit) {
   const raw = typeof explicit === "string" && explicit ? explicit : basename(path).replace(/\.jsonl$/i, "");
   const uuid = raw.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
@@ -726,8 +790,8 @@ export async function headlight(args) {
   const release = dry ? () => {} : acquireLock(client + "-" + session.short);
   if (!release) return { status: "busy", session: session.id };
   try {
-    const slice = readSlice(args.transcript, offset);
-    const turns = parseTranscript(slice.text, client);
+    const slice = parseSlice(args.transcript, offset, client);
+    const turns = slice.turns;
     let facts = 0;
     try {
       facts = attachFacts(turns, storeFacts());
@@ -1182,8 +1246,8 @@ export async function headlightSweep(args = {}) {
     for (const item of candidates) {
       let slice, turns, attached, chunks, inputTokens, outputTokens, estimatedCostUSD;
       try {
-        slice = readSlice(item.transcript, item.offset);
-        turns = parseTranscript(slice.text, item.client);
+        slice = parseSlice(item.transcript, item.offset, item.client);
+        turns = slice.turns;
         attached = attachFacts(turns, facts);
         chunks = chunkTurns(turns);
         const promptChars = chunks.reduce((sum, chunk) => sum + SYSTEM.length + promptFor(chunk, card).length, 0);
