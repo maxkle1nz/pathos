@@ -1,7 +1,8 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import * as zlib from "node:zlib";
 import { codexUsage } from "./usage-codex.mjs";
 import { loadRatesCatalog, priceUsageEvent } from "./usage-prices.mjs";
 import { loadQuota } from "./usage-quota.mjs";
@@ -44,7 +45,11 @@ function find(folder, predicate, depth) {
 
 function sourceFile(client, id, supplied) {
   const dirs = roots(client);
-  const name = (leaf) => leaf === id + ".jsonl" || leaf.endsWith("-" + id + ".jsonl");
+  const name = (leaf) =>
+    leaf === id + ".jsonl" ||
+    leaf.endsWith("-" + id + ".jsonl") ||
+    leaf === id + ".jsonl.zst" ||
+    leaf.endsWith("-" + id + ".jsonl.zst");
   if (supplied && typeof supplied === "string") {
     const match = client === "antigravity" ? /transcript(?:_full)?\.jsonl$/.test(supplied) &&
       supplied.split(/[\\/]/).includes(id) : name(basename(supplied));
@@ -62,10 +67,37 @@ function parse(line) {
   try { return JSON.parse(line); } catch { return undefined; }
 }
 
-function* codexEntries(file) {
+const CODEX_USEFUL_RE =
+  /"type"\s*:\s*"(?:session_meta|turn_context|token_usage_record|compacted|token_count|task_started|thread_settings_applied)"/;
+
+function* iterBufferLines(buffer, useful) {
+  for (let start = 0; start < buffer.length;) {
+    const split = buffer.indexOf(10, start);
+    const end = split < 0 ? buffer.length : split;
+    const part = buffer.subarray(start, end);
+    if (part.length && useful.test(part.subarray(0, 256).toString("utf8"))) {
+      const entry = parse(part.toString("utf8"));
+      if (entry) yield entry;
+    }
+    if (split < 0) break;
+    start = split + 1;
+  }
+}
+
+export function* codexEntries(file) {
+  if (file.endsWith(".zst")) {
+    if (typeof zlib.zstdDecompressSync !== "function") return;
+    let raw;
+    try {
+      raw = zlib.zstdDecompressSync(readFileSync(file));
+    } catch {
+      return;
+    }
+    yield* iterBufferLines(raw, CODEX_USEFUL_RE);
+    return;
+  }
   const fd = openSync(file, "r");
   const block = Buffer.allocUnsafe(1024 * 1024);
-  const useful = /"type"\s*:\s*"(?:turn_context|token_usage_record|compacted|token_count|task_started|thread_settings_applied)"/;
   let remaining = fstatSync(fd).size, parts = [], selected, length = 0;
   try {
     while (remaining > 0) {
@@ -77,7 +109,7 @@ function* codexEntries(file) {
         const split = bytes.indexOf(10, start);
         const part = bytes.subarray(start, split < 0 ? size : split);
         if (selected === undefined && !parts.length && (split >= 0 || part.length >= 256)) {
-          selected = useful.test(part.subarray(0, 256).toString("utf8"));
+          selected = CODEX_USEFUL_RE.test(part.subarray(0, 256).toString("utf8"));
         }
         if (selected !== false) length += part.length;
         if (split < 0) {
@@ -86,7 +118,7 @@ function* codexEntries(file) {
         }
         if (selected !== false && length) {
           const line = parts.length ? Buffer.concat([...parts, part]) : part;
-          if (selected || useful.test(line.subarray(0, 256).toString("utf8"))) {
+          if (selected || CODEX_USEFUL_RE.test(line.subarray(0, 256).toString("utf8"))) {
             const entry = parse(line.toString("utf8"));
             if (entry) yield entry;
           }
@@ -100,7 +132,7 @@ function* codexEntries(file) {
   } finally { closeSync(fd); }
 }
 
-function* lines(file) {
+export function* lines(file) {
   const fd = openSync(file, "r");
   const block = Buffer.alloc(65536);
   const decoder = new StringDecoder("utf8");
@@ -117,7 +149,7 @@ function* lines(file) {
   } finally { closeSync(fd); }
 }
 
-function tokenFields(usage) {
+export function tokenFields(usage) {
   const fields = Object.fromEntries(Object.entries(COUNTERS).flatMap(([key, field]) => {
     const value = number(usage[field] ?? usage[key]);
     return value === undefined ? [] : [[key, value]];
@@ -132,8 +164,9 @@ function tokenFields(usage) {
   return fields;
 }
 
-function usageByMessage(file, client, options = {}) {
+export function usageByMessage(file, client, options = {}) {
   const catalog = options.catalog ?? loadRatesCatalog();
+  const collectEvents = !!options.collectEvents;
   const messages = new Map();
   let lastModel;
   for (const line of lines(file)) {
@@ -154,18 +187,25 @@ function usageByMessage(file, client, options = {}) {
     const previous = messages.get(id);
     const merged = { ...previous?.fields };
     for (const [key, amount] of Object.entries(fields)) merged[key] = Math.max(merged[key] ?? 0, amount);
-    messages.set(id, { model, fields: merged, timestamp: item.timestamp ?? previous?.timestamp });
+    messages.set(id, {
+      model,
+      fields: merged,
+      timestamp: item.timestamp ?? previous?.timestamp,
+      sessionId: item.sessionId ?? previous?.sessionId,
+      cwd: item.cwd ?? previous?.cwd,
+    });
     lastModel = model;
   }
   if (!messages.size) return undefined;
   const models = Object.create(null);
   const total = { totalTokens: 0 };
   const unpricedModels = new Set();
+  const events = collectEvents ? [] : null;
   let coveredUsd = 0;
   let pricedTokens = 0;
   let coveredTokens = 0;
 
-  for (const { model, fields } of messages.values()) {
+  for (const { model, fields, timestamp, sessionId, cwd } of messages.values()) {
     const breakdown = models[model] ??= { totalTokens: 0 };
     let msgTokens = 0;
     for (const [key, value] of Object.entries(fields)) {
@@ -189,6 +229,26 @@ function usageByMessage(file, client, options = {}) {
       breakdown.estimatedUsd = (breakdown.estimatedUsd ?? 0) + priced.costUsd;
       coveredUsd += priced.costUsd;
       pricedTokens += msgTokens;
+    }
+    if (events) {
+      events.push({
+        timestamp,
+        sessionId,
+        cwd,
+        model,
+        tier: "standard",
+        inputTokens: fields.inputTokens ?? 0,
+        cacheReadTokens: fields.cacheReadTokens ?? 0,
+        cacheCreationTokens: fields.cacheCreationTokens ?? 0,
+        cacheCreation5mTokens: fields.cacheCreation5mTokens ?? 0,
+        cacheCreation1hTokens: fields.cacheCreation1hTokens ?? 0,
+        outputTokens: fields.outputTokens ?? 0,
+        reasoningOutputTokens: fields.reasoningOutputTokens ?? 0,
+        totalTokens: msgTokens,
+        costUsd: priced.unpriced ? undefined : priced.costUsd,
+        unpriced: priced.unpriced,
+        compaction: false,
+      });
     }
   }
 
@@ -215,6 +275,7 @@ function usageByMessage(file, client, options = {}) {
       pricedTokens,
       coveredTokens,
     },
+    ...(events ? { events } : {}),
   };
 }
 
