@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { attachFacts, chunkTurns, dedupe, parseTranscript, renderTurn, validateMoments } from "../bin/memory-headlight.mjs";
+import { attachFacts, chunkTurns, compactDetail, dedupe, parseTranscript, renderTurn, validateMoments } from "../bin/memory-headlight.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const hook = fileURLToPath(new URL("../bin/memory-hook.mjs", import.meta.url));
@@ -177,6 +177,41 @@ test("headlight CLI stores one _user event per run, resumes from the offset, and
   const third = JSON.parse(box.run(args, { PATHOS_CEREBRAS_MOCK: mock2 }).stdout);
   assert.equal(third.estimate.turns, 1, "only the appended slice is processed");
   assert.equal(third.stored.id, "headlight-97c51d35-2");
+});
+
+test("headlight with several moments stores one _user event whose detail stays on one line", (t) => {
+  const box = sandbox(t);
+  const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl", claudeFixture() +
+    claudeAssistant("Quer que eu delegue?", "2026-12-07T10:10:00.000Z") +
+    claudeUser("sim, delega e vai abrindo outra frente", { at: "2026-12-07T10:11:00.000Z" }) +
+    claudeAssistant("Os testes passaram.", "2026-12-07T10:12:00.000Z") +
+    claudeUser("cara, isso tá ficando lindo", { at: "2026-12-07T10:13:00.000Z" }));
+  const mock = box.file("mock.json", { responses: [{ moments: [
+    { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migrating tables 40 and 42.", effect: "Treat 'vai' as go." },
+    { quote: "para de rodar tudo mano", kind: "correction", novelty: "confirms", observation: "Stopped full-suite reruns.", effect: "Run only touched tests." },
+    { quote: "delega e vai abrindo outra frente", kind: "energy", novelty: "new", observation: "Pushed parallel fronts.", effect: "Delegate and open another front." },
+    { quote: "isso tá ficando lindo", kind: "mood", novelty: "new", observation: "Said the work\u0007 looks‮ great.", effect: "Keep the pace." },
+  ] }] });
+  const res = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.moments, 4);
+  assert.equal(report.stored.id, "headlight-97c51d35-1");
+
+  const db = new DatabaseSync(join(box.home, "state.sqlite"), { readOnly: true });
+  const stored = db.prepare("SELECT payload FROM events WHERE project='_user'").all().map((row) => JSON.parse(row.payload))
+    .filter((event) => event.id.startsWith("headlight-"));
+  db.close();
+  assert.equal(stored.length, 1);
+  assert.match(stored[0].title, /^Headlight \d{4}-\d\d-\d\d · 4 momentos$/);
+  assert.equal(stored[0].detail, "approval: Approved migrating tables 40 and 42. · correction (confirms): Stopped full-suite reruns. · " +
+    "energy: Pushed parallel fronts. · mood: Said the work looks great.");
+  assert.equal(JSON.parse(readFileSync(stored[0].evidence.path, "utf8")).moments.length, 4);
+
+  const many = Array.from({ length: 10 }, (_, i) => ({ kind: "style", novelty: "new", observation: "Observation " + i + " " + "x".repeat(120) }));
+  const detail = compactDetail(many);
+  assert.ok(detail.length <= 600 && detail.endsWith(" · …"));
+  assert.doesNotMatch(detail, /[\u0000-\u001f]/);
 });
 
 test("headlight refuses a run above the token cap unless --max-tokens allows it", (t) => {

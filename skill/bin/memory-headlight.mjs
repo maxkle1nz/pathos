@@ -381,17 +381,22 @@ export const strongest = (moments, n = 10) => moments
 
 const promptFor = (chunk, card) => `<current_card>\n${card || "(no card yet)"}\n</current_card>\n\n<transcript>\n${chunk.text}</transcript>\n\nExtract the attunement moments from the transcript above, following these rules again:\n${RULES}`;
 
-function compactDetail(moments) {
-  const lines = moments.map((m) => "- " + m.kind + (m.novelty && m.novelty !== "new" ? " (" + m.novelty + ")" : "") + ": " + m.observation);
+// The store keeps detail on one line (any control character is refused), so moments are joined with " · ".
+const CONTROL = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/gu;
+const DETAIL_SEP = " · ";
+
+export function compactDetail(moments) {
+  const parts = moments.map((m) => ws(String(m.kind + (m.novelty && m.novelty !== "new" ? " (" + m.novelty + ")" : "") + ": " + m.observation).replace(CONTROL, " ")));
   let detail = "";
-  for (const line of lines) {
-    if ((detail + line + "\n").length > 560) {
-      detail += "- …";
+  for (const part of parts) {
+    const next = detail ? detail + DETAIL_SEP + part : part;
+    if (next.length > 560) {
+      detail += detail ? DETAIL_SEP + "…" : "…";
       break;
     }
-    detail += line + "\n";
+    detail = next;
   }
-  return detail.trim();
+  return detail;
 }
 
 function acquireLock(name) {
