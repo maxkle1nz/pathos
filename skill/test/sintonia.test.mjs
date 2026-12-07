@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -41,7 +42,7 @@ function sandbox(t) {
     const parsed = JSON.parse(out);
     return client === "antigravity" ? parsed.injectSteps[0].systemMessage.systemMessage : parsed.hookSpecificOutput.additionalContext;
   };
-  return { base, cwd, raw, run, card, context };
+  return { base, home, cwd, raw, run, card, context };
 }
 
 test("sintonia set/show roundtrip for --user and --project, supersede keeps history", (t) => {
@@ -85,24 +86,34 @@ test("sintonia set/show roundtrip for --user and --project, supersede keeps hist
   assert.doesNotMatch(box.run(["memory", "resume"]), /Humor do projeto/);
 });
 
-test("sintonia refuses cards over 1500 bytes and secret-looking text", (t) => {
+test("sintonia refuses cards over 1400 bytes and secret-looking text", (t) => {
   const box = sandbox(t);
-  const big = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("big.md", "é".repeat(751))]);
+  const big = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("big.md", "é".repeat(701))]);
   assert.notEqual(big.status, 0);
-  assert.match(big.stderr, /1502 bytes; the limit is 1500/);
+  assert.match(big.stderr, /1402 bytes; the limit is 1400/);
   const secret = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("s.md", "Notas\napi_key = abcdef123456")]);
   assert.notEqual(secret.status, 0);
   assert.match(secret.stderr, /sensitive field: sintonia card/);
-  const exact = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("ok.md", "é".repeat(750))]);
+  const exact = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("ok.md", "é".repeat(700))]);
   assert.equal(exact.status, 0, exact.stderr);
 });
 
-test("SessionStart injects the Sintonia block (user, then project) within the cap for claude and codex", (t) => {
+test("sintonia refuses a 1401-byte card", (t) => {
+  const box = sandbox(t);
+  const over = box.raw(["memory", "sintonia", "set", "--user", "--file", box.card("over1.md", "a".repeat(1401))]);
+  assert.notEqual(over.status, 0);
+  assert.match(over.stderr, /1401 bytes; the limit is 1400/);
+});
+
+test("SessionStart delivers a 1400-byte card whole (with source line) for claude and codex", (t) => {
   const box = sandbox(t);
   box.run(["memory", "init", "alpha"]);
   assert.doesNotMatch(box.context("claude"), /Sintonia/);
 
-  box.run(["memory", "sintonia", "set", "--user", "--file", box.card("u.md", "U".repeat(1500)), "--source", "SINTONIA-full.md"]);
+  const lastLine = "Última linha preservada: não imite a gíria.";
+  const fullCard = "U".repeat(1400 - Buffer.byteLength("\n" + lastLine, "utf8")) + "\n" + lastLine;
+  assert.equal(Buffer.byteLength(fullCard, "utf8"), 1400);
+  box.run(["memory", "sintonia", "set", "--user", "--file", box.card("u.md", fullCard), "--source", "SINTONIA-full.md"]);
   box.run(["memory", "sintonia", "set", "--file", box.card("p.md", "Projeto alpha: humor calmo.")]);
   for (const client of ["claude", "codex"]) {
     const text = box.context(client);
@@ -111,9 +122,33 @@ test("SessionStart injects the Sintonia block (user, then project) within the ca
     const projectAt = text.indexOf("## Sintonia · alpha");
     assert.ok(userAt > 0 && projectAt > userAt, client + ": user card before project card");
     const userSection = text.slice(userAt, text.indexOf("\n\n", userAt));
-    assert.ok(Buffer.byteLength(userSection, "utf8") <= 1500, client + ": user section within 1500 bytes");
-    assert.match(userSection, /U…\nFonte completa: .*SINTONIA-full\.md$/, client + ": clipped body keeps the source line");
+    assert.ok(userSection.includes(fullCard), client + ": 1400-byte body delivered whole");
+    assert.doesNotMatch(userSection, /…/, client + ": no truncation marker on 1400-byte card");
+    assert.match(userSection, /Última linha preservada: não imite a gíria\.\nFonte completa: .*SINTONIA-full\.md$/, client + ": last line and source line present");
     assert.match(text, /Projeto alpha: humor calmo\./);
+  }
+});
+
+test("SessionStart clips legacy stored cards over 1400 bytes and keeps the source line", (t) => {
+  const box = sandbox(t);
+  box.run(["memory", "sintonia", "set", "--user", "--file", box.card("u.md", "seed"), "--source", "SINTONIA-full.md"]);
+  const db = new DatabaseSync(join(box.home, "state.sqlite"));
+  try {
+    const row = db.prepare("SELECT revision, payload FROM events WHERE project='_user'").get();
+    const payload = JSON.parse(row.payload);
+    payload.detail = "U".repeat(1500);
+    db.prepare("UPDATE events SET payload=? WHERE project='_user' AND revision=?").run(JSON.stringify(payload), row.revision);
+  } finally {
+    db.close();
+  }
+  for (const client of ["claude", "codex"]) {
+    const text = box.context(client);
+    const userAt = text.indexOf("## Sintonia · usuário");
+    assert.ok(userAt > 0, client);
+    const userSection = text.slice(userAt);
+    const lines = userSection.split("\n");
+    assert.equal(Buffer.byteLength(lines[1], "utf8"), 1400, client + ": legacy body clipped to 1400 bytes");
+    assert.match(userSection, /U…\nFonte completa: .*SINTONIA-full\.md$/, client + ": clipped legacy body keeps the source line");
   }
 });
 
