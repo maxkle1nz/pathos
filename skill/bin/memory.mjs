@@ -311,7 +311,7 @@ export const isSensitive = (value) => typeof value === "string" && SECRET.test(v
 const HEADLIGHT_ID = /^headlight-[a-z0-9]{1,8}-\d+$/;
 
 // One headlight per run in the user store; kind reference/unverified, like the sintonia card it feeds.
-export function storeHeadlight({ session8, title, detail, evidencePath, origin }) {
+export function storeHeadlight({ session8, title, detail, evidencePath, origin, commitments = [] }) {
   const db = open(true);
   try {
     return atomic(db, () => {
@@ -319,10 +319,21 @@ export function storeHeadlight({ session8, title, detail, evidencePath, origin }
       const all = events(db, USER_SLUG);
       const prefix = "headlight-" + key(session8, "session") + "-";
       const n = new Set(all.filter((event) => event.id.startsWith(prefix)).map((event) => event.id)).size + 1;
-      return add(db, USER_SLUG, normalize({
+      const saved = add(db, USER_SLUG, normalize({
         id: prefix + n, kind: "reference", state: "unverified", origin: key(origin, "origin"),
         title, detail, evidence: evidencePath ? { label: basename(evidencePath), path: evidencePath } : {},
       }), all);
+      if (commitments.length) {
+        const open = [...openPromises(all), ...enrolledProjects(db).flatMap((slug) => openPromises(events(db, slug)))];
+        const titles = new Set(open.map((event) => promiseTextKey(event.title)));
+        for (const { observation, by, quote } of commitments) {
+          const normalized = promiseTextKey(observation);
+          if (titles.has(normalized)) continue;
+          savePromise(db, USER_SLUG, all, { title: observation, detail: "capturado pelo headlight " + saved.id, by, quote, origin });
+          titles.add(normalized);
+        }
+      }
+      return saved;
     });
   } finally {
     db.close();
