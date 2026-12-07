@@ -1,6 +1,6 @@
 // Headlights capture attunement moments and commitments from the raw transcript before compaction.
 // The Cerebras key is read in-process (env or the local credential store) and only ever sent in the Authorization header.
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -173,7 +173,208 @@ export function chunkTurns(turns, maxChars = CHUNK_CHARS) {
 
 // ---------- offsets (per client + session, in the PATHOS home) ----------
 
+const COSTS_FILE = "costs.jsonl";
+const BUDGET_FILE = "budget.json";
+const LOW_BALANCE_USD = 5;
 const headlightHome = () => join(dataHome(), "headlights");
+const costsPath = () => join(headlightHome(), COSTS_FILE);
+const budgetPath = () => join(headlightHome(), BUDGET_FILE);
+
+function detectClient(env = process.env) {
+  if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT) return "claude";
+  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return "codex";
+  if (env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID) return "antigravity";
+  return "cli";
+}
+
+function parseIsoDate(value, label) {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`Invalid ${label} date.`);
+  const raw = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const ms = Date.parse(raw + "T00:00:00.000Z");
+    if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== raw) {
+      throw new Error(`Invalid ${label} date.`);
+    }
+    return new Date(ms).toISOString();
+  }
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) throw new Error(`Invalid ${label} date.`);
+  return new Date(ms).toISOString();
+}
+
+function readBudget() {
+  try {
+    if (!existsSync(budgetPath())) return null;
+    const data = JSON.parse(readFileSync(budgetPath(), "utf8"));
+    if (!data || typeof data !== "object" || typeof data.creditUSD !== "number" || !Number.isFinite(data.creditUSD) ||
+        data.creditUSD < 0 || typeof data.at !== "string" || !Number.isFinite(Date.parse(data.at))) {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function writeBudget(budget) {
+  mkdirSync(headlightHome(), { recursive: true, mode: 0o700 });
+  writeFileSync(budgetPath(), JSON.stringify(budget, null, 2));
+}
+
+function readCosts() {
+  if (!existsSync(costsPath())) return [];
+  const entries = [];
+  for (const line of readFileSync(costsPath(), "utf8").split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const item = JSON.parse(line);
+      if (!item || typeof item !== "object" || typeof item.at !== "string" || !Number.isFinite(Date.parse(item.at))) continue;
+      const costUSD = Number(item.costUSD);
+      if (!Number.isFinite(costUSD) || costUSD < 0) continue;
+      entries.push({
+        at: item.at,
+        kind: item.kind === "sintonia" ? "sintonia" : "headlight",
+        trigger: typeof item.trigger === "string" && item.trigger ? item.trigger : "manual",
+        client: typeof item.client === "string" && item.client ? item.client : "unknown",
+        session: typeof item.session === "string" && item.session ? item.session : null,
+        model: typeof item.model === "string" && item.model ? item.model : MODEL,
+        inputTokens: Number.isFinite(Number(item.inputTokens)) ? Number(item.inputTokens) : 0,
+        outputTokens: Number.isFinite(Number(item.outputTokens)) ? Number(item.outputTokens) : 0,
+        priceIn: Number.isFinite(Number(item.priceIn)) ? Number(item.priceIn) : PRICE_IN,
+        priceOut: Number.isFinite(Number(item.priceOut)) ? Number(item.priceOut) : PRICE_OUT,
+        costUSD,
+        historical: false,
+      });
+    } catch {
+      // Ignore malformed lines in append-only log.
+    }
+  }
+  return entries;
+}
+
+function readHistoricalHeadlights(existingCosts) {
+  const dir = headlightHome();
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    if (!/^headlight-.*\.json$/i.test(name)) continue;
+    const full = join(dir, name);
+    try {
+      const data = JSON.parse(readFileSync(full, "utf8"));
+      const costUSD = Number(data?.usage?.costUSD);
+      if (!Number.isFinite(costUSD) || costUSD < 0) continue;
+      const at = typeof data.at === "string" && Number.isFinite(Date.parse(data.at))
+        ? data.at : statSync(full).mtime.toISOString();
+      const atMs = Date.parse(at);
+      const session = typeof data.session === "string" && data.session ? data.session : null;
+      const covered = existingCosts.some((c) => c.kind === "headlight" &&
+        ((session && c.session === session) || (session && c.session && c.session.slice(0, 8) === session.slice(0, 8))) &&
+        Math.abs(Date.parse(c.at) - atMs) <= 5000);
+      if (covered) continue;
+      out.push({
+        at,
+        kind: "headlight",
+        trigger: "histórico",
+        client: typeof data.client === "string" && data.client ? data.client : "unknown",
+        session,
+        model: typeof data.model === "string" && data.model ? data.model : MODEL,
+        inputTokens: Number.isFinite(Number(data.usage.inputTokens)) ? Number(data.usage.inputTokens) : 0,
+        outputTokens: Number.isFinite(Number(data.usage.outputTokens)) ? Number(data.usage.outputTokens) : 0,
+        priceIn: Number.isFinite(Number(data.usage.priceIn)) ? Number(data.usage.priceIn) : PRICE_IN,
+        priceOut: Number.isFinite(Number(data.usage.priceOut)) ? Number(data.usage.priceOut) : PRICE_OUT,
+        costUSD,
+        historical: true,
+      });
+    } catch {
+      // Ignore malformed legacy evidence files.
+    }
+  }
+  return out;
+}
+
+function allCostEntries() {
+  const costs = readCosts();
+  const historical = readHistoricalHeadlights(costs);
+  return [...costs, ...historical].sort((a, b) => a.at.localeCompare(b.at));
+}
+
+function computeBalance(entries, budget) {
+  if (!budget) return null;
+  const sinceMs = Date.parse(budget.at);
+  const spentSinceUSD = entries
+    .filter((entry) => Date.parse(entry.at) >= sinceMs)
+    .reduce((sum, entry) => sum + entry.costUSD, 0);
+  const remainingUSD = budget.creditUSD - spentSinceUSD;
+  const sessionTotals = new Map();
+  for (const entry of entries) {
+    if (entry.kind === "headlight" && entry.session) {
+      const k = (entry.client || "") + ":" + entry.session;
+      sessionTotals.set(k, (sessionTotals.get(k) ?? 0) + entry.costUSD);
+    }
+  }
+  const avgSessionCostUSD = sessionTotals.size
+    ? [...sessionTotals.values()].reduce((a, b) => a + b, 0) / sessionTotals.size
+    : (entries.length ? entries.reduce((sum, e) => sum + e.costUSD, 0) / entries.length : 0);
+  const estimatedSessionsRemaining = avgSessionCostUSD > 0
+    ? Math.max(0, Math.floor(remainingUSD / avgSessionCostUSD))
+    : null;
+  return {
+    source: "local-estimate",
+    label: "estimativa local",
+    creditUSD: Number(budget.creditUSD.toFixed(6)),
+    at: budget.at,
+    spentSinceUSD: Number(spentSinceUSD.toFixed(6)),
+    remainingUSD: Number(remainingUSD.toFixed(6)),
+    avgSessionCostUSD: Number(avgSessionCostUSD.toFixed(6)),
+    estimatedSessionsRemaining,
+    lowBalanceThresholdUSD: LOW_BALANCE_USD,
+    lowBalance: remainingUSD < LOW_BALANCE_USD,
+    lowBalanceWarnedAt: budget.lowBalanceWarnedAt ?? null,
+  };
+}
+
+function checkLowBalanceWarning() {
+  try {
+    const budget = readBudget();
+    if (!budget || budget.lowBalanceWarnedAt) return false;
+    const balance = computeBalance(allCostEntries(), budget);
+    if (!balance || balance.remainingUSD >= LOW_BALANCE_USD) return false;
+    const now = new Date().toISOString();
+    mkdirSync(headlightHome(), { recursive: true, mode: 0o700 });
+    appendFileSync(join(headlightHome(), "hook.log"),
+      `[${now}] budget-warning · saldo estimado US$${balance.remainingUSD.toFixed(2)} abaixo de US$${LOW_BALANCE_USD.toFixed(2)} (estimativa local)\n`);
+    writeBudget({ ...budget, lowBalanceWarnedAt: now });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function recordCost({ meta, usage }) {
+  try {
+    const inputTokens = Number(usage?.prompt_tokens ?? usage?.input_tokens ?? 0) || 0;
+    const outputTokens = Number(usage?.completion_tokens ?? usage?.output_tokens ?? 0) || 0;
+    const costUSD = Number(((inputTokens * PRICE_IN + outputTokens * PRICE_OUT) / 1e6).toFixed(6));
+    const entry = {
+      at: new Date().toISOString(),
+      kind: meta?.kind === "sintonia" ? "sintonia" : "headlight",
+      trigger: typeof meta?.trigger === "string" && meta.trigger ? meta.trigger : "manual",
+      client: typeof meta?.client === "string" && meta.client ? meta.client : detectClient(),
+      session: typeof meta?.session === "string" && meta.session ? meta.session : null,
+      model: MODEL,
+      inputTokens,
+      outputTokens,
+      priceIn: PRICE_IN,
+      priceOut: PRICE_OUT,
+      costUSD,
+    };
+    mkdirSync(headlightHome(), { recursive: true, mode: 0o700 });
+    appendFileSync(costsPath(), JSON.stringify(entry) + "\n");
+    checkLowBalanceWarning();
+  } catch {
+    // Cost tracking is best-effort and must not fail extraction after an API call.
+  }
+}
 
 function readOffsets() {
   try {
@@ -292,13 +493,19 @@ let mockCalls = 0;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // PATHOS_CEREBRAS_MOCK=<file.json>: {"delayMs": n, "responses": [<content object>, ...]} answered in order (last one repeats).
-async function chat({ system, user, schema, maxTokens }) {
+async function chat({ system, user, schema, maxTokens, meta }) {
   if (process.env.PATHOS_CEREBRAS_MOCK) {
     const mock = JSON.parse(readFileSync(process.env.PATHOS_CEREBRAS_MOCK, "utf8"));
     if (mock.delayMs) await sleep(mock.delayMs);
     const list = mock.responses ?? [];
-    const content = list[Math.min(mockCalls++, list.length - 1)] ?? {};
-    return { content, usage: { prompt_tokens: estimateTokens(system.length + user.length), completion_tokens: 50 } };
+    const index = Math.min(mockCalls, list.length - 1);
+    const content = list[index] ?? {};
+    const usages = Array.isArray(mock.usages) ? mock.usages : null;
+    const usage = usages ? (usages[Math.min(mockCalls, usages.length - 1)] ?? {})
+      : (mock.usage ?? { prompt_tokens: estimateTokens(system.length + user.length), completion_tokens: 50 });
+    mockCalls += 1;
+    recordCost({ meta, usage });
+    return { content, usage };
   }
   const key = process.env.CEREBRAS_API_KEY || readCredential("cerebras");
   if (!key) throw new Error("Cerebras credential unavailable.");
@@ -328,7 +535,9 @@ async function chat({ system, user, schema, maxTokens }) {
     const data = await response.json();
     const choice = data.choices?.[0] ?? {};
     if (choice.finish_reason === "length") throw new Error("Cerebras response truncated (finish_reason=length).");
-    return { content: JSON.parse(choice.message?.content ?? "{}"), usage: data.usage ?? {} };
+    const usage = data.usage ?? {};
+    recordCost({ meta, usage });
+    return { content: JSON.parse(choice.message?.content ?? "{}"), usage };
   }
   throw new Error("Cerebras: too many retries.");
 }
@@ -532,14 +741,18 @@ export async function headlight(args) {
     const estimate = { chunks: chunks.length, turns: turns.length, facts, card: Boolean(card), inputTokens: estimatedInput,
       costUSD: Number(cost(estimatedInput, chunks.length * 600).toFixed(4)) };
     if (estimatedInput > cap) throw new Error("Estimated input " + estimatedInput + " tokens exceeds the cap of " + cap + "; pass --max-tokens N to allow it.");
+    const trigger = typeof args.trigger === "string" && args.trigger ? args.trigger : "manual";
     const usage = { input: 0, output: 0 };
     const seen = new Set();
     const moments = [];
     const rejected = [];
     for (const chunk of chunks) {
-      const { content, usage: used } = await chat({ system: SYSTEM, user: promptFor(chunk, card), schema: MOMENT_SCHEMA, maxTokens: 4096 });
-      usage.input += used.prompt_tokens ?? 0;
-      usage.output += used.completion_tokens ?? 0;
+      const { content, usage: used } = await chat({
+        system: SYSTEM, user: promptFor(chunk, card), schema: MOMENT_SCHEMA, maxTokens: 4096,
+        meta: { kind: "headlight", trigger, client, session: session.id },
+      });
+      usage.input += used.prompt_tokens ?? used.input_tokens ?? 0;
+      usage.output += used.completion_tokens ?? used.output_tokens ?? 0;
       const result = validateMoments(content?.moments, chunk.turns);
       rejected.push(...result.rejected);
       moments.push(...dedupe(result.kept, seen));
@@ -630,13 +843,18 @@ export async function sintoniaDraft(args) {
   const user = `<current_card date="${card?.at?.slice(0, 10) ?? "none"}">\n${card?.detail ?? "(no card yet)"}\n</current_card>\n\n<moments>\n` +
     picked.map((m) => `- [${m.kind}${m.novelty ? "/" + m.novelty : ""}] "${m.quote}" — ${m.observation} → ${m.effect}`).join("\n") +
     `\n</moments>\n\nToday is ${today}. Write the updated card following these rules again:\n${DRAFT_RULES}`;
+  const trigger = typeof args.trigger === "string" && args.trigger ? args.trigger : "manual";
+  const clientName = typeof args.client === "string" && args.client ? args.client : detectClient();
   const usage = { input: 0, output: 0 };
   let draft = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     const prompt = attempt ? user + `\n\nYour previous card was ${Buffer.byteLength(draft.card, "utf8")} bytes; shorten it to at most ${SINTONIA_BYTES - 100} bytes.` : user;
-    const { content, usage: used } = await chat({ system: DRAFT_SYSTEM, user: prompt, schema: CARD_SCHEMA, maxTokens: 2048 });
-    usage.input += used.prompt_tokens ?? 0;
-    usage.output += used.completion_tokens ?? 0;
+    const { content, usage: used } = await chat({
+      system: DRAFT_SYSTEM, user: prompt, schema: CARD_SCHEMA, maxTokens: 2048,
+      meta: { kind: "sintonia", trigger, client: clientName, session: null },
+    });
+    usage.input += used.prompt_tokens ?? used.input_tokens ?? 0;
+    usage.output += used.completion_tokens ?? used.output_tokens ?? 0;
     draft = { card: String(content?.card ?? "").trim(), changes: Array.isArray(content?.changes) ? content.changes.map(String).slice(0, 6) : [] };
     if (Buffer.byteLength(draft.card, "utf8") <= SINTONIA_BYTES) break;
   }
@@ -694,7 +912,7 @@ export function spawnHeadlight(client, transcript, session, env = process.env, t
       (skip ? " · skipped: " + skip : " · started") + "\n");
     if (skip) return false;
     const cli = fileURLToPath(new URL("./pathos.mjs", import.meta.url));
-    const args = ["--disable-warning=ExperimentalWarning", cli, "memory", "headlight", "--transcript", transcript, "--client", client];
+    const args = ["--disable-warning=ExperimentalWarning", cli, "memory", "headlight", "--transcript", transcript, "--client", client, "--trigger", trigger];
     if (typeof session === "string" && session) args.push("--session", session);
     const child = spawn(process.execPath, args, {
       cwd: headlightHome(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log],
@@ -722,5 +940,134 @@ export function formatHeadlight(report) {
   if (report.rejectedMoments?.length) lines.push("", "Rejected:", ...report.rejectedMoments.map((m) => `- ${m.reason}: "${String(m.quote ?? "").slice(0, 120)}"`));
   if (report.stored) lines.push("", "Stored " + report.stored.id + " (" + report.stored.revision + ").");
   else if (!report.dryRun) lines.push("", "Nothing stored (no moments).");
+  return lines.join("\n");
+}
+
+// ---------- cost & budget reporting ----------
+
+function groupCosts(entries, keyFn, keyName) {
+  const map = new Map();
+  for (const entry of entries) {
+    const k = keyFn(entry);
+    const bucket = map.get(k) ?? { [keyName]: k, calls: 0, inputTokens: 0, outputTokens: 0, costUSD: 0 };
+    bucket.calls += 1;
+    bucket.inputTokens += entry.inputTokens;
+    bucket.outputTokens += entry.outputTokens;
+    bucket.costUSD += entry.costUSD;
+    map.set(k, bucket);
+  }
+  return [...map.values()].map((b) => ({
+    ...b,
+    costUSD: Number(b.costUSD.toFixed(6)),
+    avgCostUSD: Number((b.costUSD / b.calls).toFixed(6)),
+  }));
+}
+
+export function headlightBudget(args = {}) {
+  if (args.set !== undefined) {
+    if (typeof args.set === "boolean") throw new Error("Provide a USD amount: pathos memory headlight budget --set <USD> [--at <date>]");
+    const creditUSD = Number(args.set);
+    if (!Number.isFinite(creditUSD) || creditUSD < 0) throw new Error("Invalid --set amount. Provide a non-negative USD number.");
+    const at = args.at !== undefined ? parseIsoDate(String(args.at), "--at") : new Date().toISOString();
+    const budget = { creditUSD: Number(creditUSD.toFixed(6)), at, updatedAt: new Date().toISOString(), lowBalanceWarnedAt: null };
+    writeBudget(budget);
+    return { configured: true, set: true, ...computeBalance(allCostEntries(), budget) };
+  }
+  const budget = readBudget();
+  if (!budget) return { configured: false, balance: null };
+  return { configured: true, set: false, ...computeBalance(allCostEntries(), budget) };
+}
+
+export function formatBudget(result) {
+  if (!result.configured) return "No local budget configured. Set one with: pathos memory headlight budget --set <USD> [--at <date>]";
+  const lines = [
+    `Cerebras budget (${result.label}) · ${result.set ? "updated" : "current"}`,
+    `Credit: US$${result.creditUSD.toFixed(2)} (since ${result.at})`,
+    `Spent since: US$${result.spentSinceUSD.toFixed(4)} · Estimated balance: US$${result.remainingUSD.toFixed(2)}`,
+  ];
+  if (result.estimatedSessionsRemaining !== null) {
+    lines.push(`Estimated remaining: ~${result.estimatedSessionsRemaining} session(s) at avg US$${result.avgSessionCostUSD.toFixed(4)}/session`);
+  }
+  if (result.lowBalance) lines.push(`⚠ Estimated balance is below US$${result.lowBalanceThresholdUSD.toFixed(2)}.`);
+  return lines.join("\n");
+}
+
+export function headlightCost(args = {}) {
+  const since = args.since !== undefined ? parseIsoDate(String(args.since), "--since") : null;
+  const all = allCostEntries();
+  const entries = since ? all.filter((entry) => Date.parse(entry.at) >= Date.parse(since)) : all;
+  const calls = entries.length;
+  const totalCostUSD = Number(entries.reduce((sum, entry) => sum + entry.costUSD, 0).toFixed(6));
+  const avgCostUSD = calls ? Number((totalCostUSD / calls).toFixed(6)) : 0;
+  const inputTokens = entries.reduce((sum, entry) => sum + entry.inputTokens, 0);
+  const outputTokens = entries.reduce((sum, entry) => sum + entry.outputTokens, 0);
+  const historicalEntries = entries.filter((entry) => entry.historical);
+  const byDay = groupCosts(entries, (e) => e.at.slice(0, 10), "date").sort((a, b) => a.date.localeCompare(b.date));
+  const byTrigger = groupCosts(entries, (e) => e.trigger, "trigger").sort((a, b) => b.costUSD - a.costUSD || a.trigger.localeCompare(b.trigger));
+  const byClient = groupCosts(entries, (e) => e.client, "client").sort((a, b) => b.costUSD - a.costUSD || a.client.localeCompare(b.client));
+  const budget = computeBalance(all, readBudget());
+  return {
+    since,
+    pricing: { model: MODEL, priceIn: PRICE_IN, priceOut: PRICE_OUT, unit: "USD per 1M tokens" },
+    calls,
+    inputTokens,
+    outputTokens,
+    totalCostUSD,
+    avgCostUSD,
+    historical: {
+      calls: historicalEntries.length,
+      costUSD: Number(historicalEntries.reduce((sum, entry) => sum + entry.costUSD, 0).toFixed(6)),
+    },
+    byDay,
+    byTrigger,
+    byClient,
+    cerebrasBalanceAPI: {
+      supported: false,
+      note: "Cerebras inference API does not expose account credit balance; using local estimate when budget is set.",
+    },
+    budget,
+  };
+}
+
+export function formatCostReport(report) {
+  const lines = [
+    `Headlight cost report${report.since ? " (since " + report.since.slice(0, 10) + ")" : ""}`,
+    `Calls: ${report.calls} · Total: US$${report.totalCostUSD.toFixed(4)} · Avg: US$${report.avgCostUSD.toFixed(4)}/call · Tokens: ${report.inputTokens} in / ${report.outputTokens} out`,
+  ];
+  if (report.budget) {
+    lines.push(
+      `Balance (${report.budget.label}): US$${report.budget.remainingUSD.toFixed(2)} remaining ` +
+      `(credit US$${report.budget.creditUSD.toFixed(2)} from ${report.budget.at.slice(0, 10)} − US$${report.budget.spentSinceUSD.toFixed(4)} spent)`
+    );
+    if (report.budget.estimatedSessionsRemaining !== null) {
+      lines.push(`Estimated capacity: ~${report.budget.estimatedSessionsRemaining} session(s) at avg US$${report.budget.avgSessionCostUSD.toFixed(4)}/session`);
+    }
+    if (report.budget.lowBalance) {
+      lines.push(`⚠ Estimated balance is below US$${report.budget.lowBalanceThresholdUSD.toFixed(2)}.`);
+    }
+  } else {
+    lines.push("Balance: not configured (Cerebras API does not expose credit balance; set with: pathos memory headlight budget --set <USD>)");
+  }
+  if (report.historical.calls > 0) {
+    lines.push(`Historical files: ${report.historical.calls} file(s), US$${report.historical.costUSD.toFixed(4)}`);
+  }
+  if (report.byDay.length) {
+    lines.push("", "By day:");
+    for (const row of report.byDay) {
+      lines.push(`  ${row.date}  ${row.calls} call(s)  US$${row.costUSD.toFixed(4)}  (avg US$${row.avgCostUSD.toFixed(4)})`);
+    }
+  }
+  if (report.byTrigger.length) {
+    lines.push("", "By trigger:");
+    for (const row of report.byTrigger) {
+      lines.push(`  ${row.trigger}  ${row.calls} call(s)  US$${row.costUSD.toFixed(4)}  (avg US$${row.avgCostUSD.toFixed(4)})`);
+    }
+  }
+  if (report.byClient.length) {
+    lines.push("", "By client:");
+    for (const row of report.byClient) {
+      lines.push(`  ${row.client}  ${row.calls} call(s)  US$${row.costUSD.toFixed(4)}  (avg US$${row.avgCostUSD.toFixed(4)})`);
+    }
+  }
   return lines.join("\n");
 }

@@ -65,8 +65,10 @@ function sandbox(t) {
   t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
   const home = join(base, "memory");
   const cwd = join(base, "project");
+  const claudeHome = join(base, "claude-home");
+  const codexHome = join(base, "codex-home");
   mkdirSync(cwd);
-  const env = { ...process.env, PATHOS_MEMORY_HOME: home, LOCALAPPDATA: join(base, "appdata") };
+  const env = { ...process.env, PATHOS_MEMORY_HOME: home, LOCALAPPDATA: join(base, "appdata"), CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome };
   for (const name of ["CEREBRAS_API_KEY", "PATHOS_CEREBRAS_MOCK", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_THREAD_ID", "CODEX_SANDBOX", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"]) {
     delete env[name];
   }
@@ -79,7 +81,7 @@ function sandbox(t) {
     const res = spawnSync(node, [...nodeArgs, cli, ...command], { env: { ...env, ...extraEnv }, cwd, encoding: "utf8" });
     return res;
   };
-  return { base, home, cwd, env, file, run };
+  return { base, home, cwd, claudeHome, codexHome, env, file, run };
 }
 
 test("Claude parser keeps user words with [asked]/[reacted] context and drops injected, tool and pasted text", () => {
@@ -538,4 +540,119 @@ test("Stop hook rolls headlight detached only when size and age thresholds are m
   const offsets = join(box.home, "headlights", "offsets.json");
   for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(existsSync(offsets), "detached Stop headlight finished and saved its offset");
+});
+
+test("costs.jsonl records real usage tokens for headlight and sintoniaDraft, and cost --json aggregates with historical files", (t) => {
+  const box = sandbox(t);
+  const hlDir = join(box.home, "headlights");
+  mkdirSync(hlDir, { recursive: true });
+
+  // Seed one legacy headlight file with usage.costUSD and verify it is never rewritten.
+  const legacyFile = join(hlDir, "headlight-deadbeef-2026-12-01T10-00-00-000Z.json");
+  const legacyRaw = JSON.stringify({
+    session: "deadbeef-0000-4000-8000-000000000000",
+    client: "codex",
+    at: "2026-12-01T10:00:00.000Z",
+    usage: { inputTokens: 100000, outputTokens: 2000, costUSD: 0.102 },
+    moments: [],
+  }, null, 2);
+  writeFileSync(legacyFile, legacyRaw, "utf8");
+
+  // Run headlight with explicit usage counts (different from estimateTokens).
+  const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl", claudeFixture());
+  const mock = box.file("mock-usage.json", {
+    usages: [{ prompt_tokens: 10000, completion_tokens: 1000 }],
+    responses: [{ moments: [
+      { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migrating tables 40 and 42.", effect: "Treat 'vai' as go." },
+    ] }],
+  });
+  const hlRes = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--trigger", "Stop", "--json"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(hlRes.status, 0, hlRes.stderr);
+
+  // Run sintoniaDraft with explicit usage counts.
+  const draftMock = box.file("draft-usage.json", {
+    usages: [{ prompt_tokens: 5000, completion_tokens: 500 }],
+    responses: [{ card: "Escreve rápido: \"vai\" = aprovação.\nEstado em 2026-12-07: focado.\nNão imite a gíria.", changes: ["Novo cartão."] }],
+  });
+  const draftRes = box.run(["memory", "sintonia", "draft", "--user", "--json"], { PATHOS_CEREBRAS_MOCK: draftMock, CLAUDECODE: "1" });
+  assert.equal(draftRes.status, 0, draftRes.stderr);
+
+  const costsFile = join(hlDir, "costs.jsonl");
+  const lines = readFileSync(costsFile, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].kind, "headlight");
+  assert.equal(lines[0].trigger, "Stop");
+  assert.equal(lines[0].client, "claude");
+  assert.equal(lines[0].session, "97c51d35-070a-43fb-9e1f-ed16dfbfbe07");
+  assert.equal(lines[0].inputTokens, 10000);
+  assert.equal(lines[0].outputTokens, 1000);
+  assert.equal(lines[0].priceIn, 0.99);
+  assert.equal(lines[0].priceOut, 1.49);
+  assert.equal(lines[0].costUSD, Number(((10000 * 0.99 + 1000 * 1.49) / 1e6).toFixed(6)));
+
+  assert.equal(lines[1].kind, "sintonia");
+  assert.equal(lines[1].trigger, "manual");
+  assert.equal(lines[1].client, "claude");
+  assert.equal(lines[1].session, null);
+  assert.equal(lines[1].inputTokens, 5000);
+  assert.equal(lines[1].outputTokens, 500);
+  assert.equal(lines[1].costUSD, Number(((5000 * 0.99 + 500 * 1.49) / 1e6).toFixed(6)));
+
+  const costAll = JSON.parse(box.run(["memory", "headlight", "cost", "--json"]).stdout);
+  assert.equal(costAll.calls, 3);
+  assert.equal(costAll.historical.calls, 1);
+  assert.equal(costAll.historical.costUSD, 0.102);
+  const expectedTotal = Number((lines[0].costUSD + lines[1].costUSD + 0.102).toFixed(6));
+  assert.equal(costAll.totalCostUSD, expectedTotal);
+  assert.equal(costAll.avgCostUSD, Number((expectedTotal / 3).toFixed(6)));
+  assert.equal(costAll.byTrigger.find((r) => r.trigger === "Stop").calls, 1);
+  assert.equal(costAll.byTrigger.find((r) => r.trigger === "manual").calls, 1);
+  assert.equal(costAll.byTrigger.find((r) => r.trigger === "histórico").calls, 1);
+  assert.equal(costAll.byClient.find((r) => r.client === "claude").calls, 2);
+  assert.equal(costAll.byClient.find((r) => r.client === "codex").calls, 1);
+  assert.equal(readFileSync(legacyFile, "utf8"), legacyRaw, "legacy file is never rewritten");
+
+  // --since excludes the older historical file.
+  const costSince = JSON.parse(box.run(["memory", "headlight", "cost", "--since", "2026-12-05", "--json"]).stdout);
+  assert.equal(costSince.calls, 2);
+  assert.equal(costSince.historical.calls, 0);
+});
+
+test("headlight budget tracks estimated balance, sessions remaining, and warns once below US$ 5", (t) => {
+  const box = sandbox(t);
+  const setRes = box.run(["memory", "headlight", "budget", "--set", "5.005", "--at", "2026-12-07T00:00:00.000Z", "--json"]);
+  assert.equal(setRes.status, 0, setRes.stderr);
+  const setJson = JSON.parse(setRes.stdout);
+  assert.equal(setJson.creditUSD, 5.005);
+  assert.equal(setJson.remainingUSD, 5.005);
+  assert.equal(setJson.lowBalance, false);
+
+  const t1 = box.file("11111111-1111-4111-8111-111111111111.jsonl", claudeFixture());
+  const t2 = box.file("22222222-2222-4222-8222-222222222222.jsonl", claudeFixture());
+  // Each call uses 10,000 in + 1,000 out = US$0.01139. First call drops remaining from 5.005 to 4.99361 (< 5.00).
+  const mock = box.file("mock-budget.json", {
+    usage: { prompt_tokens: 10000, completion_tokens: 1000 },
+    responses: [{ moments: [] }],
+  });
+
+  assert.equal(box.run(["memory", "headlight", "--transcript", t1, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: mock }).status, 0);
+  const hookLog = join(box.home, "headlights", "hook.log");
+  assert.equal(existsSync(hookLog), true);
+  assert.equal((readFileSync(hookLog, "utf8").match(/budget-warning/g) ?? []).length, 1, "warns once when balance drops below $5");
+
+  // Second call keeps balance below $5 but must NOT log a second warning.
+  assert.equal(box.run(["memory", "headlight", "--transcript", t2, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: mock }).status, 0);
+  assert.equal((readFileSync(hookLog, "utf8").match(/budget-warning/g) ?? []).length, 1, "does not repeat low-balance warning");
+
+  const report = JSON.parse(box.run(["memory", "headlight", "cost", "--json"]).stdout);
+  assert.equal(report.budget.source, "local-estimate");
+  assert.equal(report.budget.spentSinceUSD, 0.02278);
+  assert.equal(report.budget.remainingUSD, 4.98222);
+  assert.equal(report.budget.avgSessionCostUSD, 0.01139);
+  assert.equal(report.budget.estimatedSessionsRemaining, Math.floor(4.98222 / 0.01139));
+  assert.equal(report.budget.lowBalance, true);
+
+  const textReport = box.run(["memory", "headlight", "cost"]).stdout;
+  assert.match(textReport, /estimativa local/i);
+  assert.match(textReport, /session\(s\)/);
 });

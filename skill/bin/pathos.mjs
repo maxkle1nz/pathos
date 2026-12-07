@@ -639,10 +639,29 @@ async function main() {
     }
     if (command === "memory" && (subcommand === "headlight" || (subcommand === "sintonia" && args._[2] === "draft"))) {
       if (args.project !== undefined) throw new Error("--project is not supported for memory headlight or sintonia draft.");
-      const { headlight, sintoniaDraft, formatDraft, formatHeadlight } = await import("./memory-headlight.mjs");
-      const result = subcommand === "headlight" ? await headlight(args) : await sintoniaDraft(args);
+      const hl = await import("./memory-headlight.mjs");
+      if (subcommand === "sintonia") {
+        const result = await hl.sintoniaDraft(args);
+        if (args.json) console.log(JSON.stringify(result, null, 2));
+        else console.log(hl.formatDraft(result));
+        return;
+      }
+      const action = args._[2];
+      let result, text;
+      if (!action) {
+        result = await hl.headlight(args);
+        text = hl.formatHeadlight(result);
+      } else if (action === "cost") {
+        result = hl.headlightCost(args);
+        text = hl.formatCostReport(result);
+      } else if (action === "budget") {
+        result = hl.headlightBudget(args);
+        text = hl.formatBudget(result);
+      } else {
+        throw new Error("Unknown headlight command. Use: pathos memory headlight [--transcript ...] | cost | budget.");
+      }
       if (args.json) console.log(JSON.stringify(result, null, 2));
-      else console.log(subcommand === "headlight" ? formatHeadlight(result) : formatDraft(result));
+      else console.log(text);
       return;
     }
     if (command === "memory" && subcommand === "assist") {
