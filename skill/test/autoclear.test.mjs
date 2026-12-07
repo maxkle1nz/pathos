@@ -258,7 +258,7 @@ test("Claude from C:\\: token binds the window, /clear successor gets its own st
   const stop = box.stop("sess-1");
   assert.match(stop.systemMessage, /pode ser rotacionada \(context-threshold, contexto 65%\)/);
   assert.match(stop.hookSpecificOutput.additionalContext, /Não comece trabalho novo/);
-  assert.deepEqual(Object.keys(box.stop("sess-1")), ["systemMessage"]);
+  assert.equal(box.stop("sess-1"), null);
   // Once claimed, the token is spent: copying it into another transcript gives nothing.
   box.transcript("other", { inputTokens: 130000, text: [watch.bind, impl.revision] });
   assert.equal(box.stop("other"), null);
@@ -380,7 +380,9 @@ test("Codex and Antigravity: notice on Stop, legacy checkpoint on start, lean re
   assert.equal(codex.decision, "block");
   assert.match(codex.reason, /avise o usuário/);
   assert.match(codex.systemMessage, /stage-closed/);
-  assert.equal(JSON.parse(box.send("codex", { hook_event_name: "Stop", session_id: "th-1" })).decision, undefined);
+  const codexSecond = box.send("codex", { hook_event_name: "Stop", session_id: "th-1" }).trim();
+  assert.equal(codexSecond ? JSON.parse(codexSecond).decision : undefined, undefined);
+  assert.equal(codexSecond, "");
   const startup = JSON.parse(box.send("codex", { hook_event_name: "SessionStart", session_id: "th-2", source: "startup",
     cwd: box.cwd })).hookSpecificOutput.additionalContext;
   assert.match(startup, /^# PATHOS · rot-test/);
@@ -442,6 +444,32 @@ test("output translation stays silent for none and keeps Antigravity's stop cont
     context: { ratio: 0.9 }, first: true };
   assert.match(rotationHookOutput("codex", "Stop", handoff).reason, /grave agora o checkpoint/);
   assert.match(rotationHookOutput("claude", "SubagentStop", handoff).reason, /rotacionar pathos\/autoclear s/);
+});
+
+test("escalation from context-threshold to context-ceiling warns again once and usage line survives null output", (t) => {
+  const box = sandbox(t);
+  const impl = box.checkpoint("impl");
+  const watch = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "impl" });
+
+  box.transcript("sess-esc", { inputTokens: 130000, text: [watch.bind, "checkpoint " + impl.revision] });
+  const firstWarn = box.stop("sess-esc");
+  assert.match(firstWarn.systemMessage, /context-threshold/);
+  assert.match(firstWarn.hookSpecificOutput.additionalContext, /Não comece trabalho novo/);
+  assert.equal(box.stop("sess-esc"), null);
+
+  // Escalating to context-ceiling changes noticeKey, so it warns once more, then goes quiet again.
+  box.transcript("sess-esc", { inputTokens: 180000, text: [watch.bind, "checkpoint " + impl.revision] });
+  const ceilingWarn = box.stop("sess-esc");
+  assert.match(ceilingWarn.systemMessage, /context-ceiling/);
+  assert.match(ceilingWarn.hookSpecificOutput.additionalContext, /Não comece trabalho novo/);
+  assert.equal(box.stop("sess-esc"), null);
+
+  // When cwd is enrolled and usage line is active, a silent 2nd Stop still prints the usage line alone.
+  const withUsage = box.stop("sess-esc", { cwd: box.cwd });
+  assert.ok(withUsage && typeof withUsage.systemMessage === "string");
+  assert.match(withUsage.systemMessage, /^PATHOS · /);
+  assert.doesNotMatch(withUsage.systemMessage, /pode ser rotacionada/);
+  assert.equal(withUsage.hookSpecificOutput, undefined);
 });
 
 test("rotate dismiss drops stale requests across clients, updates notices, and preserves other pending requests", (t) => {

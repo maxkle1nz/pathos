@@ -799,12 +799,20 @@ def cmd_tail(args):
 FULL_PERM_GRANTS = ("read_file(*)", "write_file(*)", "command(*)", "mcp(*)",
                     "read_url(*)", "execute_url(*)")
 
+# Markers that only an agent or CI runner sets. User configuration (API keys,
+# model choices, PATHOS_* settings) must not appear here: a human who exports
+# it in their shell would be refused by the setup gate.
 _AGENT_ENV_VARS = (
+    "AIDER_YES",
     "ANTIGRAVITY_AGENT",
     "ANTIGRAVITY_CONVERSATION_ID",
+    "CI",
     "CLAUDECODE",
     "CODEX_SANDBOX",
     "CODEX_THREAD_ID",
+    "CURSOR_AGENT",
+    "CURSOR_TRACE_ID",
+    "WINDSURF_CASCADE_TERMINAL",
 )
 
 

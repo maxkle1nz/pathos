@@ -1619,10 +1619,10 @@ export function rotationHookOutput(client, event, decision, payload = {}) {
   if (client === "claude") {
     if (subagent) return nudge ? { decision: "block", reason: agent } : null;
     return nudge ? { systemMessage: user, hookSpecificOutput: { hookEventName: event, additionalContext: agent } }
-      : { systemMessage: user };
+      : null;
   }
   if (client === "codex") {
-    return nudge ? { systemMessage: user, decision: "block", reason: agent } : { systemMessage: user };
+    return nudge ? { systemMessage: user, decision: "block", reason: agent } : null;
   }
   return nudge && payload.continuationActive !== true ? { decision: "continue", reason: user + "\n" + agent } : idle;
 }
