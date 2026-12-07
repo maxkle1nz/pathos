@@ -86,9 +86,10 @@ try {
   const { text: decisionsText, shownRevisions } = decisions();
   // A /clear without a matching request starts clean: no general checkpoint that could belong to another agent.
   const resumeText = payload.source === "clear" ? "" : checkpoint(shownRevisions);
+  // Antigravity is an executor, not a conversation partner: it gets decisions and resume, never the Sintonia card.
   let sintoniaText = "";
   try {
-    sintoniaText = sintoniaNotice(cwd);
+    if (client !== "antigravity") sintoniaText = sintoniaNotice(cwd);
   } catch {
     sintoniaText = "";
   }
