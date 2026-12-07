@@ -1,0 +1,4 @@
+{"type":"session-owner","sessionId":"00000000-0000-4000-9000-000000000002"}
+{"type":"assistant","timestamp":"2026-12-07T18:00:10.000Z","sessionId":"00000000-0000-4000-9000-000000000002","cwd":"D:\\Demo\\Projeto Claude Espera","isSidechain":false,"message":{"model":"claude-sonnet-4-5","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"..."}]}}
+{"type":"system","subtype":"turn_duration","timestamp":"2026-12-07T18:00:10.200Z","sessionId":"00000000-0000-4000-9000-000000000002","cwd":"D:\\Demo\\Projeto Claude Espera","isSidechain":false,"durationMs":10200}
+{"type":"user","timestamp":"2026-12-07T18:01:00.000Z","sessionId":"00000000-0000-4000-9000-000000000002","cwd":"D:\\Demo\\Projeto Claude Espera","isSidechain":false,"message":{"role":"user","content":"..."}}

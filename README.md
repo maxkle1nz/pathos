@@ -114,6 +114,17 @@ Select Codex, a session and a round. The compactation check shows the historical
 
 ![PATHOS PANNEL showing a synthetic Codex session and its round reconciliation](docs/pathos-pannel-example.png)
 
+### Panorama
+
+`pathos panorama` prints a concise read-only status summary (<= 1,200 bytes, plain text) of the active mission stage, pending user decisions, live Claude/Codex/Antigravity sessions, recent records, and quota alerts (`> 80%` or missing reading). Add `--json` for the structured model, `serve [--port 4317]` for the local loopback panel (`/`, `/data.json`, `/trilho`), or `--html --out <file>` for a static HTML snapshot. Panorama never mutates SQLite or memory state.
+
+```sh
+pathos panorama
+pathos panorama --json
+pathos panorama serve --port 4317
+pathos panorama --html --out .pathos/panorama.html
+```
+
 ## Known Limits
 
 | Client | Verified integration |
