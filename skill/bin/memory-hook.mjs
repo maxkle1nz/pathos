@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { activeDecisionsNotice, markDelivered, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
-import { headlightErrorNotice, spawnHeadlight } from "./memory-headlight.mjs";
+import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight } from "./memory-headlight.mjs";
 
-const EVENTS = ["PreCompact", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"];
+const EVENTS = ["PreCompact", "SessionStart", "SessionEnd", "Stop", "SubagentStop", "UserPromptSubmit"];
 const client = process.argv[2];
 try {
   const payload = JSON.parse(readFileSync(0, "utf8"));
@@ -37,7 +37,24 @@ try {
     }
   };
 
+  if (event === "SessionEnd") {
+    if (client === "claude") {
+      try {
+        spawnHeadlight(client, transcript, session);
+      } catch {
+        // Headlights never block SessionEnd.
+      }
+    }
+    process.exit(0);
+  }
   if (event === "Stop" || event === "SubagentStop") {
+    if (event === "Stop" && ["claude", "codex"].includes(client)) {
+      try {
+        if (shouldRollHeadlight(client, transcript, session)) spawnHeadlight(client, transcript, session);
+      } catch {
+        // Headlights never delay or break Stop.
+      }
+    }
     let line = "";
     if (event === "Stop" && session && cwd) {
       try {
