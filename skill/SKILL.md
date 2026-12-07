@@ -52,7 +52,8 @@ the shared truth surface that keeps them coherent:
   repeat the printed `pathos-bind-` token in your reply, so only this window
   claims the stage. The successor receives the lean resume through the
   `derived-from` link, from any folder. Codex and Antigravity resume only with
-  `rotate resume --pick <seq>`. See `references/continuous-memory.md`.
+  `rotate resume --pick <seq>`, and stale requests can be dropped with
+  `rotate dismiss --pick <seq>`. See `references/continuous-memory.md`.
 - This is complementary to Claude's auto-memory: auto-memory is cross-project and
   about the user; the PATHOS handoff is project-local and about *this* work's
   state, doctrine, and next moves.
@@ -61,9 +62,15 @@ the shared truth surface that keeps them coherent:
 
 For an enrolled project, read `pathos memory resume` at the start of a mission
 when the client has not provided the checkpoint. Keep `PATHOS.md` for durable
-working agreements. Record decisions the user approved, scoped proof results,
-pending work, and the next step as they happen. Before compaction or handoff,
-check the current state with `pathos memory status`. Use `show` to retrieve the
+working agreements. When the user decides something, run `pathos memory decide`
+in the same turn (`--user` for cross-project user preferences, `--supersedes <id>`
+to replace an earlier decision, `--closes <rotate:seq|id>` to dismiss a pending
+rotation request or close an open `pending`/`next` record, `--project <slug>`
+when running from another folder). List active decisions with
+`pathos memory decisions [--user | --all] [--project <slug>]`. Record scoped proof
+results, pending work, and the next step as they happen. Before compaction or
+handoff, check the current state with `pathos memory status` (pass
+`--project <slug>` from an unenrolled folder). Use `show` to retrieve the
 proof instead of loading the full transcript.
 
 On a mission that spans sessions or has independently verifiable stages, use
@@ -87,6 +94,27 @@ from context occupancy and account quota. To cache Antigravity plan quota from
 JSON (`agy quota --raw`), run `pathos usage quota antigravity --file <json|->`.
 On Windows, use **PATHOS PANNEL** for session and round details. Use
 `pathos usage dashboard` for saved samples. Usage and evidence stay local.
+
+### Fechamento Delegador (sintonia)
+
+During the session, `pathos memory headlight` starts in the background on
+`PreCompact` (Claude Code and Codex), `SessionEnd` (Claude Code), and `Stop`
+every 45 minutes with at least 256 KB of new transcript (Claude Code and Codex):
+it reads the raw transcript slice since the last run and stores attunement
+moments (verbatim user quotes with what they answered) as a `_user` reference
+`headlight-<session8>-<n>`. It needs the Cerebras credential and is a no-op
+without it. At session close, start from `pathos memory sintonia draft --user
+--since-card`: it drafts the updated user card from the headlights and prints
+what changed; it never stores. Show the draft to the user, who approves or cuts.
+The cards: an updated user
+card (how they write, how they treat the agent, dated state of mind, trust level,
+turning points with verbatim quotes) and the project mood card. Use verbatim
+examples, not adjectives; date the state of mind; never imitate the user's slang.
+After approval, save them with `pathos memory sintonia set --file <card.md>
+--user` and `pathos memory sintonia set --file <card.md> [--project <slug>]`
+(at most 1500 bytes each; `--source <letter.md>` points to the full letter).
+`SessionStart` injects the user card, then the project card, before decisions.
+Check them with `pathos memory sintonia show [--user] [--history]`.
 
 Read [continuous memory commands and examples](references/continuous-memory.md)
 when using these modes. Only enroll a project when intended by the user.

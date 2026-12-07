@@ -6,16 +6,73 @@ working agreements. When enrollment finds this file it adds an unverified refere
 
 - pathos memory init lighthouse-demo
 - pathos memory init lighthouse-demo --attach (link a separate local clone explicitly)
-- pathos memory resume --mission replay
+- pathos memory decide "<text>" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>]
+- pathos memory decisions [--user | --all] [--project <slug>] [--json]
+- pathos memory sintonia set --file card.md [--source letter.md] [--user | --project <slug>]
+- pathos memory sintonia show [--history] [--user | --project <slug>]
+- pathos memory sintonia draft [--user] [--since-card] [--card card.md] [--moments headlights.json] [--json]
+- pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--out report.json]
+- pathos memory resume --mission replay [--project <slug>]
 - pathos memory record --file event.json (or --file - for stdin)
 - pathos memory checkpoint --file checkpoint.json (or --file - for stdin)
 - pathos memory resume --mission main --stage restart-check
-- pathos memory status
+- pathos memory status [--project <slug>]
 - pathos memory show export-final
 - pathos memory resolve export-final --keep REVISION --origin codex
 - pathos memory export (review the sanitized preview)
 - pathos memory export --out transfer.json --reviewed (fresh destination)
 - pathos memory import --file transfer.json (enroll under the same ID on the other host first)
+
+When the user decides something, run `pathos memory decide` in the same turn.
+Use `--user` for cross-project user decisions (stored under the reserved `_user`
+scope), `--supersedes <id>` to write a new revision of that decision ID,
+`--closes rotate:<seq>` to dismiss a pending rotation request or `--closes <id>`
+to close an open `pending`/`next` item, and `--project <slug>` on `decide`,
+`decisions`, `status`, `resume`, or `rotate status|policy` when running outside
+the project folder. `decisions --all` lists active decisions for the current
+project and `--user` newest first. `SessionStart` and `PreCompact` inject active
+decisions before `resume` and pending rotation notices.
+
+## Fechamento Delegador (sintonia)
+
+The sintonia card carries the attunement between the user and the agent, not
+work state. It is built from headlights captured during the session.
+
+Headlights. On `PreCompact`, Claude Code and Codex start `pathos memory
+headlight` detached (the hook never waits; output goes to `headlights/hook.log`
+in the PATHOS home). It reads the transcript slice after the last stored offset
+and builds a timeline per user message: `[asked]` (the tail of the assistant
+message being answered, always with its "Decisão sua" line), `[user]` (the
+user's words, the only quote source), `[changed]` (decisions and checkpoints
+recorded in the store at that time, read-only) and `[reacted]` (the start of the
+next reply). Tool output, system reminders, injected notices, compaction
+summaries, skill bodies and pasted blocks are dropped. Cerebras `qwen-3.8-27b`
+(no reasoning, strict schema) returns moments: quote, kind (style, correction,
+approval, trust, mood, turning_point, energy), novelty against the current card
+(new, confirms, changes_direction), observation and effect. Code keeps only
+quotes found literally in the user's words, rejects secrets and dedupes. Each
+run stores one `_user` reference `headlight-<session8>-<n>`; the full moments
+stay in a JSON file named as its evidence. `--dry-run` calls the model but stores
+nothing. Runs print tokens and cost (US$0.99/M in, US$1.49/M out) and refuse an
+estimated input above 400k tokens unless `--max-tokens` allows it. Antigravity
+is an executor: no headlights and no Sintonia block.
+
+At session close the agent runs `pathos memory sintonia draft --user
+--since-card`: it combines the current card with the headlights since it and
+prints a draft (at most 1400 bytes, the card's language, literal examples, dated
+state of mind, "Não imite a gíria") plus what changed. It never stores. From
+that draft the agent prepares an updated user card and a project
+mood card: how the user writes, how they treat the agent, a dated state of mind,
+the trust level reached (what to do without asking, what to always ask), and
+turning points with verbatim quotes. Use verbatim examples, not adjectives, and
+never imitate the user's slang. The user approves or cuts, then the agent runs
+`pathos memory sintonia set --file card.md --user` (or for the project). Each
+card is at most 1500 bytes and passes the secret check; keep the full letter in a
+file and pass it as `--source`. A new `set` supersedes the previous card (the
+reference `sintonia`, kept as history: `show --history`). On `SessionStart`,
+Claude and Codex receive a Sintonia block (user card, then the
+current project's card) before the active decisions. Show it in 3 to 5 lines of
+behavior, not by reciting it.
 
 Use one line per text field. Kinds and states are decision (approved, proposed),
 test (pass, fail, pending), pending/next (open, closed), reference (unverified).
@@ -213,7 +270,9 @@ never printed. A `/clear` with no matching request starts clean, without the
 general checkpoint.
 
 By hand, from any folder: `pathos memory rotate resume --client <c> --session <new>
---predecessor <session>` or `--pick <seq>` (shown by `rotate status`).
+--predecessor <session>` or `--pick <seq>` (shown by `rotate status`). To drop a
+stale or unwanted pending request without rotating, run `pathos memory rotate
+dismiss --client <c> --pick <seq> [--reason <text>]`.
 
 Codex and Antigravity have no `derived-from` link yet. Their Stop hook still
 asks for rotation, but the new session resumes only with `rotate resume --pick

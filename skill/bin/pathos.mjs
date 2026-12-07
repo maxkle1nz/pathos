@@ -45,6 +45,11 @@ function run(command, args, options = {}) {
   }
 }
 
+const BOOLEAN_FLAGS = new Set([
+  "all", "apply", "attach", "clipboard", "dryRun", "help", "history", "json", "raw", "reviewed", "serve", "sinceCard", "stdin", "user", "yes",
+]);
+const REPEATABLE_FLAGS = new Set(["closes"]);
+
 function parseArgs(argv) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -55,13 +60,19 @@ function parseArgs(argv) {
     }
     const [rawKey, rawValue] = item.slice(2).split("=", 2);
     const key = rawKey.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+    let value;
     if (rawValue !== undefined) {
-      out[key] = rawValue;
-    } else if (argv[i + 1] && !argv[i + 1].startsWith("--")) {
-      out[key] = argv[i + 1];
+      value = rawValue;
+    } else if (!BOOLEAN_FLAGS.has(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      value = argv[i + 1];
       i += 1;
     } else {
-      out[key] = true;
+      value = true;
+    }
+    if (REPEATABLE_FLAGS.has(key) && out[key] !== undefined) {
+      out[key] = Array.isArray(out[key]) ? [...out[key], value] : [out[key], value];
+    } else {
+      out[key] = value;
     }
   }
   return out;
@@ -547,7 +558,7 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
-  pathos memory <init|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|rotate>
+  pathos memory <init|decide|decisions|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|rotate>
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|quota|report|dashboard>
@@ -619,11 +630,21 @@ async function main() {
       return;
     }
     if (command === "memory" && subcommand === "propose") {
+      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
       const { extract } = await import("./memory-extract.mjs");
       console.log(JSON.stringify(await extract(args), null, 2));
       return;
     }
+    if (command === "memory" && (subcommand === "headlight" || (subcommand === "sintonia" && args._[2] === "draft"))) {
+      if (args.project !== undefined) throw new Error("--project is not supported for memory headlight or sintonia draft.");
+      const { headlight, sintoniaDraft, formatDraft, formatHeadlight } = await import("./memory-headlight.mjs");
+      const result = subcommand === "headlight" ? await headlight(args) : await sintoniaDraft(args);
+      if (args.json) console.log(JSON.stringify(result, null, 2));
+      else console.log(subcommand === "headlight" ? formatHeadlight(result) : formatDraft(result));
+      return;
+    }
     if (command === "memory" && subcommand === "assist") {
+      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
       const { assist } = await import("./memory-assist.mjs");
       console.log(JSON.stringify(await assist(args, ROOT), null, 2));
       return;
@@ -639,6 +660,7 @@ async function main() {
       return;
     }
     if (command === "usage" && subcommand === "dashboard") {
+      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
       const { usageDashboard } = await import("./usage-dashboard.mjs");
       usageDashboard(args, ROOT);
       return;
