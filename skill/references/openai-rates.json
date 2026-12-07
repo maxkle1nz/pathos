@@ -1,7 +1,7 @@
 {
-  "id": "openai-api-2026-12-05",
-  "verifiedOn": "2026-12-05",
-  "source": "https://developers.openai.com/api/docs/pricing",
+  "id": "openai-api-2026-12-07",
+  "verifiedOn": "2026-12-07",
+  "source": "https://developers.openai.com/api/docs/pricing (cross-checked with models.dev / litellm 2026-12-07)",
   "longContext": {
     "aboveInputTokens": 272000,
     "inputMultiplier": 2,
@@ -9,12 +9,193 @@
   },
   "models": {
     "gpt-6.2-sol": {
+      "longContext": true,
       "standard": { "inputTokens": 2, "cacheReadTokens": 0.1, "cacheCreationTokens": 2.5, "outputTokens": 10 },
       "fast": { "inputTokens": 4, "cacheReadTokens": 0.2, "cacheCreationTokens": 5, "outputTokens": 20 }
     },
     "gpt-6.2-astra": {
+      "longContext": true,
       "standard": { "inputTokens": 8, "cacheReadTokens": 0.4, "cacheCreationTokens": 10, "outputTokens": 40 },
       "fast": { "inputTokens": 16, "cacheReadTokens": 0.8, "cacheCreationTokens": 20, "outputTokens": 80 }
+    },
+    "gpt-6.1-sol": {
+      "longContext": true,
+      "standard": { "inputTokens": 2, "cacheReadTokens": 0.1, "cacheCreationTokens": 2.5, "outputTokens": 10 },
+      "fast": { "inputTokens": 4, "cacheReadTokens": 0.2, "cacheCreationTokens": 5, "outputTokens": 20 }
+    },
+    "gpt-6.1-terra": {
+      "longContext": true,
+      "standard": { "inputTokens": 1, "cacheReadTokens": 0.05, "cacheCreationTokens": 1.25, "outputTokens": 5 },
+      "fast": { "inputTokens": 2, "cacheReadTokens": 0.1, "cacheCreationTokens": 2.5, "outputTokens": 10 }
+    },
+    "gpt-6-astra": {
+      "longContext": true,
+      "standard": { "inputTokens": 10, "cacheReadTokens": 1, "cacheCreationTokens": 12.5, "outputTokens": 50 },
+      "fast": { "inputTokens": 20, "cacheReadTokens": 2, "cacheCreationTokens": 25, "outputTokens": 100 }
+    },
+    "gpt-6-sol": {
+      "longContext": true,
+      "standard": { "inputTokens": 2, "cacheReadTokens": 0.2, "cacheCreationTokens": 2.5, "outputTokens": 10 },
+      "fast": { "inputTokens": 4, "cacheReadTokens": 0.4, "cacheCreationTokens": 5, "outputTokens": 20 }
+    },
+    "gpt-6-luna": {
+      "longContext": true,
+      "standard": { "inputTokens": 0.1, "cacheReadTokens": 0.01, "cacheCreationTokens": 0.125, "outputTokens": 0.5 },
+      "fast": { "inputTokens": 0.2, "cacheReadTokens": 0.02, "cacheCreationTokens": 0.25, "outputTokens": 1 }
+    },
+    "gpt-6-cyber": {
+      "longContext": true,
+      "standard": { "inputTokens": 20, "cacheReadTokens": 2, "cacheCreationTokens": 25, "outputTokens": 100 },
+      "fast": { "inputTokens": 40, "cacheReadTokens": 4, "cacheCreationTokens": 50, "outputTokens": 200 }
+    },
+    "gpt-6-rosalind": {
+      "longContext": true,
+      "standard": { "inputTokens": 10, "cacheReadTokens": 1, "cacheCreationTokens": 12.5, "outputTokens": 50 }
+    },
+    "gpt-5.6": {
+      "longContext": true,
+      "standard": { "inputTokens": 5, "cacheReadTokens": 0.5, "cacheCreationTokens": 6.25, "outputTokens": 30 },
+      "fast": { "inputTokens": 10, "cacheReadTokens": 1, "cacheCreationTokens": 12.5, "outputTokens": 60 }
+    },
+    "gpt-5.6-sol": {
+      "longContext": true,
+      "standard": { "inputTokens": 5, "cacheReadTokens": 0.5, "cacheCreationTokens": 6.25, "outputTokens": 30 },
+      "fast": { "inputTokens": 10, "cacheReadTokens": 1, "cacheCreationTokens": 12.5, "outputTokens": 60 }
+    },
+    "gpt-5.6-terra": {
+      "longContext": true,
+      "standard": { "inputTokens": 2, "cacheReadTokens": 0.2, "cacheCreationTokens": 2.5, "outputTokens": 12 },
+      "fast": { "inputTokens": 4, "cacheReadTokens": 0.4, "cacheCreationTokens": 5, "outputTokens": 24 }
+    },
+    "gpt-5.6-luna": {
+      "longContext": true,
+      "standard": { "inputTokens": 0.2, "cacheReadTokens": 0.02, "cacheCreationTokens": 0.25, "outputTokens": 1.2 },
+      "fast": { "inputTokens": 0.4, "cacheReadTokens": 0.04, "cacheCreationTokens": 0.5, "outputTokens": 2.4 }
+    },
+    "gpt-5.5": {
+      "longContext": true,
+      "standard": { "inputTokens": 5, "cacheReadTokens": 0.5, "outputTokens": 30 },
+      "fast": { "inputTokens": 12.5, "cacheReadTokens": 1.25, "outputTokens": 75 }
+    },
+    "gpt-5.4": {
+      "longContext": true,
+      "standard": { "inputTokens": 2.5, "cacheReadTokens": 0.25, "outputTokens": 15 },
+      "fast": { "inputTokens": 5, "cacheReadTokens": 0.5, "outputTokens": 30 }
+    },
+    "gpt-5.4-mini": {
+      "longContext": false,
+      "standard": { "inputTokens": 0.75, "cacheReadTokens": 0.075, "outputTokens": 4.5 },
+      "fast": { "inputTokens": 1.5, "cacheReadTokens": 0.15, "outputTokens": 9 }
+    },
+    "gpt-5.4-nano": {
+      "longContext": false,
+      "standard": { "inputTokens": 0.2, "cacheReadTokens": 0.02, "outputTokens": 1.25 }
+    },
+    "gpt-5.4-pro": {
+      "longContext": true,
+      "standard": { "inputTokens": 30, "outputTokens": 180 }
+    },
+    "gpt-5.3-codex": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.75, "cacheReadTokens": 0.175, "outputTokens": 14 },
+      "fast": { "inputTokens": 3.5, "cacheReadTokens": 0.35, "outputTokens": 28 }
+    },
+    "gpt-5.2-codex": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.75, "cacheReadTokens": 0.175, "outputTokens": 14 },
+      "fast": { "inputTokens": 1.75, "cacheReadTokens": 0.175, "outputTokens": 14 }
+    },
+    "gpt-5.2": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.75, "cacheReadTokens": 0.175, "outputTokens": 14 },
+      "fast": { "inputTokens": 3.5, "cacheReadTokens": 0.35, "outputTokens": 28 }
+    },
+    "gpt-5.2-pro": {
+      "longContext": false,
+      "standard": { "inputTokens": 21, "outputTokens": 168 }
+    },
+    "gpt-5.1-codex-max": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.25, "cacheReadTokens": 0.125, "outputTokens": 10 }
+    },
+    "gpt-5.1-codex": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.25, "cacheReadTokens": 0.125, "outputTokens": 10 }
+    },
+    "gpt-5.1-codex-mini": {
+      "longContext": false,
+      "standard": { "inputTokens": 0.25, "cacheReadTokens": 0.025, "outputTokens": 2 }
+    },
+    "gpt-5.1": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.25, "cacheReadTokens": 0.125, "outputTokens": 10 },
+      "fast": { "inputTokens": 2.5, "cacheReadTokens": 0.25, "outputTokens": 20 }
+    },
+    "gpt-5-codex": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.25, "cacheReadTokens": 0.125, "outputTokens": 10 }
+    },
+    "gpt-5": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.25, "cacheReadTokens": 0.125, "outputTokens": 10 },
+      "fast": { "inputTokens": 2.5, "cacheReadTokens": 0.25, "outputTokens": 20 }
+    },
+    "gpt-5-mini": {
+      "longContext": false,
+      "standard": { "inputTokens": 0.25, "cacheReadTokens": 0.025, "outputTokens": 2 },
+      "fast": { "inputTokens": 0.45, "cacheReadTokens": 0.045, "outputTokens": 3.6 }
+    },
+    "gpt-5-nano": {
+      "longContext": false,
+      "standard": { "inputTokens": 0.05, "cacheReadTokens": 0.005, "outputTokens": 0.4 }
+    },
+    "gpt-5-pro": {
+      "longContext": false,
+      "standard": { "inputTokens": 15, "outputTokens": 120 }
+    },
+    "gpt-4.1": {
+      "longContext": false,
+      "standard": { "inputTokens": 2, "cacheReadTokens": 0.5, "outputTokens": 8 },
+      "fast": { "inputTokens": 3.5, "cacheReadTokens": 0.875, "outputTokens": 14 }
+    },
+    "gpt-4.1-mini": {
+      "longContext": false,
+      "standard": { "inputTokens": 0.4, "cacheReadTokens": 0.1, "outputTokens": 1.6 }
+    },
+    "gpt-4.1-nano": {
+      "longContext": false,
+      "standard": { "inputTokens": 0.1, "cacheReadTokens": 0.025, "outputTokens": 0.4 }
+    },
+    "gpt-4o": {
+      "longContext": false,
+      "standard": { "inputTokens": 2.5, "cacheReadTokens": 1.25, "outputTokens": 10 },
+      "fast": { "inputTokens": 4.25, "cacheReadTokens": 2.125, "outputTokens": 17 }
+    },
+    "gpt-4o-mini": {
+      "longContext": false,
+      "standard": { "inputTokens": 0.15, "cacheReadTokens": 0.075, "outputTokens": 0.6 }
+    },
+    "o4-mini": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.1, "cacheReadTokens": 0.275, "outputTokens": 4.4 },
+      "fast": { "inputTokens": 2, "cacheReadTokens": 0.5, "outputTokens": 8 }
+    },
+    "o3": {
+      "longContext": false,
+      "standard": { "inputTokens": 2, "cacheReadTokens": 0.5, "outputTokens": 8 },
+      "fast": { "inputTokens": 3.5, "cacheReadTokens": 0.875, "outputTokens": 14 }
+    },
+    "o3-mini": {
+      "longContext": false,
+      "standard": { "inputTokens": 1.1, "cacheReadTokens": 0.55, "outputTokens": 4.4 }
+    },
+    "o3-pro": {
+      "longContext": false,
+      "standard": { "inputTokens": 20, "outputTokens": 80 }
+    },
+    "o1": {
+      "longContext": false,
+      "standard": { "inputTokens": 15, "cacheReadTokens": 7.5, "outputTokens": 60 }
     }
   }
 }

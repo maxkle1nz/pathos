@@ -1,0 +1,277 @@
+{
+  "id": "pathos-usage-rates-2026-12-07",
+  "verifiedOn": "2026-12-07",
+  "source": "ccusage offline catalog (models.dev + litellm) & provider API pricing tables (2026-12-07)",
+  "currency": "USD",
+  "unit": "per_million_tokens",
+  "clients": {
+    "claude": {
+      "models": {
+        "claude-opus-5-5": {
+          "inputTokens": 4,
+          "cacheReadTokens": 0.2,
+          "cacheCreationTokens": 5,
+          "cacheCreation1hTokens": 8,
+          "outputTokens": 20
+        },
+        "claude-opus-5": {
+          "inputTokens": 5,
+          "cacheReadTokens": 0.5,
+          "cacheCreationTokens": 6.25,
+          "cacheCreation1hTokens": 10,
+          "outputTokens": 25
+        },
+        "claude-opus-4-8": {
+          "inputTokens": 5,
+          "cacheReadTokens": 0.5,
+          "cacheCreationTokens": 6.25,
+          "cacheCreation1hTokens": 10,
+          "outputTokens": 25
+        },
+        "claude-opus-4-7": {
+          "inputTokens": 5,
+          "cacheReadTokens": 0.5,
+          "cacheCreationTokens": 6.25,
+          "cacheCreation1hTokens": 10,
+          "outputTokens": 25
+        },
+        "claude-opus-4-6": {
+          "inputTokens": 5,
+          "cacheReadTokens": 0.5,
+          "cacheCreationTokens": 6.25,
+          "cacheCreation1hTokens": 10,
+          "outputTokens": 25
+        },
+        "claude-opus-4-5": {
+          "inputTokens": 5,
+          "cacheReadTokens": 0.5,
+          "cacheCreationTokens": 6.25,
+          "cacheCreation1hTokens": 10,
+          "outputTokens": 25
+        },
+        "claude-opus-4-1": {
+          "inputTokens": 15,
+          "cacheReadTokens": 1.5,
+          "cacheCreationTokens": 18.75,
+          "cacheCreation1hTokens": 30,
+          "outputTokens": 75
+        },
+        "claude-opus-4": {
+          "inputTokens": 15,
+          "cacheReadTokens": 1.5,
+          "cacheCreationTokens": 18.75,
+          "cacheCreation1hTokens": 30,
+          "outputTokens": 75
+        },
+        "claude-sonnet-5-5": {
+          "inputTokens": 2,
+          "cacheReadTokens": 0.1,
+          "cacheCreationTokens": 2.5,
+          "cacheCreation1hTokens": 4,
+          "outputTokens": 10
+        },
+        "claude-sonnet-5": {
+          "inputTokens": 2,
+          "cacheReadTokens": 0.2,
+          "cacheCreationTokens": 2.5,
+          "cacheCreation1hTokens": 4,
+          "outputTokens": 10
+        },
+        "claude-sonnet-4-6": {
+          "inputTokens": 3,
+          "cacheReadTokens": 0.3,
+          "cacheCreationTokens": 3.75,
+          "cacheCreation1hTokens": 6,
+          "outputTokens": 15
+        },
+        "claude-sonnet-4-5": {
+          "inputTokens": 3,
+          "cacheReadTokens": 0.3,
+          "cacheCreationTokens": 3.75,
+          "cacheCreation1hTokens": 6,
+          "outputTokens": 15
+        },
+        "claude-sonnet-4": {
+          "inputTokens": 3,
+          "cacheReadTokens": 0.3,
+          "cacheCreationTokens": 3.75,
+          "cacheCreation1hTokens": 6,
+          "outputTokens": 15
+        },
+        "claude-3-7-sonnet": {
+          "inputTokens": 3,
+          "cacheReadTokens": 0.3,
+          "cacheCreationTokens": 3.75,
+          "outputTokens": 15
+        },
+        "claude-3-5-sonnet": {
+          "inputTokens": 3,
+          "cacheReadTokens": 0.3,
+          "cacheCreationTokens": 3.75,
+          "outputTokens": 15
+        },
+        "claude-haiku-5-5": {
+          "inputTokens": 0.1,
+          "cacheReadTokens": 0.01,
+          "cacheCreationTokens": 0.125,
+          "cacheCreation1hTokens": 0.2,
+          "outputTokens": 0.5,
+          "aboveContextTokens": 100000,
+          "aboveRates": {
+            "inputTokens": 0.5,
+            "cacheReadTokens": 0.05,
+            "cacheCreationTokens": 0.625,
+            "cacheCreation1hTokens": 1,
+            "outputTokens": 2.5
+          }
+        },
+        "claude-haiku-4-5": {
+          "inputTokens": 1,
+          "cacheReadTokens": 0.1,
+          "cacheCreationTokens": 1.25,
+          "cacheCreation1hTokens": 2,
+          "outputTokens": 5
+        },
+        "claude-3-5-haiku": {
+          "inputTokens": 0.8,
+          "cacheReadTokens": 0.08,
+          "cacheCreationTokens": 1,
+          "outputTokens": 4
+        },
+        "claude-fable-5-2": {
+          "inputTokens": 8,
+          "cacheReadTokens": 0.2,
+          "cacheCreationTokens": 10,
+          "cacheCreation1hTokens": 16,
+          "outputTokens": 40
+        },
+        "claude-fable-5-1": {
+          "inputTokens": 10,
+          "cacheReadTokens": 0.25,
+          "cacheCreationTokens": 12.5,
+          "cacheCreation1hTokens": 20,
+          "outputTokens": 50
+        },
+        "claude-fable-5": {
+          "inputTokens": 10,
+          "cacheReadTokens": 1,
+          "cacheCreationTokens": 12.5,
+          "cacheCreation1hTokens": 20,
+          "outputTokens": 50
+        },
+        "claude-mythos-5-2": {
+          "inputTokens": 8,
+          "cacheReadTokens": 0.2,
+          "cacheCreationTokens": 10,
+          "cacheCreation1hTokens": 16,
+          "outputTokens": 40
+        },
+        "claude-mythos-5-1": {
+          "inputTokens": 10,
+          "cacheReadTokens": 0.25,
+          "cacheCreationTokens": 12.5,
+          "cacheCreation1hTokens": 20,
+          "outputTokens": 50
+        },
+        "claude-mythos-5": {
+          "inputTokens": 10,
+          "cacheReadTokens": 1,
+          "cacheCreationTokens": 12.5,
+          "cacheCreation1hTokens": 20,
+          "outputTokens": 50
+        }
+      }
+    },
+    "antigravity": {
+      "models": {
+        "gemini-4-hydrogen": {
+          "inputTokens": 1.5,
+          "cacheReadTokens": 0.075,
+          "outputTokens": 7.5
+        },
+        "gemini-4-neon": {
+          "inputTokens": 3,
+          "cacheReadTokens": 0.15,
+          "outputTokens": 15
+        },
+        "gemini-4-carbon": {
+          "inputTokens": 4,
+          "cacheReadTokens": 0.2,
+          "outputTokens": 20
+        },
+        "gemini-4-argon": {
+          "inputTokens": 4,
+          "cacheReadTokens": 0.2,
+          "outputTokens": 20
+        },
+        "gemini-3.8-flash": {
+          "inputTokens": 0.75,
+          "cacheReadTokens": 0.075,
+          "outputTokens": 3.75
+        },
+        "gemini-3.7-flash": {
+          "inputTokens": 0.75,
+          "cacheReadTokens": 0.075,
+          "outputTokens": 3.75
+        },
+        "gemini-3.6-flash": {
+          "inputTokens": 0.75,
+          "cacheReadTokens": 0.075,
+          "outputTokens": 3.75
+        },
+        "gemini-3.5-flash": {
+          "inputTokens": 1.5,
+          "cacheReadTokens": 0.15,
+          "outputTokens": 9
+        },
+        "gemini-3.5-flash-lite": {
+          "inputTokens": 0.3,
+          "cacheReadTokens": 0.03,
+          "outputTokens": 2.5
+        },
+        "gemini-3.1-pro-preview": {
+          "inputTokens": 2,
+          "cacheReadTokens": 0.2,
+          "outputTokens": 12,
+          "aboveInputTokens": 200000,
+          "aboveRates": {
+            "inputTokens": 4,
+            "cacheReadTokens": 0.4,
+            "outputTokens": 18
+          }
+        },
+        "gemini-3.1-flash-lite": {
+          "inputTokens": 0.25,
+          "cacheReadTokens": 0.025,
+          "outputTokens": 1.5
+        },
+        "gemini-3-flash-preview": {
+          "inputTokens": 0.5,
+          "cacheReadTokens": 0.05,
+          "outputTokens": 3
+        },
+        "gemini-2.5-pro": {
+          "inputTokens": 1.25,
+          "cacheReadTokens": 0.125,
+          "outputTokens": 10,
+          "aboveInputTokens": 200000,
+          "aboveRates": {
+            "inputTokens": 2.5,
+            "cacheReadTokens": 0.25,
+            "outputTokens": 15
+          }
+        },
+        "gemini-2.5-flash": {
+          "inputTokens": 0.3,
+          "cacheReadTokens": 0.03,
+          "outputTokens": 2.5
+        },
+        "gemini-2.5-flash-lite": {
+          "inputTokens": 0.1,
+          "cacheReadTokens": 0.01,
+          "outputTokens": 0.4
+        }
+      }
+    }
+  }
+}

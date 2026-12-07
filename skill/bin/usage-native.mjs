@@ -1,13 +1,16 @@
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { codexUsage } from "./usage-codex.mjs";
+import { loadRatesCatalog, priceUsageEvent } from "./usage-prices.mjs";
 import { loadQuota } from "./usage-quota.mjs";
 
 const COUNTERS = {
-  inputTokens: "input_tokens", cacheReadTokens: "cache_read_input_tokens",
-  cacheCreationTokens: "cache_creation_input_tokens", outputTokens: "output_tokens",
+  inputTokens: "input_tokens",
+  cacheReadTokens: "cache_read_input_tokens",
+  cacheCreationTokens: "cache_creation_input_tokens",
+  outputTokens: "output_tokens",
   reasoningOutputTokens: "reasoning_output_tokens",
 };
 const ID = /^[a-zA-Z0-9._-]{1,120}$/;
@@ -115,13 +118,22 @@ function* lines(file) {
 }
 
 function tokenFields(usage) {
-  return Object.fromEntries(Object.entries(COUNTERS).flatMap(([key, field]) => {
+  const fields = Object.fromEntries(Object.entries(COUNTERS).flatMap(([key, field]) => {
     const value = number(usage[field] ?? usage[key]);
     return value === undefined ? [] : [[key, value]];
   }));
+  const cwDetail = usage.cache_creation;
+  if (cwDetail && typeof cwDetail === "object") {
+    const m5 = number(cwDetail.ephemeral_5m_input_tokens);
+    const h1 = number(cwDetail.ephemeral_1h_input_tokens);
+    if (m5 !== undefined) fields.cacheCreation5mTokens = m5;
+    if (h1 !== undefined) fields.cacheCreation1hTokens = h1;
+  }
+  return fields;
 }
 
-function usageByMessage(file, client) {
+function usageByMessage(file, client, options = {}) {
+  const catalog = options.catalog ?? loadRatesCatalog();
   const messages = new Map();
   let lastModel;
   for (const line of lines(file)) {
@@ -142,28 +154,68 @@ function usageByMessage(file, client) {
     const previous = messages.get(id);
     const merged = { ...previous?.fields };
     for (const [key, amount] of Object.entries(fields)) merged[key] = Math.max(merged[key] ?? 0, amount);
-    messages.set(id, { model, fields: merged });
+    messages.set(id, { model, fields: merged, timestamp: item.timestamp ?? previous?.timestamp });
     lastModel = model;
   }
   if (!messages.size) return undefined;
   const models = Object.create(null);
   const total = { totalTokens: 0 };
+  const unpricedModels = new Set();
+  let coveredUsd = 0;
+  let pricedTokens = 0;
+  let coveredTokens = 0;
+
   for (const { model, fields } of messages.values()) {
     const breakdown = models[model] ??= { totalTokens: 0 };
+    let msgTokens = 0;
     for (const [key, value] of Object.entries(fields)) {
+      if (key === "cacheCreation5mTokens" || key === "cacheCreation1hTokens") continue;
       breakdown[key] = (breakdown[key] ?? 0) + value;
       total[key] = (total[key] ?? 0) + value;
       if (key !== "reasoningOutputTokens") {
         breakdown.totalTokens += value;
         total.totalTokens += value;
+        msgTokens += value;
       }
     }
+    if (fields.cacheCreation5mTokens) breakdown.cacheCreation5mTokens = (breakdown.cacheCreation5mTokens ?? 0) + fields.cacheCreation5mTokens;
+    if (fields.cacheCreation1hTokens) breakdown.cacheCreation1hTokens = (breakdown.cacheCreation1hTokens ?? 0) + fields.cacheCreation1hTokens;
+
+    coveredTokens += msgTokens;
+    const priced = priceUsageEvent(client, { model, ...fields }, catalog);
+    if (priced.unpriced || priced.costUsd === undefined) {
+      unpricedModels.add(model);
+    } else {
+      breakdown.estimatedUsd = (breakdown.estimatedUsd ?? 0) + priced.costUsd;
+      coveredUsd += priced.costUsd;
+      pricedTokens += msgTokens;
+    }
   }
+
   const latest = [...messages.values()].at(-1).fields;
   const tokenInputs = ["inputTokens", "cacheReadTokens", "cacheCreationTokens"];
   const inputTokens = tokenInputs.some((key) => latest[key] !== undefined)
     ? tokenInputs.reduce((sum, key) => sum + (latest[key] ?? 0), 0) : undefined;
-  return { currentModel: lastModel, ...total, models, context: { inputTokens } };
+  const unpricedList = [...unpricedModels];
+  const complete = unpricedList.length === 0 && pricedTokens === coveredTokens;
+
+  return {
+    currentModel: lastModel,
+    ...total,
+    models,
+    context: { inputTokens },
+    ...(complete ? { totalCost: coveredUsd } : {}),
+    pricing: {
+      basis: `${client}-api-estimate`,
+      method: `${client}-message-v1`,
+      catalog: catalog.id,
+      status: complete ? "complete" : "partial",
+      ...(pricedTokens > 0 || complete ? { coveredUsd } : {}),
+      ...(unpricedList.length ? { unpricedModels: unpricedList } : {}),
+      pricedTokens,
+      coveredTokens,
+    },
+  };
 }
 
 export function nativeUsage(args) {
@@ -173,22 +225,15 @@ export function nativeUsage(args) {
   if (typeof id !== "string" || !ID.test(id)) throw new Error("Informe o ID da sessão com --session.");
   const file = sourceFile(client, id, args.transcript);
   if (!file) throw new Error("Telemetria nativa indisponível para essa sessão.");
-  const result = client === "codex" ? codexUsage(codexEntries(file)) : usageByMessage(file, client);
+  const catalog = loadRatesCatalog();
+  const result = client === "codex"
+    ? codexUsage(codexEntries(file), { catalog })
+    : usageByMessage(file, client, { catalog });
   if (!result || result.totalTokens === undefined) throw new Error("Esse log ainda não tem contadores nativos reconhecidos.");
   // Claude logs carry no plan quota; the status line caches the last account-wide reading.
   if (client !== "codex" && !result.quota) {
     const quota = loadQuota(client);
     if (quota) result.quota = quota;
-  }
-  const catalog = process.env.PATHOS_USAGE_RATES;
-  if (client !== "codex" && catalog && result.models && Object.keys(result.models).length) {
-    const pricing = parse(readFileSync(catalog, "utf8"))?.[client];
-    const perModel = Object.entries(result.models).map(([model, counts]) => {
-      const pairs = Object.keys(COUNTERS).filter((field) => field !== "reasoningOutputTokens" && counts[field] > 0);
-      if (!pairs.every((field) => number(pricing?.[model]?.[field]) !== undefined)) return undefined;
-      return pairs.reduce((cost, field) => cost + counts[field] * pricing[model][field] / 1e6, 0);
-    });
-    if (perModel.every((cost) => cost !== undefined)) result.totalCost = perModel.reduce((a, b) => a + b, 0);
   }
   return { ...result, client, sessionId: id, source: "native-" + client };
 }
