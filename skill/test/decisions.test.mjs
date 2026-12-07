@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -130,11 +130,18 @@ test("decide -> decisions, title split, guards, origin detection, and --supersed
 test("PATHOS USER (_user) scope: visible everywhere, init _user refused, fail closed on unenrolled cwd, --all ordering", (t) => {
   const box = sandbox(t);
 
-  // init _user must be refused.
-  assert.notEqual(box.raw(["memory", "init", "_user"]).status, 0);
+  // init _user must be refused without creating state.sqlite.
+  const initUser = box.raw(["memory", "init", "_user"]);
+  assert.notEqual(initUser.status, 0);
+  assert.equal(existsSync(join(box.home, "state.sqlite")), false);
+
+  // decide on a fresh store must fail closed with the exact "not enrolled" message and create no state.sqlite.
+  const freshDecide = box.raw(["memory", "decide", "No fallback"], { cwd: box.elsewhere });
+  assert.notEqual(freshDecide.status, 0);
+  assert.equal(freshDecide.stderr.trim(), "PATHOS error: Project is not enrolled. Run pathos memory init <project>.");
+  assert.equal(existsSync(join(box.home, "state.sqlite")), false);
 
   // Fail closed when cwd is unenrolled and neither --user nor --project is given.
-  assert.notEqual(box.raw(["memory", "decide", "No fallback"], { cwd: box.elsewhere }).status, 0);
   assert.notEqual(box.raw(["memory", "decisions"], { cwd: box.elsewhere }).status, 0);
   assert.notEqual(box.raw(["memory", "decisions", "--all"], { cwd: box.elsewhere }).status, 0);
 

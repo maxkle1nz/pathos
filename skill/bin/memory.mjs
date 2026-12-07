@@ -1062,6 +1062,10 @@ function parseDecisionArgs(arg, args) {
 }
 
 function decideCommand(db, cwd, parsed, args) {
+  if (!db) {
+    if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
+    fail("Project is not enrolled. Run pathos memory init <project>.");
+  }
   return atomic(db, () => {
     let targetSlug;
     if (args.user) {
@@ -1208,11 +1212,12 @@ export function runMemory(args, cwd = process.cwd()) {
     saveQuota("antigravity", quota);
     return quotaLine(quota);
   }
+  const initSlug = args._[0] === "memory" && command === "init" ? key(arg, "project") : null;
   const parsedDecision = args._[0] === "memory" && command === "decide" ? parseDecisionArgs(arg, args) : null;
   const db = open(args._[0] === "memory" && (command === "init" || (command === "decide" && Boolean(args.user))));
   try {
-    if (command === "init") {
-      const slug = key(arg, "project");
+    if (args._[0] === "memory" && command === "init") {
+      const slug = initSlug;
       const { root, locator } = location(cwd);
       return atomic(db, () => {
         const current = project(db, cwd);
