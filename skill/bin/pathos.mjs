@@ -48,7 +48,7 @@ function run(command, args, options = {}) {
 const BOOLEAN_FLAGS = new Set([
   "active", "all", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "weekly", "yes",
 ]);
-const REPEATABLE_FLAGS = new Set(["closes"]);
+const REPEATABLE_FLAGS = new Set(["closes", "line"]);
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -560,7 +560,7 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
-  pathos memory <init|decide|decisions|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|rotate>
+  pathos memory <init|decide|decisions|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
@@ -704,6 +704,7 @@ async function main() {
     if (command === "memory" || command === "usage") {
       const { runMemory } = await import("./memory.mjs");
       const result = runMemory(args, ROOT);
+      if (result?.warning) console.error(color(`PATHOS warning: ${result.warning}`, "gold"));
       if (result) console.log(typeof result === "string" ? result : JSON.stringify(result, null, 2));
       return;
     }
