@@ -12,4 +12,14 @@
 - `tests/test_offline.py`
 
 ## Local changes
-- `tests/test_offline.py`: load `agy.py` instead of `agy`.
+- `agy.py`:
+  - Added `--json` structured stdout output (warnings stay on stderr) to `ls`, `show`, `ledger` (including `adopt`, `reconcile`, `keep`, `unkeep`), and `models` (catalog and `--api`).
+  - Windows hook fix: `_wingman_hooks` generates `<python> <abs path>/hook.py <event>` on `win32` while keeping `./hook.sh <event>` on macOS/Linux; `_wingman_selftest` reads and executes the exact command written to `hooks.json` (and `_wingman_install_drift` passes `installed_dir`/`python_target` when hashing `hooks.json`).
+  - `_doctor_m1nd`: skip POSIX `0o700` mode check on Windows (`os.name == "nt"`).
+- `plugin/wingman/hook.py`:
+  - Added Windows `msvcrt` `fcntl` shim (supporting `LOCK_NB`) and sidecar `.lock` file locking for `ledger.jsonl` matching `agy.py`.
+  - Normalized Windows path separators in `_protected_regex` and `_is_protected_target`.
+- `tests/test_offline.py`:
+  - Load `agy.py` instead of `agy`.
+  - Fixed Windows/Linux cross-platform assumptions (symlink privilege skip, POSIX `st_mode`/execute-bit guards, `agy.fcntl` shim, `IS_WINDOWS` patching in `darwin` tests, skipping unvendored standalone installers).
+  - Added `JsonAndWindowsHookTests` covering `--json` output and Windows/installed `hooks.json` self-test execution.

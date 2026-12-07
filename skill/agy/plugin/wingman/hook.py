@@ -6,7 +6,35 @@ returning {} from PreToolUse is treated as deny, and a silent crash blocks
 every conversation on the host.
 """
 
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows: emulate flock with a 1-byte msvcrt region lock
+    import msvcrt
+
+    class fcntl:  # noqa: N801 - drop-in for the calls hook.py makes
+        LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8
+
+        @staticmethod
+        def flock(fd, op):
+            pos = os.lseek(fd, 0, os.SEEK_CUR)
+            os.lseek(fd, 0, os.SEEK_SET)
+            try:
+                if op & fcntl.LOCK_UN:
+                    try:
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    except OSError:
+                        pass
+                elif op & fcntl.LOCK_NB:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:  # shared locks degrade to exclusive; LK_LOCK retries for ~10s
+                    while True:
+                        try:
+                            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                            break
+                        except OSError:
+                            time.sleep(0.05)
+            finally:
+                os.lseek(fd, pos, os.SEEK_SET)
 import json
 import os
 import re
@@ -62,18 +90,33 @@ def _lookup_ledger(cid):
     deleted = False
     max_invocations = None
     try:
+        lock_file = None
+        locked = False
+        if os.name == "nt":
+            lock_path = p.with_name(p.name + ".lock")
+            try:
+                lock_file = open(lock_path, "a+b")
+                for _ in range(10):
+                    try:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        locked = True
+                        break
+                    except OSError:
+                        time.sleep(0.05)
+            except OSError:
+                locked = False
         with open(p, "r", encoding="utf-8", errors="replace") as f:
             # Bounded wait: the app kills a hook after its timeout, and a killed PreToolUse
             # hook counts as a deny on EVERY conversation. Writers append whole lines or
             # os.replace the file, so reading without the lock after ~0.5 s is still safe.
-            locked = False
-            for _ in range(10):
-                try:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
-                    locked = True
-                    break
-                except OSError:
-                    time.sleep(0.05)
+            if os.name != "nt":
+                for _ in range(10):
+                    try:
+                        fcntl.flock(f.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        locked = True
+                        break
+                    except OSError:
+                        time.sleep(0.05)
             try:
                 for line in f:
                     s = line.strip()
@@ -97,22 +140,25 @@ def _lookup_ledger(cid):
                             max_invocations = mi
             finally:
                 if locked:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+                    target_fd = lock_file.fileno() if lock_file is not None else f.fileno()
+                    fcntl.flock(target_fd, fcntl.LOCK_UN)
+                if lock_file is not None:
+                    lock_file.close()
     except OSError:
         return False, None
     return (seen and not deleted), max_invocations
 
 
 def _protected_regex():
-    home_exp = os.path.expanduser("~").rstrip("/")
-    home_real = os.path.realpath(home_exp).rstrip("/") if home_exp else ""
+    home_exp = os.path.expanduser("~").rstrip("/\\")
+    home_real = os.path.realpath(home_exp).rstrip("/\\") if home_exp else ""
     prefixes = ["~", "$HOME", "${HOME}"]
     for h in (home_exp, home_real):
         if h and h not in prefixes:
             prefixes.append(h)
     prefix_pat = "|".join(re.escape(p) for p in prefixes)
     return re.compile(
-        r"(?:^|[\s'\"`;|&><(=,:])(?:" + prefix_pat + r")/(?:\.agy|\.gemini/config)(?=$|[/\s'\"`;|&><),:\\])"
+        r"(?:^|[\s'\"`;|&><(=,:])(?:" + prefix_pat + r")[/\\](?:\.agy|\.gemini[/\\]config)(?=$|[/\s'\"`;|&><),:\\])"
     ), home_exp, home_real
 
 
@@ -134,8 +180,10 @@ def _is_protected_target(args, cwd):
     roots = set()
     for h in (home_exp, home_real):
         if h:
-            roots.add(h + "/.agy")
-            roots.add(h + "/.gemini/config")
+            roots.add(os.path.normpath(os.path.join(h, ".agy")))
+            roots.add(os.path.normpath(os.path.join(h, ".gemini", "config")))
+    if os.name == "nt":
+        roots = {r.lower() for r in roots}
 
     for k, v in args.items():
         if not isinstance(k, str):
@@ -152,9 +200,9 @@ def _is_protected_target(args, cwd):
                 cand = s.strip().strip("'\"")
                 if not cand:
                     continue
-                if cand.startswith("$HOME/"):
+                if cand.startswith(("$HOME/", "$HOME\\")):
                     cand = home_exp + cand[len("$HOME"):]
-                elif cand.startswith("${HOME}/"):
+                elif cand.startswith(("${HOME}/", "${HOME}\\")):
                     cand = home_exp + cand[len("${HOME}"):]
                 elif cand in ("$HOME", "${HOME}"):
                     cand = home_exp
@@ -165,8 +213,9 @@ def _is_protected_target(args, cwd):
                     norm = os.path.normpath(expanded)
                     real = os.path.realpath(expanded)
                     for check_p in (norm, real):
+                        cp = check_p.lower() if os.name == "nt" else check_p
                         for root in roots:
-                            if check_p == root or check_p.startswith(root + "/"):
+                            if cp == root or cp.startswith(root + os.sep) or cp.startswith(root + "/"):
                                 return True
     return False
 
