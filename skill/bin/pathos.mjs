@@ -566,6 +566,7 @@ Usage:
   pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|quota|report|dashboard>
   pathos usage report [--daily|--weekly|--monthly|--session|--blocks] [--since AAAAMMDD] [--until AAAAMMDD] [--client claude|codex|antigravity] [--json]
+  pathos next-prompt --file <json|-> [--mission <scope> --memory-ids <id,id>] [--send-reviewed <hash>]
   pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor>
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]
@@ -632,6 +633,11 @@ async function main() {
       return;
     }
     if (!command || command === "help" || args.help) return help();
+    if (command === "next-prompt") {
+      const { runNextPrompt } = await import("./next-prompt-cli.mjs");
+      console.log(JSON.stringify(await runNextPrompt(args, ROOT), null, 2));
+      return;
+    }
     if (command === "status") {
       const status = collectStatus();
       if (args.json) console.log(JSON.stringify(status, null, 2));

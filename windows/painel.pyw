@@ -10,6 +10,7 @@ from tkinter import ttk
 
 import session_reports as reports
 import pathos_adapter
+from next_prompt_panel import NextPromptPanel
 from session_reports import zstandard
 
 
@@ -84,6 +85,10 @@ class UsagePanel:
         self.period.bind("<<ComboboxSelected>>", self.refresh)
         self.button = ttk.Button(actions, text="Atualizar", command=self.refresh)
         self.button.pack(side="left")
+        self.next_prompt_button = ttk.Button(
+            actions, text="Next Prompt…", command=self.open_next_prompt
+        )
+        self.next_prompt_button.pack(side="left", padx=(8, 0))
 
         for index, (source, name) in enumerate(SOURCES.items()):
             self.build_card(source, name, index)
@@ -91,6 +96,14 @@ class UsagePanel:
         self.status = self.label(root, "", 10, bg=BG, fg=MUTED)
         self.status.grid(row=2, column=0, columnspan=2, sticky="w", pady=(12, 0))
         root.after_idle(self.refresh)
+
+    def open_next_prompt(self):
+        panel = getattr(self, "next_prompt_panel", None)
+        if panel is not None and panel.window.winfo_exists():
+            panel.window.deiconify()
+            panel.window.lift()
+            return
+        self.next_prompt_panel = NextPromptPanel(self.root, reports.PATHOS_CLI)
 
     @staticmethod
     def label(parent, text, size=11, weight="normal", bg=PANEL, fg=TEXT):
