@@ -100,6 +100,17 @@ JSON (`agy quota --raw`), run `pathos usage quota antigravity --file <json|->`.
 On Windows, use **PATHOS PANNEL** for session and round details. Use
 `pathos usage dashboard` for saved samples. Usage and evidence stay local.
 
+### Panorama (read-only status & local view)
+
+Run `pathos panorama` for a concise, plain-text read-only summary (capped at
+1,200 UTF-8 bytes, without ANSI colors or emojis): mission stage, pending
+decisions (`decisão sua`), active client sessions, up to 3 recent changes, and
+quota warnings above 80% or without a recent reading. Use `--json` for the full
+`pathos-panorama-v1` payload, `serve [--port 4317]` for the local loopback panel
+(`/`, `/data.json`, `/trilho`), or `--html --out <file.html>` (`--trilho`
+optional) for a standalone HTML snapshot. Panorama only reads the catalog,
+session tails, and caches; it never writes to SQLite or agent memory.
+
 ### Fechamento Delegador (sintonia)
 
 During the session, `pathos memory headlight` starts in the background on

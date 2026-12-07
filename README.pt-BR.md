@@ -114,6 +114,17 @@ Selecione Codex, uma sessão e uma rodada. A conferência mostra o relatório hi
 
 ![PATHOS PANNEL com sessão sintética do Codex e conciliação por rodada](docs/pathos-pannel-example.png)
 
+### Panorama
+
+`pathos panorama` imprime um resumo enxuto e somente leitura (<= 1.200 bytes, texto puro) com a etapa da missão, decisões pendentes do usuário, sessões ativas (Claude, Codex e Antigravity), últimas entregas e alertas de cota (`> 80%` ou sem leitura). Use `--json` para o modelo estruturado, `serve [--port 4317]` para o painel local em loopback (`/`, `/data.json`, `/trilho`) ou `--html --out <arquivo>` para gerar um HTML estático. O Panorama nunca altera o SQLite nem o estado da memória.
+
+```sh
+pathos panorama
+pathos panorama --json
+pathos panorama serve --port 4317
+pathos panorama --html --out .pathos/panorama.html
+```
+
 ## Limites conhecidos
 
 | Cliente | Integração verificada |
