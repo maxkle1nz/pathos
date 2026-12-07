@@ -83,9 +83,10 @@ state or API failure, continue using the local catalogue. Hooks stay local.
 
 Use `pathos usage sample` at mission start, milestones and final verification.
 It reads the current client's native session counters. Report deltas separately
-from context occupancy and account quota. On Windows, use **PATHOS PANNEL** for
-session and round details. Use `pathos usage dashboard` for saved samples. Usage
-and evidence stay local.
+from context occupancy and account quota. To cache Antigravity plan quota from
+JSON (`agy quota --raw`), run `pathos usage quota antigravity --file <json|->`.
+On Windows, use **PATHOS PANNEL** for session and round details. Use
+`pathos usage dashboard` for saved samples. Usage and evidence stay local.
 
 Read [continuous memory commands and examples](references/continuous-memory.md)
 when using these modes. Only enroll a project when intended by the user.
