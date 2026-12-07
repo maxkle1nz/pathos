@@ -95,10 +95,17 @@ state or API failure, continue using the local catalogue. Hooks stay local.
 
 Use `pathos usage sample` at mission start, milestones and final verification.
 It reads the current client's native session counters. Report deltas separately
-from context occupancy and account quota. To cache Antigravity plan quota from
-JSON (`agy quota --raw`), run `pathos usage quota antigravity --file <json|->`.
-On Windows, use **PATHOS PANNEL** for session and round details. Use
-`pathos usage dashboard` for saved samples. Usage and evidence stay local.
+from context occupancy and account quota. Run `pathos usage report` with
+`--daily`, `--weekly`, `--monthly`, `--session`, or `--blocks` (`--since`,
+`--until`, `--client claude|codex|antigravity`, `--json`) to inspect native
+multi-client token totals and API cost estimates using the bundled rate catalogs
+(`references/usage-rates.json` and `references/openai-rates.json`; override via
+`PATHOS_USAGE_RATES`); unpriced models are flagged explicitly as `"sem tarifa"`.
+Bare `pathos usage report` continues returning saved SQLite milestones. To cache
+Antigravity plan quota from JSON (`agy quota --raw`), run
+`pathos usage quota antigravity --file <json|->`. On Windows, use **PATHOS PANNEL**
+for session and round details. Use `pathos usage dashboard` for saved samples.
+Usage and evidence stay local.
 
 ### Panorama (read-only status & local view)
 

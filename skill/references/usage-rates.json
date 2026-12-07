@@ -1,7 +1,7 @@
 {
   "id": "pathos-usage-rates-2026-12-07",
   "verifiedOn": "2026-12-07",
-  "source": "ccusage offline catalog (models.dev + litellm) & provider API pricing tables (2026-12-07)",
+  "source": "Bundled API pricing catalog (models.dev + litellm & provider tables, 2026-12-07)",
   "currency": "USD",
   "unit": "per_million_tokens",
   "clients": {

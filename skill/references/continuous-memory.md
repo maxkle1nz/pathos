@@ -140,32 +140,12 @@ Antigravity supply --client and --session explicitly. PATHOS samples native
 session telemetry and registers an automatic sample on supported Stop hooks.
 pathos usage mark LABEL --file snapshot.json imports an older snapshot.
 pathos usage quota antigravity --file <json|-> caches Antigravity plan quota from JSON (e.g. `agy quota --raw`).
-pathos usage report shows the local history. For a live local dashboard use
-pathos usage dashboard --serve, or --out usage.html for a portable snapshot.
-The default listener is 127.0.0.1:7815.
+pathos usage report shows the local SQLite history when called bare. Pass a report mode flag (`--daily`, `--weekly`, `--monthly`, `--session`, or `--blocks`) with optional `--since AAAAMMDD`, `--until AAAAMMDD`, `--client claude|codex|antigravity`, `--timezone <IANA>` (default `America/Sao_Paulo`), `--id <session>`, `--last <n>`, `--active`, `--recent`, `--session-length <h>`, and `--json` (`schema: "pathos-usage-report-v1"`) to aggregate native session logs and API cost estimates across Claude Code (including subagents), Codex (`.jsonl` and `.jsonl.zst`), and Antigravity (SQLite `steps` DB and transcript sidecars). For a live local dashboard use pathos usage dashboard --serve, or --out usage.html for a portable snapshot. The default listener is 127.0.0.1:7815.
 
-On Windows, launch **PATHOS PANNEL** from the repository's windows directory. In Codex, select a
-session and a round. **Conferir compactações** is on by default. It compares the
-historical report and native counters from the same local snapshot and shows
-compactations linked by response ID. The existing session total remains the
-displayed total. Use the round selection to inspect a residual or tariff fallback.
+On Windows, launch **PATHOS PANNEL** from the repository's windows directory (calling `pathos usage report` directly). In Codex, select a session and a round. **Conferir compactações** is on by default. It compares the historical report and native counters from the same local snapshot and shows compactations linked by response ID. The existing session total remains the displayed total. Use the round selection to inspect a residual or tariff fallback.
 
-Native occupancy and account quota are separate counters. Missing metrics stay
-empty. A reset in a native cumulative counter starts a new comparison baseline.
-The Codex sample uses the bundled [OpenAI API rate catalog](openai-rates.json).
-It prices each request by the active model, service tier and input size.
-Separately logged compaction usage is included in pricing and in the model
-breakdown while the top-level token counters retain the native session total.
-The `pricing` block reports coverage, compaction tokens and the number of tokens
-priced at Standard because the log did not specify a tier. Cache writes use the
-30-minute rate. Unsupported models or tiers produce a partial estimate with
-`coveredUsd` and no `estimatedUsd`. These estimates use API list prices.
-
-For Claude and Antigravity, set `PATHOS_USAGE_RATES` to a local JSON file keyed
-by client and model. Use verified rates per million for `inputTokens`,
-`cacheReadTokens`, `cacheCreationTokens` and `outputTokens`. A total requires
-coverage of every billable field. Only compare USD deltas across readings
-using the same catalog and calculation method.
+Native occupancy and account quota are separate counters. Missing metrics stay empty. A reset in a native cumulative counter starts a new comparison baseline.
+Multi-client pricing uses the bundled [multi-client usage rate catalog](usage-rates.json) for Claude (distinguishing 5m and 1h cache writes and Haiku >100k tiers) and Antigravity/Gemini (normalizing effort suffixes and billing visible + thinking output), alongside the [OpenAI API rate catalog](openai-rates.json) for Codex (request model, standard/fast service tier, >272k long-context models, and compaction events matched by response ID). Models outside the catalog are never silenced to zero — they appear explicitly as `"sem tarifa"` (`costStatus: "partial" | "unpriced"`). Set `PATHOS_USAGE_RATES` to a local JSON file keyed by client and model to override or add rates for `claude`, `antigravity`, or `codex`. Only compare USD deltas across readings using the same catalog and calculation method.
 
 SQLite defaults to ~/.pathos/memory on POSIX and %LOCALAPPDATA%/.pathos/memory
 on Windows. Set PATHOS_MEMORY_HOME to override the local storage directory.

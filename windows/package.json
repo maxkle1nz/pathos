@@ -2,5 +2,5 @@
   "name": "pathos-pannel-runtime",
   "version": "0.1.0",
   "private": true,
-  "dependencies": { "ccusage": "20.1.2" }
+  "dependencies": {}
 }

@@ -9,7 +9,7 @@ import { loadRatesCatalog, priceUsageEvent } from "./usage-prices.mjs";
 const ALL_CLIENTS = ["claude", "codex", "antigravity"];
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-// Verified against ~/.gemini/{antigravity,antigravity-cli}/brain/*/transcript.jsonl and ccusage offline model mappings.
+// Verified against ~/.gemini/{antigravity,antigravity-cli}/brain/*/transcript.jsonl model mappings.
 const ANTIGRAVITY_MODEL_ENUMS = {
   1319: "gemini-3.8-flash-medium",
   1320: "gemini-3.8-flash-low",
