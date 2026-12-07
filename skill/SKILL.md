@@ -62,9 +62,15 @@ the shared truth surface that keeps them coherent:
 
 For an enrolled project, read `pathos memory resume` at the start of a mission
 when the client has not provided the checkpoint. Keep `PATHOS.md` for durable
-working agreements. Record decisions the user approved, scoped proof results,
-pending work, and the next step as they happen. Before compaction or handoff,
-check the current state with `pathos memory status`. Use `show` to retrieve the
+working agreements. When the user decides something, run `pathos memory decide`
+in the same turn (`--user` for cross-project user preferences, `--supersedes <id>`
+to replace an earlier decision, `--closes <rotate:seq|id>` to dismiss a pending
+rotation request or close an open `pending`/`next` record, `--project <slug>`
+when running from another folder). List active decisions with
+`pathos memory decisions [--user | --all] [--project <slug>]`. Record scoped proof
+results, pending work, and the next step as they happen. Before compaction or
+handoff, check the current state with `pathos memory status` (pass
+`--project <slug>` from an unenrolled folder). Use `show` to retrieve the
 proof instead of loading the full transcript.
 
 On a mission that spans sessions or has independently verifiable stages, use

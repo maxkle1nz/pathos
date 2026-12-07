@@ -6,16 +6,28 @@ working agreements. When enrollment finds this file it adds an unverified refere
 
 - pathos memory init lighthouse-demo
 - pathos memory init lighthouse-demo --attach (link a separate local clone explicitly)
-- pathos memory resume --mission replay
+- pathos memory decide "<text>" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>]
+- pathos memory decisions [--user | --all] [--project <slug>] [--json]
+- pathos memory resume --mission replay [--project <slug>]
 - pathos memory record --file event.json (or --file - for stdin)
 - pathos memory checkpoint --file checkpoint.json (or --file - for stdin)
 - pathos memory resume --mission main --stage restart-check
-- pathos memory status
+- pathos memory status [--project <slug>]
 - pathos memory show export-final
 - pathos memory resolve export-final --keep REVISION --origin codex
 - pathos memory export (review the sanitized preview)
 - pathos memory export --out transfer.json --reviewed (fresh destination)
 - pathos memory import --file transfer.json (enroll under the same ID on the other host first)
+
+When the user decides something, run `pathos memory decide` in the same turn.
+Use `--user` for cross-project user decisions (stored under the reserved `_user`
+scope), `--supersedes <id>` to write a new revision of that decision ID,
+`--closes rotate:<seq>` to dismiss a pending rotation request or `--closes <id>`
+to close an open `pending`/`next` item, and `--project <slug>` on `decide`,
+`decisions`, `status`, `resume`, or `rotate status|policy` when running outside
+the project folder. `decisions --all` lists active decisions for the current
+project and `--user` newest first. `SessionStart` and `PreCompact` inject active
+decisions before `resume` and pending rotation notices.
 
 Use one line per text field. Kinds and states are decision (approved, proposed),
 test (pass, fail, pending), pending/next (open, closed), reference (unverified).
