@@ -24,6 +24,9 @@ const ANSI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 const SCOPE = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,109}$/;
 const USER_SLUG = "_user";
 const USER_LOCATOR = "pathos:user";
+const PROMISE_SCOPE = "falado";
+const PROMISE_BYTES = 600;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SINTONIA_ID = "sintonia";
 const SINTONIA_BYTES = 1500;
 const CARD_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
@@ -215,6 +218,13 @@ function normalize(value, imported = false) {
     fail("Completed tests require a build, observed result and evidence label.");
   }
   if (event.evidence.path && !event.evidence.label) fail("Evidence path requires a label.");
+  if (isPromise(event)) {
+    if (value.by !== undefined) {
+      if (!["user", "agent"].includes(value.by)) fail("Invalid --by. Use user or agent.");
+      event.by = value.by;
+    }
+    if (value.quote !== undefined) event.quote = text(value.quote, "quote", 600);
+  }
   if (value.checkpoint !== undefined) {
     const checkpoint = value.checkpoint;
     if (kind !== "next" || state !== "open" || event.scope === "project" || !checkpoint ||
@@ -240,7 +250,7 @@ function normalize(value, imported = false) {
 }
 
 const bucket = (e) => JSON.stringify(e.checkpoint ? [e.id, "checkpoint", e.scope] : [e.id, e.kind, e.scope, e.environment]);
-const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents]);
+const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents, e.by, e.quote]);
 const events = (db, slug) => db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((row) => JSON.parse(row.payload));
 
 function portableValue(value) {
@@ -252,6 +262,7 @@ function portable(event) {
     ...event, scope: portableValue(event.scope), title: portableValue(event.title), detail: portableValue(event.detail),
     build: portableValue(event.build), environment: portableValue(event.environment),
     evidence: { label: portableValue(event.evidence.label).trim(), path: "" },
+    ...(event.quote ? { quote: portableValue(event.quote) } : {}),
     ...(event.checkpoint ? {
       checkpoint: {
         ...event.checkpoint,
@@ -428,10 +439,11 @@ function priority(event, branch, mission) {
     (state === "fail" || state === "pending" || state === "open" ? 5 : 0) + (event.kind === "decision" ? 4 : 0);
 }
 
-function resume(groups, slug, cwd, mission, excludeRevisions) {
+function resume(groups, slug, cwd, mission, excludeRevisions, excludePromises) {
   const branch = cwd ? git(cwd, ["branch", "--show-current"]) : "";
   const exclude = excludeRevisions ? new Set(excludeRevisions) : null;
   const visible = groups.filter((group) => {
+    if (excludePromises && isPromise(group[0])) return false;
     if (group.length !== 1) return true;
     const [event] = group;
     if ((event.kind === "pending" || event.kind === "next") && event.state === "closed") return false;
@@ -481,6 +493,47 @@ function clipBytes(value, max) {
     out += char;
   }
   return out + "…";
+}
+
+function isPromise(event) {
+  return event.kind === "pending" && event.scope === PROMISE_SCOPE;
+}
+
+function promiseTextKey(value) {
+  return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+function openPromises(all) {
+  return heads(all).flatMap((group) => isPromise(group[0]) ? group.find((event) => event.state === "open") ?? [] : []);
+}
+
+function promiseRows(db, targets) {
+  const now = Date.now();
+  return (db ? targets.flatMap((slug) => openPromises(events(db, slug)).map((event) => ({
+    ...event, project: slug, ageDays: Math.max(0, Math.floor((now - Date.parse(event.at)) / DAY_MS)),
+  }))) : []).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+}
+
+export function promisesNotice(cwd) {
+  const db = open(false);
+  if (!db) return "";
+  try {
+    const slug = cwd ? project(db, cwd) : null;
+    const items = promiseRows(db, [USER_SLUG, slug].filter(Boolean));
+    if (!items.length) return "";
+    const lines = ["# PATHOS · Falado e não feito (" + items.length + " abertos)"];
+    const oldest = items.slice(0, 3);
+    const suffixes = oldest.map(({ ageDays, id }) => " (há " + ageDays + " d · " + id + ")");
+    let remaining = PROMISE_BYTES - Buffer.byteLength(lines[0] + suffixes.map((suffix) => "\n· " + suffix).join(""));
+    for (const [index, { title }] of oldest.entries()) {
+      const clipped = clipBytes(title, Math.floor(remaining / (oldest.length - index)));
+      remaining -= Buffer.byteLength(clipped);
+      lines.push("· " + clipped + suffixes[index]);
+    }
+    return lines.join("\n");
+  } finally {
+    db.close();
+  }
 }
 
 function sintoniaSection(event, label) {
@@ -1199,6 +1252,68 @@ function listDecisions(db, cwd, args) {
   return collected.map(({ event }) => "[" + event.id + "] " + event.title + " (" + event.at.slice(0, 10) + ", " + event.origin + ")").join("\n");
 }
 
+function savePromise(db, slug, all, { id, title, detail, by, quote, origin }) {
+  const normalizedTitle = text(title, "title", 170);
+  const hash = createHash("sha256").update(promiseTextKey(normalizedTitle)).digest("hex").slice(0, 12);
+  const candidate = normalize({
+    id: id ?? "promise-" + hash, kind: "pending", state: "open", scope: PROMISE_SCOPE,
+    title: normalizedTitle, detail, by, quote, origin,
+  });
+  const current = heads(all).find((group) => bucket(group[0]) === bucket(candidate));
+  if (current?.length > 1) fail("Promise has conflicting revisions: " + candidate.id + ".");
+  const [head] = current ?? [];
+  if (head?.state === "open") {
+    candidate.parents = head.parents;
+    if (content(head) !== content(candidate)) fail("Promise is already open: " + candidate.id + ".");
+  } else if (head) {
+    candidate.parents = [head.revision];
+  }
+  return add(db, slug, candidate, all);
+}
+
+function promiseCommand(db, cwd, title, args) {
+  if (args.done !== undefined && args.drop !== undefined) fail("Cannot combine --done with --drop.");
+  const dropping = args.drop !== undefined;
+  const closing = dropping || args.done !== undefined;
+  const id = closing ? key(args.drop ?? args.done, dropping ? "drop" : "done") : args.id;
+  if (closing && (title !== undefined || args.id !== undefined || args.by !== undefined || args.quote !== undefined)) {
+    fail("Use --done or --drop with only an id, optional proof or reason, and --user when needed.");
+  }
+  if ((args.proof !== undefined && (!closing || dropping)) || (args.reason !== undefined && !dropping)) {
+    fail("Use --proof with --done and --reason with --drop.");
+  }
+  const slug = args.user ? USER_SLUG : project(db, cwd);
+  if (!slug) fail("Project is not enrolled. Run pathos memory init <project>.");
+  if (!db) fail("No open promise found: " + id + ".");
+  return atomic(db, () => {
+    if (args.user && !closing) ensureUserProject(db);
+    const all = events(db, slug);
+    const origin = detectClient();
+    if (!closing) return savePromise(db, slug, all, { id, title, by: args.by ?? "agent", quote: args.quote, origin });
+    const matches = heads(all).filter((group) => isPromise(group[0]) && group[0].id === id &&
+      group.some((event) => event.state === "open"));
+    if (!matches.length) fail("No open promise found: " + id + ".");
+    if (matches.length > 1 || matches[0].length > 1) fail("Promise has conflicting revisions: " + id + ".");
+    const [head] = matches[0];
+    const disposition = dropping ? "Descartado" : "Concluído";
+    const note = text(dropping ? args.reason : args.proof, dropping ? "reason" : "proof", 600, true);
+    return add(db, slug, normalize({
+      ...head, origin, state: "closed", revision: undefined, at: undefined, parents: [head.revision],
+      detail: note ? disposition + ": " + note : disposition,
+    }), all);
+  });
+}
+
+function listPromises(db, cwd, args) {
+  if (args.user && args.all) fail("Cannot combine --user with --all.");
+  const slug = args.user ? null : project(db, cwd);
+  if (!slug && !args.user && !args.all) fail("Project is not enrolled. Run pathos memory init <project>.");
+  const targets = [slug, args.user || args.all ? USER_SLUG : null].filter(Boolean);
+  const items = promiseRows(db, targets);
+  if (args.json) return items;
+  return items.map(({ title, ageDays, project, id }) => "[" + id + "] " + title + " (há " + ageDays + " d · " + project + ")").join("\n");
+}
+
 function dismissRotationRequest(db, { pick, client, project = null, reason = null, at = new Date().toISOString() }) {
   const clients = client ? [rotationClient(client)] : ROTATION_CLIENTS;
   const request = clients.flatMap((c) => pendingRequests(db, null, c)).find((row) => row.seq === pick);
@@ -1423,6 +1538,9 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
     "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]\n" +
     "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
+    "pathos memory promise \"<text>\" [--id <id>] [--user] [--by user|agent] [--quote \"<literal quote>\"]\n" +
+    "pathos memory promise --done <id> [--proof \"<proof>\"] [--user] | --drop <id> [--reason \"<reason>\"] [--user]\n" +
+    "pathos memory promises [--user | --all] [--json]\n" +
     "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>] | draft [--user] [--since-card] [--card <md>] [--moments <json>]\n" +
     "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>]\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
@@ -1448,7 +1566,8 @@ export function runMemory(args, cwd = process.cwd()) {
   const initSlug = args._[0] === "memory" && command === "init" ? key(arg, "project") : null;
   const parsedDecision = args._[0] === "memory" && command === "decide" ? parseDecisionArgs(arg, args) : null;
   const db = open(args._[0] === "memory" && (command === "init" ||
-    (Boolean(args.user) && (command === "decide" || (command === "sintonia" && arg === "set")))));
+    (Boolean(args.user) && (command === "decide" || (command === "sintonia" && arg === "set") ||
+      (command === "promise" && args.done === undefined && args.drop === undefined)))));
   try {
     if (args._[0] === "memory" && command === "init") {
       const slug = initSlug;
@@ -1477,6 +1596,8 @@ export function runMemory(args, cwd = process.cwd()) {
     }
     if (args._[0] === "memory" && command === "decide") return decideCommand(db, cwd, parsedDecision, args);
     if (args._[0] === "memory" && command === "decisions") return listDecisions(db, cwd, args);
+    if (args._[0] === "memory" && command === "promise") return promiseCommand(db, cwd, arg, args);
+    if (args._[0] === "memory" && command === "promises") return listPromises(db, cwd, args);
     if (args._[0] === "memory" && command === "sintonia") return sintoniaCommand(db, cwd, arg, args);
     if (args._[0] === "memory" && command === "rotate" && ["status", "evaluate", "resume", "dismiss"].includes(arg)) {
       if (arg !== "status" && !db) return args.automatic ? "" : fail("Project is not enrolled. Run pathos memory init <project>.");
@@ -1563,7 +1684,7 @@ export function runMemory(args, cwd = process.cwd()) {
     if (command === "resume") {
       const resumeCwd = args.project !== undefined ? projectWorkspace(db, slug, cwd) : cwd;
       return args.stage === undefined
-        ? resume(groups, slug, resumeCwd, text(args.mission, "mission", 200, true), args.excludeRevisions)
+        ? resume(groups, slug, resumeCwd, text(args.mission, "mission", 200, true), args.excludeRevisions, args.excludePromises)
         : resumeStage(groups, all, resumeCwd, slug, args.mission, args.stage);
     }
     if (command === "show") return all.filter((event) => event.id === arg).map((event) => ({

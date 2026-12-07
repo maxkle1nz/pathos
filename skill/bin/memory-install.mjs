@@ -9,7 +9,7 @@ const home = homedir();
 const profiles = {
   codex: { file: join(process.env.CODEX_HOME || join(home, ".codex"), "hooks.json"), events: ["SessionStart", "PreCompact", "Stop", "SubagentStop"] },
   claude: { file: join(process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "settings.json"), events: ["SessionStart", "PreCompact", "SessionEnd", "Stop", "SubagentStop", "UserPromptSubmit"] },
-  antigravity: { file: join(home, ".gemini", "config", "hooks.json"), events: ["SessionStart", "Stop"] },
+  antigravity: { file: join(home, ".gemini", "config", "hooks.json"), events: ["SessionStart", "PreCompact", "Stop"] },
 };
 const profile = profiles[client];
 if (!profile || !["--preview", "--apply"].includes(mode)) {
