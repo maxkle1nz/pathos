@@ -8,6 +8,8 @@ working agreements. When enrollment finds this file it adds an unverified refere
 - pathos memory init lighthouse-demo --attach (link a separate local clone explicitly)
 - pathos memory decide "<text>" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>]
 - pathos memory decisions [--user | --all] [--project <slug>] [--json]
+- pathos memory sintonia set --file card.md [--source letter.md] [--user | --project <slug>]
+- pathos memory sintonia show [--history] [--user | --project <slug>]
 - pathos memory resume --mission replay [--project <slug>]
 - pathos memory record --file event.json (or --file - for stdin)
 - pathos memory checkpoint --file checkpoint.json (or --file - for stdin)
@@ -28,6 +30,22 @@ to close an open `pending`/`next` item, and `--project <slug>` on `decide`,
 the project folder. `decisions --all` lists active decisions for the current
 project and `--user` newest first. `SessionStart` and `PreCompact` inject active
 decisions before `resume` and pending rotation notices.
+
+## Fechamento Delegador (sintonia)
+
+The sintonia card carries the attunement between the user and the agent, not
+work state. At session close the agent drafts an updated user card and a project
+mood card: how the user writes, how they treat the agent, a dated state of mind,
+the trust level reached (what to do without asking, what to always ask), and
+turning points with verbatim quotes. Use verbatim examples, not adjectives, and
+never imitate the user's slang. The user approves or cuts, then the agent runs
+`pathos memory sintonia set --file card.md --user` (or for the project). Each
+card is at most 1500 bytes and passes the secret check; keep the full letter in a
+file and pass it as `--source`. A new `set` supersedes the previous card (the
+reference `sintonia`, kept as history: `show --history`). On `SessionStart`,
+Claude, Codex and Antigravity receive a Sintonia block (user card, then the
+current project's card) before the active decisions. Show it in 3 to 5 lines of
+behavior, not by reciting it.
 
 Use one line per text field. Kinds and states are decision (approved, proposed),
 test (pass, fail, pending), pending/next (open, closed), reference (unverified).

@@ -46,7 +46,7 @@ function run(command, args, options = {}) {
 }
 
 const BOOLEAN_FLAGS = new Set([
-  "all", "apply", "attach", "clipboard", "dryRun", "help", "json", "raw", "reviewed", "serve", "stdin", "user", "yes",
+  "all", "apply", "attach", "clipboard", "dryRun", "help", "history", "json", "raw", "reviewed", "serve", "stdin", "user", "yes",
 ]);
 const REPEATABLE_FLAGS = new Set(["closes"]);
 

@@ -24,6 +24,9 @@ const ANSI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 const SCOPE = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,109}$/;
 const USER_SLUG = "_user";
 const USER_LOCATOR = "pathos:user";
+const SINTONIA_ID = "sintonia";
+const SINTONIA_BYTES = 1500;
+const CARD_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 
 function fail(message) {
   throw new Error(message);
@@ -36,6 +39,19 @@ function text(value, name, max, optional = false) {
   }
   return value.trim();
 }
+
+// A sintonia card is multi-line text: newlines and tabs are allowed, other controls and secrets are not.
+function cardText(value) {
+  if (typeof value !== "string") fail("Invalid sintonia card.");
+  const card = value.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  if (!card) fail("Sintonia card is empty.");
+  const size = Buffer.byteLength(card, "utf8");
+  if (size > SINTONIA_BYTES) fail("Sintonia card is " + size + " bytes; the limit is " + SINTONIA_BYTES + ". Trim it and keep the full letter as --source.");
+  if (CARD_CONTROL.test(card) || SECRET.test(card)) fail("Invalid or sensitive field: sintonia card");
+  return card;
+}
+
+const isCard = (value) => value?.kind === "reference" && value?.id === SINTONIA_ID;
 
 function key(value, name) {
   if (typeof value !== "string" || !KEY.test(value)) fail("Invalid identifier: " + name);
@@ -177,7 +193,7 @@ function normalize(value, imported = false) {
     scope: text(value.scope ?? "project", "scope", 110),
     origin: key(value.origin, "origin"),
     title: text(value.title, "title", 170),
-    detail: text(value.detail, "detail", 600, true),
+    detail: isCard(value) ? cardText(value.detail) : text(value.detail, "detail", 600, true),
     build: text(value.build, "build", 100, true),
     environment: text(value.environment, "environment", 100, true),
     evidence: {
@@ -354,6 +370,7 @@ function resume(groups, slug, cwd, mission, excludeRevisions) {
     const [event] = group;
     if ((event.kind === "pending" || event.kind === "next") && event.state === "closed") return false;
     if (exclude?.has(event.revision)) return false;
+    if (isCard(event)) return false;
     return true;
   });
   if (excludeRevisions !== undefined && !visible.length) return "";
@@ -382,6 +399,55 @@ function resume(groups, slug, cwd, mission, excludeRevisions) {
   }
   if (used < visible.length) lines.push("", "+ " + (visible.length - used) + " registros. Use pathos memory status e pathos memory show <id>.");
   return lines.filter(Boolean).join("\n");
+}
+
+// Current sintonia card of a scope: the single head of the reference "sintonia"; a conflict shows nothing.
+function sintoniaHead(db, slug) {
+  const group = heads(events(db, slug)).find((items) => isCard(items[0]));
+  return group?.length === 1 ? group[0] : null;
+}
+
+function clipBytes(value, max) {
+  if (Buffer.byteLength(value, "utf8") <= max) return value;
+  let out = "";
+  for (const char of value) {
+    if (Buffer.byteLength(out + char + "…", "utf8") > max) break;
+    out += char;
+  }
+  return out + "…";
+}
+
+function sintoniaSection(event, label) {
+  const head = "## Sintonia · " + label + " · " + event.at.slice(0, 10);
+  const source = event.evidence.path ? "Fonte completa: " + event.evidence.path : "";
+  const fixed = Buffer.byteLength([head, source].filter(Boolean).join("\n") + "\n", "utf8");
+  const body = clipBytes(event.detail, Math.max(0, SINTONIA_BYTES - fixed - 1));
+  return [head, body, source].filter(Boolean).join("\n");
+}
+
+// SessionStart block: the user card first, then the current project's card; each section stays within 1500 bytes.
+export function sintoniaNotice(cwd) {
+  const db = open(false);
+  if (!db) return "";
+  try {
+    const cards = [];
+    const user = sintoniaHead(db, USER_SLUG);
+    if (user) cards.push(sintoniaSection(user, "usuário"));
+    let slug = null;
+    if (cwd) {
+      try {
+        slug = project(db, cwd);
+      } catch {
+        slug = null;
+      }
+    }
+    const own = slug ? sintoniaHead(db, slug) : null;
+    if (own) cards.push(sintoniaSection(own, slug));
+    if (!cards.length) return "";
+    return ["# PATHOS · Sintonia", "Como trabalhar com este usuário. Contexto histórico; o pedido atual prevalece.", ...cards].join("\n\n");
+  } finally {
+    db.close();
+  }
 }
 
 export function activeDecisionsNotice(cwd) {
@@ -1180,6 +1246,55 @@ function decideCommand(db, cwd, parsed, args) {
   });
 }
 
+function sintoniaCommand(db, cwd, sub, args) {
+  if (!["set", "show"].includes(sub)) fail("Usage: pathos memory sintonia set --file <card.md|-> [--source <path>] | show [--history] [--user | --project <slug>]");
+  if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
+  let card = "";
+  let origin = "";
+  let source = "";
+  if (sub === "set") {
+    if (typeof args.file !== "string") fail("Specify the card with --file <path> or --file -.");
+    card = cardText(readFileSync(args.file === "-" ? 0 : args.file, "utf8"));
+    const rawOrigin = args.origin ?? args.client;
+    origin = rawOrigin !== undefined ? key(rawOrigin, "origin") : detectClient();
+    if (args.source !== undefined) source = resolve(cwd, text(args.source, "source", 900));
+  }
+  if (!db) {
+    if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
+    if (args.user) return "No sintonia card yet.";
+    fail("Project is not enrolled. Run pathos memory init <project>.");
+  }
+  let slug;
+  if (args.user) {
+    slug = USER_SLUG;
+  } else {
+    slug = resolveProject(db, cwd, args);
+    if (!slug) fail("Project is not enrolled. Run pathos memory init <project>.");
+  }
+  const label = slug === USER_SLUG ? "usuário" : slug;
+  if (sub === "show") {
+    const history = events(db, slug).filter(isCard);
+    if (!history.length) return "No sintonia card yet.";
+    if (args.history === true) {
+      return history.slice().reverse().map((event) => sintoniaSection(event, label) +
+        "\n(revisão " + event.revision + ", " + event.origin + ")").join("\n\n---\n\n");
+    }
+    const current = sintoniaHead(db, slug);
+    if (!current) fail("Sintonia card has conflicting revisions; run pathos memory resolve sintonia --keep <revision> --origin <client>.");
+    return sintoniaSection(current, label);
+  }
+  return atomic(db, () => {
+    if (slug === USER_SLUG) ensureUserProject(db);
+    const all = events(db, slug);
+    const current = heads(all).find((items) => isCard(items[0])) ?? [];
+    return add(db, slug, normalize({
+      id: SINTONIA_ID, kind: "reference", state: "unverified", origin,
+      title: "Sintonia · " + label, detail: card, parents: current.map((event) => event.revision),
+      evidence: source ? { label: basename(source), path: source } : {},
+    }), all);
+  });
+}
+
 // Session-scoped rotate commands work from any folder: the session, not the cwd, names the project.
 function rotateSession(db, sub, args, cwd) {
   if (sub === "status") {
@@ -1242,6 +1357,7 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
     "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]\n" +
     "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
+    "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>]\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
     "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>] | status [--project <slug>]\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +
@@ -1251,9 +1367,9 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
   );
   const supportsProject = args._[0] === "memory" &&
-    (["status", "resume", "decide", "decisions"].includes(command) || (command === "rotate" && ["policy", "status"].includes(arg)));
+    (["status", "resume", "decide", "decisions", "sintonia"].includes(command) || (command === "rotate" && ["policy", "status"].includes(arg)));
   if (args.project !== undefined && !supportsProject) {
-    fail("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
+    fail("--project is only supported for memory status, resume, decide, decisions, sintonia, and rotate status|policy.");
   }
   if (args._[0] === "usage" && command === "quota") {
     if (arg !== "antigravity") fail("Unsupported quota client. Usage: pathos usage quota antigravity --file <json|->");
@@ -1264,7 +1380,8 @@ export function runMemory(args, cwd = process.cwd()) {
   }
   const initSlug = args._[0] === "memory" && command === "init" ? key(arg, "project") : null;
   const parsedDecision = args._[0] === "memory" && command === "decide" ? parseDecisionArgs(arg, args) : null;
-  const db = open(args._[0] === "memory" && (command === "init" || (command === "decide" && Boolean(args.user))));
+  const db = open(args._[0] === "memory" && (command === "init" ||
+    (Boolean(args.user) && (command === "decide" || (command === "sintonia" && arg === "set")))));
   try {
     if (args._[0] === "memory" && command === "init") {
       const slug = initSlug;
@@ -1293,6 +1410,7 @@ export function runMemory(args, cwd = process.cwd()) {
     }
     if (args._[0] === "memory" && command === "decide") return decideCommand(db, cwd, parsedDecision, args);
     if (args._[0] === "memory" && command === "decisions") return listDecisions(db, cwd, args);
+    if (args._[0] === "memory" && command === "sintonia") return sintoniaCommand(db, cwd, arg, args);
     if (args._[0] === "memory" && command === "rotate" && ["status", "evaluate", "resume", "dismiss"].includes(arg)) {
       if (arg !== "status" && !db) return args.automatic ? "" : fail("Project is not enrolled. Run pathos memory init <project>.");
       return rotateSession(db, arg, args, cwd);
