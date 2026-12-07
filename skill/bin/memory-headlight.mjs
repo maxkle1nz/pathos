@@ -1,11 +1,12 @@
 // Headlights capture attunement moments and commitments from the raw transcript before compaction.
 // The Cerebras key is read in-process (env or the local credential store) and only ever sent in the Authorization header.
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { credentialCommand, readCredential } from "./credentials.mjs";
 import { SINTONIA_BYTES, dataHome, headlightSources, isSensitive, storeFacts, storeHeadlight } from "./memory.mjs";
+import { sessionRoots } from "./usage-native.mjs";
 
 export const MODEL = "qwen-3.8-27b";
 const API = "https://api.cerebras.ai/v1/chat/completions";
@@ -19,6 +20,7 @@ const TURN_CHARS = 6000;
 const DEFAULT_MAX_TOKENS = 400000;
 export const STOP_MIN_BYTES = 256 * 1024; // minimum new transcript bytes before rolling headlight on Stop
 export const STOP_MIN_AGE_MS = 45 * 60 * 1000; // minimum elapsed time since last headlight run on Stop
+export const DEFAULT_SWEEP_IDLE_MIN = 30; // minimum idle minutes before sweeping an unprocessed transcript
 export const KINDS = ["style", "correction", "approval", "trust", "mood", "turning_point", "energy", "commitment"];
 export const NOVELTY = ["new", "confirms", "changes_direction"];
 
@@ -1068,6 +1070,291 @@ export function formatCostReport(report) {
     for (const row of report.byClient) {
       lines.push(`  ${row.client}  ${row.calls} call(s)  US$${row.costUSD.toFixed(4)}  (avg US$${row.avgCostUSD.toFixed(4)})`);
     }
+  }
+  return lines.join("\n");
+}
+
+// ---------- idle transcript sweeper ----------
+
+function walkTranscripts(dir, client, out = []) {
+  if (!existsSync(dir)) return out;
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (client === "claude" && (entry.name === "subagents" || entry.name === "tool-results")) continue;
+      walkTranscripts(full, client, out);
+    } else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+      if (client === "claude" && entry.name.startsWith("agent-")) continue;
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+export function findSweepCandidates({
+  minIdleMinutes = DEFAULT_SWEEP_IDLE_MIN,
+  activeSession,
+  activeTranscript,
+  now = Date.now(),
+  env = process.env,
+} = {}) {
+  const minIdleMs = minIdleMinutes * 60 * 1000;
+  const activeIds = new Set();
+  for (const raw of [activeSession, env.CODEX_THREAD_ID, env.CLAUDE_SESSION_ID]) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    activeIds.add(raw.trim().toLowerCase());
+    try {
+      activeIds.add(sessionOf(raw.trim(), raw.trim()).id);
+    } catch {
+      // Ignore malformed session hint.
+    }
+  }
+  const activePath = typeof activeTranscript === "string" && activeTranscript ? resolve(activeTranscript) : null;
+  const offsets = readOffsets();
+  const byKey = new Map();
+  for (const client of ["claude", "codex"]) {
+    for (const root of sessionRoots(client)) {
+      for (const file of walkTranscripts(root, client)) {
+        let stat, session;
+        try {
+          stat = statSync(file);
+          if (!stat.isFile()) continue;
+          session = sessionOf(file);
+        } catch {
+          continue;
+        }
+        if (activeIds.has(session.id) || (activePath && resolve(file) === activePath)) continue;
+        const entry = offsets[client + ":" + session.id];
+        const savedOffset = typeof entry?.offset === "number" && Number.isFinite(entry.offset) && entry.offset >= 0 ? entry.offset : 0;
+        if (stat.size <= savedOffset) continue;
+        if (now - stat.mtimeMs < minIdleMs) continue;
+        const key = client + ":" + session.id;
+        const existing = byKey.get(key);
+        if (existing && existing.mtimeMs >= stat.mtimeMs) continue;
+        byKey.set(key, {
+          client,
+          session: session.id,
+          session8: session.short,
+          transcript: file,
+          size: stat.size,
+          offset: savedOffset,
+          newBytes: stat.size - savedOffset,
+          mtimeMs: stat.mtimeMs,
+          idleMinutes: Math.max(0, Math.floor((now - stat.mtimeMs) / 60000)),
+        });
+      }
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.mtimeMs - b.mtimeMs || a.transcript.localeCompare(b.transcript));
+}
+
+export async function headlightSweep(args = {}) {
+  const minIdleMinutes = args.minIdle !== undefined ? Number(args.minIdle) : DEFAULT_SWEEP_IDLE_MIN;
+  if (typeof args.minIdle === "boolean" || !Number.isFinite(minIdleMinutes) || minIdleMinutes < 0) {
+    throw new Error("Invalid --min-idle. Provide a non-negative number of minutes.");
+  }
+  const dry = args.dryRun === true;
+  const activeSession = typeof args.activeSession === "string" ? args.activeSession
+    : (typeof args.session === "string" ? args.session : undefined);
+  const activeTranscript = typeof args.activeTranscript === "string" ? args.activeTranscript : undefined;
+  const candidates = findSweepCandidates({ minIdleMinutes, activeSession, activeTranscript });
+
+  if (dry) {
+    const card = currentCard(args);
+    let facts = [];
+    try {
+      facts = storeFacts();
+    } catch {
+      facts = [];
+    }
+    const sessions = [];
+    let withTurns = 0;
+    let totalEstimatedInputTokens = 0;
+    let totalEstimatedOutputTokens = 0;
+    let totalEstimatedCostUSD = 0;
+    for (const item of candidates) {
+      let slice, turns, attached, chunks, inputTokens, outputTokens, estimatedCostUSD;
+      try {
+        slice = readSlice(item.transcript, item.offset);
+        turns = parseTranscript(slice.text, item.client);
+        attached = attachFacts(turns, facts);
+        chunks = chunkTurns(turns);
+        const promptChars = chunks.reduce((sum, chunk) => sum + SYSTEM.length + promptFor(chunk, card).length, 0);
+        inputTokens = chunks.length ? estimateTokens(promptChars) : 0;
+        outputTokens = chunks.length * 600;
+        estimatedCostUSD = Number(cost(inputTokens, outputTokens).toFixed(6));
+      } catch (error) {
+        sessions.push({ ...item, status: "error", error: safeErrorMessage(error) });
+        continue;
+      }
+      if (turns.length > 0) withTurns += 1;
+      totalEstimatedInputTokens += inputTokens;
+      totalEstimatedOutputTokens += outputTokens;
+      totalEstimatedCostUSD += estimatedCostUSD;
+      sessions.push({
+        ...item,
+        from: slice.from,
+        end: slice.end,
+        turns: turns.length,
+        facts: attached,
+        chunks: chunks.length,
+        estimatedInputTokens: inputTokens,
+        estimatedOutputTokens: outputTokens,
+        estimatedCostUSD,
+      });
+    }
+    return {
+      dryRun: true,
+      minIdleMinutes,
+      pending: sessions.length,
+      withTurns,
+      totalEstimatedInputTokens,
+      totalEstimatedOutputTokens,
+      totalEstimatedCostUSD: Number(totalEstimatedCostUSD.toFixed(6)),
+      sessions,
+    };
+  }
+
+  const release = acquireLock("sweep");
+  if (!release) return { status: "busy", minIdleMinutes, pending: candidates.length };
+  const trigger = typeof args.trigger === "string" && args.trigger ? args.trigger : "manual";
+  const lockFile = join(headlightHome(), "sweep.lock");
+  try {
+    const sessions = [];
+    let succeeded = 0;
+    let busy = 0;
+    let errors = 0;
+    let moments = 0;
+    let stored = 0;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let costUSD = 0;
+    for (const item of candidates) {
+      try {
+        if (existsSync(lockFile)) utimesSync(lockFile, new Date(), new Date());
+      } catch {
+        // Best-effort lock heartbeat.
+      }
+      try {
+        const res = await headlight({
+          transcript: item.transcript,
+          client: item.client,
+          session: item.session,
+          trigger,
+        });
+        if (res.status === "busy") {
+          busy += 1;
+          sessions.push({ client: item.client, session: item.session, transcript: item.transcript, status: "busy" });
+          continue;
+        }
+        succeeded += 1;
+        moments += res.moments ?? 0;
+        if (res.stored) stored += 1;
+        inputTokens += res.usage?.inputTokens ?? 0;
+        outputTokens += res.usage?.outputTokens ?? 0;
+        costUSD += res.usage?.costUSD ?? 0;
+        sessions.push({
+          client: item.client,
+          session: item.session,
+          transcript: item.transcript,
+          status: "ok",
+          turns: res.estimate?.turns ?? 0,
+          moments: res.moments ?? 0,
+          stored: res.stored?.id ?? null,
+          usage: res.usage,
+        });
+      } catch (error) {
+        errors += 1;
+        sessions.push({
+          client: item.client,
+          session: item.session,
+          transcript: item.transcript,
+          status: "error",
+          error: safeErrorMessage(error),
+        });
+      }
+    }
+    return {
+      dryRun: false,
+      status: "ok",
+      minIdleMinutes,
+      trigger,
+      pending: candidates.length,
+      processed: sessions.length,
+      succeeded,
+      busy,
+      errors,
+      moments,
+      stored,
+      usage: { inputTokens, outputTokens, costUSD: Number(costUSD.toFixed(6)) },
+      sessions,
+    };
+  } finally {
+    release();
+  }
+}
+
+export function spawnSweep(client, session, transcript, env = process.env) {
+  if (!["claude", "codex"].includes(client) || !hasCredential(env)) return false;
+  const candidates = findSweepCandidates({ activeSession: session, activeTranscript: transcript, env });
+  const n = candidates.length;
+  const lockFile = join(headlightHome(), "sweep.lock");
+  const lockBusy = existsSync(lockFile) && Date.now() - statSync(lockFile).mtimeMs <= 30 * 60 * 1000;
+  const skip = n === 0 ? "nothing pending" : lockBusy ? "sweep already running" : "";
+  mkdirSync(headlightHome(), { recursive: true, mode: 0o700 });
+  const sid = typeof session === "string" && session ? session.slice(0, 8) : "?";
+  const log = openSync(join(headlightHome(), "hook.log"), "a");
+  try {
+    writeSync(log, "[" + new Date().toISOString() + "] SessionStart-sweep · " + n + " pendentes · " + client +
+      " · session " + sid + (skip ? " · skipped: " + skip : " · started") + "\n");
+    checkLowBalanceWarning();
+    if (skip) return false;
+    const cli = fileURLToPath(new URL("./pathos.mjs", import.meta.url));
+    const args = ["--disable-warning=ExperimentalWarning", cli, "memory", "headlight", "sweep", "--trigger", "SessionStart-sweep"];
+    if (typeof session === "string" && session) args.push("--active-session", session);
+    if (typeof transcript === "string" && transcript) args.push("--active-transcript", transcript);
+    const child = spawn(process.execPath, args, {
+      cwd: headlightHome(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log],
+    });
+    child.on("error", () => {});
+    child.unref();
+    return true;
+  } finally {
+    closeSync(log);
+  }
+}
+
+export function formatSweep(report) {
+  if (report.status === "busy") {
+    return `Headlight sweep already running (${report.pending} pending transcript(s)).`;
+  }
+  if (report.dryRun) {
+    const lines = [
+      `Headlight sweep dry run · idle >= ${report.minIdleMinutes}m · ${report.pending} pending (${report.withTurns} with new user turns)`,
+      `Estimated input ${report.totalEstimatedInputTokens} tokens, output ${report.totalEstimatedOutputTokens} tokens (~US$${report.totalEstimatedCostUSD.toFixed(4)})`,
+    ];
+    for (const s of report.sessions) {
+      if (s.status === "error") {
+        lines.push(`- ${s.client} ${s.session8} (${s.idleMinutes}m idle, +${s.newBytes}B) · error: ${s.error}`);
+      } else {
+        lines.push(`- ${s.client} ${s.session8} (${s.idleMinutes}m idle, +${s.newBytes}B) · ${s.turns} turns, ${s.chunks} chunk(s), ~${s.estimatedInputTokens} in, ~US$${s.estimatedCostUSD.toFixed(4)}`);
+      }
+    }
+    return lines.join("\n");
+  }
+  const lines = [
+    `Headlight sweep (${report.trigger}) · ${report.succeeded}/${report.pending} processed (${report.busy} busy, ${report.errors} errors)`,
+    `Moments ${report.moments}, stored ${report.stored}; used ${report.usage.inputTokens} in / ${report.usage.outputTokens} out = US$${report.usage.costUSD.toFixed(4)}`,
+  ];
+  for (const s of report.sessions) {
+    lines.push(`- ${s.client} ${s.session.slice(0, 8)} · ${s.status}${s.status === "ok" ? ` (${s.moments} moments${s.stored ? ", " + s.stored : ""})` : s.error ? ": " + s.error : ""}`);
   }
   return lines.join("\n");
 }

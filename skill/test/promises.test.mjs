@@ -19,7 +19,13 @@ function sandbox(t) {
   const cwd = join(base, "project");
   mkdirSync(cwd);
   const home = join(base, "memory");
-  const env = { ...process.env, PATHOS_MEMORY_HOME: home };
+  const env = {
+    ...process.env,
+    PATHOS_MEMORY_HOME: home,
+    LOCALAPPDATA: join(base, "appdata"),
+    CLAUDE_CONFIG_DIR: join(base, "claude-home"),
+    CODEX_HOME: join(base, "codex-home"),
+  };
   const run = (script, args, input) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", script, ...args], {
     cwd, env, input, encoding: "utf8",
   });

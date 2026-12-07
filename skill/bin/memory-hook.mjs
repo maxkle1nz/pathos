@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
-import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight } from "./memory-headlight.mjs";
+import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight, spawnSweep } from "./memory-headlight.mjs";
 
 const EVENTS = ["PreCompact", "SessionStart", "SessionEnd", "Stop", "SubagentStop", "UserPromptSubmit"];
 const client = process.argv[2];
@@ -104,6 +104,13 @@ try {
   }
 
   // SessionStart and UserPromptSubmit: the lean resume reaches only the direct successor of a /clear.
+  if (event === "SessionStart" && ["claude", "codex"].includes(client)) {
+    try {
+      spawnSweep(client, session, transcript, process.env);
+    } catch {
+      // Headlight sweeps never block SessionStart.
+    }
+  }
   const lean = rotation();
   const notice = "PATHOS: retomada enxuta da etapa rotacionada carregada" + (lean?.gate === "pass" ? "." : " (gate: " + lean?.gate + ").");
   const promisesText = event === "SessionStart" ? promises() : "";

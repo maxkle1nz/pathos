@@ -42,7 +42,12 @@ function sandbox(t) {
   const elsewhere = join(base, "elsewhere");
   mkdirSync(cwd);
   mkdirSync(elsewhere);
-  const env = cleanClientEnv({ PATHOS_MEMORY_HOME: home });
+  const env = cleanClientEnv({
+    PATHOS_MEMORY_HOME: home,
+    LOCALAPPDATA: join(base, "appdata"),
+    CLAUDE_CONFIG_DIR: join(base, "claude-home"),
+    CODEX_HOME: join(base, "codex-home"),
+  });
   const raw = (command, options = {}) => spawnSync(node, [...nodeArgs, cli, ...command], {
     env: options.env ?? env,
     cwd: options.cwd ?? cwd,

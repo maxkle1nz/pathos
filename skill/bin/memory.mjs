@@ -1552,7 +1552,7 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory promise --done <id> [--proof \"<proof>\"] [--user] | --drop <id> [--reason \"<reason>\"] [--user]\n" +
     "pathos memory promises [--user | --all] [--json]\n" +
     "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>] | draft [--user] [--since-card] [--card <md>] [--moments <json>]\n" +
-    "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] | cost [--since <date>] [--json] | budget [--set <USD> [--at <date>]] [--json]\n" +
+    "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] | sweep [--dry-run] [--min-idle <min>] [--json] | cost [--since <date>] [--json] | budget [--set <USD> [--at <date>]] [--json]\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
     "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>] | status [--project <slug>]\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +

@@ -30,7 +30,11 @@ function sandbox(t, slug = "rot-test") {
   const claudeHome = join(base, "claude-home");
   const sessionDir = join(claudeHome, "projects", "C--");
   mkdirSync(sessionDir, { recursive: true });
-  const env = { CLAUDE_CONFIG_DIR: claudeHome };
+  const env = {
+    CLAUDE_CONFIG_DIR: claudeHome,
+    CODEX_HOME: join(base, "codex-home"),
+    LOCALAPPDATA: join(base, "appdata"),
+  };
   const memIn = (dir) => (command, rest = {}) => runMemory({ _: ["memory", ...command], ...rest }, dir);
   const mem = memIn(cwd);
   const stdin = (value) => {

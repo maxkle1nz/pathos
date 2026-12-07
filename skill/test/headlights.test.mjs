@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -655,4 +655,177 @@ test("headlight budget tracks estimated balance, sessions remaining, and warns o
   const textReport = box.run(["memory", "headlight", "cost"]).stdout;
   assert.match(textReport, /estimativa local/i);
   assert.match(textReport, /session\(s\)/);
+});
+
+test("headlight sweep discovers idle Claude and Codex transcripts, skips active/processed/subagents, and respects dry-run", (t) => {
+  const box = sandbox(t);
+  const claudeProj = join(box.claudeHome, "projects", "C--work");
+  const codexDir = join(box.codexHome, "sessions", "2026", "12", "07");
+  mkdirSync(claudeProj, { recursive: true });
+  mkdirSync(codexDir, { recursive: true });
+
+  const oldTime = new Date(Date.now() - 45 * 60 * 1000);
+  const freshTime = new Date(Date.now() - 5 * 60 * 1000);
+  const setMtime = (path, date) => utimesSync(path, date, date);
+
+  // 1. Orphan idle Claude session -> MUST be swept.
+  const orphanClaudeId = "aaaa1111-1111-4111-8111-111111111111";
+  const orphanClaude = join(claudeProj, `${orphanClaudeId}.jsonl`);
+  writeFileSync(orphanClaude, claudeFixture(), "utf8");
+  setMtime(orphanClaude, oldTime);
+
+  // 2. Orphan idle Codex session -> MUST be swept.
+  const orphanCodexId = "bbbb2222-2222-4222-8222-222222222222";
+  const orphanCodex = join(codexDir, `rollout-2026-12-07T11-00-00-${orphanCodexId}.jsonl`);
+  writeFileSync(orphanCodex, codexFixture(), "utf8");
+  setMtime(orphanCodex, oldTime);
+
+  // 3. Claude subagent transcript -> MUST be ignored.
+  const subagentDir = join(claudeProj, orphanClaudeId, "subagents");
+  mkdirSync(subagentDir, { recursive: true });
+  const subagentFile = join(subagentDir, "agent-abcdef123456.jsonl");
+  writeFileSync(subagentFile, claudeFixture(), "utf8");
+  setMtime(subagentFile, oldTime);
+
+  // 4. Recent Claude session (< 30m idle) -> MUST be skipped.
+  const freshClaude = join(claudeProj, "cccc3333-3333-4333-8333-333333333333.jsonl");
+  writeFileSync(freshClaude, claudeFixture(), "utf8");
+  setMtime(freshClaude, freshTime);
+
+  // 5. Active Codex session (via CODEX_THREAD_ID, even if mtime is old) -> MUST be skipped.
+  const activeCodexId = "dddd4444-4444-4444-8444-444444444444";
+  const activeCodex = join(codexDir, `rollout-2026-12-07T10-00-00-${activeCodexId}.jsonl`);
+  writeFileSync(activeCodex, codexFixture(), "utf8");
+  setMtime(activeCodex, oldTime);
+
+  // 6. Already processed Claude session (offset == file size) -> MUST be skipped.
+  const doneClaudeId = "eeee5555-5555-4555-8555-555555555555";
+  const doneClaude = join(claudeProj, `${doneClaudeId}.jsonl`);
+  writeFileSync(doneClaude, claudeFixture(), "utf8");
+  setMtime(doneClaude, oldTime);
+  mkdirSync(join(box.home, "headlights"), { recursive: true });
+  writeFileSync(join(box.home, "headlights", "offsets.json"), JSON.stringify({
+    [`claude:${doneClaudeId}`]: { offset: statSync(doneClaude).size, at: oldTime.toISOString() },
+  }));
+
+  // Dry-run works without credentials, never calls API, and estimates cost.
+  const dryRes = box.run(["memory", "headlight", "sweep", "--dry-run", "--json"], { CODEX_THREAD_ID: activeCodexId });
+  assert.equal(dryRes.status, 0, dryRes.stderr);
+  const dry = JSON.parse(dryRes.stdout);
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.pending, 2);
+  assert.deepEqual(dry.sessions.map((s) => s.session).sort(), [orphanClaudeId, orphanCodexId]);
+  assert.ok(dry.totalEstimatedInputTokens > 0 && dry.totalEstimatedCostUSD > 0);
+  assert.equal(existsSync(join(box.home, "headlights", "costs.jsonl")), false, "dry-run makes no API calls");
+
+  // --min-idle 60 skips the 45-minute-old transcripts.
+  const idle60 = JSON.parse(box.run(["memory", "headlight", "sweep", "--dry-run", "--min-idle", "60", "--json"], { CODEX_THREAD_ID: activeCodexId }).stdout);
+  assert.equal(idle60.pending, 0);
+
+  // Real sweep processes both orphan sessions in series and records costs.
+  const mock = box.file("sweep-mock.json", {
+    responses: [
+      { moments: [{ quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migration.", effect: "Treat 'vai' as go." }] },
+      { moments: [{ quote: "sim, sempre delegue revisão pro carbon", kind: "style", novelty: "new", observation: "Delegated review to carbon.", effect: "Delegate review to carbon." }] },
+    ],
+  });
+  const realRes = box.run(["memory", "headlight", "sweep", "--json"], { PATHOS_CEREBRAS_MOCK: mock, CODEX_THREAD_ID: activeCodexId });
+  assert.equal(realRes.status, 0, realRes.stderr);
+  const real = JSON.parse(realRes.stdout);
+  assert.equal(real.status, "ok");
+  assert.equal(real.pending, 2);
+  assert.equal(real.succeeded, 2);
+  assert.equal(real.stored, 2);
+
+  // Subsequent sweep sees 0 pending.
+  const second = JSON.parse(box.run(["memory", "headlight", "sweep", "--dry-run", "--json"], { CODEX_THREAD_ID: activeCodexId }).stdout);
+  assert.equal(second.pending, 0);
+});
+
+test("sweep file lock prevents two concurrent sweeps", async (t) => {
+  const box = sandbox(t);
+  const claudeProj = join(box.claudeHome, "projects", "C--work");
+  mkdirSync(claudeProj, { recursive: true });
+  const sid = "ffff6666-6666-4666-8666-666666666666";
+  const transcript = join(claudeProj, `${sid}.jsonl`);
+  writeFileSync(transcript, claudeFixture(), "utf8");
+  const oldTime = new Date(Date.now() - 45 * 60 * 1000);
+  utimesSync(transcript, oldTime, oldTime);
+
+  const mock = box.file("slow-mock.json", {
+    delayMs: 1500,
+    responses: [{ moments: [] }],
+  });
+
+  const first = new Promise((resolve, reject) => {
+    execFile(node, [...nodeArgs, cli, "memory", "headlight", "sweep", "--json"], {
+      env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, cwd: box.cwd, encoding: "utf8",
+    }, (err, stdout, stderr) => {
+      if (err) reject(new Error(stderr || err.message));
+      else resolve(JSON.parse(stdout));
+    });
+  });
+
+  const lockFile = join(box.home, "headlights", "sweep.lock");
+  for (let i = 0; i < 40 && !existsSync(lockFile); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(existsSync(lockFile), "first sweep holds sweep.lock");
+
+  const second = JSON.parse(box.run(["memory", "headlight", "sweep", "--json"], { PATHOS_CEREBRAS_MOCK: mock }).stdout);
+  assert.equal(second.status, "busy", "second sweep refuses while lock is held");
+
+  const firstResult = await first;
+  assert.equal(firstResult.status, "ok");
+  assert.equal(firstResult.succeeded, 1);
+  assert.equal(existsSync(lockFile), false, "lock released after sweep");
+  const costLines = readFileSync(join(box.home, "headlights", "costs.jsonl"), "utf8").trim().split(/\r?\n/);
+  assert.equal(costLines.length, 1, "only one sweep called the API");
+});
+
+test("SessionStart spawns sweep detached, logs pending count, skips active session, and stays silent without credential", async (t) => {
+  const box = sandbox(t);
+  const claudeProj = join(box.claudeHome, "projects", "C--work");
+  mkdirSync(claudeProj, { recursive: true });
+  const orphanId = "12121212-1212-4121-8121-121212121212";
+  const orphan = join(claudeProj, `${orphanId}.jsonl`);
+  writeFileSync(orphan, claudeFixture(), "utf8");
+  const oldTime = new Date(Date.now() - 45 * 60 * 1000);
+  utimesSync(orphan, oldTime, oldTime);
+
+  const activeId = "34343434-3434-4343-8343-343434343434";
+  const active = join(claudeProj, `${activeId}.jsonl`);
+  writeFileSync(active, claudeFixture(), "utf8");
+  utimesSync(active, oldTime, oldTime);
+
+  const payload = JSON.stringify({ hook_event_name: "SessionStart", session_id: activeId, transcript_path: active, source: "startup", cwd: box.cwd });
+
+  // Without credential: silent, creates no headlights folder.
+  const noCred = spawnSync(node, [...nodeArgs, hook, "claude"], { env: box.env, input: payload, encoding: "utf8" });
+  assert.equal(noCred.status, 0);
+  assert.equal(existsSync(join(box.home, "headlights")), false);
+
+  // With credential: spawns detached without waiting for delayMs, logs "SessionStart-sweep · 1 pendentes", sweeps only orphan.
+  const mock = box.file("hook-sweep-mock.json", {
+    delayMs: 2500,
+    responses: [{ moments: [{ quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migration.", effect: "Treat 'vai' as go." }] }],
+  });
+  const started = Date.now();
+  const res = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(Date.now() - started < 2400, "SessionStart returned before the 2.5 s sweep finished");
+
+  const hookLog = join(box.home, "headlights", "hook.log");
+  assert.match(readFileSync(hookLog, "utf8"), /\] SessionStart-sweep · 1 pendentes · claude · session 34343434 · started$/m);
+
+  const costsFile = join(box.home, "headlights", "costs.jsonl");
+  for (let i = 0; i < 60 && !existsSync(costsFile); i++) await new Promise((r) => setTimeout(r, 250));
+  assert.ok(existsSync(costsFile), "background SessionStart sweep finished and recorded cost");
+  const lines = readFileSync(costsFile, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].trigger, "SessionStart-sweep");
+  assert.equal(lines[0].session, orphanId);
+
+  // Next SessionStart with 0 pending logs "0 pendentes" and skips spawning.
+  const second = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+  assert.equal(second.status, 0);
+  assert.match(readFileSync(hookLog, "utf8"), /\] SessionStart-sweep · 0 pendentes · claude · session 34343434 · skipped: nothing pending$/m);
 });

@@ -651,6 +651,9 @@ async function main() {
       if (!action) {
         result = await hl.headlight(args);
         text = hl.formatHeadlight(result);
+      } else if (action === "sweep") {
+        result = await hl.headlightSweep(args);
+        text = hl.formatSweep(result);
       } else if (action === "cost") {
         result = hl.headlightCost(args);
         text = hl.formatCostReport(result);
@@ -658,7 +661,7 @@ async function main() {
         result = hl.headlightBudget(args);
         text = hl.formatBudget(result);
       } else {
-        throw new Error("Unknown headlight command. Use: pathos memory headlight [--transcript ...] | cost | budget.");
+        throw new Error("Unknown headlight command. Use: pathos memory headlight [--transcript ...] | sweep | cost | budget.");
       }
       if (args.json) console.log(JSON.stringify(result, null, 2));
       else console.log(text);
