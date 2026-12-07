@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -65,8 +65,10 @@ function sandbox(t) {
   t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
   const home = join(base, "memory");
   const cwd = join(base, "project");
+  const claudeHome = join(base, "claude-home");
+  const codexHome = join(base, "codex-home");
   mkdirSync(cwd);
-  const env = { ...process.env, PATHOS_MEMORY_HOME: home, LOCALAPPDATA: join(base, "appdata") };
+  const env = { ...process.env, PATHOS_MEMORY_HOME: home, LOCALAPPDATA: join(base, "appdata"), CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome };
   for (const name of ["CEREBRAS_API_KEY", "PATHOS_CEREBRAS_MOCK", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_THREAD_ID", "CODEX_SANDBOX", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"]) {
     delete env[name];
   }
@@ -79,7 +81,7 @@ function sandbox(t) {
     const res = spawnSync(node, [...nodeArgs, cli, ...command], { env: { ...env, ...extraEnv }, cwd, encoding: "utf8" });
     return res;
   };
-  return { base, home, cwd, env, file, run };
+  return { base, home, cwd, claudeHome, codexHome, env, file, run };
 }
 
 test("Claude parser keeps user words with [asked]/[reacted] context and drops injected, tool and pasted text", () => {
@@ -469,7 +471,8 @@ test("SessionEnd spawns headlight silently only for claude and exits 0", async (
   assert.equal(noCred.status, 0);
   assert.equal(noCred.stdout, "");
   assert.equal(noCred.stderr, "");
-  assert.equal(existsSync(join(box.home, "headlights")), false);
+  assert.equal(existsSync(join(box.home, "headlights")), false, "no credential: nothing logged");
+  const hookLog = join(box.home, "headlights", "hook.log");
 
   const mock = box.file("mock.json", { delayMs: 2500, responses: [{ moments: [
     { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved the migration.", effect: "Go on 'vai'." },
@@ -490,6 +493,13 @@ test("SessionEnd spawns headlight silently only for claude and exits 0", async (
   const offsets = join(box.home, "headlights", "offsets.json");
   for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(existsSync(offsets), "detached SessionEnd headlight finished and saved its offset");
+  assert.match(readFileSync(hookLog, "utf8"), /^\[\d{4}-\d\d-\d\dT[^\]]+\] SessionEnd · claude · session abcdef12 · started$/m,
+    "the log names the hook event, the session and the time");
+
+  const gone = { ...JSON.parse(payload), transcript_path: join(box.base, "missing.jsonl") };
+  spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: JSON.stringify(gone), encoding: "utf8" });
+  assert.match(readFileSync(hookLog, "utf8"), /\] SessionEnd · claude · session abcdef12 · skipped: transcript not found$/m,
+    "a SessionEnd that cannot run still says why");
 });
 
 test("memory-install claude --preview lists SessionEnd without touching target file", (t) => {
@@ -530,4 +540,311 @@ test("Stop hook rolls headlight detached only when size and age thresholds are m
   const offsets = join(box.home, "headlights", "offsets.json");
   for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(existsSync(offsets), "detached Stop headlight finished and saved its offset");
+});
+
+test("costs.jsonl records real usage tokens for headlight and sintoniaDraft, and cost --json aggregates with historical files", (t) => {
+  const box = sandbox(t);
+  const hlDir = join(box.home, "headlights");
+  mkdirSync(hlDir, { recursive: true });
+
+  // Seed one legacy headlight file with usage.costUSD and verify it is never rewritten.
+  const legacyFile = join(hlDir, "headlight-deadbeef-2026-12-01T10-00-00-000Z.json");
+  const legacyRaw = JSON.stringify({
+    session: "deadbeef-0000-4000-8000-000000000000",
+    client: "codex",
+    at: "2026-12-01T10:00:00.000Z",
+    usage: { inputTokens: 100000, outputTokens: 2000, costUSD: 0.102 },
+    moments: [],
+  }, null, 2);
+  writeFileSync(legacyFile, legacyRaw, "utf8");
+
+  // Run headlight with explicit usage counts (different from estimateTokens).
+  const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl", claudeFixture());
+  const mock = box.file("mock-usage.json", {
+    usages: [{ prompt_tokens: 10000, completion_tokens: 1000 }],
+    responses: [{ moments: [
+      { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migrating tables 40 and 42.", effect: "Treat 'vai' as go." },
+    ] }],
+  });
+  const hlRes = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--trigger", "Stop", "--json"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(hlRes.status, 0, hlRes.stderr);
+
+  // Run sintoniaDraft with explicit usage counts.
+  const draftMock = box.file("draft-usage.json", {
+    usages: [{ prompt_tokens: 5000, completion_tokens: 500 }],
+    responses: [{ card: "Escreve rápido: \"vai\" = aprovação.\nEstado em 2026-12-07: focado.\nNão imite a gíria.", changes: ["Novo cartão."] }],
+  });
+  const draftRes = box.run(["memory", "sintonia", "draft", "--user", "--json"], { PATHOS_CEREBRAS_MOCK: draftMock, CLAUDECODE: "1" });
+  assert.equal(draftRes.status, 0, draftRes.stderr);
+
+  const costsFile = join(hlDir, "costs.jsonl");
+  const lines = readFileSync(costsFile, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].kind, "headlight");
+  assert.equal(lines[0].trigger, "Stop");
+  assert.equal(lines[0].client, "claude");
+  assert.equal(lines[0].session, "97c51d35-070a-43fb-9e1f-ed16dfbfbe07");
+  assert.equal(lines[0].inputTokens, 10000);
+  assert.equal(lines[0].outputTokens, 1000);
+  assert.equal(lines[0].priceIn, 0.99);
+  assert.equal(lines[0].priceOut, 1.49);
+  assert.equal(lines[0].costUSD, Number(((10000 * 0.99 + 1000 * 1.49) / 1e6).toFixed(6)));
+
+  assert.equal(lines[1].kind, "sintonia");
+  assert.equal(lines[1].trigger, "manual");
+  assert.equal(lines[1].client, "claude");
+  assert.equal(lines[1].session, null);
+  assert.equal(lines[1].inputTokens, 5000);
+  assert.equal(lines[1].outputTokens, 500);
+  assert.equal(lines[1].costUSD, Number(((5000 * 0.99 + 500 * 1.49) / 1e6).toFixed(6)));
+
+  const costAll = JSON.parse(box.run(["memory", "headlight", "cost", "--json"]).stdout);
+  assert.equal(costAll.calls, 3);
+  assert.equal(costAll.historical.calls, 1);
+  assert.equal(costAll.historical.costUSD, 0.102);
+  const expectedTotal = Number((lines[0].costUSD + lines[1].costUSD + 0.102).toFixed(6));
+  assert.equal(costAll.totalCostUSD, expectedTotal);
+  assert.equal(costAll.avgCostUSD, Number((expectedTotal / 3).toFixed(6)));
+  assert.equal(costAll.byTrigger.find((r) => r.trigger === "Stop").calls, 1);
+  assert.equal(costAll.byTrigger.find((r) => r.trigger === "manual").calls, 1);
+  assert.equal(costAll.byTrigger.find((r) => r.trigger === "histórico").calls, 1);
+  assert.equal(costAll.byClient.find((r) => r.client === "claude").calls, 2);
+  assert.equal(costAll.byClient.find((r) => r.client === "codex").calls, 1);
+  assert.equal(readFileSync(legacyFile, "utf8"), legacyRaw, "legacy file is never rewritten");
+
+  // --since excludes the older historical file.
+  const costSince = JSON.parse(box.run(["memory", "headlight", "cost", "--since", "2026-12-05", "--json"]).stdout);
+  assert.equal(costSince.calls, 2);
+  assert.equal(costSince.historical.calls, 0);
+});
+
+test("headlight budget tracks estimated balance, sessions remaining, and warns once below US$ 5", (t) => {
+  const box = sandbox(t);
+  const setRes = box.run(["memory", "headlight", "budget", "--set", "5.005", "--at", "2026-12-07T00:00:00.000Z", "--json"]);
+  assert.equal(setRes.status, 0, setRes.stderr);
+  const setJson = JSON.parse(setRes.stdout);
+  assert.equal(setJson.creditUSD, 5.005);
+  assert.equal(setJson.remainingUSD, 5.005);
+  assert.equal(setJson.lowBalance, false);
+
+  const t1 = box.file("11111111-1111-4111-8111-111111111111.jsonl", claudeFixture());
+  const t2 = box.file("22222222-2222-4222-8222-222222222222.jsonl", claudeFixture());
+  // Each call uses 10,000 in + 1,000 out = US$0.01139. First call drops remaining from 5.005 to 4.99361 (< 5.00).
+  const mock = box.file("mock-budget.json", {
+    usage: { prompt_tokens: 10000, completion_tokens: 1000 },
+    responses: [{ moments: [] }],
+  });
+
+  assert.equal(box.run(["memory", "headlight", "--transcript", t1, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: mock }).status, 0);
+  const hookLog = join(box.home, "headlights", "hook.log");
+  assert.equal(existsSync(hookLog), true);
+  assert.equal((readFileSync(hookLog, "utf8").match(/budget-warning/g) ?? []).length, 1, "warns once when balance drops below $5");
+
+  // Second call keeps balance below $5 but must NOT log a second warning.
+  assert.equal(box.run(["memory", "headlight", "--transcript", t2, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: mock }).status, 0);
+  assert.equal((readFileSync(hookLog, "utf8").match(/budget-warning/g) ?? []).length, 1, "does not repeat low-balance warning");
+
+  const report = JSON.parse(box.run(["memory", "headlight", "cost", "--json"]).stdout);
+  assert.equal(report.budget.source, "local-estimate");
+  assert.equal(report.budget.spentSinceUSD, 0.02278);
+  assert.equal(report.budget.remainingUSD, 4.98222);
+  assert.equal(report.budget.avgSessionCostUSD, 0.01139);
+  assert.equal(report.budget.estimatedSessionsRemaining, Math.floor(4.98222 / 0.01139));
+  assert.equal(report.budget.lowBalance, true);
+
+  const textReport = box.run(["memory", "headlight", "cost"]).stdout;
+  assert.match(textReport, /estimativa local/i);
+  assert.match(textReport, /session\(s\)/);
+});
+
+test("headlight sweep discovers idle Claude and Codex transcripts, skips active/processed/subagents, and respects dry-run", (t) => {
+  const box = sandbox(t);
+  const claudeProj = join(box.claudeHome, "projects", "C--work");
+  const codexDir = join(box.codexHome, "sessions", "2026", "12", "07");
+  mkdirSync(claudeProj, { recursive: true });
+  mkdirSync(codexDir, { recursive: true });
+
+  const oldTime = new Date(Date.now() - 45 * 60 * 1000);
+  const freshTime = new Date(Date.now() - 5 * 60 * 1000);
+  const setMtime = (path, date) => utimesSync(path, date, date);
+
+  // 1. Orphan idle Claude session -> MUST be swept.
+  const orphanClaudeId = "aaaa1111-1111-4111-8111-111111111111";
+  const orphanClaude = join(claudeProj, `${orphanClaudeId}.jsonl`);
+  writeFileSync(orphanClaude, claudeFixture(), "utf8");
+  setMtime(orphanClaude, oldTime);
+
+  // 2. Orphan idle Codex session -> MUST be swept.
+  const orphanCodexId = "bbbb2222-2222-4222-8222-222222222222";
+  const orphanCodex = join(codexDir, `rollout-2026-12-07T11-00-00-${orphanCodexId}.jsonl`);
+  writeFileSync(orphanCodex, codexFixture(), "utf8");
+  setMtime(orphanCodex, oldTime);
+
+  // 3. Claude subagent transcript -> MUST be ignored.
+  const subagentDir = join(claudeProj, orphanClaudeId, "subagents");
+  mkdirSync(subagentDir, { recursive: true });
+  const subagentFile = join(subagentDir, "agent-abcdef123456.jsonl");
+  writeFileSync(subagentFile, claudeFixture(), "utf8");
+  setMtime(subagentFile, oldTime);
+
+  // 4. Recent Claude session (< 30m idle) -> MUST be skipped.
+  const freshClaude = join(claudeProj, "cccc3333-3333-4333-8333-333333333333.jsonl");
+  writeFileSync(freshClaude, claudeFixture(), "utf8");
+  setMtime(freshClaude, freshTime);
+
+  // 5. Active Codex session (via CODEX_THREAD_ID, even if mtime is old) -> MUST be skipped.
+  const activeCodexId = "dddd4444-4444-4444-8444-444444444444";
+  const activeCodex = join(codexDir, `rollout-2026-12-07T10-00-00-${activeCodexId}.jsonl`);
+  writeFileSync(activeCodex, codexFixture(), "utf8");
+  setMtime(activeCodex, oldTime);
+
+  // 6. Already processed Claude session (offset == file size) -> MUST be skipped.
+  const doneClaudeId = "eeee5555-5555-4555-8555-555555555555";
+  const doneClaude = join(claudeProj, `${doneClaudeId}.jsonl`);
+  writeFileSync(doneClaude, claudeFixture(), "utf8");
+  setMtime(doneClaude, oldTime);
+  mkdirSync(join(box.home, "headlights"), { recursive: true });
+  writeFileSync(join(box.home, "headlights", "offsets.json"), JSON.stringify({
+    [`claude:${doneClaudeId}`]: { offset: statSync(doneClaude).size, at: oldTime.toISOString() },
+  }));
+
+  // Dry-run works without credentials, never calls API, and estimates cost.
+  const dryRes = box.run(["memory", "headlight", "sweep", "--dry-run", "--json"], { CODEX_THREAD_ID: activeCodexId });
+  assert.equal(dryRes.status, 0, dryRes.stderr);
+  const dry = JSON.parse(dryRes.stdout);
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.pending, 2);
+  assert.deepEqual(dry.sessions.map((s) => s.session).sort(), [orphanClaudeId, orphanCodexId]);
+  assert.ok(dry.totalEstimatedInputTokens > 0 && dry.totalEstimatedCostUSD > 0);
+  assert.equal(existsSync(join(box.home, "headlights", "costs.jsonl")), false, "dry-run makes no API calls");
+
+  // --min-idle 60 skips the 45-minute-old transcripts.
+  const idle60 = JSON.parse(box.run(["memory", "headlight", "sweep", "--dry-run", "--min-idle", "60", "--json"], { CODEX_THREAD_ID: activeCodexId }).stdout);
+  assert.equal(idle60.pending, 0);
+
+  // Real sweep processes both orphan sessions in series and records costs.
+  const mock = box.file("sweep-mock.json", {
+    responses: [
+      { moments: [{ quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migration.", effect: "Treat 'vai' as go." }] },
+      { moments: [{ quote: "sim, sempre delegue revisão pro carbon", kind: "style", novelty: "new", observation: "Delegated review to carbon.", effect: "Delegate review to carbon." }] },
+    ],
+  });
+  const realRes = box.run(["memory", "headlight", "sweep", "--json"], { PATHOS_CEREBRAS_MOCK: mock, CODEX_THREAD_ID: activeCodexId });
+  assert.equal(realRes.status, 0, realRes.stderr);
+  const real = JSON.parse(realRes.stdout);
+  assert.equal(real.status, "ok");
+  assert.equal(real.pending, 2);
+  assert.equal(real.succeeded, 2);
+  assert.equal(real.stored, 2);
+
+  // Subsequent sweep sees 0 pending.
+  const second = JSON.parse(box.run(["memory", "headlight", "sweep", "--dry-run", "--json"], { CODEX_THREAD_ID: activeCodexId }).stdout);
+  assert.equal(second.pending, 0);
+});
+
+test("sweep file lock prevents two concurrent sweeps", async (t) => {
+  const box = sandbox(t);
+  const claudeProj = join(box.claudeHome, "projects", "C--work");
+  mkdirSync(claudeProj, { recursive: true });
+  const sid = "ffff6666-6666-4666-8666-666666666666";
+  const transcript = join(claudeProj, `${sid}.jsonl`);
+  writeFileSync(transcript, claudeFixture(), "utf8");
+  const oldTime = new Date(Date.now() - 45 * 60 * 1000);
+  utimesSync(transcript, oldTime, oldTime);
+
+  const mock = box.file("slow-mock.json", {
+    delayMs: 1500,
+    responses: [{ moments: [] }],
+  });
+
+  const first = new Promise((resolve, reject) => {
+    execFile(node, [...nodeArgs, cli, "memory", "headlight", "sweep", "--json"], {
+      env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, cwd: box.cwd, encoding: "utf8",
+    }, (err, stdout, stderr) => {
+      if (err) reject(new Error(stderr || err.message));
+      else resolve(JSON.parse(stdout));
+    });
+  });
+
+  const lockFile = join(box.home, "headlights", "sweep.lock");
+  for (let i = 0; i < 40 && !existsSync(lockFile); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(existsSync(lockFile), "first sweep holds sweep.lock");
+
+  const second = JSON.parse(box.run(["memory", "headlight", "sweep", "--json"], { PATHOS_CEREBRAS_MOCK: mock }).stdout);
+  assert.equal(second.status, "busy", "second sweep refuses while lock is held");
+
+  const firstResult = await first;
+  assert.equal(firstResult.status, "ok");
+  assert.equal(firstResult.succeeded, 1);
+  assert.equal(existsSync(lockFile), false, "lock released after sweep");
+  const costLines = readFileSync(join(box.home, "headlights", "costs.jsonl"), "utf8").trim().split(/\r?\n/);
+  assert.equal(costLines.length, 1, "only one sweep called the API");
+});
+
+test("SessionStart spawns sweep detached, logs pending count, skips active session, and stays silent without credential", async (t) => {
+  const box = sandbox(t);
+  const claudeProj = join(box.claudeHome, "projects", "C--work");
+  mkdirSync(claudeProj, { recursive: true });
+  const orphanId = "12121212-1212-4121-8121-121212121212";
+  const orphan = join(claudeProj, `${orphanId}.jsonl`);
+  writeFileSync(orphan, claudeFixture(), "utf8");
+  const oldTime = new Date(Date.now() - 45 * 60 * 1000);
+  utimesSync(orphan, oldTime, oldTime);
+
+  const activeId = "34343434-3434-4343-8343-343434343434";
+  const active = join(claudeProj, `${activeId}.jsonl`);
+  writeFileSync(active, claudeFixture(), "utf8");
+  utimesSync(active, oldTime, oldTime);
+
+  const payload = JSON.stringify({ hook_event_name: "SessionStart", session_id: activeId, transcript_path: active, source: "startup", cwd: box.cwd });
+
+  // Without credential: silent, creates no headlights folder.
+  const noCred = spawnSync(node, [...nodeArgs, hook, "claude"], { env: box.env, input: payload, encoding: "utf8" });
+  assert.equal(noCred.status, 0);
+  assert.equal(existsSync(join(box.home, "headlights")), false);
+
+  // With credential: spawns detached without waiting for delayMs, logs "SessionStart-sweep · 1 pendentes", sweeps only orphan.
+  const mock = box.file("hook-sweep-mock.json", {
+    delayMs: 2500,
+    responses: [{ moments: [{ quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migration.", effect: "Treat 'vai' as go." }] }],
+  });
+  const started = Date.now();
+  const res = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(Date.now() - started < 2400, "SessionStart returned before the 2.5 s sweep finished");
+
+  const hookLog = join(box.home, "headlights", "hook.log");
+  assert.match(readFileSync(hookLog, "utf8"), /\] SessionStart-sweep · 1 pendentes · claude · session 34343434 · started$/m);
+
+  const costsFile = join(box.home, "headlights", "costs.jsonl");
+  for (let i = 0; i < 60 && !existsSync(costsFile); i++) await new Promise((r) => setTimeout(r, 250));
+  assert.ok(existsSync(costsFile), "background SessionStart sweep finished and recorded cost");
+  const lines = readFileSync(costsFile, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].trigger, "SessionStart-sweep");
+  assert.equal(lines[0].session, orphanId);
+
+  // Next SessionStart with 0 pending logs "0 pendentes" and skips spawning.
+  const second = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+  assert.equal(second.status, 0);
+  assert.match(readFileSync(hookLog, "utf8"), /\] SessionStart-sweep · 0 pendentes · claude · session 34343434 · skipped: nothing pending$/m);
+});
+
+test("headlight streams multi-chunk slices and skips oversized lines without hitting string limits", (t) => {
+  const box = sandbox(t);
+  const bigToolLine = claudeUser([{ type: "tool_result", tool_use_id: "t1", content: "x".repeat(9 * 1024 * 1024) }]);
+  const transcript = box.file("78787878-7878-4787-8787-787878787878.jsonl",
+    claudeAssistant("Posso prosseguir?", "2026-12-07T10:00:00.000Z") +
+    bigToolLine +
+    claudeUser("sim, pode seguir", { at: "2026-12-07T10:01:00.000Z" }) +
+    claudeAssistant("Seguindo.", "2026-12-07T10:01:30.000Z"));
+  const mock = box.file("big-mock.json", { responses: [{ moments: [
+    { quote: "sim, pode seguir", kind: "approval", novelty: "new", observation: "Approved proceeding.", effect: "Proceed on confirmation." },
+  ] }] });
+  const res = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.estimate.turns, 1);
+  assert.equal(report.moments, 1);
+  assert.equal(report.end, statSync(transcript).size);
 });

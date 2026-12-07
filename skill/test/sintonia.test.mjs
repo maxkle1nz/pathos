@@ -18,7 +18,13 @@ function sandbox(t) {
   const home = join(base, "memory");
   const cwd = join(base, "project");
   mkdirSync(cwd);
-  const env = { ...process.env, PATHOS_MEMORY_HOME: home };
+  const env = {
+    ...process.env,
+    PATHOS_MEMORY_HOME: home,
+    LOCALAPPDATA: join(base, "appdata"),
+    CLAUDE_CONFIG_DIR: join(base, "claude-home"),
+    CODEX_HOME: join(base, "codex-home"),
+  };
   for (const name of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_THREAD_ID", "CODEX_SANDBOX", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"]) {
     delete env[name];
   }

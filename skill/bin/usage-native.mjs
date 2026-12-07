@@ -13,11 +13,13 @@ const COUNTERS = {
 const ID = /^[a-zA-Z0-9._-]{1,120}$/;
 const number = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 
-function roots(client) {
+export function sessionRoots(client) {
   if (client === "codex") return [join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions")];
   if (client === "claude") return [join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects")];
   return ["antigravity-cli", "antigravity", "antigravity-ide"].map((name) => join(homedir(), ".gemini", name, "brain"));
 }
+
+const roots = sessionRoots;
 
 function portablePath(path, root) {
   if (!existsSync(root) || !existsSync(path)) return false;
