@@ -704,6 +704,10 @@ const LEAN_BYTES = 12000;
 const POLICY_DEFAULTS = { thresholdRatio: 0.6, hardRatio: 0.85, handoffMaxAgeMinutes: 30, requestTtlHours: 12 };
 const FALLBACK_CEILING = 200000;
 
+function hasRotationTable(db) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autoclear'").get());
+}
+
 function rotationTable(db) {
   db.exec("CREATE TABLE IF NOT EXISTS autoclear (project TEXT NOT NULL, seq INTEGER PRIMARY KEY," +
     " kind TEXT NOT NULL, payload TEXT NOT NULL)");
@@ -1492,6 +1496,17 @@ function rotateSession(db, sub, args, cwd) {
     if (!db) {
       if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
       return { project: null, projects: [], bindings: [], pending: [] };
+    }
+    if (!hasRotationTable(db)) {
+      const slug = resolveProject(db, cwd, args);
+      if (slug) return { project: slug, policy: rotationPolicy(), bindings: [], pending: [] };
+      const slugs = enrolledProjects(db);
+      return {
+        project: null,
+        projects: slugs.map((s) => ({ project: s, policy: rotationPolicy(), bindings: [], pending: [] })),
+        bindings: [],
+        pending: [],
+      };
     }
     rotationTable(db);
     const slug = resolveProject(db, cwd, args);
