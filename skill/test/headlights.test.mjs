@@ -404,6 +404,15 @@ test("shouldRollHeadlight covers all 4 (a)x(b) cases with and without saved offs
   assert.equal(shouldRollHeadlight("claude", transcript, sid, baseMs + STOP_MIN_AGE_MS - 1000), false, "bytes && !age");
   assert.equal(shouldRollHeadlight("claude", transcript, sid, baseMs + STOP_MIN_AGE_MS), true, "bytes && age");
   assert.equal(shouldRollHeadlight("codex", transcript, sid, baseMs), true, "saved offset without .at is eligible");
+
+  // A recent failure for the same session holds the roll for 45 min, so a stuck slice is not paid for at every Stop.
+  const lastError = join(box.home, "headlights", "last-error.json");
+  writeFileSync(lastError, JSON.stringify({ at: savedAt, client: "codex", session: sid.slice(0, 8), sessionId: sid, message: "x" }));
+  assert.equal(shouldRollHeadlight("codex", transcript, sid, baseMs + STOP_MIN_AGE_MS - 1000), false, "recent failure holds");
+  assert.equal(shouldRollHeadlight("codex", transcript, sid, baseMs + STOP_MIN_AGE_MS), true, "old failure no longer holds");
+  assert.equal(shouldRollHeadlight("claude", transcript, sid, baseMs + STOP_MIN_AGE_MS), true, "failure of another client does not hold");
+  writeFileSync(lastError, JSON.stringify({ at: savedAt, client: "codex", session: "deadbeef", sessionId: "deadbeef-0000-4000-8000-000000000000", message: "x" }));
+  assert.equal(shouldRollHeadlight("codex", transcript, sid, baseMs + 1000), true, "failure of another session does not hold");
 });
 
 test("SessionEnd spawns headlight silently only for claude and exits 0", async (t) => {

@@ -642,6 +642,13 @@ export function shouldRollHeadlight(client, transcript, session, now = Date.now(
     if (size - from < STOP_MIN_BYTES) return false;
     const lastAt = typeof entry?.at === "string" ? Date.parse(entry.at) : NaN;
     if (Number.isFinite(lastAt) && now - lastAt < STOP_MIN_AGE_MS) return false;
+    // A failed run leaves the offset in place; without this, every Stop would pay for the same slice again.
+    if (existsSync(lastErrorPath())) {
+      const err = JSON.parse(readFileSync(lastErrorPath(), "utf8"));
+      const same = err?.client === client && (err.sessionId === id || (!err.sessionId && err.session === String(id).slice(0, 8)));
+      const failedAt = typeof err?.at === "string" ? Date.parse(err.at) : NaN;
+      if (same && Number.isFinite(failedAt) && now - failedAt < STOP_MIN_AGE_MS) return false;
+    }
     return true;
   } catch {
     return false;
