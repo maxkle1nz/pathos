@@ -3404,9 +3404,17 @@ class SetupTests(OfflineBase):
 
     def test_human_gate_refuses_agent_env_vars_even_with_tty(self):
         self.gemini_config.write_text('{"userSettings": {}}', encoding="utf-8")
-        for var in ("ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "CLAUDECODE",
-                    "CODEX_SANDBOX", "CODEX_THREAD_ID"):
-            with patch.dict(os.environ, {var: "1"}), \
+        samples = {
+            "CI": "true",
+            "CURSOR_AGENT": "1",
+            "CURSOR_TRACE_ID": "trace-1",
+            "WINDSURF_CASCADE_TERMINAL": "1",
+        }
+        for required in ("CI", "CURSOR_AGENT", "CURSOR_TRACE_ID",
+                         "WINDSURF_CASCADE_TERMINAL"):
+            self.assertIn(required, agy._AGENT_ENV_VARS)
+        for var in agy._AGENT_ENV_VARS:
+            with patch.dict(os.environ, {var: samples.get(var, "1")}), \
                  patch.object(agy.sys.stdin, "isatty", return_value=True):
                 for argv in (("setup", "--apply"), ("setup", "--undo"), ("grants", "enable")):
                     code, out, err = self.run_main(*argv)
@@ -3417,6 +3425,25 @@ class SetupTests(OfflineBase):
         self.assertFalse(self.wingman_dir.exists())
         self.assertFalse(self.plugins_dir.exists())
         self.assertFalse(self.consent.exists())
+
+    def test_require_human_terminal_ignores_user_configuration(self):
+        for var in ("PATHOS_USAGE_LINE", "PATHOS_MEMORY_HOME", "PATHOS_PYTHON",
+                    "PATHOS_USAGE_RATES", "AIDER_MODEL", "CODEIUM_API_KEY"):
+            self.assertNotIn(var, agy._AGENT_ENV_VARS)
+        clean = {v: "" for v in agy._AGENT_ENV_VARS}
+        clean.update({"PATHOS_USAGE_LINE": "1", "PATHOS_MEMORY_HOME": str(self.temp / "m")})
+        with patch.dict(os.environ, clean),              patch.object(agy.sys.stdin, "isatty", return_value=True):
+            agy._require_human_terminal("setup")  # must not exit
+
+    def test_require_human_terminal_refuses_ci_marker(self):
+        for var, val in (("CI", "true"),):
+            with patch.dict(os.environ, {var: val}), \
+                 patch.object(agy.sys.stdin, "isatty", return_value=True):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+                    agy._require_human_terminal("setup")
+                self.assertEqual(ctx.exception.code, 2)
+                self.assertIn("agents may not apply setup", err.getvalue())
 
     def test_setup_install_plugin_creates_dir_0700_python_and_symlink_and_undoes(self):
         import hashlib, json
