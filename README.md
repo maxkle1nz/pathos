@@ -46,14 +46,16 @@ node ../../bin/pathos.mjs memory show checkpoint-interruption
 
 The CLI has no npm install step. From a project directory, call `node /absolute/path/to/pathos/bin/pathos.mjs` and enroll that directory with `memory init <project>`. In a separate terminal, remove the demo's `PATHOS_MEMORY_HOME` override to use the default local catalog.
 
-To teach the client the workflow, copy the contents of `skill/` into `~/.codex/skills/pathos` for Codex or `~/.claude/skills/pathos` for Claude Code. Keep the checkout or installed copy at a stable path. From the PATHOS checkout, preview and apply the hook for the client you use.
+To teach the client the workflow, copy the contents of `skill/` into `~/.codex/skills/pathos` for Codex or `~/.claude/skills/pathos` for Claude Code. Then preview and apply the hook for the client you use. Run the installer from the installed copy: the hook calls `memory-hook.mjs` from the folder the installer ran in, so an installer run from the checkout ties every session to that checkout instead of the copy you update.
 
 ```sh
-node skill/bin/memory-install.mjs codex --preview
-node skill/bin/memory-install.mjs codex --apply
-node skill/bin/memory-install.mjs claude --preview
-node skill/bin/memory-install.mjs claude --apply
+node ~/.codex/skills/pathos/bin/memory-install.mjs codex --preview
+node ~/.codex/skills/pathos/bin/memory-install.mjs codex --apply
+node ~/.codex/skills/pathos/bin/memory-install.mjs claude --preview
+node ~/.codex/skills/pathos/bin/memory-install.mjs claude --apply
 ```
+
+To update, pull the checkout and copy `skill/` over the installed folders again. The hooks pick up the new version on the next session.
 
 Enable the hook through your client's trust flow and confirm the next session receives the checkpoint. The installer also accepts `antigravity`. To roll back, remove the PATHOS entries or restore the installer backup if the settings have had no further edits. The manual commands work with hooks disabled. [Setup and command reference](skill/references/continuous-memory.md)
 

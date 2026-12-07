@@ -175,7 +175,8 @@ review the entire preview to catch project-specific private information.
 Use short facts and local evidence references. Avoid raw transcripts.
 
 To configure a client, run node bin/memory-install.mjs CLIENT --preview and
-then --apply after reviewing the exact additions. CLIENT is codex, claude or
+then --apply after reviewing the exact additions. Run it from the installed
+copy: the hook points to the memory-hook.mjs next to the installer that wrote it. CLIENT is codex, claude or
 antigravity. An optional final config-file argument targets a test profile.
 A previous file is backed up before edits. Roll back by removing only the
 PATHOS hook entries or restoring that backup if there were no later changes.
