@@ -16,6 +16,9 @@ working agreements. When enrollment finds this file it adds an unverified refere
 - pathos memory sintonia show [--history] [--user | --project <slug>]
 - pathos memory sintonia draft [--user] [--since-card] [--card card.md] [--moments headlights.json] [--json]
 - pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--out report.json]
+- pathos memory headlight sweep [--dry-run] [--min-idle <min>] [--json]
+- pathos memory headlight cost [--since <date>] [--json]
+- pathos memory headlight budget --set <USD> [--at <date>] [--json]
 - pathos memory resume --mission replay [--project <slug>]
 - pathos memory record --file event.json (or --file - for stdin)
 - pathos memory checkpoint --file checkpoint.json (or --file - for stdin)
@@ -46,9 +49,9 @@ and `PreCompact` surface the three oldest across the current project and user.
 The sintonia card carries the attunement between the user and the agent, not
 work state. It is built from headlights captured during the session.
 
-Headlights. On `PreCompact`, Claude Code and Codex start `pathos memory
+Headlights. On `PreCompact`, `SessionEnd` (Claude Code), and `Stop` (every 45 minutes with >= 256 KB new bytes), Claude Code and Codex start `pathos memory
 headlight` detached (the hook never waits; output goes to `headlights/hook.log`
-in the PATHOS home). It reads the transcript slice after the last stored offset
+in the PATHOS home), and `SessionStart` spawns `pathos memory headlight sweep` (locked via `sweep.lock`) for any Claude or Codex transcripts idle >= 30 minutes past their saved offset. Each Cerebras call (`headlight` and `sintonia draft`) appends its real `usage` tokens and frozen rates to `headlights/costs.jsonl`; `headlight cost` reports totals by day, trigger and client, plus an estimated balance when `headlight budget --set <USD>` is configured. It reads the transcript slice after the last stored offset
 and builds a timeline per user message: `[asked]` (the tail of the assistant
 message being answered, always with its "Decisão sua" line), `[user]` (the
 user's words, the only quote source), `[changed]` (decisions and checkpoints

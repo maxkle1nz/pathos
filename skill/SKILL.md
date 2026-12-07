@@ -108,7 +108,13 @@ every 45 minutes with at least 256 KB of new transcript (Claude Code and Codex):
 it reads the raw transcript slice since the last run and stores attunement
 moments (verbatim user quotes with what they answered) as a `_user` reference
 `headlight-<session8>-<n>`. It needs the Cerebras credential and is a no-op
-without it. At session close, start from `pathos memory sintonia draft --user
+without it. On `SessionStart`, `pathos memory headlight sweep` catches up any
+idle (>= 30 min) Claude or Codex transcripts whose offset fell behind (`--dry-run`
+estimates without calling the API; `--min-idle <min>` overrides the wait). Every
+Cerebras call (`headlight` and `sintonia draft`) logs tokens and cost to
+`costs.jsonl`; inspect spend and estimated remaining balance with `pathos memory
+headlight cost [--since <date>] [--json]` and record a credit baseline with
+`pathos memory headlight budget --set <USD> [--at <date>]`. At session close, start from `pathos memory sintonia draft --user
 --since-card`: it drafts the updated user card from the headlights and prints
 what changed; it never stores. Show the draft to the user, who approves or cuts.
 The cards: an updated user
