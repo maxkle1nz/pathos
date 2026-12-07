@@ -514,7 +514,10 @@ function policyFor(db, slug) {
 
 // Pending main-session requests, all projects unless slug is given. Subagent requests never feed a /clear.
 function pendingRequests(db, slug, client, now = Date.now()) {
-  const done = new Set(allRows(db, "rotated").map((row) => row.request));
+  const done = new Set([
+    ...allRows(db, "rotated").map((row) => row.request),
+    ...allRows(db, "rotate-dismissed").map((row) => row.request),
+  ]);
   const ttl = new Map();
   return allRows(db, "rotate-requested").filter((row) => {
     if ((slug && row.project !== slug) || row.client !== client || row.role === "subagent" || done.has(row.seq)) return false;
@@ -559,7 +562,8 @@ export function leanResume({ slug, stage, request, client, pending = 1, requests
   if (pending > 1) {
     lines.push("Há " + pending + " pedidos de rotação pendentes para " + client + ". Sem próximo passo automático.",
       ...requests.map((row) => "- [" + row.seq + "] " + row.project + " · " + reopen(row.mission, row.stage)),
-      "Escolha a etapa com o usuário e retome com: pathos memory rotate resume --pick <n> --client " + client + ".");
+      "Escolha a etapa com o usuário e retome com: pathos memory rotate resume --pick <n> --client " + client +
+      ", ou descarte pedidos indesejados com: pathos memory rotate dismiss --pick <n> --client " + client + ".");
     return { text: lines.join("\n"), gate: "ambiguous" };
   }
   lines.push("Missão: " + request.mission + " · etapa: " + request.stage + " · motivo: " + request.reason);
@@ -776,7 +780,8 @@ export function rotationPendingNotice(client, payload = {}) {
     return ["PATHOS: " + (pending.length === 1 ? "há 1 pedido de rotação pendente" : "há " + pending.length +
       " pedidos de rotação pendentes") + " para " + client + ". Não retome sozinho: confirme com o usuário qual etapa continuar.",
     ...pending.map((row) => "- [" + row.seq + "] " + row.project + " · " + row.mission + " / " + row.stage + " · " + row.reason +
-      " · retomar: pathos memory rotate resume --client " + client + " --session " + raw + " --pick " + row.seq)].join("\n");
+      " · retomar: pathos memory rotate resume --client " + client + " --session " + raw + " --pick " + row.seq +
+      " · descartar: pathos memory rotate dismiss --client " + client + " --pick " + row.seq)].join("\n");
   } finally {
     db.close();
   }
@@ -864,6 +869,18 @@ function rotateSession(db, sub, args) {
     if (pick === undefined && !predecessor) fail("Resume requires --pick <n> or --predecessor <session>.");
     return atomic(db, () => resumeFor(db, { client, successor: session, predecessor, pick, channel: "cli" }))?.text ?? "";
   }
+  if (sub === "dismiss") {
+    if (args.pick === undefined || typeof args.pick === "boolean") fail("Dismiss requires --pick <n>.");
+    const pick = positive(args.pick, "pick");
+    const reason = text(args.reason, "reason", 200, true) || null;
+    return atomic(db, () => {
+      const request = pendingRequests(db, null, client).find((row) => row.seq === pick);
+      if (!request) fail("No pending rotation request #" + pick + " for " + client + ".");
+      const at = new Date().toISOString();
+      insertRow(db, request.project, "rotate-dismissed", { client, request: pick, reason, at });
+      return { dismissed: pick, project: request.project, mission: request.mission, stage: request.stage, client };
+    });
+  }
   fail("Unknown rotate command.");
 }
 
@@ -875,6 +892,7 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] | status\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +
     "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)\n" +
+    "pathos memory rotate dismiss --client <c> --pick <n> [--reason <text>]\n" +
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
     "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
   );
@@ -912,7 +930,7 @@ export function runMemory(args, cwd = process.cwd()) {
         return { project: slug, existing: false };
       });
     }
-    if (command === "rotate" && ["evaluate", "resume"].includes(arg)) {
+    if (command === "rotate" && ["evaluate", "resume", "dismiss"].includes(arg)) {
       if (!db) return args.automatic ? "" : fail("Project is not enrolled. Run pathos memory init <project>.");
       return rotateSession(db, arg, args);
     }
