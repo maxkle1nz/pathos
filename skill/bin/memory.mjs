@@ -292,7 +292,73 @@ function add(db, slug, event, existing, imported = false) {
 }
 
 // Shared validation for the isolated sync pilot (pilot/sync). The CLI behaviour does not depend on these exports.
-export { normalize, add, heads, bucket, portable, SCHEMA };
+export { normalize, add, heads, bucket, portable, SCHEMA, dataHome };
+
+// Headlights: secret check shared with the memory store, so captured moments obey the same filter.
+export const isSensitive = (value) => typeof value === "string" && SECRET.test(value);
+
+const HEADLIGHT_ID = /^headlight-[a-z0-9]{1,8}-\d+$/;
+
+// One headlight per run in the user store; kind reference/unverified, like the sintonia card it feeds.
+export function storeHeadlight({ session8, title, detail, evidencePath, origin }) {
+  const db = open(true);
+  try {
+    return atomic(db, () => {
+      ensureUserProject(db);
+      const all = events(db, USER_SLUG);
+      const prefix = "headlight-" + key(session8, "session") + "-";
+      const n = new Set(all.filter((event) => event.id.startsWith(prefix)).map((event) => event.id)).size + 1;
+      return add(db, USER_SLUG, normalize({
+        id: prefix + n, kind: "reference", state: "unverified", origin: key(origin, "origin"),
+        title, detail, evidence: evidencePath ? { label: basename(evidencePath), path: evidencePath } : {},
+      }), all);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+// Read-only timeline facts for headlights: decisions (any project, incl. _user) and checkpoint titles, with timestamps.
+export function storeFacts() {
+  const filename = join(dataHome(), "state.sqlite");
+  if (!existsSync(filename)) return [];
+  const db = new DatabaseSync(filename, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout=2000;");
+    const facts = [];
+    for (const row of db.prepare("SELECT project, payload FROM events ORDER BY rowid").all()) {
+      let event;
+      try {
+        event = JSON.parse(row.payload);
+      } catch {
+        continue;
+      }
+      if (typeof event?.at !== "string") continue;
+      const where = row.project === USER_SLUG ? "user" : row.project;
+      if (event.kind === "decision") {
+        facts.push({ at: event.at, text: "decision " + event.id + " [" + where + "]: " + clipBytes(event.title, 200) });
+      } else if (event.checkpoint) {
+        facts.push({ at: event.at, text: "checkpoint " + event.scope + " [" + where + "]: " + clipBytes(event.title, 160) });
+      }
+    }
+    return facts.filter((fact) => !SECRET.test(fact.text));
+  } finally {
+    db.close();
+  }
+}
+
+// Headlights and the current user card, for sintonia draft.
+export function headlightSources() {
+  const db = open(false);
+  if (!db) return { card: null, headlights: [] };
+  try {
+    const all = events(db, USER_SLUG);
+    const card = sintoniaHead(db, USER_SLUG);
+    return { card: card ? { detail: card.detail, at: card.at } : null, headlights: all.filter((event) => HEADLIGHT_ID.test(event.id)) };
+  } finally {
+    db.close();
+  }
+}
 
 function heads(all) {
   const superseded = new Set(all.flatMap((event) => event.parents));
@@ -1357,7 +1423,8 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
     "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]\n" +
     "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
-    "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>]\n" +
+    "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>] | draft [--user] [--since-card] [--card <md>] [--moments <json>]\n" +
+    "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>]\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
     "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>] | status [--project <slug>]\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +

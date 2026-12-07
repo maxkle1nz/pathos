@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { activeDecisionsNotice, markDelivered, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
+import { spawnHeadlight } from "./memory-headlight.mjs";
 
 const EVENTS = ["PreCompact", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"];
 const client = process.argv[2];
@@ -57,6 +58,12 @@ try {
   }
   if (event === "PreCompact") {
     if (!["claude", "codex"].includes(client)) process.exit(0);
+    try {
+      // Capture attunement moments from the raw transcript before it is compressed; detached, best effort.
+      spawnHeadlight(client, transcript, session);
+    } catch {
+      // Headlights never block the checkpoint below.
+    }
     const { text: decisionsText, shownRevisions } = decisions();
     const resumeText = checkpoint(shownRevisions);
     const text = [decisionsText, resumeText].filter(Boolean).join("\n\n");

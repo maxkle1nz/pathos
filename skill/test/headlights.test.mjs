@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { attachFacts, chunkTurns, dedupe, parseTranscript, renderTurn, validateMoments } from "../bin/memory-headlight.mjs";
+
+const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
+const hook = fileURLToPath(new URL("../bin/memory-hook.mjs", import.meta.url));
+const node = process.execPath;
+const nodeArgs = ["--disable-warning=ExperimentalWarning"];
+const line = (obj) => JSON.stringify(obj) + "\n";
+const claudeUser = (content, extra = {}) => line({ type: "user", timestamp: extra.at ?? "2026-12-07T10:00:00.000Z", message: { role: "user", content }, ...extra });
+const claudeAssistant = (text, at = "2026-12-07T10:00:00.000Z") => line({ type: "assistant", timestamp: at, message: { role: "assistant", content: [{ type: "text", text }] } });
+
+function claudeFixture() {
+  return [
+    claudeAssistant("Posso seguir com a migração.\n❓ **Decisão sua:** migrar as tabelas 40 e 42 agora?\n" + "detalhe ".repeat(100), "2026-12-07T10:00:00.000Z"),
+    claudeUser("perfeito, vai", { at: "2026-12-07T10:01:00.000Z" }),
+    claudeAssistant("Migrando as tabelas 40 e 42 agora. " + "x".repeat(400), "2026-12-07T10:01:30.000Z"),
+    line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] } }),
+    claudeUser([{ type: "tool_result", tool_use_id: "t1", content: "TOOL OUTPUT SHOULD VANISH" }]),
+    claudeUser("This session is being continued from a previous conversation that ran out of context. SUMMARY"),
+    claudeUser("META ENTRY SHOULD VANISH", { isMeta: true }),
+    claudeUser("Base directory for this skill: C:/skills/x\nSKILL BODY SHOULD VANISH"),
+    claudeUser("<task-notification><task-id>a</task-id>TASK SHOULD VANISH</task-notification>"),
+    claudeUser("[SYSTEM NOTIFICATION] NOTIFICATION SHOULD VANISH"),
+    claudeUser("[Subagent finished] SUBAGENT SHOULD VANISH"),
+    claudeUser("<agent-message from=\"x\">AGENT MESSAGE SHOULD VANISH</agent-message>"),
+    claudeUser("<command-name>/clear</command-name>\n<command-message>clear</command-message>"),
+    claudeUser("<local-command-stdout>LOCAL OUTPUT SHOULD VANISH</local-command-stdout>"),
+    claudeUser("<pasted_content id=\"7\">PASTED SHOULD VANISH</pasted_content id=\"7\">"),
+    claudeUser([{ type: "text", text: "<pasted_content id=\"3\">LOG LINE PASTED</pasted_content id=\"3\">\npara de rodar tudo mano<system-reminder>REMINDER SHOULD VANISH</system-reminder>" }],
+      { at: "2026-12-07T10:05:00.000Z" }),
+    claudeAssistant("Entendido, rodo só o que mexeu.", "2026-12-07T10:05:30.000Z"),
+  ].join("");
+}
+
+function codexFixture() {
+  const item = (payload, at = "2026-12-07T11:00:00.000Z") => line({ timestamp: at, type: "response_item", payload });
+  const msg = (role, text, at) => item({ type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] }, at);
+  return [
+    line({ timestamp: "2026-12-07T11:00:00.000Z", type: "session_meta", payload: { id: "01a248ff-c2a8-7bf3-89eb-59f7a84ae499" } }),
+    msg("developer", "You are Codex. DEVELOPER SHOULD VANISH"),
+    msg("user", "# AGENTS.md instructions\n\n<INSTRUCTIONS>AGENTS SHOULD VANISH</INSTRUCTIONS>"),
+    msg("user", "<environment_context>\n<cwd>C:\\x</cwd>\n</environment_context>"),
+    msg("assistant", "Quer que eu delegue a revisão?", "2026-12-07T11:01:00.000Z"),
+    msg("user", "sim, sempre delegue revisão pro carbon", "2026-12-07T11:02:00.000Z"),
+    item({ type: "function_call", name: "shell", arguments: "{\"cmd\":\"ls\"}" }),
+    item({ type: "function_call_output", output: "FUNCTION OUTPUT SHOULD VANISH" }),
+    msg("assistant", "Delegando ao Carbon.", "2026-12-07T11:03:00.000Z"),
+  ].join("");
+}
+
+function sandbox(t) {
+  const base = mkdtempSync(join(tmpdir(), "pathos-headlights-"));
+  // Detached headlight runs may still hold the folder briefly on Windows.
+  t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  const home = join(base, "memory");
+  const cwd = join(base, "project");
+  mkdirSync(cwd);
+  const env = { ...process.env, PATHOS_MEMORY_HOME: home, LOCALAPPDATA: join(base, "appdata") };
+  for (const name of ["CEREBRAS_API_KEY", "PATHOS_CEREBRAS_MOCK", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_THREAD_ID", "CODEX_SANDBOX", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"]) {
+    delete env[name];
+  }
+  const file = (name, body) => {
+    const path = join(base, name);
+    writeFileSync(path, typeof body === "string" ? body : JSON.stringify(body), "utf8");
+    return path;
+  };
+  const run = (command, extraEnv = {}) => {
+    const res = spawnSync(node, [...nodeArgs, cli, ...command], { env: { ...env, ...extraEnv }, cwd, encoding: "utf8" });
+    return res;
+  };
+  return { base, home, cwd, env, file, run };
+}
+
+test("Claude parser keeps user words with [asked]/[reacted] context and drops injected, tool and pasted text", () => {
+  const turns = parseTranscript(claudeFixture(), "claude");
+  assert.equal(turns.length, 2);
+  assert.equal(turns[0].user, "perfeito, vai");
+  assert.match(turns[0].asked, /^❓ \*\*Decisão sua:\*\* migrar as tabelas 40 e 42 agora\?\n…/, "decision line kept even outside the 500-char tail");
+  assert.ok(turns[0].asked.length <= 560);
+  assert.match(turns[0].reacted, /^Migrando as tabelas 40 e 42 agora\./);
+  assert.ok(turns[0].reacted.length <= 251);
+  assert.equal(turns[1].user, "[pasted block removed]\npara de rodar tudo mano");
+  assert.equal(turns[1].reacted, "Entendido, rodo só o que mexeu.");
+  const text = chunkTurns(turns).map((chunk) => chunk.text).join("");
+  for (const gone of ["TOOL OUTPUT", "SUMMARY", "META ENTRY", "SKILL BODY", "TASK SHOULD", "NOTIFICATION SHOULD", "SUBAGENT SHOULD",
+    "AGENT MESSAGE", "/clear", "LOCAL OUTPUT", "PASTED SHOULD", "LOG LINE PASTED", "REMINDER SHOULD"]) {
+    assert.ok(!text.includes(gone), gone + " must be dropped");
+  }
+});
+
+test("Codex parser reads rollout messages and drops developer, AGENTS.md, environment and tool items", () => {
+  const turns = parseTranscript(codexFixture(), "codex");
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].user, "sim, sempre delegue revisão pro carbon");
+  assert.equal(turns[0].asked, "Quer que eu delegue a revisão?");
+  assert.equal(turns[0].reacted, "Delegando ao Carbon.");
+  assert.doesNotMatch(renderTurn(turns[0]), /SHOULD VANISH/);
+});
+
+test("[changed] facts attach after the user message that preceded them, inside the slice window", () => {
+  const turns = parseTranscript(claudeFixture(), "claude");
+  const attached = attachFacts(turns, [
+    { at: "2026-12-07T09:00:00.000Z", text: "decision too-early [user]: antes" },
+    { at: "2026-12-07T10:02:00.000Z", text: "decision migrar [alpha]: Migrar 40 e 42" },
+    { at: "2026-12-07T10:05:10.000Z", text: "checkpoint alpha/m [alpha]: Testes focados" },
+    { at: "2026-12-07T12:00:00.000Z", text: "decision too-late [user]: depois" },
+  ]);
+  assert.equal(attached, 2);
+  assert.match(renderTurn(turns[0]), /\[user\] perfeito, vai\n\[changed\] 2026-12-07T10:02Z decision migrar \[alpha\]: Migrar 40 e 42\n\[reacted\]/);
+  assert.match(renderTurn(turns[1]), /\[changed\] 2026-12-07T10:05Z checkpoint alpha\/m/);
+});
+
+test("moments need a literal user quote, no secrets, and are deduped across chunks", () => {
+  const turns = [{ user: "para de rodar tudo a cada passo mano", asked: "vou rodar a suíte toda", changed: [] }];
+  const { kept, rejected } = validateMoments([
+    { quote: "para de rodar tudo", kind: "correction", novelty: "new", observation: "Stopped full runs.", effect: "Run focused tests." },
+    { quote: "vou rodar a suíte toda", kind: "style", novelty: "new", observation: "Quoted the assistant.", effect: "x" },
+    { quote: "rodar tudo sempre", kind: "style", novelty: "new", observation: "Paraphrase.", effect: "x" },
+    { quote: "mano", kind: "mood", novelty: "new", observation: "token=abcdef123456", effect: "x" },
+    { quote: "mano", kind: "unknown", novelty: "new", observation: "o", effect: "e" },
+  ], turns);
+  assert.equal(kept.length, 1);
+  assert.deepEqual(rejected.map((r) => r.reason), [
+    "quote is not a literal substring of a user turn", "quote is not a literal substring of a user turn",
+    "sensitive or missing field", "unknown kind",
+  ]);
+  const seen = new Set();
+  assert.equal(dedupe(kept, seen).length, 1);
+  assert.equal(dedupe([{ ...kept[0], quote: "Para de rodar  tudo!" }], seen).length, 0, "normalized duplicate from a later chunk");
+});
+
+test("headlight CLI stores one _user event per run, resumes from the offset, and dry-run stores nothing", (t) => {
+  const box = sandbox(t);
+  const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl", claudeFixture());
+  const mock = box.file("mock.json", { responses: [{ moments: [
+    { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migrating tables 40 and 42.", effect: "Treat 'vai' as go." },
+    { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Duplicate.", effect: "x" },
+    { quote: "invented words", kind: "style", novelty: "new", observation: "Not literal.", effect: "x" },
+  ] }] });
+  const args = ["memory", "headlight", "--transcript", transcript, "--client", "claude", "--json"];
+  const dry = box.run([...args, "--dry-run"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(dry.status, 0, dry.stderr);
+  const dryReport = JSON.parse(dry.stdout);
+  assert.equal(dryReport.dryRun, true);
+  assert.equal(dryReport.moments, 1);
+  assert.equal(dryReport.rejected, 1);
+  assert.ok(dryReport.estimate.inputTokens > 0 && dryReport.usage.costUSD > 0);
+  assert.equal(existsSync(join(box.home, "state.sqlite")), false, "dry run never writes the store");
+
+  const first = JSON.parse(box.run(args, { PATHOS_CEREBRAS_MOCK: mock }).stdout);
+  assert.equal(first.stored.id, "headlight-97c51d35-1");
+  assert.equal(first.estimate.turns, 2);
+  const db = new DatabaseSync(join(box.home, "state.sqlite"), { readOnly: true });
+  const show = db.prepare("SELECT payload FROM events WHERE project='_user'").all().map((row) => JSON.parse(row.payload));
+  db.close();
+  assert.equal(show[0].kind, "reference");
+  assert.match(show[0].title, /^Headlight \d{4}-\d\d-\d\d · 1 momento$/);
+  assert.match(show[0].detail, /approval: Approved migrating tables 40 and 42/);
+  assert.deepEqual(JSON.parse(readFileSync(show[0].evidence.path, "utf8")).moments.map((m) => m.quote), ["perfeito, vai"]);
+
+  const again = JSON.parse(box.run(args, { PATHOS_CEREBRAS_MOCK: mock }).stdout);
+  assert.equal(again.estimate.turns, 0, "nothing new after the stored offset");
+  assert.equal(again.stored, null);
+
+  appendFileSync(transcript, claudeAssistant("Quer que eu delegue?", "2026-12-07T10:10:00.000Z") +
+    claudeUser("sim, delega e vai abrindo outra frente", { at: "2026-12-07T10:11:00.000Z" }));
+  const mock2 = box.file("mock2.json", { responses: [{ moments: [
+    { quote: "delega e vai abrindo outra frente", kind: "energy", novelty: "confirms", observation: "Pushed parallel fronts.", effect: "Delegate and open another front." },
+  ] }] });
+  const third = JSON.parse(box.run(args, { PATHOS_CEREBRAS_MOCK: mock2 }).stdout);
+  assert.equal(third.estimate.turns, 1, "only the appended slice is processed");
+  assert.equal(third.stored.id, "headlight-97c51d35-2");
+});
+
+test("headlight refuses a run above the token cap unless --max-tokens allows it", (t) => {
+  const box = sandbox(t);
+  const transcript = box.file("s.jsonl", claudeFixture());
+  const mock = box.file("mock.json", { responses: [{ moments: [] }] });
+  const res = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--dry-run", "--max-tokens", "10"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /exceeds the cap of 10/);
+});
+
+test("PreCompact spawns headlight detached without blocking, and is a no-op without a credential", async (t) => {
+  const box = sandbox(t);
+  const transcript = box.file("abcdef12-0000-4000-8000-000000000000.jsonl", claudeFixture());
+  const payload = JSON.stringify({ hook_event_name: "PreCompact", session_id: "abcdef12-0000-4000-8000-000000000000", transcript_path: transcript, cwd: box.cwd });
+
+  const none = spawnSync(node, [...nodeArgs, hook, "claude"], { env: box.env, input: payload, encoding: "utf8" });
+  assert.equal(none.status, 0);
+  assert.equal(existsSync(join(box.home, "headlights")), false, "no credential: nothing spawned, nothing logged");
+  assert.doesNotMatch(none.stdout, /headlight/i);
+
+  const mock = box.file("mock.json", { delayMs: 2500, responses: [{ moments: [
+    { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved the migration.", effect: "Go on 'vai'." },
+  ] }] });
+  for (const client of ["claude", "codex"]) {
+    const started = Date.now();
+    const out = execFileSync(node, [...nodeArgs, hook, client], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+    assert.ok(Date.now() - started < 2400, client + ": hook returned before the 2.5 s mock call finished");
+    assert.doesNotMatch(out, /headlight/i, client + ": nothing on stdout");
+  }
+  const offsets = join(box.home, "headlights", "offsets.json");
+  for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.ok(existsSync(offsets), "background run finished and saved its offset");
+  const log = join(box.home, "headlights", "hook.log");
+  // Both detached runs (claude and codex) end: one stores, the other stores or reports the session lock.
+  for (let i = 0; i < 60 && (readFileSync(log, "utf8").match(/^Headlight/gm) ?? []).length < 2; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.ok(existsSync(join(box.home, "headlights", "hook.log")));
+});
+
+test("sintonia draft reads the card and headlights, retries an oversized card, and never stores", (t) => {
+  const box = sandbox(t);
+  const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl", claudeFixture());
+  const card = box.file("card.md", "Escreve rápido: \"vai\" = aprovação.\nNão imite a gíria.");
+  box.run(["memory", "init", "alpha"]);
+  assert.equal(box.run(["memory", "sintonia", "set", "--user", "--file", card]).status, 0);
+  const mock = box.file("mock.json", { responses: [{ moments: [
+    { quote: "perfeito, vai", kind: "approval", novelty: "confirms", observation: "Approved migrating tables 40 and 42.", effect: "Treat 'vai' as go." },
+  ] }] });
+  assert.equal(box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude"], { PATHOS_CEREBRAS_MOCK: mock }).status, 0);
+  const draftMock = box.file("draft.json", { responses: [
+    { card: "x".repeat(1500), changes: ["too long"] },
+    { card: "Escreve rápido: \"vai\" = aprovação.\nEstado em 2026-12-07: animado.\nNão imite a gíria.", changes: ["Estado atualizado."] },
+  ] });
+  const res = box.run(["memory", "sintonia", "draft", "--user", "--since-card", "--json"], { PATHOS_CEREBRAS_MOCK: draftMock });
+  assert.equal(res.status, 0, res.stderr);
+  const draft = JSON.parse(res.stdout);
+  assert.equal(draft.withinLimit, true);
+  assert.match(draft.card, /Estado em 2026-12-07/);
+  assert.deepEqual(draft.changes, ["Estado atualizado."]);
+  assert.equal(draft.moments, 1);
+  const shown = box.run(["memory", "sintonia", "show", "--user", "--history"]).stdout;
+  assert.equal(shown.split("---").length, 1, "draft did not store a new card revision");
+});
