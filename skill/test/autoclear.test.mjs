@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { clearPredecessor, leanResume, rotationDecision, rotationEvent, rotationHook, rotationHookOutput, runMemory }
@@ -441,4 +442,101 @@ test("output translation stays silent for none and keeps Antigravity's stop cont
     context: { ratio: 0.9 }, first: true };
   assert.match(rotationHookOutput("codex", "Stop", handoff).reason, /grave agora o checkpoint/);
   assert.match(rotationHookOutput("claude", "SubagentStop", handoff).reason, /rotacionar pathos\/autoclear s/);
+});
+
+test("rotate dismiss drops stale requests across clients, updates notices, and preserves other pending requests", (t) => {
+  const box = sandbox(t);
+  const cli = box.memIn(box.elsewhere);
+  assert.match(cli([], { help: true }), /pathos memory rotate dismiss --client <c> --pick <n> \[--reason <text>\]/);
+
+  // Create two pending requests for codex, one for claude, and one for antigravity.
+  box.checkpoint("cx-1", { origin: "codex", stageClosed: true });
+  box.checkpoint("cx-2", { origin: "codex", stageClosed: true });
+  box.checkpoint("cl-1", { origin: "claude", stageClosed: true });
+  box.checkpoint("ag-1", { origin: "antigravity", stageClosed: true });
+
+  box.mem(["rotate", "watch"], { client: "codex", mission: MISSION, stage: "cx-1", session: "th-1" });
+  box.send("codex", { hook_event_name: "Stop", session_id: "th-1" });
+  box.mem(["rotate", "watch"], { client: "codex", mission: MISSION, stage: "cx-2", session: "th-2" });
+  box.send("codex", { hook_event_name: "Stop", session_id: "th-2" });
+
+  box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "cl-1", session: "cl-s1" });
+  cli(["rotate", "evaluate"], { client: "claude", session: "cl-s1", busy: false });
+
+  box.mem(["rotate", "watch"], { client: "antigravity", mission: MISSION, stage: "ag-1", session: "ag-s1" });
+  box.send("antigravity", { hookEventName: "Stop", conversationId: "ag-s1", fullyIdle: true });
+
+  const codexPending = box.pending().filter((row) => row.client === "codex");
+  const claudePending = box.pending().filter((row) => row.client === "claude");
+  const agPending = box.pending().filter((row) => row.client === "antigravity");
+  assert.equal(codexPending.length, 2);
+  assert.equal(claudePending.length, 1);
+  assert.equal(agPending.length, 1);
+
+  // SessionStart notice includes the descartar hint for each pending request.
+  const startupBefore = JSON.parse(box.send("codex", { hook_event_name: "SessionStart", session_id: "th-new",
+    source: "startup", cwd: box.cwd })).hookSpecificOutput.additionalContext;
+  assert.ok(startupBefore.includes("· descartar: pathos memory rotate dismiss --client codex --pick " + codexPending[0].seq));
+  assert.ok(startupBefore.includes("· descartar: pathos memory rotate dismiss --client codex --pick " + codexPending[1].seq));
+
+  // leanResume ambiguity text mentions rotate dismiss.
+  const ambiguous = leanResume({ slug: "rot-test", client: "codex", pending: 2, requests: codexPending });
+  assert.match(ambiguous.text, /pathos memory rotate dismiss --pick <n> --client codex/);
+
+  // Validation errors: missing --pick, boolean --pick, unknown seq, wrong client, invalid reason.
+  assert.throws(() => cli(["rotate", "dismiss"], { client: "codex" }), /--pick/);
+  assert.throws(() => cli(["rotate", "dismiss"], { client: "codex", pick: true }), /--pick/);
+  assert.throws(() => cli(["rotate", "dismiss"], { client: "codex", pick: "99999" }), /No pending rotation request/);
+  assert.throws(() => cli(["rotate", "dismiss"], { client: "claude", pick: String(codexPending[0].seq) }), /No pending rotation request/);
+  assert.throws(() => cli(["rotate", "dismiss"], { client: "codex", pick: String(codexPending[0].seq), reason: "x".repeat(201) }),
+    /Invalid or sensitive field: reason/);
+
+  // Dismiss the first codex request from an unregistered folder without --session.
+  const dismissed = cli(["rotate", "dismiss"], { client: "codex", pick: String(codexPending[0].seq), reason: "  superseded manually  " });
+  assert.deepEqual(dismissed, {
+    dismissed: codexPending[0].seq, project: "rot-test", mission: MISSION, stage: "cx-1", client: "codex",
+  });
+
+  // Dismissed request is removed from rotate status and SessionStart notice, while the second codex request stays.
+  assert.deepEqual(box.pending().filter((row) => row.client === "codex").map((row) => row.seq), [codexPending[1].seq]);
+  const startupAfter = JSON.parse(box.send("codex", { hook_event_name: "SessionStart", session_id: "th-new-2",
+    source: "startup", cwd: box.cwd })).hookSpecificOutput.additionalContext;
+  assert.doesNotMatch(startupAfter, new RegExp("\\[" + codexPending[0].seq + "\\]"));
+  assert.ok(startupAfter.includes("· descartar: pathos memory rotate dismiss --client codex --pick " + codexPending[1].seq));
+
+  // Dismissed request cannot be picked by rotate resume --pick, nor dismissed a second time.
+  assert.equal(cli(["rotate", "resume"], { client: "codex", session: "th-pick", pick: String(codexPending[0].seq) }), "");
+  assert.throws(() => cli(["rotate", "dismiss"], { client: "codex", pick: String(codexPending[0].seq) }), /No pending rotation request/);
+
+  // A request already consumed by rotate resume cannot be dismissed afterward.
+  const resumed = cli(["rotate", "resume"], { client: "codex", session: "th-pick-2", pick: String(codexPending[1].seq) });
+  assert.match(resumed, /etapa: cx-2/);
+  assert.throws(() => cli(["rotate", "dismiss"], { client: "codex", pick: String(codexPending[1].seq) }), /No pending rotation request/);
+
+  // Works identically for claude and antigravity (with optional --reason omitted -> null).
+  assert.deepEqual(cli(["rotate", "dismiss"], { client: "claude", pick: String(claudePending[0].seq) }), {
+    dismissed: claudePending[0].seq, project: "rot-test", mission: MISSION, stage: "cl-1", client: "claude",
+  });
+  assert.deepEqual(cli(["rotate", "dismiss"], { client: "antigravity", pick: String(agPending[0].seq), reason: "not needed" }), {
+    dismissed: agPending[0].seq, project: "rot-test", mission: MISSION, stage: "ag-1", client: "antigravity",
+  });
+  assert.equal(box.pending().length, 0);
+
+  // Verify SQLite rows: rotate-dismissed recorded, rotate-requested preserved, no extra rotated row.
+  const db = new DatabaseSync(join(process.env.PATHOS_MEMORY_HOME, "state.sqlite"), { readOnly: true });
+  try {
+    const dismissedRows = db.prepare("SELECT payload FROM autoclear WHERE kind='rotate-dismissed' ORDER BY seq").all()
+      .map((row) => JSON.parse(row.payload));
+    assert.equal(dismissedRows.length, 3);
+    assert.deepEqual(dismissedRows.map(({ client, request, reason }) => ({ client, request, reason })), [
+      { client: "codex", request: codexPending[0].seq, reason: "superseded manually" },
+      { client: "claude", request: claudePending[0].seq, reason: null },
+      { client: "antigravity", request: agPending[0].seq, reason: "not needed" },
+    ]);
+    for (const row of dismissedRows) assert.ok(Number.isFinite(Date.parse(row.at)));
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM autoclear WHERE kind='rotate-requested'").get().n, 4);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM autoclear WHERE kind='rotated'").get().n, 1);
+  } finally {
+    db.close();
+  }
 });

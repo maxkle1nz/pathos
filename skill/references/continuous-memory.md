@@ -213,7 +213,9 @@ never printed. A `/clear` with no matching request starts clean, without the
 general checkpoint.
 
 By hand, from any folder: `pathos memory rotate resume --client <c> --session <new>
---predecessor <session>` or `--pick <seq>` (shown by `rotate status`).
+--predecessor <session>` or `--pick <seq>` (shown by `rotate status`). To drop a
+stale or unwanted pending request without rotating, run `pathos memory rotate
+dismiss --client <c> --pick <seq> [--reason <text>]`.
 
 Codex and Antigravity have no `derived-from` link yet. Their Stop hook still
 asks for rotation, but the new session resumes only with `rotate resume --pick
