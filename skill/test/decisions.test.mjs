@@ -337,6 +337,27 @@ test("Bug A: crossing threshold then ceiling auto-dismisses prior request; self-
   // Compact on sess-1 auto-dismisses self's context-* pending request.
   assert.equal(rotationPendingNotice("codex", { session_id: "sess-1", source: "compact" }), "");
   assert.equal(box.json(["memory", "rotate", "status"]).pending.length, 0);
+
+  // Post-compact re-threshold mints a new request (not deduped against dismissed request).
+  const r3 = runMemory({ _: ["memory", "rotate", "evaluate"], client: "codex", session: "sess-1", busy: false,
+    context: { inputTokens: 130000 } }, box.cwd);
+  assert.equal(r3.action, "rotate");
+  assert.equal(r3.reason, "context-threshold");
+  assert.equal(r3.first, true);
+  const afterCompact = box.json(["memory", "rotate", "status"]).pending;
+  assert.equal(afterCompact.length, 1);
+  assert.equal(afterCompact[0].reason, "context-threshold");
+  assert.ok(afterCompact[0].seq > pending[0].seq);
+
+  // Re-threshold after explicit dismiss also mints a new request.
+  box.json(["memory", "rotate", "dismiss", "--client", "codex", "--pick", String(afterCompact[0].seq)]);
+  const r4 = runMemory({ _: ["memory", "rotate", "evaluate"], client: "codex", session: "sess-1", busy: false,
+    context: { inputTokens: 130000 } }, box.cwd);
+  assert.equal(r4.action, "rotate");
+  assert.equal(r4.first, true);
+  const afterDismiss = box.json(["memory", "rotate", "status"]).pending;
+  assert.equal(afterDismiss.length, 1);
+  assert.ok(afterDismiss[0].seq > afterCompact[0].seq);
 });
 
 test("rotate status, memory status, --project override, --max-age, and worktree resolution", (t) => {

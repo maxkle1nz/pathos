@@ -597,18 +597,25 @@ function policyFor(db, slug) {
   return rotationPolicy(rows(db, slug, "policy").at(-1)?.policy ?? {});
 }
 
-// Pending main-session requests, all projects unless slug is given. Subagent requests never feed a /clear.
-function pendingRequests(db, slug, client, now = Date.now()) {
+// Active requests: not rotated, not dismissed, not expired. Subagent requests stay out of pendingRequests.
+function activeRequests(db, slug, client, { includeSubagent = false, now = Date.now() } = {}) {
   const done = new Set([
     ...allRows(db, "rotated").map((row) => row.request),
     ...allRows(db, "rotate-dismissed").map((row) => row.request),
   ]);
   const ttl = new Map();
   return allRows(db, "rotate-requested").filter((row) => {
-    if ((slug && row.project !== slug) || row.client !== client || row.role === "subagent" || done.has(row.seq)) return false;
+    if ((slug && row.project !== slug) || row.client !== client || (!includeSubagent && row.role === "subagent") || done.has(row.seq)) {
+      return false;
+    }
     if (!ttl.has(row.project)) ttl.set(row.project, policyFor(db, row.project).requestTtlHours);
     return now - Date.parse(row.at) <= ttl.get(row.project) * 3600000;
   });
+}
+
+// Pending main-session requests, all projects unless slug is given. Subagent requests never feed a /clear.
+function pendingRequests(db, slug, client, now = Date.now()) {
+  return activeRequests(db, slug, client, { includeSubagent: false, now });
 }
 
 // A binding belongs to a session only by its hash, or by the watch token found in that session's own transcript.
@@ -699,12 +706,15 @@ function evaluateBinding(db, bound, { client, session, rawSession, context, tran
   const decision = rotationDecision({ policy, stage: { ...stage, at: headAt }, client,
     closed: closedFor(db, slug, stage) && !rotatedHead, context, busy, newerInScope, checks });
   if (decision.action === "none" || decision.action === "defer") return decision;
-  const noticeKey = [session, decision.action, decision.revision, decision.reason].join("|");
-  const first = !rows(db, slug, "notice").some((row) => row.key === noticeKey);
-  if (first) insertRow(db, slug, "notice", { key: noticeKey, at: new Date().toISOString() });
-  if (decision.action !== "rotate") return { ...decision, first };
-  const existing = rows(db, slug, "rotate-requested").find((row) => row.session === session &&
-    row.revision === decision.revision && row.reason === decision.reason);
+  if (decision.action !== "rotate") {
+    const noticeKey = [session, decision.action, decision.revision, decision.reason].join("|");
+    const first = !rows(db, slug, "notice").some((row) => row.key === noticeKey);
+    if (first) insertRow(db, slug, "notice", { key: noticeKey, at: new Date().toISOString() });
+    return { ...decision, first };
+  }
+  const existing = activeRequests(db, slug, client, { includeSubagent: true }).find((row) =>
+    row.session === session && row.revision === decision.revision && row.reason === decision.reason);
+  const first = !existing;
   const event = existing ?? rotationEvent("rotate-requested", { project: slug, client, session, role: role ?? "main",
     worktree: bound.worktree, mission: decision.mission, stage: decision.stage, revision: decision.revision,
     reason: decision.reason, context: decision.context });
