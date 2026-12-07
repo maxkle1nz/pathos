@@ -28,7 +28,7 @@ const PROMISE_SCOPE = "falado";
 const PROMISE_BYTES = 600;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SINTONIA_ID = "sintonia";
-const SINTONIA_BYTES = 1500;
+export const SINTONIA_BYTES = 1400;
 const CARD_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 
 function fail(message) {
@@ -550,12 +550,11 @@ export function promisesNotice(cwd) {
 function sintoniaSection(event, label) {
   const head = "## Sintonia · " + label + " · " + event.at.slice(0, 10);
   const source = event.evidence.path ? "Fonte completa: " + event.evidence.path : "";
-  const fixed = Buffer.byteLength([head, source].filter(Boolean).join("\n") + "\n", "utf8");
-  const body = clipBytes(event.detail, Math.max(0, SINTONIA_BYTES - fixed - 1));
+  const body = clipBytes(event.detail, SINTONIA_BYTES);
   return [head, body, source].filter(Boolean).join("\n");
 }
 
-// SessionStart block: the user card first, then the current project's card; each section stays within 1500 bytes.
+// SessionStart block: the user card first, then the current project's card; only the card body is bounded by SINTONIA_BYTES.
 export function sintoniaNotice(cwd) {
   const db = open(false);
   if (!db) return "";

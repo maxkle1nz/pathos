@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { credentialCommand, readCredential } from "./credentials.mjs";
-import { dataHome, headlightSources, isSensitive, storeFacts, storeHeadlight } from "./memory.mjs";
+import { SINTONIA_BYTES, dataHome, headlightSources, isSensitive, storeFacts, storeHeadlight } from "./memory.mjs";
 
 export const MODEL = "qwen-3.8-27b";
 const API = "https://api.cerebras.ai/v1/chat/completions";
@@ -17,7 +17,6 @@ const ASKED_CHARS = 500;
 const REACTED_CHARS = 250;
 const TURN_CHARS = 6000;
 const DEFAULT_MAX_TOKENS = 400000;
-const CARD_BYTES = 1400;
 export const STOP_MIN_BYTES = 256 * 1024; // minimum new transcript bytes before rolling headlight on Stop
 export const STOP_MIN_AGE_MS = 45 * 60 * 1000; // minimum elapsed time since last headlight run on Stop
 export const KINDS = ["style", "correction", "approval", "trust", "mood", "turning_point", "energy", "commitment"];
@@ -581,7 +580,7 @@ const CARD_SCHEMA = {
   schema: {
     type: "object", additionalProperties: false, required: ["card", "changes"],
     properties: {
-      card: { type: "string", description: "the updated card, plain text, at most 1400 bytes" },
+      card: { type: "string", description: `the updated card, plain text, at most ${SINTONIA_BYTES} bytes` },
       changes: { type: "array", items: { type: "string", description: "one short line describing a change" } },
     },
   },
@@ -589,7 +588,7 @@ const CARD_SCHEMA = {
 
 const DRAFT_RULES = `Rules:
 - Write the card in the same language as the current card; if there is no card, write in Brazilian Portuguese.
-- At most ${CARD_BYTES} bytes in UTF-8 (about 1200 characters). Plain text, short lines, no headings deeper than one level.
+- At most ${SINTONIA_BYTES} bytes in UTF-8 (about 1200 characters). Plain text, short lines, no headings deeper than one level.
 - Literal-example style: cite the user's own short phrases in quotes with what they mean (e.g. "vai" = aprovação), never invent phrases.
 - Keep what the current card says unless a moment contradicts it; add what the moments show; remove only what is contradicted.
 - Include one dated state-of-mind line ("Estado em YYYY-MM-DD: ...") based only on mood/energy moments.
@@ -634,16 +633,16 @@ export async function sintoniaDraft(args) {
   const usage = { input: 0, output: 0 };
   let draft = null;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const prompt = attempt ? user + `\n\nYour previous card was ${Buffer.byteLength(draft.card, "utf8")} bytes; shorten it to at most ${CARD_BYTES - 100} bytes.` : user;
+    const prompt = attempt ? user + `\n\nYour previous card was ${Buffer.byteLength(draft.card, "utf8")} bytes; shorten it to at most ${SINTONIA_BYTES - 100} bytes.` : user;
     const { content, usage: used } = await chat({ system: DRAFT_SYSTEM, user: prompt, schema: CARD_SCHEMA, maxTokens: 2048 });
     usage.input += used.prompt_tokens ?? 0;
     usage.output += used.completion_tokens ?? 0;
     draft = { card: String(content?.card ?? "").trim(), changes: Array.isArray(content?.changes) ? content.changes.map(String).slice(0, 6) : [] };
-    if (Buffer.byteLength(draft.card, "utf8") <= CARD_BYTES) break;
+    if (Buffer.byteLength(draft.card, "utf8") <= SINTONIA_BYTES) break;
   }
   const bytes = Buffer.byteLength(draft.card, "utf8");
   const sensitive = isSensitive(draft.card) || draft.changes.some(isSensitive);
-  return { ...draft, bytes, withinLimit: bytes <= CARD_BYTES, sensitive, moments: moments.length, usedMoments: picked.length,
+  return { ...draft, bytes, withinLimit: bytes <= SINTONIA_BYTES, sensitive, moments: moments.length, usedMoments: picked.length,
     usage: { inputTokens: usage.input, outputTokens: usage.output, costUSD: Number(cost(usage.input, usage.output).toFixed(4)) },
     note: "Draft only, nothing stored. Show it to the user; after approval run pathos memory sintonia set --user --file <card.md>." };
 }
