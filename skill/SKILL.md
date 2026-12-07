@@ -95,6 +95,18 @@ JSON (`agy quota --raw`), run `pathos usage quota antigravity --file <json|->`.
 On Windows, use **PATHOS PANNEL** for session and round details. Use
 `pathos usage dashboard` for saved samples. Usage and evidence stay local.
 
+### Fechamento Delegador (sintonia)
+
+At session close, draft two short cards for the user to approve: an updated user
+card (how they write, how they treat the agent, dated state of mind, trust level,
+turning points with verbatim quotes) and the project mood card. Use verbatim
+examples, not adjectives; date the state of mind; never imitate the user's slang.
+After approval, save them with `pathos memory sintonia set --file <card.md>
+--user` and `pathos memory sintonia set --file <card.md> [--project <slug>]`
+(at most 1500 bytes each; `--source <letter.md>` points to the full letter).
+`SessionStart` injects the user card, then the project card, before decisions.
+Check them with `pathos memory sintonia show [--user] [--history]`.
+
 Read [continuous memory commands and examples](references/continuous-memory.md)
 when using these modes. Only enroll a project when intended by the user.
 
