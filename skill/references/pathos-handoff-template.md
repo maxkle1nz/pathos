@@ -117,6 +117,11 @@ Define what "done" means here.
 - Artifact/proof outputs:
 - Release/checkpoint gates:
 - Reputation/governance gates:
+- Facade audit (UI-facing work): run in the real environment and verify every
+  visible element is wired to real data or a real action (no hardcoded values,
+  static text posing as live readings, dead controls, unlistened events, or
+  missing server fields); probe from the inside (debugger/CDP, headless, API)
+  rather than seizing real input, and report what was verified vs. facade.
 - Visual proof:
 - Manual review expectations:
 - Non-claims that must remain visible:
@@ -170,6 +175,8 @@ Add project-specific commands here.
 - Do not claim unproved capability.
 - Do not overwrite user work.
 - Do not record secret values.
+- Do not seize the user's real mouse or keyboard for UI verification when
+  debugger/CDP, headless, or API probing works from the inside (last resort only).
 - Do not move to the next checkpoint before closing proof gates, unless the user
   explicitly chooses an exploratory path.
 
