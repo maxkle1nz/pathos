@@ -277,3 +277,85 @@ test("sintonia draft reads the card and headlights, retries an oversized card, a
   const shown = box.run(["memory", "sintonia", "show", "--user", "--history"]).stdout;
   assert.equal(shown.split("---").length, 1, "draft did not store a new card revision");
 });
+
+test("non-dry-run headlight failure records last-error.json and a later successful write clears it", (t) => {
+  const box = sandbox(t);
+  const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl", claudeFixture());
+  const mock = box.file("mock.json", { responses: [{ moments: [
+    { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migrating tables 40 and 42.", effect: "Treat 'vai' as go." },
+  ] }] });
+  const errFile = join(box.home, "headlights", "last-error.json");
+
+  // Dry-run failure never records last-error.json.
+  const dryFail = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--dry-run", "--max-tokens", "10"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(dryFail.status, 1);
+  assert.equal(existsSync(errFile), false);
+
+  // Real run failure records last-error.json with bounded message.
+  const longCard = join(box.base, "missing-" + "x".repeat(250) + ".md");
+  const longFail = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--card", longCard], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(longFail.status, 1);
+  assert.equal(existsSync(errFile), true);
+  const longErr = JSON.parse(readFileSync(errFile, "utf8"));
+  assert.equal(longErr.session, "97c51d35");
+  assert.equal(longErr.client, "claude");
+  assert.ok(Number.isFinite(Date.parse(longErr.at)));
+  assert.equal(longErr.message.length, 200);
+
+  // Sensitive failure message is replaced rather than persisted.
+  const secretCard = join(box.base, "token=abcdef123456.md");
+  const secretFail = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--card", secretCard], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(secretFail.status, 1);
+  const secretErr = JSON.parse(readFileSync(errFile, "utf8"));
+  assert.equal(secretErr.message, "erro com conteúdo sensível omitido");
+
+  // Dry-run success does not clear an existing last-error.json.
+  const dryOk = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--dry-run"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(dryOk.status, 0);
+  assert.equal(existsSync(errFile), true);
+
+  // Subsequent successful non-dry-run clears last-error.json.
+  const ok = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(existsSync(errFile), false);
+});
+
+test("SessionStart surfaces last-error.json once for claude and codex and survives malformed files", (t) => {
+  const box = sandbox(t);
+  const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl", claudeFixture());
+  const mock = box.file("mock.json", { responses: [{ moments: [
+    { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migrating tables 40 and 42.", effect: "Treat 'vai' as go." },
+  ] }] });
+  const sendStart = (client) => {
+    const out = execFileSync(node, [...nodeArgs, hook, client], {
+      env: box.env, encoding: "utf8",
+      input: JSON.stringify({ hook_event_name: "SessionStart", session_id: "new-session", source: "startup", cwd: box.cwd }),
+    });
+    if (!out.trim()) return "";
+    const parsed = JSON.parse(out);
+    return client === "antigravity" ? parsed.injectSteps[0].systemMessage.systemMessage : parsed.hookSpecificOutput.additionalContext;
+  };
+
+  // No last-error.json: nothing injected.
+  for (const client of ["claude", "codex"]) {
+    assert.doesNotMatch(sendStart(client), /Último headlight falhou/);
+  }
+
+  // Trigger a failure to create last-error.json.
+  const fail = box.run(["memory", "headlight", "--transcript", transcript, "--client", "claude", "--max-tokens", "10"], { PATHOS_CEREBRAS_MOCK: mock });
+  assert.equal(fail.status, 1);
+
+  for (const client of ["claude", "codex"]) {
+    const ctx = sendStart(client);
+    const lines = ctx.split("\n").filter((l) => l.includes("Último headlight falhou"));
+    assert.equal(lines.length, 1, client + ": exactly one warning line");
+    assert.match(lines[0], /^⚠ Último headlight falhou em \d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z \(sessão 97c51d35\): Estimated input \d+ tokens exceeds the cap of 10; pass --max-tokens N to allow it\. Refaça com: pathos memory headlight --transcript .+ --client claude --session 97c51d35-070a-43fb-9e1f-ed16dfbfbe07$/);
+  }
+  assert.doesNotMatch(sendStart("antigravity"), /Último headlight falhou/);
+
+  // Malformed last-error.json never crashes SessionStart.
+  writeFileSync(join(box.home, "headlights", "last-error.json"), "{broken json", "utf8");
+  for (const client of ["claude", "codex"]) {
+    assert.doesNotMatch(sendStart(client), /Último headlight falhou/);
+  }
+});
