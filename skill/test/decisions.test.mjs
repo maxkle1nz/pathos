@@ -201,10 +201,25 @@ test("--closes dismisses rotate:<seq> and closes open pending/next heads while r
   });
 
   // Reject stage checkpoint with --closes.
-  assert.notEqual(box.raw(["memory", "decide", "Bad close", "--closes", "stage-1"]).status, 0);
+  const cpClose = box.raw(["memory", "decide", "Bad close", "--closes", "stage-1"]);
+  assert.notEqual(cpClose.status, 0);
+  assert.match(cpClose.stderr, /stage checkpoint/);
   // Reject non-pending/next record with --closes.
   box.json(["memory", "decide", "Keep node 24", "--id", "node-24"]);
   assert.notEqual(box.raw(["memory", "decide", "Bad close", "--closes", "node-24"]).status, 0);
+
+  // Same-id decision/test/reference records and even the new decision id must not collide with --closes <id>.
+  box.json(["memory", "record", "--file", "-"], {
+    input: JSON.stringify({ id: "shared-id", kind: "reference", state: "unverified", origin: "codex", title: "Ref" }),
+  });
+  box.json(["memory", "record", "--file", "-"], {
+    input: JSON.stringify({ id: "shared-id", kind: "pending", state: "open", origin: "codex", title: "Open shared" }),
+  });
+  const sharedDec = box.json(["memory", "decide", "Resolve shared", "--id", "shared-id", "--closes", "shared-id"]);
+  assert.equal(sharedDec.id, "shared-id");
+  assert.equal(sharedDec.closed.length, 1);
+  assert.equal(sharedDec.closed[0].type, "pending");
+  assert.equal(sharedDec.closed[0].id, "shared-id");
 
   // Repeatable --closes: close rotate:<seq> and todo-1 in one decide call.
   const res = box.json([

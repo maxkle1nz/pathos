@@ -1122,25 +1122,31 @@ function decideCommand(db, cwd, parsed, args) {
         fail("Decision '" + id + "' already exists; pass --supersedes " + id + " to update it.");
       }
     }
-    const saved = add(db, targetSlug, candidate, all);
-    const closed = [];
+    const closeTargets = [];
     if (parsed.closes.length) rotationTable(db);
     for (const target of [...new Set(parsed.closes)]) {
       if (target.startsWith("rotate:")) {
-        const seq = positive(target.slice("rotate:".length), "closes");
-        closed.push({ type: "rotate", ...dismissRotationRequest(db, { pick: seq, project: targetSlug, reason: "decision:" + saved.id }) });
+        closeTargets.push({ type: "rotate", seq: positive(target.slice("rotate:".length), "closes") });
       } else {
         const closeId = key(target, "closes");
-        const matches = heads(all).filter((group) => group[0].id === closeId);
+        const matches = currentHeads.filter((group) => group[0].id === closeId &&
+          ["pending", "next"].includes(group[0].kind) && group.some((event) => event.state === "open"));
         if (!matches.length) fail("No open pending or next record found for --closes: " + closeId + ".");
-        if (matches.length > 1) fail("Multiple records match --closes: " + closeId + ".");
+        if (matches.length > 1) fail("Multiple open pending or next records match --closes: " + closeId + ".");
         const group = matches[0];
         if (group.length > 1) fail("Record has conflicting revisions; resolve before closing: " + closeId + ".");
         const head = group[0];
         if (head.checkpoint) fail("Cannot close a stage checkpoint with --closes; use pathos memory rotate close instead: " + closeId + ".");
-        if (!["pending", "next"].includes(head.kind) || head.state !== "open") {
-          fail("--closes only closes open pending or next records: " + closeId + ".");
-        }
+        closeTargets.push({ type: "event", head });
+      }
+    }
+    const saved = add(db, targetSlug, candidate, all);
+    const closed = [];
+    for (const target of closeTargets) {
+      if (target.type === "rotate") {
+        closed.push({ type: "rotate", ...dismissRotationRequest(db, { pick: target.seq, project: targetSlug, reason: "decision:" + saved.id }) });
+      } else {
+        const { head } = target;
         const closedEvent = add(db, targetSlug, normalize({
           ...head, state: "closed", origin: parsed.origin, revision: undefined, at: undefined, parents: [head.revision],
         }), all);
