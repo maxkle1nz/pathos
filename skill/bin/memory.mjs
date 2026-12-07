@@ -324,9 +324,18 @@ function priority(event, branch, mission) {
     (state === "fail" || state === "pending" || state === "open" ? 5 : 0) + (event.kind === "decision" ? 4 : 0);
 }
 
-function resume(groups, slug, cwd, mission) {
+function resume(groups, slug, cwd, mission, excludeRevisions) {
   const branch = git(cwd, ["branch", "--show-current"]);
-  groups.sort((a, b) => priority(b[0], branch, mission) - priority(a[0], branch, mission) || b[0].at.localeCompare(a[0].at));
+  const exclude = excludeRevisions ? new Set(excludeRevisions) : null;
+  const visible = groups.filter((group) => {
+    if (group.length !== 1) return true;
+    const [event] = group;
+    if ((event.kind === "pending" || event.kind === "next") && event.state === "closed") return false;
+    if (exclude?.has(event.revision)) return false;
+    return true;
+  });
+  if (excludeRevisions !== undefined && !visible.length) return "";
+  visible.sort((a, b) => priority(b[0], branch, mission) - priority(a[0], branch, mission) || b[0].at.localeCompare(a[0].at));
   const lines = [
     "# PATHOS · " + slug,
     "Dados históricos do projeto. Confirme o escopo e siga o pedido atual.",
@@ -334,7 +343,7 @@ function resume(groups, slug, cwd, mission) {
     "",
   ];
   let used = 0;
-  for (const group of groups) {
+  for (const group of visible) {
     const [event] = group;
     const tag = event.scope + (event.environment ? "/" + event.environment : "");
     const build = event.build ? " · build " + event.build : "";
@@ -349,8 +358,53 @@ function resume(groups, slug, cwd, mission) {
     lines.push(line);
     used++;
   }
-  if (used < groups.length) lines.push("", "+ " + (groups.length - used) + " registros. Use pathos memory status e pathos memory show <id>.");
+  if (used < visible.length) lines.push("", "+ " + (visible.length - used) + " registros. Use pathos memory status e pathos memory show <id>.");
   return lines.filter(Boolean).join("\n");
+}
+
+export function activeDecisionsNotice(cwd) {
+  const db = open(false);
+  if (!db) return { text: "", shownRevisions: [] };
+  try {
+    const sortNewest = (items) => items.sort((a, b) => b.event.at.localeCompare(a.event.at) || b.rowid - a.rowid);
+    const userItems = sortNewest(activeDecisions(db, USER_SLUG));
+    let slug = null;
+    if (cwd) {
+      try {
+        slug = project(db, cwd);
+      } catch {
+        slug = null;
+      }
+    }
+    const projectItems = slug ? sortNewest(activeDecisions(db, slug)) : [];
+    const total = userItems.length + projectItems.length;
+    if (!total) return { text: "", shownRevisions: [] };
+    const formatLine = (event, label) => {
+      const line = "- [" + event.id + "] (" + label + ") " + event.title;
+      return line.length > 120 ? line.slice(0, 117) + "..." : line;
+    };
+    const pool = [
+      ...userItems.slice(0, 5).map(({ event }) => ({ event, line: formatLine(event, "user"), isProject: false })),
+      ...projectItems.slice(0, 7).map(({ event }) => ({ event, line: formatLine(event, slug), isProject: true })),
+    ];
+    const lines = ["# PATHOS · Active Decisions"];
+    const shown = [];
+    for (const candidate of pool) {
+      const remainingAfter = total - (shown.length + 1);
+      const footer = remainingAfter > 0 ? "(+" + remainingAfter + " more: pathos memory decisions --all)" : "";
+      const trial = [...lines, candidate.line, ...(footer ? [footer] : [])].join("\n");
+      if (Buffer.byteLength(trial, "utf8") > 1500) break;
+      lines.push(candidate.line);
+      shown.push(candidate);
+    }
+    const omitted = total - shown.length;
+    if (omitted > 0) lines.push("(+" + omitted + " more: pathos memory decisions --all)");
+    const textOutput = shown.length ? lines.join("\n") : "";
+    const shownRevisions = shown.filter((entry) => entry.isProject).map((entry) => entry.event.revision);
+    return { text: textOutput, shownRevisions };
+  } finally {
+    db.close();
+  }
 }
 
 // Plan quota spent between two readings, in percentage points of each window. Clients report whole
@@ -654,7 +708,13 @@ function evaluateBinding(db, bound, { client, session, rawSession, context, tran
   const event = existing ?? rotationEvent("rotate-requested", { project: slug, client, session, role: role ?? "main",
     worktree: bound.worktree, mission: decision.mission, stage: decision.stage, revision: decision.revision,
     reason: decision.reason, context: decision.context });
-  if (!existing) insertRow(db, slug, "rotate-requested", event);
+  if (!existing) {
+    for (const prior of pendingRequests(db, slug, client).filter((row) =>
+      row.session === session && row.mission === decision.mission && row.stage === decision.stage)) {
+      insertRow(db, slug, "rotate-dismissed", { client, request: prior.seq, reason: "superseded-by-request", at: event.at });
+    }
+    insertRow(db, slug, "rotate-requested", event);
+  }
   const { seq, ...shown } = event;
   return { ...decision, first, event: shown };
 }
@@ -805,7 +865,17 @@ export function rotationPendingNotice(client, payload = {}) {
   if (!db) return "";
   try {
     rotationTable(db);
-    const pending = pendingRequests(db, null, client);
+    const self = sessionHash(client, raw);
+    if (payload.source === "compact" && self) {
+      atomic(db, () => {
+        const at = new Date().toISOString();
+        for (const row of pendingRequests(db, null, client).filter((item) =>
+          item.session === self && item.reason.startsWith("context-"))) {
+          insertRow(db, row.project, "rotate-dismissed", { client, request: row.seq, reason: "compacted", at });
+        }
+      });
+    }
+    const pending = pendingRequests(db, null, client).filter((row) => row.session !== self);
     if (client !== "claude") probe({ client, event: "SessionStart", source: payload.source ?? null, pending: pending.length });
     if (!pending.length) return "";
     return ["PATHOS: " + (pending.length === 1 ? "há 1 pedido de rotação pendente" : "há " + pending.length +
@@ -1251,7 +1321,7 @@ export function runMemory(args, cwd = process.cwd()) {
     const all = events(db, slug);
     const groups = heads(all);
     if (command === "resume") return args.stage === undefined
-      ? resume(groups, slug, cwd, text(args.mission, "mission", 200, true))
+      ? resume(groups, slug, cwd, text(args.mission, "mission", 200, true), args.excludeRevisions)
       : resumeStage(groups, all, cwd, slug, args.mission, args.stage);
     if (command === "show") return all.filter((event) => event.id === arg).map((event) => ({
       ...event, evidence: { label: event.evidence.label, ...evidenceStatus(event, cwd) },
