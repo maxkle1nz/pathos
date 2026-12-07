@@ -18,8 +18,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - run: npm ci
       - run: npm run lint:docs
       - run: npm run test:cli
       - run: node --test skill/test/*.test.mjs
+      - run: python -m unittest skill/agy/tests/test_offline.py
       - run: npm run build

@@ -551,6 +551,7 @@ Usage:
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|quota|report|dashboard>
+  pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor>
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]
@@ -563,10 +564,53 @@ Safety:
 `);
 }
 
+function agentHelp() {
+  console.log(`PATHOS agent (Antigravity bridge)
+
+Usage:
+  pathos agent status
+  pathos agent quota [--raw]
+  pathos agent models [--filter <text>] [--all] [--json]
+  pathos agent new --yes --model <id> [--workspace <path>|--here] [--keep] [--max-invocations <n>] [--title <text>] <prompt>
+  pathos agent send --yes <id> <content>
+  pathos agent show <id> [--steps <n>] [--json]
+  pathos agent tail <id> [-n <lines>] [-f] [--full]
+  pathos agent ledger [reconcile|keep|unkeep] [--json]
+  pathos agent gc [--older-than 3d] [--yes]
+  pathos agent doctor [--json]
+
+Safety:
+  gc without --yes is a dry run. setup, grants, ledger adopt, and direct Gemini API commands are not exposed.
+`);
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const [command, subcommand] = args._;
   try {
+    if (command === "agent") {
+      const raw = process.argv.slice(3);
+      const agentSub = raw[0];
+      if (!agentSub || agentSub === "--help" || agentSub === "-h" || agentSub === "help") {
+        agentHelp();
+        return;
+      }
+      const rest = raw.slice(1);
+      const { runAgy } = await import("./agy-bridge.mjs");
+      const wantsJson = rest.includes("--json") || (agentSub === "quota" && rest.includes("--raw"));
+      const result = await runAgy(agentSub, rest, {
+        // --here and relative --workspace resolve against the caller's directory, not the install.
+        cwd: process.cwd(),
+        stream: true,
+        onStdout: (chunk) => process.stdout.write(chunk),
+        onStderr: (chunk) => process.stderr.write(chunk),
+      });
+      if (wantsJson && result.stdout) {
+        process.stdout.write(result.stdout);
+      }
+      process.exitCode = result.exitCode;
+      return;
+    }
     if (!command || command === "help" || args.help) return help();
     if (command === "status") {
       const status = collectStatus();

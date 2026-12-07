@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -223,4 +223,62 @@ test("CLI usage quota antigravity round-trips JSON to cache and rejects invalid 
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /Invalid JSON/);
   assert.equal(existsSync(join(emptyFolder, "quota", "antigravity.json")), false);
+});
+
+test("Antigravity quota renders argon buckets in dashboard and opt-in Stop response line", (t) => {
+  const folder = home(t);
+  const quota = antigravityQuota({
+    groups: [
+      { buckets: [{ bucketId: "gemini-5h", window: "5h", remainingFraction: 0.7 }] },
+      { buckets: [{ bucketId: "3p-weekly", window: "weekly" }] },
+      { buckets: [{ bucketId: "argon-5h", window: "5h", remainingFraction: 0.5 }] },
+    ],
+  }, NOW);
+  assert.deepEqual(
+    quotaEntries(quota).map(([name, entry]) => [name, windowLabel(entry, name)]),
+    [["gemini_5h", "5h·gemini"], ["argon_5h", "5h·argon"], ["3p_weekly", "sem·3p"]],
+  );
+  const html = renderDashboard("demo", [{
+    client: "antigravity", session: "ag-1", mark: "auto-stop", source: "native-antigravity",
+    currentModel: "gemini-3-pro", totalTokens: 150, quota,
+  }], false, NOW);
+  assert.match(html, /<h2>Antigravity<\/h2><span>1 sessão<\/span>/);
+  assert.match(html, /<span>5h·argon<\/span><b>50%<\/b>/);
+  assert.match(html, /<span>sem·3p<\/span><b>100%<\/b>/);
+
+  const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
+  const hook = fileURLToPath(new URL("../bin/memory-hook.mjs", import.meta.url));
+  const project = join(folder, "proj");
+  const brain = join(folder, "home", ".gemini", "antigravity", "brain", "ag-sess");
+  const transcript = join(brain, "transcript.jsonl");
+  const fsEnv = { ...process.env, PATHOS_MEMORY_HOME: folder, HOME: join(folder, "home"), USERPROFILE: join(folder, "home"), NO_COLOR: "1" };
+  // Create enrolled project + transcript + cached quota.
+  mkdirSync(project, { recursive: true });
+  mkdirSync(brain, { recursive: true });
+  writeFileSync(transcript, JSON.stringify({ step_index: 1, model: "gemini-3-pro", input_tokens: 100, output_tokens: 20 }) + "\n");
+  assert.equal(spawnSync(process.execPath, [cli, "memory", "init", "ag-demo"], { cwd: project, env: fsEnv, encoding: "utf8" }).status, 0);
+  const liveQuota = antigravityQuota({
+    groups: [
+      { buckets: [{ bucketId: "gemini-5h", window: "5h", remainingFraction: 0.7 }] },
+      { buckets: [{ bucketId: "3p-weekly", window: "weekly" }] },
+      { buckets: [{ bucketId: "argon-5h", window: "5h", remainingFraction: 0.5 }] },
+    ],
+  }, Date.now());
+  assert.equal(saveQuota("antigravity", liveQuota), true);
+
+  const payload = JSON.stringify({ hookEventName: "Stop", conversationId: "ag-sess", workspacePaths: [project], transcriptPath: transcript });
+  const optedOut = spawnSync(process.execPath, [hook, "antigravity"], { input: payload, env: fsEnv, encoding: "utf8" });
+  assert.equal(optedOut.status, 0);
+  assert.deepEqual(JSON.parse(optedOut.stdout), { decision: "stop" });
+
+  writeFileSync(transcript,
+    JSON.stringify({ step_index: 1, model: "gemini-3-pro", input_tokens: 100, output_tokens: 20 }) + "\n" +
+    JSON.stringify({ step_index: 2, model: "gemini-3-pro", input_tokens: 200, output_tokens: 50 }) + "\n");
+  const optedIn = spawnSync(process.execPath, [hook, "antigravity"], {
+    input: payload, env: { ...fsEnv, PATHOS_USAGE_LINE: "1" }, encoding: "utf8",
+  });
+  assert.equal(optedIn.status, 0);
+  const parsed = JSON.parse(optedIn.stdout);
+  assert.equal(parsed.decision, "stop");
+  assert.match(parsed.systemMessage, /^PATHOS · custo 5h·gemini <1% · 5h·argon <1% · sem·3p <1% · Δ 250 tok desde a última leitura \(saída 50\) · ctx 200 · cota 5h·gemini 30% · 5h·argon 50% · sem·3p 100%$/);
 });
