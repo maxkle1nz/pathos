@@ -117,7 +117,7 @@ turning points with verbatim quotes) and the project mood card. Use verbatim
 examples, not adjectives; date the state of mind; never imitate the user's slang.
 After approval, save them with `pathos memory sintonia set --file <card.md>
 --user` and `pathos memory sintonia set --file <card.md> [--project <slug>]`
-(at most 1500 bytes each; `--source <letter.md>` points to the full letter).
+(at most 1400 bytes each; `--source <letter.md>` points to the full letter).
 `SessionStart` injects the user card, then the project card, before decisions.
 Check them with `pathos memory sintonia show [--user] [--history]`.
 
