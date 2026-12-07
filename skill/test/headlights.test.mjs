@@ -6,10 +6,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { attachFacts, chunkTurns, compactDetail, dedupe, parseTranscript, renderTurn, validateMoments } from "../bin/memory-headlight.mjs";
+import {
+  attachFacts, chunkTurns, compactDetail, dedupe, parseTranscript, renderTurn,
+  shouldRollHeadlight, STOP_MIN_AGE_MS, STOP_MIN_BYTES, validateMoments,
+} from "../bin/memory-headlight.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const hook = fileURLToPath(new URL("../bin/memory-hook.mjs", import.meta.url));
+const installer = fileURLToPath(new URL("../bin/memory-install.mjs", import.meta.url));
 const node = process.execPath;
 const nodeArgs = ["--disable-warning=ExperimentalWarning"];
 const line = (obj) => JSON.stringify(obj) + "\n";
@@ -358,4 +362,119 @@ test("SessionStart surfaces last-error.json once for claude and codex and surviv
   for (const client of ["claude", "codex"]) {
     assert.doesNotMatch(sendStart(client), /Último headlight falhou/);
   }
+});
+
+test("shouldRollHeadlight covers all 4 (a)x(b) cases with and without saved offsets", (t) => {
+  const box = sandbox(t);
+  const prevHome = process.env.PATHOS_MEMORY_HOME;
+  process.env.PATHOS_MEMORY_HOME = box.home;
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.PATHOS_MEMORY_HOME;
+    else process.env.PATHOS_MEMORY_HOME = prevHome;
+  });
+
+  const sid = "11111111-2222-4333-8444-555555555555";
+  const transcript = join(box.base, `${sid}.jsonl`);
+  const writeBytes = (n) => writeFileSync(transcript, Buffer.alloc(n, 0x61));
+
+  // No saved offset: falls back to total size >= 256 KB and counts missing timestamp as eligible.
+  writeBytes(STOP_MIN_BYTES - 1);
+  assert.equal(shouldRollHeadlight("claude", transcript, sid), false);
+  writeBytes(STOP_MIN_BYTES);
+  assert.equal(shouldRollHeadlight("claude", transcript, sid), true);
+  assert.equal(shouldRollHeadlight("codex", transcript, sid), true);
+  assert.equal(shouldRollHeadlight("antigravity", transcript, sid), false);
+  assert.equal(shouldRollHeadlight("claude", join(box.base, "missing.jsonl"), sid), false);
+
+  // Saved offset + timestamp: test all 4 combinations of (a) >= 256 KB new bytes x (b) >= 45 min age.
+  const offset = 1024;
+  const savedAt = "2026-12-07T10:00:00.000Z";
+  const baseMs = Date.parse(savedAt);
+  mkdirSync(join(box.home, "headlights"), { recursive: true });
+  writeFileSync(join(box.home, "headlights", "offsets.json"), JSON.stringify({
+    [`claude:${sid}`]: { offset, at: savedAt },
+    [`codex:${sid}`]: { offset },
+  }));
+
+  writeBytes(offset + STOP_MIN_BYTES - 1);
+  assert.equal(shouldRollHeadlight("claude", transcript, sid, baseMs + STOP_MIN_AGE_MS - 1000), false, "!bytes && !age");
+  assert.equal(shouldRollHeadlight("claude", transcript, sid, baseMs + STOP_MIN_AGE_MS), false, "!bytes && age");
+
+  writeBytes(offset + STOP_MIN_BYTES);
+  assert.equal(shouldRollHeadlight("claude", transcript, sid, baseMs + STOP_MIN_AGE_MS - 1000), false, "bytes && !age");
+  assert.equal(shouldRollHeadlight("claude", transcript, sid, baseMs + STOP_MIN_AGE_MS), true, "bytes && age");
+  assert.equal(shouldRollHeadlight("codex", transcript, sid, baseMs), true, "saved offset without .at is eligible");
+});
+
+test("SessionEnd spawns headlight silently only for claude and exits 0", async (t) => {
+  const box = sandbox(t);
+  const sid = "abcdef12-0000-4000-8000-000000000001";
+  const transcript = box.file(`${sid}.jsonl`, claudeFixture());
+  const payload = JSON.stringify({ hook_event_name: "SessionEnd", session_id: sid, transcript_path: transcript, cwd: box.cwd });
+
+  const noCred = spawnSync(node, [...nodeArgs, hook, "claude"], { env: box.env, input: payload, encoding: "utf8" });
+  assert.equal(noCred.status, 0);
+  assert.equal(noCred.stdout, "");
+  assert.equal(noCred.stderr, "");
+  assert.equal(existsSync(join(box.home, "headlights")), false);
+
+  const mock = box.file("mock.json", { delayMs: 2500, responses: [{ moments: [
+    { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved the migration.", effect: "Go on 'vai'." },
+  ] }] });
+
+  const codexRes = spawnSync(node, [...nodeArgs, hook, "codex"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+  assert.equal(codexRes.status, 0);
+  assert.equal(codexRes.stdout, "");
+  assert.equal(existsSync(join(box.home, "headlights")), false, "SessionEnd ignores codex");
+
+  const started = Date.now();
+  const claudeRes = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+  assert.equal(claudeRes.status, 0, claudeRes.stderr);
+  assert.equal(claudeRes.stdout, "");
+  assert.equal(claudeRes.stderr, "");
+  assert.ok(Date.now() - started < 2400, "SessionEnd returned before the 2.5 s mock finished");
+
+  const offsets = join(box.home, "headlights", "offsets.json");
+  for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.ok(existsSync(offsets), "detached SessionEnd headlight finished and saved its offset");
+});
+
+test("memory-install claude --preview lists SessionEnd without touching target file", (t) => {
+  const box = sandbox(t);
+  const previewFile = join(box.base, "claude-settings.json");
+  const res = spawnSync(node, [...nodeArgs, installer, "claude", "--preview", previewFile], { env: box.env, encoding: "utf8" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(existsSync(previewFile), false);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.client, "claude");
+  assert.equal(report.applied, false);
+  assert.ok(report.added.SessionEnd, "SessionEnd must be listed in claude --preview");
+  assert.match(report.added.SessionEnd.hooks[0].command, /memory-hook\.mjs.+claude/);
+});
+
+test("Stop hook rolls headlight detached only when size and age thresholds are met", async (t) => {
+  const box = sandbox(t);
+  const sid = "abcdef12-0000-4000-8000-000000000002";
+  const transcript = box.file(`${sid}.jsonl`, codexFixture());
+  const mock = box.file("mock.json", { delayMs: 2500, responses: [{ moments: [
+    { quote: "sim, sempre delegue revisão pro carbon", kind: "style", novelty: "new", observation: "Delegated review to carbon.", effect: "Delegate review to carbon." },
+  ] }] });
+  const payload = JSON.stringify({ hook_event_name: "Stop", session_id: sid, transcript_path: transcript, cwd: box.cwd });
+
+  // Under 256 KB: Stop never spawns headlight.
+  const small = spawnSync(node, [...nodeArgs, hook, "codex"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+  assert.equal(small.status, 0, small.stderr);
+  assert.equal(existsSync(join(box.home, "headlights")), false);
+
+  // Pad transcript to >= 256 KB with no saved offset: Stop spawns detached without blocking.
+  appendFileSync(transcript, "\n".repeat(STOP_MIN_BYTES));
+  const started = Date.now();
+  const large = spawnSync(node, [...nodeArgs, hook, "codex"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
+  assert.equal(large.status, 0, large.stderr);
+  assert.ok(Date.now() - started < 2400, "Stop returned before the 2.5 s mock finished");
+  assert.doesNotMatch(large.stdout, /headlight/i);
+
+  const offsets = join(box.home, "headlights", "offsets.json");
+  for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.ok(existsSync(offsets), "detached Stop headlight finished and saved its offset");
 });
