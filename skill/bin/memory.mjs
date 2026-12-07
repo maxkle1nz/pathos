@@ -678,8 +678,10 @@ export function clearPredecessor(transcriptPath, sessionId) {
     try {
       const entry = JSON.parse(line);
       if (entry.type !== "derived-from" || (sessionId && entry.sessionId !== sessionId)) continue;
-      const clears = (entry.sessions ?? []).filter((s) => s?.via === "clear" && typeof s.id === "string" && s.id !== sessionId);
-      return clears.length === 1 ? clears[0].id : null;
+      // sessions carries the whole lineage, newest first: after repeated /clear it lists the direct predecessor and
+      // then that session's own ancestors. The direct predecessor is the first clear entry.
+      const direct = (entry.sessions ?? []).find((s) => s?.via === "clear" && typeof s.id === "string" && s.id !== sessionId);
+      return direct ? direct.id : null;
     } catch {
       return null;
     }

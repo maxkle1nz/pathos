@@ -113,7 +113,7 @@ test("rotate-requested and rotated share one fixed format and are never external
   assert.throws(() => rotationEvent("rotated", { ...fields, reason: "push" }));
 });
 
-test("derived-from: only the first line of this session with exactly one clear predecessor counts", (t) => {
+test("derived-from: only the first line of this session counts and its first clear entry is the predecessor", (t) => {
   const box = sandbox(t);
   const file = join(box.base, "t.jsonl");
   const line = (value) => JSON.stringify(value);
@@ -123,7 +123,10 @@ test("derived-from: only the first line of this session with exactly one clear p
   assert.equal(clearPredecessor(file, "new"), "old");
   writeFileSync(file, derived([{ id: "x", via: "compact" }]));
   assert.equal(clearPredecessor(file, "new"), null);
-  writeFileSync(file, derived([{ id: "a", via: "clear" }, { id: "b", via: "clear" }]));
+  // A second /clear in a row: Claude lists the direct predecessor, then its ancestors and compactions.
+  writeFileSync(file, derived([{ id: "mid", via: "clear" }, { id: "root", via: "clear" }, { id: "mid", via: "compact" }]));
+  assert.equal(clearPredecessor(file, "new"), "mid");
+  writeFileSync(file, derived([{ id: "new", via: "clear" }]));
   assert.equal(clearPredecessor(file, "new"), null);
   writeFileSync(file, derived([{ id: "old", via: "clear" }], "other"));
   assert.equal(clearPredecessor(file, "new"), null);
