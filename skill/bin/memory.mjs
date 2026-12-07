@@ -809,7 +809,8 @@ function rotate(db, slug, cwd, sub, args) {
     if (args.threshold !== undefined) changes.thresholdRatio = ratioValue(args.threshold, "threshold");
     if (args.hard !== undefined) changes.hardRatio = ratioValue(args.hard, "hard");
     if (args.ceiling !== undefined) changes.ceilingTokens = positive(args.ceiling, "ceiling");
-    if (args["max-age"] !== undefined) changes.handoffMaxAgeMinutes = positive(args["max-age"], "max-age");
+    const maxAge = args.maxAge ?? args["max-age"];
+    if (maxAge !== undefined) changes.handoffMaxAgeMinutes = positive(maxAge, "max-age");
     if (args.ttl !== undefined) changes.requestTtlHours = positive(args.ttl, "ttl");
     if (!Object.keys(changes).length) return { project: slug, policy };
     const next = { ...stored, ...changes };
