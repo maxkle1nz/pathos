@@ -132,7 +132,7 @@ test("runAgy enforces timeout on hung child process", async (t) => {
   assert.ok(Date.now() - started < 3000, "timeout should kill child well before 5s sleep");
 });
 
-test("runAgy strips secrets from child env and passes GEMINI_API_KEY only for API-lane commands", async (t) => {
+test("runAgy and buildBridgeEnv strip secrets including GEMINI_API_KEY from child env", async (t) => {
   const scriptPath = makeFakeAgyScript(t);
   const dirtyEnv = {
     PATH: process.env.PATH,
@@ -161,10 +161,13 @@ test("runAgy strips secrets from child env and passes GEMINI_API_KEY only for AP
   assert.equal(childEnv.OPENAI_API_KEY, undefined);
   assert.equal(childEnv.PYTHONUTF8, "1");
 
-  const apiEnv = buildBridgeEnv("ask", dirtyEnv);
-  assert.equal(apiEnv.GEMINI_API_KEY, "AIzaSyFakeSecretKey000000000000000");
-  assert.equal(apiEnv.ANTIGRAVITY_CSRF_TOKEN, undefined);
-  assert.equal(apiEnv.AWS_SECRET_ACCESS_KEY, undefined);
+  for (const [sub, args] of [["show", []], ["ask", []], ["models", ["--api"]]]) {
+    const built = buildBridgeEnv(sub, dirtyEnv, args);
+    assert.equal(built.GEMINI_API_KEY, undefined);
+    assert.equal(built.ANTIGRAVITY_CSRF_TOKEN, undefined);
+    assert.equal(built.AWS_SECRET_ACCESS_KEY, undefined);
+    assert.equal(built.OPENAI_API_KEY, undefined);
+  }
 });
 
 test("runAgy refuses setup, grants, ledger adopt, Lane 2 commands, and secrets in argv before spawning", async () => {

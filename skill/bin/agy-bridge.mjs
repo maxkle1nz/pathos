@@ -40,15 +40,11 @@ export function isApiLaneSubcommand(subcommand, args = []) {
   return subcommand === "models" && args.includes("--api");
 }
 
-export function buildBridgeEnv(subcommand, sourceEnv = process.env, args = []) {
+export function buildBridgeEnv(_subcommand, sourceEnv = process.env) {
   const env = { PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" };
   for (const key of BASE_ENV_ALLOWLIST) {
     const val = readEnvInsensitive(sourceEnv, key);
     if (typeof val === "string" && val.length > 0) env[key] = val;
-  }
-  if (isApiLaneSubcommand(subcommand, args)) {
-    const apiKey = readEnvInsensitive(sourceEnv, "GEMINI_API_KEY");
-    if (typeof apiKey === "string" && apiKey.trim()) env.GEMINI_API_KEY = apiKey.trim();
   }
   return env;
 }
