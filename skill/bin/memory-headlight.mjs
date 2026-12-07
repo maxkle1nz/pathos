@@ -304,6 +304,8 @@ const RULES = `Rules:
 - A moment is the USER's own words that show how to work well with them: style (how they write or want answers), correction (they correct the assistant's behaviour), approval (they confirm what worked), trust (they grant or withdraw autonomy), mood (a feeling they state), turning_point (they change direction or strategy), energy (pace, push, fatigue).
 - quote: copy character for character from ONE [user] line, in its original language (usually Brazilian Portuguese). Never translate, fix typos, join lines, or quote [asked], [changed], [reacted] or the card. Use the shortest span that carries the signal (under 200 characters).
 - Use [asked] to know what a short reply ("perfeito", "vai", "sim") answers, [changed] to know what was decided or recorded right after, and [reacted] to see how the assistant took it. Name that object in the observation.
+- Sarcasm or irony (praise words right after a failure, e.g. "ótimo, quebrou de novo", "ah claro, perfeito") is NEVER approval: classify it by what the assistant just did, as mood or correction, and its novelty is never confirms.
+- approval only when [asked] reports a success and the user's words accept it. An approval's effect stays scoped to the object named in [asked]; never turn it into a general permission or more autonomy.
 - novelty, judged against <current_card>: new (the card does not say it), confirms (the card already says it), changes_direction (it contradicts or updates the card).
 - observation: what is observable, at most 140 characters. No diagnosis, no personality labels, no guesses about intent.
 - effect: one concrete instruction for the assistant, at most 140 characters.
