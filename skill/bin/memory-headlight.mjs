@@ -18,6 +18,8 @@ const REACTED_CHARS = 250;
 const TURN_CHARS = 6000;
 const DEFAULT_MAX_TOKENS = 400000;
 const CARD_BYTES = 1400;
+export const STOP_MIN_BYTES = 256 * 1024; // minimum new transcript bytes before rolling headlight on Stop
+export const STOP_MIN_AGE_MS = 45 * 60 * 1000; // minimum elapsed time since last headlight run on Stop
 export const KINDS = ["style", "correction", "approval", "trust", "mood", "turning_point", "energy"];
 export const NOVELTY = ["new", "confirms", "changes_direction"];
 
@@ -626,7 +628,25 @@ export function formatDraft(draft) {
     `${draft.usage.inputTokens} in / ${draft.usage.outputTokens} out tokens, US$${draft.usage.costUSD})`, draft.note].join("\n");
 }
 
-// ---------- PreCompact hook ----------
+// ---------- hooks (PreCompact / SessionEnd / Stop) ----------
+
+// Decides whether Stop should roll a headlight using only statSync and offsets.json (never reads the transcript).
+export function shouldRollHeadlight(client, transcript, session, now = Date.now()) {
+  if (!["claude", "codex"].includes(client) || typeof transcript !== "string" || !transcript) return false;
+  try {
+    const size = statSync(transcript).size;
+    const { id } = sessionOf(transcript, session);
+    const entry = readOffsets()[client + ":" + id];
+    const start = typeof entry?.offset === "number" && Number.isFinite(entry.offset) && entry.offset >= 0 ? entry.offset : 0;
+    const from = start > size ? 0 : start;
+    if (size - from < STOP_MIN_BYTES) return false;
+    const lastAt = typeof entry?.at === "string" ? Date.parse(entry.at) : NaN;
+    if (Number.isFinite(lastAt) && now - lastAt < STOP_MIN_AGE_MS) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // Starts `pathos memory headlight` detached; never blocks or fails the hook. Output goes to a log file in the PATHOS home.
 export function spawnHeadlight(client, transcript, session, env = process.env) {
