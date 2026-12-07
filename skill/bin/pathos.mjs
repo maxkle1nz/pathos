@@ -46,7 +46,7 @@ function run(command, args, options = {}) {
 }
 
 const BOOLEAN_FLAGS = new Set([
-  "all", "apply", "attach", "clipboard", "dryRun", "help", "history", "json", "raw", "reviewed", "serve", "sinceCard", "stdin", "user", "yes",
+  "all", "apply", "attach", "clipboard", "dryRun", "help", "history", "html", "json", "once", "raw", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "yes",
 ]);
 const REPEATABLE_FLAGS = new Set(["closes"]);
 
@@ -561,6 +561,7 @@ Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
   pathos memory <init|decide|decisions|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|rotate>
+  pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|quota|report|dashboard>
@@ -622,6 +623,11 @@ async function main() {
         process.stdout.write(result.stdout);
       }
       process.exitCode = result.exitCode;
+      return;
+    }
+    if (command === "panorama") {
+      const { runPanoramaCli } = await import("./panorama.mjs");
+      await runPanoramaCli(args, subcommand, ROOT);
       return;
     }
     if (!command || command === "help" || args.help) return help();
