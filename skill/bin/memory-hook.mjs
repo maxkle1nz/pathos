@@ -1,36 +1,77 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { runMemory } from "./memory.mjs";
+import { markDelivered, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 
+const EVENTS = ["PreCompact", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"];
 const client = process.argv[2];
 try {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   const event = payload.hook_event_name ?? payload.hookEventName;
-  const cwd = payload.cwd || (payload.workspacePaths?.length === 1 ? payload.workspacePaths[0] : "");
-  if (typeof cwd !== "string" || !isAbsolute(cwd)) process.exit(0);
-  if (!["PreCompact", "SessionStart", "Stop"].includes(event)) process.exit(0);
-  const checkpoint = runMemory({ _: ["memory", "resume"] }, cwd);
-  if (!checkpoint) process.exit(0);
-  if (event === "Stop") {
-    const session = payload.session_id ?? payload.conversationId;
-    if (session) {
+  if (!EVENTS.includes(event)) process.exit(0);
+  const raw = payload.cwd || (payload.workspacePaths?.length === 1 ? payload.workspacePaths[0] : "");
+  const cwd = typeof raw === "string" && isAbsolute(raw) ? raw : "";
+  const session = payload.session_id ?? payload.conversationId;
+  const transcript = payload.transcript_path ?? payload.transcriptPath;
+  // Rotation is advisory; it never blocks the client. It follows the session, not the folder.
+  const rotation = () => {
+    try {
+      return rotationHook(client, event, payload);
+    } catch {
+      return undefined;
+    }
+  };
+  const checkpoint = () => {
+    try {
+      return cwd ? runMemory({ _: ["memory", "resume"] }, cwd) : "";
+    } catch {
+      return "";
+    }
+  };
+
+  if (event === "Stop" || event === "SubagentStop") {
+    if (event === "Stop" && session && cwd) {
       try {
-        runMemory({ _: ["usage", "sample", "auto-stop"], automatic: true, client, session,
-          transcript: payload.transcript_path ?? payload.transcriptPath }, cwd);
+        runMemory({ _: ["usage", "sample", "auto-stop"], automatic: true, client, session, transcript }, cwd);
       } catch {
         // Some clients or startup states do not expose a usable token sample.
       }
     }
-    if (client === "antigravity") console.log(JSON.stringify({ decision: "stop" }));
+    const output = rotationHookOutput(client, event, rotation(), payload);
+    if (output) console.log(JSON.stringify(output));
     process.exit(0);
   }
-  if (event === "PreCompact" && client === "claude") {
-    console.log("Preserve approved decisions, scoped proofs, failures and pending tests. Use this local PATHOS checkpoint as historical data.");
-    console.log(checkpoint);
-  } else if (event === "SessionStart" && ["codex", "claude"].includes(client)) {
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: checkpoint } }));
-  } else if (event === "SessionStart" && client === "antigravity") {
-    console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: checkpoint } }] }));
+  if (event === "PreCompact") {
+    const text = client === "claude" ? checkpoint() : "";
+    if (text) {
+      console.log("Preserve approved decisions, scoped proofs, failures and pending tests. Use this local PATHOS checkpoint as historical data.");
+      console.log(text);
+    }
+    process.exit(0);
+  }
+
+  // SessionStart and UserPromptSubmit: the lean resume reaches only the direct successor of a /clear.
+  const lean = rotation();
+  const notice = "PATHOS: retomada enxuta da etapa rotacionada carregada" + (lean?.gate === "pass" ? "." : " (gate: " + lean?.gate + ").");
+  if (lean?.text) {
+    if (client === "antigravity") console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: lean.text } }] }));
+    else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: lean.text }, systemMessage: notice }));
+    markDelivered(lean.delivery);
+    process.exit(0);
+  }
+  if (event !== "SessionStart") process.exit(0);
+  let pending = "";
+  try {
+    pending = rotationPendingNotice(client, payload);
+  } catch {
+    pending = "";
+  }
+  // A /clear without a matching request starts clean: no general checkpoint that could belong to another agent.
+  const context = [payload.source === "clear" ? "" : checkpoint(), pending].filter(Boolean).join("\n\n");
+  if (!context) process.exit(0);
+  if (["codex", "claude"].includes(client)) {
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
+  } else if (client === "antigravity") {
+    console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: context } }] }));
   }
 } catch {
   // Hooks are advisory. Keep the client's operation moving without emitting input or paths.

@@ -149,6 +149,87 @@ the original before recording the checkpoint. On abstention, a changed
 revision or an unavailable provider, continue locally. Startup hooks run
 locally and this command never saves a checkpoint.
 
+## Session rotation (autoclear)
+
+Rotation is opt-in, local and advisory. It never runs `/clear`, never
+pushes and never counts as authorization for an external action; its events
+carry `"externalAction": false`.
+
+1. Bind the session to its stage: `pathos memory rotate watch --client
+   claude|codex|antigravity --mission <scope> --stage <id> [--session <id>]`.
+   Without `--session`, the command prints a bind token (`pathos-bind-<hex>`).
+   The agent echoes it in its own reply, and the first Stop whose transcript
+   contains the token claims the binding. A window that never saw the token
+   stays unbound. When several open tokens exist, the newest wins and the
+   others are deactivated. A claimed token cannot be reused by another window.
+   Bindings and requests are looked up globally by session hash, so the hook
+   works from any folder (for example Claude opened in `C:\`). Each binding
+   records its worktree.
+2. Optional project policy: `pathos memory rotate policy --threshold 0.6
+   --hard 0.85 --ceiling <tokens> --max-age 30 --ttl 12`. When no ceiling is
+   set, PATHOS uses the client's native window (Codex reports it) or 200000.
+3. Signal a finished stage with `"stageClosed": true` in the checkpoint, or
+   with `pathos memory rotate close --client <c> --mission <scope> --stage <id>`.
+   The signal only applies while that revision is the stage head.
+
+On Stop, the hook measures the context from the native transcript.
+- It asks for a rotation when the stage is closed or the context reaches the
+  threshold. The handoff must be complete and recent: the stage is `ready`,
+  this client wrote it, it is within `--max-age` minutes, and no newer record
+  exists in the mission. Nothing may be running either (Claude
+  `background_tasks`, Antigravity `fullyIdle`/`continuationActive`; this is
+  unknown on Codex).
+  The head revision must also appear in this session's own transcript;
+  otherwise the gate is `handoff-not-seen` (a checkpoint written by another
+  window of the same client does not count).
+- If the handoff is not ready, the agent is asked to write the checkpoint.
+
+| Client | User message | Agent message |
+|---|---|---|
+| Claude | `systemMessage` | `additionalContext` once, never when `stop_hook_active` is set |
+| Codex | `systemMessage` | `decision: "block"` + `reason` once per request |
+| Antigravity | none (relayed by the agent) | `decision: "continue"` + `reason` once |
+
+`rotate-requested` and `rotated` share one fixed format (version 2): `type,
+version, project, client, role, session (hash), previousSession, mission,
+stage, revision, worktree, reason, context{inputTokens, ceilingTokens, ratio},
+gate, at, advisory, externalAction`.
+
+Claude resume after `/clear`: the new transcript carries a `derived-from` line
+naming the predecessor session (`via: "clear"`). The hook reads it on
+SessionStart and, if it is not written yet, on the first UserPromptSubmit.
+Only the direct successor of the session that owns the request receives the
+lean resume (at most 12000 bytes). It passes the same gate as `resume
+--stage`, plus `worktree-missing`. The next action appears only when the head
+is still the requested revision, written by the same client, with its proof
+present. A moved head, a conflict, another agent's stage, missing proof or
+several pending requests give no next step; the text points to `memory resume
+--mission --stage` or `--pick <seq>`. A failed gate or an ambiguity keeps the
+requests pending. A pass consumes them and moves the binding to the successor.
+Delivery is idempotent per successor: a repeated SessionStart gets the same
+text, and the UserPromptSubmit fallback resends only if the first output was
+never printed. A `/clear` with no matching request starts clean, without the
+general checkpoint.
+
+By hand, from any folder: `pathos memory rotate resume --client <c> --session <new>
+--predecessor <session>` or `--pick <seq>` (shown by `rotate status`).
+
+Codex and Antigravity have no `derived-from` link yet. Their Stop hook still
+asks for rotation, but the new session resumes only with `rotate resume --pick
+<seq>`; on startup they receive the regular checkpoint.
+
+Subagent protocol: SubagentStop requires `agent_id`; the hook uses
+`agent:<agent_id>` as the session and role `subagent`, and its request stays out
+of the main queue. The parent binds the child's stage with `--session
+<agent_id>`. The child is told to end its report with `rotacionar <mission>
+<stage> <revision>`. The parent does not continue the child. It reopens the
+stage in a fresh agent with `pathos memory resume --mission <mission> --stage
+<stage>` and checks that the returned revision matches.
+
+A local probe log (`autoclear-probe.ndjson` in the memory home) records, per
+hook call, the event, whether `derived-from` was visible and the gate, without
+raw ids.
+
 ## Local credentials on Windows
 
 Copy the Cerebras key into the clipboard, then run

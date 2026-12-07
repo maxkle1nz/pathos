@@ -1,0 +1,441 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { clearPredecessor, leanResume, rotationDecision, rotationEvent, rotationHook, rotationHookOutput, runMemory }
+  from "../bin/memory.mjs";
+
+const hook = fileURLToPath(new URL("../bin/memory-hook.mjs", import.meta.url));
+const node = process.execPath;
+const MISSION = "pathos/autoclear";
+
+function sandbox(t, slug = "rot-test") {
+  const base = mkdtempSync(join(tmpdir(), "pathos-autoclear-"));
+  const cwd = join(base, "project");
+  // Stands in for C:\ — an unregistered folder where the client was opened.
+  const elsewhere = join(base, "elsewhere");
+  mkdirSync(cwd);
+  mkdirSync(elsewhere);
+  const previous = process.env.PATHOS_MEMORY_HOME;
+  process.env.PATHOS_MEMORY_HOME = join(base, "memory");
+  t.after(() => {
+    if (previous === undefined) delete process.env.PATHOS_MEMORY_HOME;
+    else process.env.PATHOS_MEMORY_HOME = previous;
+    rmSync(base, { recursive: true, force: true });
+  });
+  const claudeHome = join(base, "claude-home");
+  const sessionDir = join(claudeHome, "projects", "C--");
+  mkdirSync(sessionDir, { recursive: true });
+  const env = { CLAUDE_CONFIG_DIR: claudeHome };
+  const memIn = (dir) => (command, rest = {}) => runMemory({ _: ["memory", ...command], ...rest }, dir);
+  const mem = memIn(cwd);
+  const stdin = (value) => {
+    const file = join(base, "in-" + Math.random().toString(36).slice(2) + ".json");
+    writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const checkpoint = (stage, rest = {}) => mem(["checkpoint"], { file: stdin({
+    id: stage, scope: MISSION, run: "r1", origin: "claude", title: "Handoff " + stage,
+    detail: "Estado completo da etapa", next: "Rodar a suíte completa de " + stage, ...rest,
+  }) });
+  // Claude transcript: optional derived-from link, usage sample and free text (token, revisions).
+  const transcript = (session, { predecessor, inputTokens, text = [] } = {}) => {
+    const file = join(sessionDir, session + ".jsonl");
+    const lines = [{ type: "permission-mode", sessionId: session }];
+    if (predecessor) lines.push({ type: "derived-from", v: 1, sessionId: session,
+      sessions: [{ type: "claude_code_session", id: predecessor, via: "clear" }] });
+    if (inputTokens) lines.push({ type: "assistant", sessionId: session, message: { id: "m-" + session, model: "claude-test",
+      usage: { input_tokens: 10, cache_read_input_tokens: inputTokens - 10, output_tokens: 5 } } });
+    for (const line of text) lines.push({ type: "user", sessionId: session, message: { role: "user", content: line } });
+    writeFileSync(file, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+    return file;
+  };
+  const send = (client, payload, extra = {}) => execFileSync(node, ["--disable-warning=ExperimentalWarning", hook, client], {
+    env: { ...process.env, ...env, ...extra }, encoding: "utf8", input: JSON.stringify({ cwd: elsewhere, ...payload }),
+  });
+  const json = (output) => (output ? JSON.parse(output) : null);
+  // Claude events from C:\ (elsewhere) by default.
+  const stop = (session, rest = {}) => json(send("claude", { hook_event_name: "Stop", session_id: session,
+    transcript_path: join(sessionDir, session + ".jsonl"), background_tasks: [], ...rest }));
+  const start = (session, rest = {}) => json(send("claude", { hook_event_name: "SessionStart", session_id: session,
+    source: "clear", transcript_path: join(sessionDir, session + ".jsonl"), ...rest }));
+  const prompt = (session, rest = {}) => json(send("claude", { hook_event_name: "UserPromptSubmit", session_id: session,
+    transcript_path: join(sessionDir, session + ".jsonl"), prompt: "continua", ...rest }));
+  const pending = () => mem(["rotate", "status"]).pending;
+  mem(["init", slug]);
+  return { base, cwd, elsewhere, env, sessionDir, mem, memIn, stdin, checkpoint, transcript, send, stop, start, prompt, pending };
+}
+
+const stage = (rest = {}) => ({ mission: MISSION, stage: "impl", status: "ready", revision: "r-1", origin: "claude",
+  at: new Date().toISOString(), ...rest });
+
+test("policy: stage closed or context over threshold; handoff complete and recent; nothing in progress", () => {
+  const base = { policy: {}, stage: stage(), client: "claude", closed: false, busy: false, newerInScope: false };
+  assert.equal(rotationDecision({ ...base, context: { inputTokens: 100000 } }).action, "none");
+  assert.equal(rotationDecision({ ...base, context: {} }).reason, "context-unavailable");
+  const threshold = rotationDecision({ ...base, context: { inputTokens: 125000 } });
+  assert.deepEqual([threshold.action, threshold.reason, threshold.context.ceilingTokens], ["rotate", "context-threshold", 200000]);
+  assert.equal(rotationDecision({ ...base, context: { inputTokens: 180000 } }).reason, "context-ceiling");
+  assert.equal(rotationDecision({ ...base, closed: true, context: {} }).reason, "stage-closed");
+  assert.equal(rotationDecision({ ...base, context: { inputTokens: 300000, windowTokens: 475000 } }).reason, "context-threshold");
+  assert.equal(rotationDecision({ ...base, policy: { ceilingTokens: 150000 }, context: { inputTokens: 95000 } }).reason,
+    "context-threshold");
+  assert.equal(rotationDecision({ ...base, policy: { thresholdRatio: 0.8 }, context: { inputTokens: 125000 } }).action, "none");
+  const closed = { ...base, closed: true, context: {} };
+  assert.deepEqual(rotationDecision({ ...closed, stage: stage({ origin: "codex" }) }).problems, ["handoff-other-agent"]);
+  assert.deepEqual(rotationDecision({ ...closed, stage: stage({ at: "2026-01-01T00:00:00.000Z" }) }).problems, ["handoff-stale"]);
+  assert.deepEqual(rotationDecision({ ...closed, newerInScope: true }).problems, ["records-after-handoff"]);
+  assert.deepEqual(rotationDecision({ ...closed, stage: stage({ status: "check-proof" }) }).problems, ["stage-check-proof"]);
+  assert.deepEqual(rotationDecision({ ...closed, stage: { mission: MISSION, stage: "impl", status: "missing" } }).problems,
+    ["stage-missing"]);
+  assert.deepEqual(rotationDecision({ ...closed, checks: ["handoff-not-seen"] }).problems, ["handoff-not-seen"]);
+  assert.equal(rotationDecision({ ...closed, busy: true }).action, "defer");
+  assert.equal(rotationDecision({ ...closed, busy: undefined }).activity, "unknown");
+});
+
+test("rotate-requested and rotated share one fixed format and are never external actions", () => {
+  const fields = { project: "p", client: "codex", session: "abc", mission: MISSION, stage: "impl", revision: "r",
+    reason: "context-threshold", context: { inputTokens: 1, ceilingTokens: 2, ratio: 0.5 } };
+  const keys = ["type", "version", "project", "client", "session", "previousSession", "role", "worktree", "mission", "stage",
+    "revision", "reason", "context", "gate", "at", "advisory", "externalAction"];
+  for (const type of ["rotate-requested", "rotated"]) {
+    const event = rotationEvent(type, fields);
+    assert.deepEqual(Object.keys(event), keys);
+    assert.deepEqual(Object.keys(event.context), ["inputTokens", "ceilingTokens", "ratio"]);
+    assert.deepEqual([event.version, event.role, event.worktree], [2, "main", null]);
+    assert.equal(event.externalAction, false);
+    assert.equal(event.advisory, true);
+  }
+  assert.throws(() => rotationEvent("deploy", fields));
+  assert.throws(() => rotationEvent("rotated", { ...fields, reason: "push" }));
+});
+
+test("derived-from: only the first line of this session with exactly one clear predecessor counts", (t) => {
+  const box = sandbox(t);
+  const file = join(box.base, "t.jsonl");
+  const line = (value) => JSON.stringify(value);
+  const derived = (sessions, sessionId = "new") => line({ type: "derived-from", v: 1, sessionId, sessions });
+  writeFileSync(file, [line({ type: "permission-mode" }), derived([{ id: "old", via: "clear" }]),
+    derived([{ id: "old", via: "clear" }, { id: "new", via: "compact" }])].join("\n"));
+  assert.equal(clearPredecessor(file, "new"), "old");
+  writeFileSync(file, derived([{ id: "x", via: "compact" }]));
+  assert.equal(clearPredecessor(file, "new"), null);
+  writeFileSync(file, derived([{ id: "a", via: "clear" }, { id: "b", via: "clear" }]));
+  assert.equal(clearPredecessor(file, "new"), null);
+  writeFileSync(file, derived([{ id: "old", via: "clear" }], "other"));
+  assert.equal(clearPredecessor(file, "new"), null);
+  assert.equal(clearPredecessor(join(box.base, "missing.jsonl"), "new"), null);
+});
+
+test("CLI flow: request once, resume only by predecessor or pick, idempotent per successor, binding moves on", (t) => {
+  const box = sandbox(t);
+  assert.deepEqual(box.mem(["rotate", "policy"], { threshold: "0.6", ceiling: "150000" }).policy.ceilingTokens, 150000);
+  assert.equal(box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "impl", session: "s1" }).claimed, true);
+  const cli = box.memIn(box.elsewhere);
+  assert.equal(cli(["rotate", "evaluate"], { client: "claude", session: "s1", context: { inputTokens: 10 } }).action, "none");
+  const head = box.checkpoint("impl", { stageClosed: true, detail: "ç".repeat(590) });
+  const decision = cli(["rotate", "evaluate"], { client: "claude", session: "s1", busy: false });
+  assert.deepEqual([decision.action, decision.reason, decision.first], ["rotate", "stage-closed", true]);
+  assert.equal(decision.event.revision, head.revision);
+  assert.equal(decision.event.worktree, box.cwd);
+  assert.notEqual(decision.event.session, "s1");
+  assert.equal(cli(["rotate", "evaluate"], { client: "claude", session: "s1", busy: false }).first, false);
+  assert.equal(box.pending().length, 1);
+  assert.equal(cli(["rotate", "evaluate"], { client: "claude", session: "s9" }).reason, "unbound");
+
+  assert.throws(() => cli(["rotate", "resume"], { client: "claude", session: "s2" }), /--pick/);
+  assert.equal(cli(["rotate", "resume"], { client: "claude", session: "s2", predecessor: "s7" }), "");
+  const lean = cli(["rotate", "resume"], { client: "claude", session: "s2", predecessor: "s1" });
+  assert.match(lean, /# PATHOS · retomada pós-rotação · rot-test/);
+  assert.match(lean, /Próximo passo: Rodar a suíte completa de impl/);
+  assert.match(lean, /Worktree de origem: .*confirme a pasta/);
+  assert.match(lean, /não autoriza ação externa/);
+  assert.ok(Buffer.byteLength(lean) <= 12000);
+  assert.equal(box.pending().length, 0);
+  // Same successor again: same text. Another successor of the same predecessor: nothing.
+  assert.equal(cli(["rotate", "resume"], { client: "claude", session: "s2", predecessor: "s1" }), lean);
+  assert.equal(cli(["rotate", "resume"], { client: "claude", session: "s3", predecessor: "s1" }), "");
+  // The binding moved to the successor; the predecessor is no longer watched.
+  assert.equal(cli(["rotate", "evaluate"], { client: "claude", session: "s1", busy: false }).reason, "unbound");
+  // The successor is bound but not asked to rotate the head it just resumed.
+  const successor = cli(["rotate", "evaluate"], { client: "claude", session: "s2", busy: false });
+  assert.equal(successor.action, "none");
+  assert.notEqual(successor.reason, "unbound");
+  assert.deepEqual(box.mem(["rotate", "status"]).bindings.map(({ stage: id, claimed }) => [id, claimed]), [["impl", true]]);
+  assert.match(box.mem(["resume"]), /# PATHOS · rot-test/);
+});
+
+test("gates keep requests on doubt: head moved, other agent, conflict, missing proof and ambiguity", (t) => {
+  const box = sandbox(t);
+  const request = (id, session, client = "claude") => {
+    box.mem(["rotate", "watch"], { client, mission: MISSION, stage: id, session });
+    return box.mem(["rotate", "evaluate"], { client, session, context: { inputTokens: 190000 }, busy: false });
+  };
+  const resume = (session, predecessor, client = "claude") => box.mem(["rotate", "resume"], { client, session, predecessor });
+
+  const first = box.checkpoint("impl");
+  assert.equal(request("impl", "s1").reason, "context-ceiling");
+  box.checkpoint("impl", { parents: [first.revision], next: "Passo novo de outra revisão" });
+  const moved = resume("s2", "s1");
+  assert.match(moved, /head-moved/);
+  assert.doesNotMatch(moved, /Próximo passo/);
+  assert.equal(box.pending().length, 1, "a failed gate never consumes the request");
+
+  // A checkpoint written by another agent never authorises this client's rotation.
+  const other = box.checkpoint("impl-b", { origin: "codex" });
+  assert.deepEqual([request("impl-b", "s4").action, request("impl-b", "s4").problems], ["handoff", ["handoff-other-agent"]]);
+
+  // Conflict after the request: two heads for the stage.
+  box.checkpoint("impl-b", { origin: "claude", parents: [other.revision] });
+  assert.equal(request("impl-b", "s5").action, "rotate");
+  box.checkpoint("impl-b", { origin: "codex", parents: [other.revision], next: "ramo paralelo" });
+  const conflict = resume("s6", "s5");
+  assert.match(conflict, /stage-conflict/);
+  assert.doesNotMatch(conflict, /Próximo passo/);
+
+  // Partial stage: proof present at request time, removed before the clear.
+  const evidence = join(box.cwd, "prova.txt");
+  writeFileSync(evidence, "ok\n");
+  const suite = box.mem(["record"], { file: box.stdin({ id: "suite", kind: "test", state: "pass", scope: MISSION,
+    environment: "local", build: "b1", origin: "claude", title: "Suite", detail: "verde",
+    evidence: { label: "saída", path: evidence } }) });
+  box.checkpoint("impl-c", { build: "b1", environment: "local", proof: suite.revision, ifUnavailable: "Rodar a suíte de novo" });
+  assert.equal(request("impl-c", "s7").action, "rotate");
+  unlinkSync(evidence);
+  const partial = resume("s8", "s7");
+  assert.match(partial, /proof-unavailable/);
+  assert.doesNotMatch(partial, /Próximo passo/);
+  assert.deepEqual(request("impl-c", "s9").problems, ["stage-check-proof"]);
+
+  // One session asked to rotate two stages: ambiguous, nothing consumed, then an explicit pick.
+  box.checkpoint("x1", { stageClosed: true });
+  box.checkpoint("x2", { stageClosed: true });
+  request("x1", "a1");
+  request("x2", "a1");
+  const before = box.pending().filter((row) => ["x1", "x2"].includes(row.stage));
+  assert.equal(before.length, 2);
+  const ambiguous = resume("a2", "a1");
+  assert.match(ambiguous, /2 pedidos de rotação pendentes/);
+  assert.match(ambiguous, /rotate resume --pick <n> --client claude/);
+  assert.match(ambiguous, new RegExp("\\[" + before[1].seq + "\\] rot-test"));
+  assert.doesNotMatch(ambiguous, /Próximo passo/);
+  assert.equal(box.pending().filter((row) => ["x1", "x2"].includes(row.stage)).length, 2);
+  const picked = box.mem(["rotate", "resume"], { client: "claude", session: "a3", pick: String(before[1].seq) });
+  assert.match(picked, /etapa: x2/);
+  assert.match(picked, /Próximo passo: Rodar a suíte completa de x2/);
+  assert.deepEqual(box.pending().filter((row) => ["x1", "x2"].includes(row.stage)).map((row) => row.stage), ["x1"]);
+});
+
+test("lean resume text alone respects the byte budget", () => {
+  const big = stage({ title: "t".repeat(170), detail: "ç".repeat(600), next: "n".repeat(400), run: "r", build: "b" });
+  const lean = leanResume({ slug: "p", stage: big, request: { ...big, client: "claude", reason: "stage-closed",
+    revision: big.revision }, client: "claude" });
+  assert.equal(lean.gate, "pass");
+  assert.ok(Buffer.byteLength(lean.text) <= 12000);
+  assert.equal(leanResume({ slug: "p", stage: big, request: { ...big, client: "claude", reason: "stage-closed",
+    worktree: "/gone" }, client: "claude", worktree: false }).gate, "worktree-missing");
+});
+
+test("Claude from C:\\: token binds the window, /clear successor gets its own stage once, probe logs the path", (t) => {
+  const box = sandbox(t);
+  const impl = box.checkpoint("impl");
+  const watch = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "impl" });
+  assert.equal(watch.claimed, false);
+  assert.match(watch.bind, /^pathos-bind-[a-f0-9]{16}$/);
+
+  // A window that never printed the token cannot claim the binding.
+  box.transcript("other", { inputTokens: 130000, text: [impl.revision] });
+  assert.equal(box.stop("other"), null);
+
+  box.transcript("sess-1", { inputTokens: 130000, text: [watch.bind, "checkpoint " + impl.revision] });
+  const stop = box.stop("sess-1");
+  assert.match(stop.systemMessage, /pode ser rotacionada \(context-threshold, contexto 65%\)/);
+  assert.match(stop.hookSpecificOutput.additionalContext, /Não comece trabalho novo/);
+  assert.deepEqual(Object.keys(box.stop("sess-1")), ["systemMessage"]);
+  // Once claimed, the token is spent: copying it into another transcript gives nothing.
+  box.transcript("other", { inputTokens: 130000, text: [watch.bind, impl.revision] });
+  assert.equal(box.stop("other"), null);
+
+  // /clear: the successor's transcript names sess-1. The client is still in C:\.
+  box.transcript("sess-2", { predecessor: "sess-1" });
+  const started = box.start("sess-2");
+  assert.equal(started.hookSpecificOutput.hookEventName, "SessionStart");
+  assert.match(started.hookSpecificOutput.additionalContext, /retomada pós-rotação · rot-test[\s\S]*etapa: impl[\s\S]*Próximo passo/);
+  assert.match(started.systemMessage, /retomada enxuta/);
+  assert.equal(box.pending().length, 0);
+  // Printed already: the first prompt adds nothing; a repeated SessionStart for this successor repeats the same text.
+  assert.equal(box.prompt("sess-2"), null);
+  assert.equal(box.start("sess-2").hookSpecificOutput.additionalContext, started.hookSpecificOutput.additionalContext);
+
+  // A /clear whose predecessor has no request starts clean, without the general checkpoint.
+  box.transcript("sess-3", { predecessor: "sess-unknown" });
+  assert.equal(box.send("claude", { hook_event_name: "SessionStart", session_id: "sess-3", source: "clear",
+    transcript_path: join(box.sessionDir, "sess-3.jsonl"), cwd: box.cwd }), "");
+  // No derived-from line at all: also clean, and the probe records it.
+  box.transcript("sess-4");
+  assert.equal(box.start("sess-4"), null);
+  // Startup in the registered folder keeps the legacy checkpoint.
+  assert.match(box.send("claude", { hook_event_name: "SessionStart", session_id: "sess-5", source: "startup", cwd: box.cwd }),
+    /# PATHOS · rot-test/);
+
+  const probe = readFileSync(join(process.env.PATHOS_MEMORY_HOME, "autoclear-probe.ndjson"), "utf8").trim().split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(probe.map(({ event, derivedFrom, gate }) => [event, derivedFrom, gate ?? null]),
+    [["SessionStart", true, "pass"], ["SessionStart", false, null]]);
+  assert.doesNotMatch(JSON.stringify(probe), /sess-/);
+});
+
+test("two windows in one project each resume their own stage; another registered cwd changes nothing", (t) => {
+  const box = sandbox(t);
+  const other = join(box.base, "other-project");
+  mkdirSync(other);
+  box.memIn(other)(["init", "other"]);
+  const w1 = box.checkpoint("w1", { stageClosed: true });
+  const w2 = box.checkpoint("w2", { stageClosed: true });
+  const t1 = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "w1" }).bind;
+  const t2 = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "w2" }).bind;
+  box.transcript("A", { text: [t1, w1.revision] });
+  box.transcript("B", { text: [t2, w2.revision] });
+  assert.match(box.stop("B", { cwd: other }).systemMessage, /w2/);
+  assert.match(box.stop("A").systemMessage, /w1/);
+  assert.equal(box.pending().length, 2);
+
+  box.transcript("A2", { predecessor: "A" });
+  box.transcript("B2", { predecessor: "B" });
+  const b2 = box.start("B2", { cwd: other }).hookSpecificOutput.additionalContext;
+  const a2 = box.start("A2").hookSpecificOutput.additionalContext;
+  assert.match(a2, /etapa: w1/);
+  assert.doesNotMatch(a2, /w2/);
+  assert.match(b2, /retomada pós-rotação · rot-test[\s\S]*etapa: w2/);
+  assert.doesNotMatch(b2, /w1/);
+  assert.equal(box.pending().length, 0);
+});
+
+test("stage switch before Stop, unseen handoff, busy window and two consecutive rotations", (t) => {
+  const box = sandbox(t);
+  const s1 = box.checkpoint("s1", { stageClosed: true });
+  const s2 = box.checkpoint("s2", { stageClosed: true });
+  const t1 = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "s1" }).bind;
+  const t2 = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "s2" }).bind;
+
+  // The window watched s1, then switched to s2: the latest token in its transcript wins.
+  box.transcript("A", { text: [t1, s1.revision, t2] });
+  const unseen = box.stop("A");
+  assert.match(unseen.systemMessage, /s2 não está pronto \(handoff-not-seen\)/);
+  assert.match(unseen.hookSpecificOutput.additionalContext, /grave agora o checkpoint/);
+  assert.equal(box.pending().length, 0);
+  box.transcript("A", { text: [t1, s1.revision, t2, s2.revision] });
+  assert.equal(box.stop("A", { background_tasks: [{ id: "bg" }] }), null, "busy windows defer");
+  assert.match(box.stop("A").systemMessage, /a etapa pathos\/autoclear \/ s2 pode ser rotacionada/);
+  assert.deepEqual(box.mem(["rotate", "status"]).bindings.map(({ stage: id }) => id), ["s2"]);
+
+  box.transcript("A2", { predecessor: "A" });
+  assert.match(box.start("A2").hookSpecificOutput.additionalContext, /etapa: s2[\s\S]*Rodar a suíte completa de s2/);
+
+  // Second rotation: the successor writes a new handoff, sees it, and hands over again.
+  const next = box.checkpoint("s2", { parents: [s2.revision], stageClosed: true, next: "Integrar a segunda rodada" });
+  box.transcript("A2", { predecessor: "A", text: ["gravei " + next.revision] });
+  assert.match(box.stop("A2").systemMessage, /pode ser rotacionada \(stage-closed\)/);
+  box.transcript("A3", { predecessor: "A2" });
+  const third = box.start("A3").hookSpecificOutput.additionalContext;
+  assert.match(third, /Próximo passo: Integrar a segunda rodada/);
+  assert.match(third, new RegExp("Revisão: " + next.revision));
+  assert.equal(box.pending().length, 0);
+});
+
+test("a crash after the commit is redelivered on the first prompt, once", (t) => {
+  const box = sandbox(t);
+  const head = box.checkpoint("impl", { stageClosed: true });
+  const bind = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "impl" }).bind;
+  box.transcript("A", { text: [bind, head.revision] });
+  assert.ok(box.stop("A"));
+  const file = box.transcript("A2", { predecessor: "A" });
+  // In-process SessionStart commits the delivery but never marks it printed (the client died before reading it).
+  const lost = rotationHook("claude", "SessionStart", { session_id: "A2", source: "clear", transcript_path: file });
+  assert.equal(lost.gate, "pass");
+  assert.equal(box.pending().length, 0);
+  const redelivered = box.prompt("A2");
+  assert.equal(redelivered.hookSpecificOutput.hookEventName, "UserPromptSubmit");
+  assert.equal(redelivered.hookSpecificOutput.additionalContext, lost.text);
+  assert.equal(box.prompt("A2"), null);
+  // Prompts in sessions without a derived-from link never open the store.
+  box.transcript("B");
+  assert.equal(box.prompt("B"), null);
+});
+
+test("Codex and Antigravity: notice on Stop, legacy checkpoint on start, lean resume only by --pick", (t) => {
+  const box = sandbox(t);
+  assert.deepEqual(JSON.parse(box.send("antigravity", { hookEventName: "Stop", conversationId: "c1" })), { decision: "stop" });
+
+  box.checkpoint("cx", { origin: "codex", stageClosed: true });
+  box.mem(["rotate", "watch"], { client: "codex", mission: MISSION, stage: "cx", session: "th-1" });
+  const codex = JSON.parse(box.send("codex", { hook_event_name: "Stop", session_id: "th-1" }));
+  assert.equal(codex.decision, "block");
+  assert.match(codex.reason, /avise o usuário/);
+  assert.match(codex.systemMessage, /stage-closed/);
+  assert.equal(JSON.parse(box.send("codex", { hook_event_name: "Stop", session_id: "th-1" })).decision, undefined);
+  const startup = JSON.parse(box.send("codex", { hook_event_name: "SessionStart", session_id: "th-2", source: "startup",
+    cwd: box.cwd })).hookSpecificOutput.additionalContext;
+  assert.match(startup, /^# PATHOS · rot-test/);
+  assert.doesNotMatch(startup, /retomada pós-rotação/);
+  const [request] = box.mem(["rotate", "status"]).pending;
+  assert.equal(request.client, "codex");
+  assert.ok(startup.includes("pathos memory rotate resume --client codex --session th-2 --pick " + request.seq));
+  assert.match(startup, /confirme com o usuário/);
+  const cleared = JSON.parse(box.send("codex", { hook_event_name: "SessionStart", session_id: "th-3", source: "clear",
+    cwd: box.cwd })).hookSpecificOutput.additionalContext;
+  assert.doesNotMatch(cleared, /^# PATHOS · rot-test/);
+  assert.ok(cleared.includes("--session th-3 --pick " + request.seq));
+  assert.equal(box.mem(["rotate", "status"]).pending.length, 1, "the notice never consumes the request");
+  const picked = box.memIn(box.elsewhere)(["rotate", "resume"], { client: "codex", session: "th-2", pick: String(request.seq) });
+  assert.match(picked, /Missão: pathos\/autoclear · etapa: cx/);
+  assert.match(picked, /Detalhes sob demanda: pathos memory resume --mission pathos\/autoclear --stage cx$/m);
+  assert.equal(box.send("codex", { hook_event_name: "Stop", session_id: "th-2" }).trim(), "",
+    "the successor of a rotated head is not asked to rotate again");
+  assert.equal(box.mem(["rotate", "status"]).pending.filter((row) => row.client === "codex").length, 0);
+
+  box.checkpoint("ag", { origin: "antigravity", stageClosed: true });
+  box.mem(["rotate", "watch"], { client: "antigravity", mission: MISSION, stage: "ag", session: "c2" });
+  assert.deepEqual(JSON.parse(box.send("antigravity", { hookEventName: "Stop", conversationId: "c2", fullyIdle: false })),
+    { decision: "stop" });
+  const ag = JSON.parse(box.send("antigravity", { hookEventName: "Stop", conversationId: "c2", fullyIdle: true }));
+  assert.equal(ag.decision, "continue");
+  assert.match(ag.reason, /rotacionada/);
+  assert.deepEqual(JSON.parse(box.send("antigravity", { hookEventName: "Stop", conversationId: "c2", fullyIdle: true })),
+    { decision: "stop" });
+  const agStart = JSON.parse(box.send("antigravity", { hookEventName: "SessionStart", conversationId: "c3",
+    workspacePaths: [box.cwd], cwd: undefined })).injectSteps[0].systemMessage.systemMessage;
+  assert.doesNotMatch(agStart, /retomada pós-rotação/);
+  assert.ok(agStart.includes("pathos memory rotate resume --client antigravity --session c3 --pick "));
+  assert.equal(box.pending().length, 1);
+});
+
+test("subagents need an agent_id and never feed the main /clear queue", (t) => {
+  const box = sandbox(t);
+  const child = box.checkpoint("child", { stageClosed: true });
+  box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "child", session: "agent:agent-7" });
+  assert.equal(box.send("claude", { hook_event_name: "SubagentStop", session_id: "parent" }), "");
+  const sub = JSON.parse(box.send("claude", { hook_event_name: "SubagentStop", session_id: "parent", agent_id: "agent-7" }));
+  assert.equal(sub.decision, "block");
+  assert.match(sub.reason, new RegExp("rotacionar pathos/autoclear child " + child.revision));
+  assert.equal(box.send("claude", { hook_event_name: "SubagentStop", session_id: "parent", agent_id: "agent-7",
+    stop_hook_active: true }), "");
+  assert.equal(box.pending().length, 0);
+  // The parent's /clear never picks up the child's request.
+  box.transcript("parent2", { predecessor: "parent" });
+  assert.equal(box.start("parent2"), null);
+  assert.ok(existsSync(join(process.env.PATHOS_MEMORY_HOME, "state.sqlite")));
+});
+
+test("output translation stays silent for none and keeps Antigravity's stop contract", () => {
+  assert.equal(rotationHookOutput("claude", "Stop", { action: "none" }), null);
+  assert.equal(rotationHookOutput("codex", "Stop", undefined), null);
+  assert.deepEqual(rotationHookOutput("antigravity", "Stop", { action: "defer" }), { decision: "stop" });
+  const handoff = { action: "handoff", mission: MISSION, stage: "s", reason: "context-ceiling", problems: ["handoff-stale"],
+    context: { ratio: 0.9 }, first: true };
+  assert.match(rotationHookOutput("codex", "Stop", handoff).reason, /grave agora o checkpoint/);
+  assert.match(rotationHookOutput("claude", "SubagentStop", handoff).reason, /rotacionar pathos\/autoclear s/);
+});

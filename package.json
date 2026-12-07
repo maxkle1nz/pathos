@@ -27,6 +27,9 @@
   ],
   "author": "Max Kleinschmidt <kleinz@cosmophonix.com> (https://github.com/maxkle1nz)",
   "license": "MIT",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "dependencies": {
     "lucide-react": "^0.562.0",
     "react": "^19.2.1",

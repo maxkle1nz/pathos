@@ -48,6 +48,11 @@ the shared truth surface that keeps them coherent:
   catalog as historical and check current authority before external effects.
 - When a chat gets heavy or you start a fresh window, refresh the handoff first
   so the next session inherits proven state, not a blank slate.
+- For automatic rotation after `/clear`, run `pathos memory rotate watch` and
+  repeat the printed `pathos-bind-` token in your reply, so only this window
+  claims the stage. The successor receives the lean resume through the
+  `derived-from` link, from any folder. Codex and Antigravity resume only with
+  `rotate resume --pick <seq>`. See `references/continuous-memory.md`.
 - This is complementary to Claude's auto-memory: auto-memory is cross-project and
   about the user; the PATHOS handoff is project-local and about *this* work's
   state, doctrine, and next moves.
