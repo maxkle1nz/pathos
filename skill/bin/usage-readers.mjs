@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { codexUsage } from "./usage-codex.mjs";
 import { codexEntries, lines, sessionRoots, tokenFields, usageByMessage } from "./usage-native.mjs";
 import { loadRatesCatalog, priceUsageEvent } from "./usage-prices.mjs";
@@ -350,6 +351,7 @@ function parseAntigravityEvents({ roots, sinceMs, untilMs, catalog, warnings }) 
         let db;
         try {
           db = new DatabaseSync(dbPath, { readOnly: true });
+          db.exec("PRAGMA busy_timeout = 1000");
           const hasSteps = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='steps'").get();
           if (!hasSteps) {
             seenSessions.add(sessionId);
@@ -428,7 +430,87 @@ function parseAntigravityEvents({ roots, sinceMs, untilMs, catalog, warnings }) 
             });
           }
         } catch (err) {
-          warnings.push(`antigravity: falha ao ler ${name}: ${err.message}`);
+          if (/locked/i.test(err.message)) {
+            try { db?.close(); } catch {}
+            try {
+              const immutableUri = `${pathToFileURL(dbPath).href}?immutable=1`;
+              db = new DatabaseSync(immutableUri, { readOnly: true });
+              const hasSteps = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='steps'").get();
+              if (hasSteps) {
+                const rows = db.prepare("SELECT idx, metadata FROM steps ORDER BY idx").all();
+                seenSessions.add(sessionId);
+                for (const row of rows) {
+                  if (!row.metadata) continue;
+                  const top = parseProto(row.metadata);
+                  const usageField = top.find(([fn, wt]) => fn === 9 && wt === 2)?.[2];
+                  if (!usageField) continue;
+                  const sub = parseProto(usageField);
+                  const intField = (id) => sub.find(([fn, wt]) => fn === id && wt === 0)?.[2] ?? 0;
+                  const modelEnum = sub.find(([fn, wt]) => fn === 1 && wt === 0)?.[2];
+                  const inputTokens = intField(2);
+                  const totalOutputRaw = intField(3);
+                  const cacheReadTokens = intField(5);
+                  const reasoningOutputTokens = intField(9);
+                  const visibleExplicit = sub.find(([fn, wt]) => fn === 10 && wt === 0)?.[2];
+                  const outputTokens = visibleExplicit !== undefined
+                    ? visibleExplicit
+                    : Math.max(0, totalOutputRaw - reasoningOutputTokens);
+                  const totalTokens = inputTokens + cacheReadTokens + outputTokens + reasoningOutputTokens;
+                  if (totalTokens === 0) continue;
+                  const sidecar = transcriptSteps.get(row.idx);
+                  const model = sidecar?.model
+                    ?? ANTIGRAVITY_MODEL_ENUMS[modelEnum]
+                    ?? (modelEnum !== undefined ? `antigravity-model-${modelEnum}` : "indisponível");
+                  let timestampMs;
+                  for (const tsFieldId of [7, 8, 6, 1, 32]) {
+                    const rawTs = top.find(([fn, wt]) => fn === tsFieldId && wt === 2)?.[2];
+                    const candidate = parseProtoTimestampMs(rawTs);
+                    if (candidate) {
+                      timestampMs = candidate;
+                      break;
+                    }
+                  }
+                  if (!timestampMs) timestampMs = toMs(sidecar?.timestamp, st?.mtimeMs);
+                  if (!Number.isFinite(timestampMs)) continue;
+                  if (sinceMs !== undefined && timestampMs < sinceMs) continue;
+                  if (untilMs !== undefined && timestampMs > untilMs) continue;
+                  const priced = priceUsageEvent("antigravity", {
+                    model,
+                    inputTokens,
+                    cacheReadTokens,
+                    outputTokens,
+                    reasoningOutputTokens,
+                  }, catalog);
+                  events.push({
+                    client: "antigravity",
+                    sessionId,
+                    project: "antigravity",
+                    isSubagent: false,
+                    timestamp: new Date(timestampMs).toISOString(),
+                    timestampMs,
+                    model,
+                    tier: "standard",
+                    inputTokens,
+                    cacheReadTokens,
+                    cacheCreationTokens: 0,
+                    cacheCreation5mTokens: 0,
+                    cacheCreation1hTokens: 0,
+                    outputTokens,
+                    reasoningOutputTokens,
+                    totalTokens,
+                    costUsd: priced.unpriced ? undefined : priced.costUsd,
+                    unpriced: priced.unpriced,
+                    compaction: false,
+                  });
+                }
+                continue;
+              }
+            } catch (immutableErr) {
+              warnings.push(`antigravity: falha ao ler ${name}: ${immutableErr.message}`);
+            }
+          } else {
+            warnings.push(`antigravity: falha ao ler ${name}: ${err.message}`);
+          }
         } finally {
           try { db?.close(); } catch {}
         }

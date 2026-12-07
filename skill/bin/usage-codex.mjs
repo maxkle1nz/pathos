@@ -29,7 +29,8 @@ export function codexUsage(entries, options = {}) {
   const models = Object.create(null);
   const unpricedModels = new Set();
   const responses = new Map(), pendingCompactions = new Map(), seenCompactions = new Set();
-  let total = {}, context, currentModel, activeModel, selectedModel, selectedTier, activeTier, quota = {};
+  let total = {}, ownTotal = {}, hasSeenTokenCount = false, forked = false;
+  let context, currentModel, activeModel, selectedModel, selectedTier, activeTier, quota = {};
   let pricedTokens = 0, estimatedUsd = 0, compactionTokens = 0, assumedStandardTokens = 0;
   let incompleteEvents = 0;
 
@@ -89,7 +90,9 @@ export function codexUsage(entries, options = {}) {
   for (const event of entries) {
     const data = event.payload ?? {};
     const timestamp = event.timestamp;
-    if (event.type === "turn_context") {
+    if (event.type === "session_meta") {
+      if (data.forked_from_id) forked = true;
+    } else if (event.type === "turn_context") {
       currentModel = activeModel = data.model ?? activeModel;
       activeTier = data.service_tier ?? activeTier;
     } else if (event.type === "token_usage_record" && data.response_id && data.usage) {
@@ -135,13 +138,24 @@ export function codexUsage(entries, options = {}) {
       }));
       const info = data.info;
       if (typeof info?.total_token_usage?.total_tokens !== "number") continue;
-      const delta = difference(info.total_token_usage, total);
+      let delta = difference(info.total_token_usage, total);
       total = info.total_token_usage;
+      const isInitialForkJump = !hasSeenTokenCount &&
+        typeof info.last_token_usage?.total_tokens === "number" &&
+        !matches(delta, info.last_token_usage) &&
+        (forked || delta.total_tokens > info.last_token_usage.total_tokens * 2);
+      hasSeenTokenCount = true;
+      if (isInitialForkJump) {
+        delta = difference(info.last_token_usage, {});
+      }
       context = { inputTokens: info.last_token_usage?.input_tokens, windowTokens: info.model_context_window };
       if (Object.values(delta).some((count) => count < 0)) {
         incompleteEvents++;
         pendingCompactions.clear();
         continue;
+      }
+      for (const field of Object.keys(COUNTS)) {
+        ownTotal[field] = (ownTotal[field] ?? 0) + (delta[field] ?? 0);
       }
       if (delta.total_tokens > 0) {
         const included = [...pendingCompactions].find(([, record]) => matches(delta, record.usage));
@@ -165,12 +179,13 @@ export function codexUsage(entries, options = {}) {
     else incompleteEvents++;
   }
   if (typeof total.total_tokens !== "number") return undefined;
-  const coveredTokens = total.total_tokens + compactionTokens;
+  const sessionTotals = typeof ownTotal.total_tokens === "number" ? ownTotal : total;
+  const coveredTokens = sessionTotals.total_tokens + compactionTokens;
   const attributedTokens = Object.values(models).reduce((sum, row) => sum + row.totalTokens, 0);
   const complete = !incompleteEvents && attributedTokens === coveredTokens && pricedTokens === coveredTokens;
   const unpricedList = [...unpricedModels];
   return {
-    ...normalize(total),
+    ...normalize(sessionTotals),
     currentModel,
     context,
     quota,

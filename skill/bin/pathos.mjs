@@ -46,7 +46,7 @@ function run(command, args, options = {}) {
 }
 
 const BOOLEAN_FLAGS = new Set([
-  "all", "apply", "attach", "clipboard", "dryRun", "help", "history", "html", "json", "once", "raw", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "yes",
+  "active", "all", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "weekly", "yes",
 ]);
 const REPEATABLE_FLAGS = new Set(["closes"]);
 
@@ -565,6 +565,7 @@ Usage:
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|quota|report|dashboard>
+  pathos usage report [--daily|--weekly|--monthly|--session|--blocks] [--since AAAAMMDD] [--until AAAAMMDD] [--client claude|codex|antigravity] [--json]
   pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor>
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]
@@ -694,6 +695,11 @@ async function main() {
       const { usageDashboard } = await import("./usage-dashboard.mjs");
       usageDashboard(args, ROOT);
       return;
+    }
+    if (command === "usage" && subcommand === "report") {
+      if (args.project !== undefined) throw new Error("--project is not supported for usage report.");
+      const { runUsageReportCli } = await import("./usage-report.mjs");
+      if (runUsageReportCli(args)) return;
     }
     if (command === "memory" || command === "usage") {
       const { runMemory } = await import("./memory.mjs");
