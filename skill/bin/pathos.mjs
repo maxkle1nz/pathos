@@ -599,7 +599,8 @@ async function main() {
       const { runAgy } = await import("./agy-bridge.mjs");
       const wantsJson = rest.includes("--json") || (agentSub === "quota" && rest.includes("--raw"));
       const result = await runAgy(agentSub, rest, {
-        cwd: ROOT,
+        // --here and relative --workspace resolve against the caller's directory, not the install.
+        cwd: process.cwd(),
         stream: true,
         onStdout: (chunk) => process.stdout.write(chunk),
         onStderr: (chunk) => process.stderr.write(chunk),

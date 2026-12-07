@@ -182,11 +182,12 @@ test("runAgy refuses setup, grants, ledger adopt, Lane 2 commands, and secrets i
     ["tts", ["-o", "out.wav", "hi"]],
     ["embed", ["hello"]],
     ["video", ["--yes", "clip"]],
+    ["models", ["--api"]],
     ["unknown", []],
   ]) {
     await assert.rejects(
       runAgy(sub, args, { spawnImpl: neverSpawn }),
-      /Refused agy subcommand|Unsupported agy subcommand/,
+      /Refused agy|Unsupported agy subcommand/,
     );
   }
 

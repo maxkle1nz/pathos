@@ -5210,5 +5210,45 @@ class JsonAndWindowsHookTests(OfflineBase):
             self.assertTrue(ok_good, err_good)
 
 
+def _load_hook():
+    spec = importlib.util.spec_from_file_location("wingman_hook", ROOT / "plugin" / "wingman" / "hook.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class WingmanTripwireTests(unittest.TestCase):
+    def test_blocked_commands_match_with_flags_and_wrappers(self):
+        hook = _load_hook()
+        for cmd in [
+            "agy setup --apply",
+            "agy.py setup --yes --apply",
+            "python agy.py --verbose setup --undo",
+            "agy.cmd grants enable",
+            "agy grants --json enable",
+            "agy ledger --json adopt 12345678",
+            "pathos agent ledger adopt 12345678",
+            "AGY   Setup\t--Apply",
+        ]:
+            self.assertTrue(hook._is_blocked_command({"CommandLine": cmd}), cmd)
+
+    def test_safe_commands_pass(self):
+        hook = _load_hook()
+        for cmd in [
+            "agy setup",
+            "agy doctor",
+            "agy grants",
+            "agy ledger",
+            "agy ledger keep 12345678 --reason apply",
+            "echo setup --apply",
+            "pathos status",
+        ]:
+            self.assertFalse(hook._is_blocked_command({"CommandLine": cmd}), cmd)
+
+    def test_lock_wait_is_bounded(self):
+        hook = _load_hook()
+        self.assertLess(hook.LOCK_WAIT_S, 5.0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -26,12 +26,15 @@ except ImportError:  # Windows: emulate flock with a 1-byte msvcrt region lock
                         pass
                 elif op & fcntl.LOCK_NB:
                     msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-                else:  # shared locks degrade to exclusive; LK_LOCK retries for ~10s
+                else:  # shared locks degrade to exclusive; bounded so a hook never outlives its timeout
+                    deadline = time.monotonic() + LOCK_WAIT_S
                     while True:
                         try:
-                            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                             break
                         except OSError:
+                            if time.monotonic() >= deadline:
+                                raise
                             time.sleep(0.05)
             finally:
                 os.lseek(fd, pos, os.SEEK_SET)
@@ -48,11 +51,13 @@ CMD_DENY_REASON = (
     "wingman: agents may not run agy setup --apply, agy setup --undo, "
     "agy grants enable, or agy ledger adopt"
 )
-BLOCKED_COMMAND_PHRASES = (
-    "agy setup --apply",
-    "agy setup --undo",
-    "agy grants enable",
-    "agy ledger adopt",
+# The app kills a hook after 5s (hooks.json); every lock wait stays well under that.
+LOCK_WAIT_S = 2.0
+# agy / agy.py / agy.cmd / `pathos agent`, any flags in between, then the forbidden verb pair.
+BLOCKED_COMMAND_RE = re.compile(
+    r"(?:\bagy(?:\.py|\.cmd)?|\bpathos(?:\.mjs)?\s+agent)\b(?:\s+-\S*)*\s+"
+    r"(?:setup\b(?:\s+\S+)*?\s+--(?:apply|undo)\b|grants\b(?:\s+\S+)*?\s+enable\b|ledger\b(?:\s+\S+)*?\s+adopt\b)",
+    re.IGNORECASE,
 )
 CONTINUE_REASON = (
     "The previous model call failed with a transport error (for example a stream idle "
@@ -220,6 +225,19 @@ def _is_protected_target(args, cwd):
     return False
 
 
+def _lock_ex_bounded(fd, wait_s=None):
+    """Exclusive lock that gives up (OSError) instead of blocking past the hook timeout."""
+    deadline = time.monotonic() + (LOCK_WAIT_S if wait_s is None else wait_s)
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 def _append_event(wdir, cid, event_name, tool_name=None, error_msg=""):
     try:
         wdir.mkdir(parents=True, exist_ok=True)
@@ -233,7 +251,7 @@ def _append_event(wdir, cid, event_name, tool_name=None, error_msg=""):
         line = json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n"
         ev_path = wdir / "events.jsonl"
         with open(ev_path, "a", encoding="utf-8") as f:
-            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            _lock_ex_bounded(f.fileno())
             try:
                 f.write(line)
                 f.flush()
@@ -251,7 +269,7 @@ def _is_blocked_command(args):
     val = args.get("CommandLine")
     for s in _iter_strings(val):
         norm = " ".join(s.split())
-        if any(phrase in norm for phrase in BLOCKED_COMMAND_PHRASES):
+        if BLOCKED_COMMAND_RE.search(norm):
             return True
     return False
 
@@ -289,7 +307,7 @@ def _handle_stop(payload, cid, in_scope):
     state_path = wdir / "state.json"
     continued = False
     with open(lock_path, "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        _lock_ex_bounded(lf.fileno())
         try:
             state = {}
             if state_path.is_file():

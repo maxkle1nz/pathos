@@ -63,6 +63,9 @@ export function assertSafeAgentCommand(subcommand, args = []) {
   if (!ALLOWED_SUBCOMMANDS.has(subcommand)) {
     throw new Error(`Unsupported agy subcommand '${subcommand}'.`);
   }
+  if (isApiLaneSubcommand(subcommand, args)) {
+    throw new Error(`Refused agy '${subcommand} --api': the direct Gemini API lane is not exposed by pathos agent.`);
+  }
   if (subcommand === "ledger") {
     const firstPositional = args.find((item) => typeof item === "string" && !item.startsWith("-"));
     if (firstPositional === "adopt") {
