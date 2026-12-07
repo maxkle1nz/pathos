@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { activeDecisionsNotice, markDelivered, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
-import { spawnHeadlight } from "./memory-headlight.mjs";
+import { headlightErrorNotice, spawnHeadlight } from "./memory-headlight.mjs";
 
 const EVENTS = ["PreCompact", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"];
 const client = process.argv[2];
@@ -89,6 +89,14 @@ try {
     pending = rotationPendingNotice(client, payload);
   } catch {
     pending = "";
+  }
+  if (["claude", "codex"].includes(client)) {
+    try {
+      const headlightErr = headlightErrorNotice();
+      if (headlightErr) pending = [pending, headlightErr].filter(Boolean).join("\n");
+    } catch {
+      // Headlight errors are advisory and must never break SessionStart.
+    }
   }
   const { text: decisionsText, shownRevisions } = decisions();
   // A /clear without a matching request starts clean: no general checkpoint that could belong to another agent.
