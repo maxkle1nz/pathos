@@ -630,11 +630,13 @@ async function main() {
       return;
     }
     if (command === "memory" && subcommand === "propose") {
+      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
       const { extract } = await import("./memory-extract.mjs");
       console.log(JSON.stringify(await extract(args), null, 2));
       return;
     }
     if (command === "memory" && subcommand === "assist") {
+      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
       const { assist } = await import("./memory-assist.mjs");
       console.log(JSON.stringify(await assist(args, ROOT), null, 2));
       return;
@@ -650,6 +652,7 @@ async function main() {
       return;
     }
     if (command === "usage" && subcommand === "dashboard") {
+      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
       const { usageDashboard } = await import("./usage-dashboard.mjs");
       usageDashboard(args, ROOT);
       return;

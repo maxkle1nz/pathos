@@ -230,6 +230,25 @@ test("--closes dismisses rotate:<seq> and closes open pending/next heads while r
   const resumeText = box.run(["memory", "resume"]);
   assert.doesNotMatch(resumeText, /todo-1/);
   assert.match(resumeText, /next-1/);
+
+  // --closes rotate:<seq> across projects and with --user must be rejected without dismissing the request.
+  const otherProj = join(box.base, "other-proj");
+  mkdirSync(otherProj);
+  box.json(["memory", "init", "other-proj"], { cwd: otherProj });
+  box.json(["memory", "checkpoint", "--file", "-"], {
+    cwd: otherProj,
+    input: JSON.stringify({ id: "st-other", scope: "m2", run: "r1", origin: "codex", title: "Other", next: "Go", stageClosed: true }),
+  });
+  box.json(["memory", "rotate", "watch", "--client", "codex", "--mission", "m2", "--stage", "st-other", "--session", "s-other"], { cwd: otherProj });
+  box.sendHook("codex", { hook_event_name: "Stop", session_id: "s-other" });
+  const [otherReq] = box.json(["memory", "rotate", "status"], { cwd: otherProj }).pending;
+  assert.ok(otherReq);
+
+  const crossProj = box.raw(["memory", "decide", "Cross close", "--closes", "rotate:" + otherReq.seq]);
+  assert.notEqual(crossProj.status, 0);
+  const userClose = box.raw(["memory", "decide", "User close", "--user", "--closes", "rotate:" + otherReq.seq]);
+  assert.notEqual(userClose.status, 0);
+  assert.equal(box.json(["memory", "rotate", "status"], { cwd: otherProj }).pending.length, 1);
 });
 
 test("SessionStart & PreCompact: active decisions order, cap 5+7, 1500B budget, deduped resume, clean /clear", (t) => {
@@ -424,8 +443,25 @@ test("rotate status, memory status, --project override, --max-age, and worktree 
   assert.equal(globalStatus.enrolled, false);
   assert.deepEqual(globalStatus.projects, ["alpha", "beta"]);
 
+  // --project on unsupported commands must fail with a clear error instead of being silently ignored.
+  for (const cmd of [
+    ["memory", "init", "gamma", "--project", "alpha"],
+    ["memory", "record", "--file", "-", "--project", "alpha"],
+    ["memory", "checkpoint", "--file", "-", "--project", "alpha"],
+    ["memory", "show", "a1", "--project", "alpha"],
+    ["memory", "export", "--project", "alpha"],
+    ["memory", "import", "--file", "-", "--project", "alpha"],
+    ["memory", "resolve", "a1", "--keep", "00000000-0000-0000-0000-000000000000", "--origin", "cli", "--project", "alpha"],
+    ["memory", "rotate", "watch", "--client", "codex", "--mission", "m", "--stage", "s", "--project", "alpha"],
+    ["usage", "report", "--project", "alpha"],
+  ]) {
+    const res = box.raw(cmd, { cwd: repoA, input: "{}" });
+    assert.notEqual(res.status, 0, "expected --project failure for: " + cmd.join(" "));
+    assert.match(res.stderr, /--project/);
+  }
+
   // Write a tiny bundle export check to ensure older schema compatibility (no new kinds/states).
-  const exported = box.json(["memory", "export", "--project", "alpha"], { cwd: repoA });
+  const exported = box.json(["memory", "export"], { cwd: repoA });
   assert.equal(exported.events[0].kind, "decision");
   assert.equal(exported.events[0].state, "approved");
 });

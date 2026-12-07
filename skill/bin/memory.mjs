@@ -1044,10 +1044,13 @@ function listDecisions(db, cwd, args) {
   return collected.map(({ event }) => "[" + event.id + "] " + event.title + " (" + event.at.slice(0, 10) + ", " + event.origin + ")").join("\n");
 }
 
-function dismissRotationRequest(db, { pick, client, reason = null, at = new Date().toISOString() }) {
+function dismissRotationRequest(db, { pick, client, project = null, reason = null, at = new Date().toISOString() }) {
   const clients = client ? [rotationClient(client)] : ROTATION_CLIENTS;
   const request = clients.flatMap((c) => pendingRequests(db, null, c)).find((row) => row.seq === pick);
   if (!request) fail("No pending rotation request #" + pick + (client ? " for " + client : "") + ".");
+  if (project && request.project !== project) {
+    fail("Rotation request #" + pick + " belongs to project " + request.project + ", not " + project + ".");
+  }
   insertRow(db, request.project, "rotate-dismissed", { client: request.client, request: pick, reason, at });
   return { dismissed: pick, project: request.project, mission: request.mission, stage: request.stage, client: request.client };
 }
@@ -1059,6 +1062,9 @@ function parseDecisionArgs(arg, args) {
     if (typeof item !== "string" || !item.trim()) fail("Invalid --closes target.");
     return item.trim();
   });
+  if (args.user && closes.some((item) => item.startsWith("rotate:"))) {
+    fail("Cannot use --closes rotate:<seq> with --user.");
+  }
   const { title, detail } = splitDecisionText(arg);
   const rawOrigin = args.origin ?? args.client;
   const origin = rawOrigin !== undefined ? key(rawOrigin, "origin") : detectClient();
@@ -1122,7 +1128,7 @@ function decideCommand(db, cwd, parsed, args) {
     for (const target of [...new Set(parsed.closes)]) {
       if (target.startsWith("rotate:")) {
         const seq = positive(target.slice("rotate:".length), "closes");
-        closed.push({ type: "rotate", ...dismissRotationRequest(db, { pick: seq, reason: "decision:" + saved.id }) });
+        closed.push({ type: "rotate", ...dismissRotationRequest(db, { pick: seq, project: targetSlug, reason: "decision:" + saved.id }) });
       } else {
         const closeId = key(target, "closes");
         const matches = heads(all).filter((group) => group[0].id === closeId);
@@ -1215,6 +1221,11 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
     "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
   );
+  const supportsProject = args._[0] === "memory" &&
+    (["status", "resume", "decide", "decisions"].includes(command) || (command === "rotate" && ["policy", "status"].includes(arg)));
+  if (args.project !== undefined && !supportsProject) {
+    fail("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
+  }
   if (args._[0] === "usage" && command === "quota") {
     if (arg !== "antigravity") fail("Unsupported quota client. Usage: pathos usage quota antigravity --file <json|->");
     const quota = antigravityQuota(input(args.file));
