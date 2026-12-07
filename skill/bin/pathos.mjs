@@ -58,7 +58,9 @@ function parseArgs(argv) {
       out._.push(item);
       continue;
     }
-    const [rawKey, rawValue] = item.slice(2).split("=", 2);
+    const equals = item.indexOf("=");
+    const rawKey = item.slice(2, equals === -1 ? undefined : equals);
+    const rawValue = equals === -1 ? undefined : item.slice(equals + 1);
     const key = rawKey.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
     let value;
     if (rawValue !== undefined) {
@@ -558,7 +560,7 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
-  pathos memory <init|decide|decisions|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|rotate>
+  pathos memory <init|decide|decisions|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|rotate>
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
   pathos usage <sample|mark|quota|report|dashboard>

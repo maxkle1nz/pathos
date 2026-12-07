@@ -140,6 +140,50 @@ test("moments need a literal user quote, no secrets, and are deduped across chun
   assert.equal(dedupe([{ ...kept[0], quote: "Para de rodar  tudo!" }], seen).length, 0, "normalized duplicate from a later chunk");
 });
 
+test("headlight records only grounded commitments and deduplicates open promises across scopes", (t) => {
+  const box = sandbox(t);
+  const agentQuote = "Vou conferir o replay.";
+  const userQuote = "Eu vou  separar os clipes.";
+  const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl",
+    claudeAssistant(agentQuote) + claudeUser(userQuote) + claudeAssistant("Vou publicar a agenda."));
+  const commitment = (quote, by, observation) => ({ quote, by, observation, kind: "commitment", novelty: "new", effect: "Acompanhar até concluir." });
+  const mock = box.file("commitments.json", { responses: [{ moments: [
+    commitment(agentQuote, "agent", "Conferir o replay"),
+    commitment(userQuote, "user", "Separar os clipes"),
+    commitment("Vou publicar a agenda.", "agent", "PUBLICAR  A AGENDA"),
+    commitment("Vou publicar a agenda.", "agent", "Conferir  o replay"),
+    commitment("Vou revisar a transmissão.", "agent", "Revisar a transmissão"),
+    commitment(userQuote, "agent", "Separar clipes pelo agente"),
+    commitment("Eu vou separar os clipes.", "user", "Frase reescrita"),
+    commitment(agentQuote, "agent", "Guardar token=synthetic-secret"),
+  ] }] });
+  const json = (args, env) => {
+    const result = box.run(args, env);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const list = (...flags) => json(["memory", "promises", ...flags, "--json"]);
+  json(["memory", "init", "headlight-promises"]);
+  const manual = json(["memory", "promise", "Publicar a agenda"]);
+  const args = ["memory", "headlight", "--transcript", transcript, "--client", "claude", "--json"];
+  const env = { PATHOS_CEREBRAS_MOCK: mock };
+  assert.equal(json([...args, "--dry-run"], env).rejected, 4);
+  assert.deepEqual(list("--user"), []);
+  const report = json(args, env);
+  assert.equal(report.moments, 4);
+  assert.equal(report.rejected, 4);
+  const promises = list("--user");
+  assert.deepEqual(promises.map(({ title, by, quote }) => ({ title, by, quote })).sort((a, b) => a.by.localeCompare(b.by)), [
+    { title: "Conferir o replay", by: "agent", quote: agentQuote },
+    { title: "Separar os clipes", by: "user", quote: userQuote },
+  ]);
+  assert.ok(promises.every(({ project, detail }) => project === "_user" && detail === "capturado pelo headlight " + report.stored.id));
+  assert.deepEqual(list().map(({ id }) => id), [manual.id]);
+  const draft = box.run(["memory", "sintonia", "draft", "--user", "--json"], env);
+  assert.equal(draft.status, 1);
+  assert.match(draft.stderr, /No headlights to draft from/);
+});
+
 test("headlight CLI stores one _user event per run, resumes from the offset, and dry-run stores nothing", (t) => {
   const box = sandbox(t);
   const transcript = box.file("97c51d35-070a-43fb-9e1f-ed16dfbfbe07.jsonl", claudeFixture());

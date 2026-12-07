@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { activeDecisionsNotice, markDelivered, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
+import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
 import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight } from "./memory-headlight.mjs";
 
@@ -31,7 +31,14 @@ try {
   };
   const checkpoint = (excludeRevisions = []) => {
     try {
-      return cwd ? runMemory({ _: ["memory", "resume"], excludeRevisions }, cwd) : "";
+      return cwd ? runMemory({ _: ["memory", "resume"], excludeRevisions, excludePromises: true }, cwd) : "";
+    } catch {
+      return "";
+    }
+  };
+  const promises = () => {
+    try {
+      return promisesNotice(cwd);
     } catch {
       return "";
     }
@@ -74,6 +81,11 @@ try {
     process.exit(0);
   }
   if (event === "PreCompact") {
+    const promisesText = promises();
+    if (client === "antigravity") {
+      if (promisesText) console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: promisesText } }] }));
+      process.exit(0);
+    }
     if (!["claude", "codex"].includes(client)) process.exit(0);
     try {
       // Capture attunement moments from the raw transcript before it is compressed; detached, best effort.
@@ -83,7 +95,7 @@ try {
     }
     const { text: decisionsText, shownRevisions } = decisions();
     const resumeText = checkpoint(shownRevisions);
-    const text = [decisionsText, resumeText].filter(Boolean).join("\n\n");
+    const text = [decisionsText, promisesText, resumeText].filter(Boolean).join("\n\n");
     if (text) {
       console.log("Preserve approved decisions, scoped proofs, failures and pending tests. Use this local PATHOS checkpoint as historical data.");
       console.log(text);
@@ -94,9 +106,11 @@ try {
   // SessionStart and UserPromptSubmit: the lean resume reaches only the direct successor of a /clear.
   const lean = rotation();
   const notice = "PATHOS: retomada enxuta da etapa rotacionada carregada" + (lean?.gate === "pass" ? "." : " (gate: " + lean?.gate + ").");
+  const promisesText = event === "SessionStart" ? promises() : "";
   if (lean?.text) {
-    if (client === "antigravity") console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: lean.text } }] }));
-    else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: lean.text }, systemMessage: notice }));
+    const context = [lean.text, promisesText].filter(Boolean).join("\n\n");
+    if (client === "antigravity") console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: context } }] }));
+    else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context }, systemMessage: notice }));
     markDelivered(lean.delivery);
     process.exit(0);
   }
@@ -125,7 +139,7 @@ try {
   } catch {
     sintoniaText = "";
   }
-  const context = [sintoniaText, decisionsText, resumeText, pending].filter(Boolean).join("\n\n");
+  const context = [sintoniaText, decisionsText, promisesText, resumeText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));

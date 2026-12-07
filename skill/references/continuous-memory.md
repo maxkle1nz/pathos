@@ -8,6 +8,10 @@ working agreements. When enrollment finds this file it adds an unverified refere
 - pathos memory init lighthouse-demo --attach (link a separate local clone explicitly)
 - pathos memory decide "<text>" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>]
 - pathos memory decisions [--user | --all] [--project <slug>] [--json]
+- pathos memory promise "<text>" [--id <id>] [--user] [--by user|agent] [--quote "<literal quote>"]
+- pathos memory promise --done <id> [--proof "<proof>"] [--user]
+- pathos memory promise --drop <id> [--reason "<reason>"] [--user]
+- pathos memory promises [--user | --all]
 - pathos memory sintonia set --file card.md [--source letter.md] [--user | --project <slug>]
 - pathos memory sintonia show [--history] [--user | --project <slug>]
 - pathos memory sintonia draft [--user] [--since-card] [--card card.md] [--moments headlights.json] [--json]
@@ -32,6 +36,10 @@ to close an open `pending`/`next` item, and `--project <slug>` on `decide`,
 the project folder. `decisions --all` lists active decisions for the current
 project and `--user` newest first. `SessionStart` and `PreCompact` inject active
 decisions before `resume` and pending rotation notices.
+
+Use `promise` for a commitment still owed and `--user` to carry it across
+projects. `promises` lists open commitments oldest first, and `SessionStart`
+and `PreCompact` surface the three oldest across the current project and user.
 
 ## Fechamento Delegador (sintonia)
 

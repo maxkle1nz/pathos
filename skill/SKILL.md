@@ -73,6 +73,11 @@ handoff, check the current state with `pathos memory status` (pass
 `--project <slug>` from an unenrolled folder). Use `show` to retrieve the
 proof instead of loading the full transcript.
 
+Record unfinished commitments with `pathos memory promise "<text>"` (`--user`
+across projects), list them with `pathos memory promises --all`, and close them
+with `promise --done <id>` or `promise --drop <id>` in the same scope. The oldest
+open commitments appear at session start and before compaction.
+
 On a mission that spans sessions or has independently verifiable stages, use
 `pathos memory checkpoint --file checkpoint.json` after meaningful changes.
 Give each stage a stable ID and bind any test proof to the revision, build and
