@@ -124,6 +124,22 @@ function ensureUserProject(db) {
   db.prepare("INSERT OR IGNORE INTO projects VALUES (?, ?)").run(USER_SLUG, USER_LOCATOR);
 }
 
+function projectWorkspace(db, slug, cwd) {
+  if (project(db, cwd) === slug) return location(cwd).root;
+  const row = db.prepare("SELECT locator FROM projects WHERE slug=?").get(slug);
+  const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").get()
+    ? db.prepare("SELECT locator FROM workspaces WHERE project=? ORDER BY rowid").all(slug).map((r) => r.locator)
+    : [];
+  for (const loc of [...(row ? [row.locator] : []), ...aliases]) {
+    if (!loc || loc === USER_LOCATOR) continue;
+    const candidate = basename(loc).toLowerCase() === ".git" ? dirname(loc) : loc;
+    if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory()) {
+      return git(candidate, ["rev-parse", "--show-toplevel"]) || candidate;
+    }
+  }
+  return "";
+}
+
 function resolveProject(db, cwd, args) {
   if (args.project !== undefined) {
     const slug = key(args.project, "project");
@@ -275,8 +291,14 @@ function heads(all) {
   return [...groups.values()];
 }
 
+function resolveEvidencePath(path, cwd) {
+  if (!path) return "";
+  if (isAbsolute(path)) return path;
+  return cwd ? resolve(cwd, path) : "";
+}
+
 function evidenceStatus(e, cwd) {
-  const path = e.evidence.path ? resolve(cwd, e.evidence.path) : "";
+  const path = resolveEvidencePath(e.evidence.path, cwd);
   if (!path || !existsSync(path)) return { status: "unavailable" };
   return { status: "available", path };
 }
@@ -305,7 +327,7 @@ function resumeStage(groups, all, cwd, slug, scope, stage) {
 
   const proof = all.find((candidate) => candidate.revision === checkpoint.proof);
   const proofHeads = groups.find(([candidate]) => bucket(candidate) === bucket(proof));
-  const location = proof.evidence.path ? resolve(cwd, proof.evidence.path) : "";
+  const location = resolveEvidencePath(proof.evidence.path, cwd);
   const status = proofHeads?.length > 1 ? "conflict"
     : proofHeads?.[0]?.revision !== proof.revision ? "superseded"
     : proofFile(location) ? "present" : "unavailable";
@@ -325,7 +347,7 @@ function priority(event, branch, mission) {
 }
 
 function resume(groups, slug, cwd, mission, excludeRevisions) {
-  const branch = git(cwd, ["branch", "--show-current"]);
+  const branch = cwd ? git(cwd, ["branch", "--show-current"]) : "";
   const exclude = excludeRevisions ? new Set(excludeRevisions) : null;
   const visible = groups.filter((group) => {
     if (group.length !== 1) return true;
@@ -1353,9 +1375,12 @@ export function runMemory(args, cwd = process.cwd()) {
     if (command === "rotate") return atomic(db, () => rotate(db, slug, cwd, arg, args));
     const all = events(db, slug);
     const groups = heads(all);
-    if (command === "resume") return args.stage === undefined
-      ? resume(groups, slug, cwd, text(args.mission, "mission", 200, true), args.excludeRevisions)
-      : resumeStage(groups, all, cwd, slug, args.mission, args.stage);
+    if (command === "resume") {
+      const resumeCwd = args.project !== undefined ? projectWorkspace(db, slug, cwd) : cwd;
+      return args.stage === undefined
+        ? resume(groups, slug, resumeCwd, text(args.mission, "mission", 200, true), args.excludeRevisions)
+        : resumeStage(groups, all, resumeCwd, slug, args.mission, args.stage);
+    }
     if (command === "show") return all.filter((event) => event.id === arg).map((event) => ({
       ...event, evidence: { label: event.evidence.label, ...evidenceStatus(event, cwd) },
     }));

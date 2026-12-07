@@ -511,4 +511,62 @@ test("rotate status, memory status, --project override, --max-age, and worktree 
   const exported = box.json(["memory", "export"], { cwd: repoA });
   assert.equal(exported.events[0].kind, "decision");
   assert.equal(exported.events[0].state, "approved");
+
+  // --project in resume and resumeStage uses target project's workspace root (branch + relative proof), not caller's cwd.
+  execFileSync("git", ["checkout", "-b", "branch-a"], { cwd: repoA, stdio: "ignore" });
+  execFileSync("git", ["checkout", "-b", "branch-b"], { cwd: repoB, stdio: "ignore" });
+  box.json(["memory", "decide", "Beta branch rule", "--id", "b-rule", "--scope", "branch-b"], { cwd: repoB });
+  box.json(["memory", "decide", "Alpha-named rule in beta", "--id", "a-rule", "--scope", "branch-a"], { cwd: repoB });
+
+  writeFileSync(join(repoB, "beta-proof.txt"), "ok\n");
+  writeFileSync(join(repoA, "alpha-only-proof.txt"), "ok\n");
+  const relBetaRev = "11111111-1111-4111-8111-111111111111";
+  const relAlphaRev = "22222222-2222-4222-8222-222222222222";
+  const cpBetaRev = "33333333-3333-4333-8333-333333333333";
+  const cpAlphaRev = "44444444-4444-4444-8444-444444444444";
+  const db = new DatabaseSync(join(box.home, "state.sqlite"));
+  try {
+    const ins = db.prepare("INSERT INTO events VALUES (?, ?, ?)");
+    const at = new Date().toISOString();
+    ins.run("beta", relBetaRev, JSON.stringify({
+      id: "t-beta", kind: "test", state: "pass", scope: "m-proof", origin: "codex",
+      title: "Beta proof", detail: "ok", build: "b1", environment: "local",
+      evidence: { label: "beta-proof.txt", path: "beta-proof.txt" }, parents: [], revision: relBetaRev, at,
+    }));
+    ins.run("beta", relAlphaRev, JSON.stringify({
+      id: "t-alpha-only", kind: "test", state: "pass", scope: "m-proof", origin: "codex",
+      title: "Alpha-only proof", detail: "ok", build: "b1", environment: "local",
+      evidence: { label: "alpha-only-proof.txt", path: "alpha-only-proof.txt" }, parents: [], revision: relAlphaRev, at,
+    }));
+    ins.run("beta", cpBetaRev, JSON.stringify({
+      id: "st-beta", kind: "next", state: "open", scope: "m-proof", origin: "codex",
+      title: "Stage beta", detail: "", build: "b1", environment: "local",
+      evidence: { label: "", path: "" }, parents: [],
+      checkpoint: { version: 1, run: "r1", next: "Proceed", proof: relBetaRev, ifUnavailable: "Rerun" },
+      revision: cpBetaRev, at,
+    }));
+    ins.run("beta", cpAlphaRev, JSON.stringify({
+      id: "st-alpha-only", kind: "next", state: "open", scope: "m-proof", origin: "codex",
+      title: "Stage alpha-only", detail: "", build: "b1", environment: "local",
+      evidence: { label: "", path: "" }, parents: [],
+      checkpoint: { version: 1, run: "r1", next: "Proceed", proof: relAlphaRev, ifUnavailable: "Rerun" },
+      revision: cpAlphaRev, at,
+    }));
+  } finally {
+    db.close();
+  }
+
+  const resFromA = box.run(["memory", "resume", "--project", "beta"], { cwd: repoA });
+  assert.ok(resFromA.indexOf("- b-rule [branch-b]") < resFromA.indexOf("- a-rule [branch-a]"),
+    "expected beta's branch-b rule to outrank branch-a rule when running from repoA");
+  assert.match(resFromA, /t-beta \[m-proof\/local\].*beta-proof\.txt \(available\)/);
+  assert.match(resFromA, /t-alpha-only \[m-proof\/local\].*alpha-only-proof\.txt \(unavailable\)/);
+
+  const stageBeta = box.json(["memory", "resume", "--project", "beta", "--mission", "m-proof", "--stage", "st-beta"], { cwd: repoA });
+  assert.equal(stageBeta.status, "ready");
+  assert.equal(stageBeta.proof.status, "present");
+
+  const stageAlphaOnly = box.json(["memory", "resume", "--project", "beta", "--mission", "m-proof", "--stage", "st-alpha-only"], { cwd: repoA });
+  assert.equal(stageAlphaOnly.status, "check-proof");
+  assert.equal(stageAlphaOnly.proof.status, "unavailable");
 });
