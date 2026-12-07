@@ -374,6 +374,37 @@ test("SessionStart & PreCompact: active decisions order, cap 5+7, 1500B budget, 
   }
 });
 
+test("hook Active Decisions truncates lines above 120 chars and total output above 1500 bytes", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "trunc-proj"]);
+
+  const longMultiByte = "ç".repeat(150);
+  for (let i = 1; i <= 5; i++) {
+    box.json(["memory", "decide", i + " " + longMultiByte, "--user", "--id", "tu-" + i], { cwd: box.elsewhere });
+  }
+  for (let i = 1; i <= 7; i++) {
+    box.json(["memory", "decide", i + " " + longMultiByte, "--id", "tp-" + i]);
+  }
+
+  const notice = activeDecisionsNotice(box.cwd);
+  assert.ok(Buffer.byteLength(notice.text, "utf8") <= 1500);
+  const lines = notice.text.split("\n");
+  const decisionLines = lines.filter((line) => line.startsWith("- ["));
+  assert.ok(decisionLines.length > 0 && decisionLines.length < 12);
+  for (const line of decisionLines) {
+    assert.equal(line.length, 120);
+    assert.ok(line.endsWith("..."));
+  }
+  const omitted = 12 - decisionLines.length;
+  assert.equal(lines.at(-1), "(+" + omitted + " more: pathos memory decisions --all)");
+
+  // SessionStart delivers the truncated Active Decisions block cleanly.
+  const hookOut = JSON.parse(box.sendHook("claude", {
+    hook_event_name: "SessionStart", session_id: "s-trunc", source: "startup", cwd: box.cwd,
+  })).hookSpecificOutput.additionalContext;
+  assert.ok(hookOut.startsWith(notice.text));
+});
+
 test("Bug A: crossing threshold then ceiling auto-dismisses prior request; self-requests hidden and compacted dismissed", (t) => {
   const box = sandbox(t);
   box.json(["memory", "init", "bug-a"]);
