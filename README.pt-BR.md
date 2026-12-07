@@ -99,13 +99,18 @@ Use `memory import --file <bundle>` no projeto de destino. Veja os [comandos e c
 
 `pathos usage sample opening` lê a telemetria nativa do cliente em um marco. O Codex pode identificar o chat atual por `CODEX_THREAD_ID`. Para um registro específico, use `--client` e `--session`. Compare deltas dentro da mesma sessão. Entrada, cache lido, cache gravado e saída ficam separados. Raciocínio faz parte da saída. Contexto mede a ocupação da janela, e a cota vem do limite de conta informado pelo cliente.
 
-No Codex, a estimativa segue o modelo, a modalidade de serviço e a faixa de contexto de cada requisição. Eventos separados de compactação são ligados pelo ID da resposta e cobrados uma vez na estimativa. O contador nativo fica disponível junto da divisão por modelo. O USD usa as [tarifas públicas da API](skill/references/openai-rates.json) e informa cobertura e premissas. Standard é a referência quando a modalidade está ausente. Se a cobertura for parcial, a leitura informa o valor coberto. Estimativa de API e cota da conta ficam em campos próprios. Veja o [cálculo do Codex](skill/bin/usage-codex.mjs) e o [formato da amostra](skill/references/continuous-memory.md).
+Para relatórios consolidados de tokens e custo equivalente em API entre Claude Code, Codex e Antigravity, passe um modo (`--daily`, `--weekly`, `--monthly`, `--session` ou `--blocks`) com `--since`, `--until`, `--client` e `--json` opcionais (`schema: "pathos-usage-report-v1"`). As estimativas em dólar usam o [catálogo multi-cliente de tarifas](skill/references/usage-rates.json) e o [catálogo da API OpenAI](skill/references/openai-rates.json) (sobrescrevíveis via `PATHOS_USAGE_RATES`), enquanto `pathos usage report` sem flags continua listando os marcos salvos no SQLite. Modelos sem tarifa aparecem explicitamente como `"sem tarifa"`. No Codex, o cálculo considera modelo, modalidade e faixa de contexto, associando compactações uma única vez pelo ID de resposta. Veja o [cálculo do Codex](skill/bin/usage-codex.mjs), o [motor de relatórios](skill/bin/usage-report.mjs) e o [formato da amostra](skill/references/continuous-memory.md).
+
+```sh
+pathos usage report --daily --since 20261201
+pathos usage report --session --last 10 --json
+pathos usage report --blocks --active
+```
 
 O painel no navegador mostra os marcos salvos. O **PATHOS PANNEL** é o navegador de sessões e rodadas no Windows x64. Na raiz do repositório, com Tkinter disponível:
 
 ```powershell
 Set-Location windows
-npm ci
 python -m pip install -r requirements.txt
 python painel.pyw
 ```

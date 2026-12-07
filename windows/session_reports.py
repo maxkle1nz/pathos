@@ -1,4 +1,4 @@
-"""Session totals and turn-level estimates from local ccusage logs."""
+"""Session totals and turn-level estimates from local PATHOS usage reports."""
 
 import bisect
 import contextlib
@@ -16,25 +16,55 @@ from uuid import uuid4
 
 
 INSTALL_DIR = Path(__file__).resolve().parent
-REPORTER_BINARY = Path("@ccusage/ccusage-win32-x64/bin/ccusage.exe")
-REPORTER_ROOT = INSTALL_DIR / "node_modules"
-CCUSAGE = REPORTER_ROOT / REPORTER_BINARY
-if not CCUSAGE.is_file():
-    CCUSAGE = REPORTER_ROOT / "ccusage/node_modules" / REPORTER_BINARY
+PATHOS_CLI = INSTALL_DIR.parent / "bin" / "pathos.mjs"
+if not PATHOS_CLI.is_file():
+    PATHOS_CLI = INSTALL_DIR.parent / "skill" / "bin" / "pathos.mjs"
 sys.path.append(str(INSTALL_DIR / "vendor"))
 import zstandard
 
 UUID_SUFFIX = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$")
 
 
+def _normalize_row(row):
+    cost = row.get("costUsd") if row.get("costUsd") is not None else row.get("coveredUsd")
+    return {
+        **row,
+        "modelsUsed": list((row.get("models") or {}).keys()),
+        "totalCost": cost,
+        "costUSD": cost,
+    }
+
+
 def run_report(source, command, *args, env=None):
+    cli_args = []
+    last_limit = None
+    iterator = iter(args)
+    for token in iterator:
+        if token == "--last" and command in ("daily", "weekly", "monthly"):
+            last_limit = int(next(iterator, "1"))
+            continue
+        cli_args.append(token)
     completed = subprocess.run(
-        [str(CCUSAGE), source, command, *args, "--timezone",
-         "America/Sao_Paulo", "--offline", "--json"],
+        ["node", "--no-warnings", str(PATHOS_CLI), "usage", "report",
+         f"--{command}", "--client", source, *cli_args, "--timezone",
+         "America/Sao_Paulo", "--json"],
         check=True, capture_output=True, text=True, encoding="utf-8", env=env,
-        creationflags=subprocess.CREATE_NO_WINDOW, timeout=25,
+        creationflags=subprocess.CREATE_NO_WINDOW, timeout=60,
     )
-    return json.loads(completed.stdout), completed.stderr.strip()
+    data = json.loads(completed.stdout)
+    rows = [_normalize_row(row) for row in (data.get("rows") or [])]
+    totals = _normalize_row(data.get("totals") or {})
+    if last_limit is not None and command in ("daily", "weekly", "monthly"):
+        rows = rows[-last_limit:] if last_limit > 0 else []
+        if len(rows) == 1:
+            totals = rows[0]
+    warnings = "\n".join(data.get("warnings") or [])
+    result = {"totals": totals, command: rows}
+    if command == "session":
+        if "--id" in args:
+            return (rows[0] if rows else {}), warnings
+        result["sessions"] = rows
+    return result, warnings
 
 
 def source_roots(source):
@@ -227,7 +257,7 @@ def codex_segments(path):
             if tier:
                 current["events"].append(event(stamp, "thread_settings_applied", thread_settings={"service_tier": tier}))
             if previous:
-                # Teach ccusage the opening cumulative counters without billing the earlier rounds.
+                # Teach PATHOS the opening cumulative counters without billing the earlier rounds.
                 zero = dict.fromkeys(previous, 0)
                 current["events"].append(event(stamp, "token_count", info={
                     "last_token_usage": zero, "total_token_usage": previous,
@@ -264,6 +294,7 @@ def codex_rounds(path, original_root):
     roots = INSTALL_DIR / "rounds-tmp"
     roots.mkdir(exist_ok=True)
     by_id = {}
+    by_uuid = {}
     with TemporaryDirectory(dir=roots, prefix="pricing-") as temp:
         root = Path(temp)
         logs = root / "sessions"
@@ -274,6 +305,7 @@ def codex_rounds(path, original_root):
             name = f"rollout-2000-01-01T00-00-00-{identifier}"
             row = {"time": segment["time"], "tokens": 0, "cost": None, "models": set()}
             by_id[name] = row
+            by_uuid[identifier] = row
             with (logs / f"{name}.jsonl").open("w", encoding="utf-8") as destination:
                 meta = {"type": "session_meta", "timestamp": "2000-01-01T00:00:00Z",
                         "payload": {"id": identifier, "timestamp": "2000-01-01T00:00:00Z", "source": "cli"}}
@@ -282,7 +314,7 @@ def codex_rounds(path, original_root):
         pricing_env = {**os.environ, "CODEX_HOME": temp}
         priced, warnings = run_report("codex", "session", env=pricing_env)
     for item in priced.get("sessions") or []:
-        row = by_id.get(Path(item["sessionId"]).name)
+        row = by_id.get(Path(item["sessionId"]).name) or by_uuid.get(item["sessionId"])
         if row is not None:
             row["tokens"] = item["totalTokens"]
             row["cost"] = amount(item)

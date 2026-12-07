@@ -99,13 +99,18 @@ Use `memory import --file <bundle>` in the receiving project. See [memory comman
 
 `pathos usage sample opening` reads a client's native usage at a milestone. Codex can identify the current chat via `CODEX_THREAD_ID`. For a specific recording use `--client` and `--session`. Compare deltas within one session. Input, cache read, cache write and output are kept separately. Reasoning is part of output. Context measures current window occupancy, and quota measures the account limit reported by the client.
 
-For Codex, pricing follows the request's model, service tier and length. Separate compact events are matched by response ID and priced once. The native counter remains available alongside the breakdown. USD estimates use [published API rates](skill/references/openai-rates.json), with coverage and assumptions shown separately. Standard is the reference when a tier is absent. A partially priced reading shows the covered amount. API estimates and account quotas are separate. See the [Codex ledger](skill/bin/usage-codex.mjs) and [sample format](skill/references/continuous-memory.md).
+For multi-client token and API cost reports across Claude Code, Codex and Antigravity, pass a report mode flag (`--daily`, `--weekly`, `--monthly`, `--session` or `--blocks`) with optional `--since`, `--until`, `--client` and `--json` (`schema: "pathos-usage-report-v1"`). USD estimates use the bundled [multi-client rate catalog](skill/references/usage-rates.json) and [OpenAI API rate catalog](skill/references/openai-rates.json) (overridable via `PATHOS_USAGE_RATES`), while bare `pathos usage report` still lists saved SQLite milestones. Models without an API tariff are flagged explicitly as `"sem tarifa"`. For Codex, pricing follows the request's model, service tier and length, matching separate compact events once by response ID. See the [Codex ledger](skill/bin/usage-codex.mjs), [report engine](skill/bin/usage-report.mjs) and [sample format](skill/references/continuous-memory.md).
+
+```sh
+pathos usage report --daily --since 20261201
+pathos usage report --session --last 10 --json
+pathos usage report --blocks --active
+```
 
 The browser dashboard shows saved milestones. **PATHOS PANNEL** is the Windows x64 session and round browser. From the repository root, with Tkinter available:
 
 ```powershell
 Set-Location windows
-npm ci
 python -m pip install -r requirements.txt
 python painel.pyw
 ```
