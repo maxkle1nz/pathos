@@ -860,30 +860,33 @@ class LedgerTests(OfflineBase):
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["max_invocations"], 7)
 
-    def test_sandbox_fallback_and_explicit_workspace_here_still_die(self):
+    def test_sandbox_and_workspace_without_project_fall_back_outside_of_project(self):
         self.use_rpc({
             "GetAvailableModels": AVAILABLE,
             "GetCascadeModelConfigData": CONFIG,
             "GetCascadeTrajectoryGeneratorMetadata": generator(("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)")),
         })
-        with patch.object(agy, "_project_for_workspace", return_value=None), \
-             patch.dict(os.environ, {
+        with patch.object(agy, "_project_for_workspace", return_value=None),              patch.dict(os.environ, {
                  "AGY_SANDBOX_WORKSPACE": str(self.temp / "missing-sandbox"),
                  "ANTIGRAVITY_PROJECT_ID": "",
              }):
+            code_missing, _, err_missing = self.run_main(
+                "new", "--yes", "--workspace", str(self.temp / "no-such-folder"),
+                "--model", "gemini-4-hydrogen-high", "hi",
+            )
+            self.assertEqual(code_missing, agy.EXIT_ERR)
+            self.assertIn("not a folder", err_missing)
+
             code_ws, _, err_ws = self.run_main(
                 "new", "--yes", "--workspace", str(self.temp),
                 "--model", "gemini-4-hydrogen-high", "hi",
             )
-            self.assertEqual(code_ws, agy.EXIT_ERR)
-            self.assertIn("projectId", err_ws)
-
-            code_here, _, err_here = self.run_main(
-                "new", "--yes", "--here",
-                "--model", "gemini-4-hydrogen-high", "hi",
-            )
-            self.assertEqual(code_here, agy.EXIT_ERR)
-            self.assertIn("projectId", err_here)
+            self.assertEqual(code_ws, 0, err_ws)
+            self.assertIn("no Antigravity project for", err_ws)
+            self.assertEqual(self.agentapi.call_args.kwargs["extra_env"]["ANTIGRAVITY_PROJECT_ID"], "outside-of-project")
+            sent = self.agentapi.call_args.args[2][-1]
+            self.assertTrue(sent.startswith("Workspace: " + os.path.realpath(str(self.temp)) + "\n"), sent)
+            self.assertTrue(sent.endswith("\n\nhi"), sent)
 
             code, _, err = self.run_main(
                 "new", "--yes", "--model", "gemini-4-hydrogen-high", "hi",

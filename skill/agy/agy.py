@@ -1491,17 +1491,25 @@ def cmd_new(args):
             project = "outside-of-project"
             print(f"agy: no project for sandbox ({workspace}); falling back to "
                   f"--project outside-of-project", file=sys.stderr)
+    prompt = args.prompt
     if not project:
-        die("could not resolve an Antigravity projectId for\n"
-            f"  {os.path.realpath(workspace)}\n"
-            "Open that folder once in the Antigravity app (so it gets a project),\n"
-            "or pass --project <uuid> (see the id in `agy show <conv>` of that workspace).",
-            EXIT_ERR)
+        # A folder the app never opened has no projectId, and the app keeps no registry to
+        # create one from. Dispatch outside-of-project and hand the agent the folder in the
+        # prompt: the projectId is the only thing the workspace passes to the agent anyway.
+        target = os.path.realpath(workspace)
+        if not os.path.isdir(target):
+            die(f"workspace is not a folder: {target}", EXIT_ERR)
+        project = "outside-of-project"
+        print(f"agy: no Antigravity project for {target}; dispatching outside-of-project "
+              f"with the folder named in the prompt (open it once in the app for a "
+              f"real project)", file=sys.stderr)
+        prompt = (f"Workspace: {target}\nWork in this folder and use absolute paths.\n\n"
+                  + prompt)
     env_extra = {"ANTIGRAVITY_PROJECT_ID": project}
     cmd = ["new-conversation", f"--model={args.model}"]
     if args.title:
         cmd.append(f"--title={args.title}")
-    cmd.append(args.prompt)
+    cmd.append(prompt)
     raw, kind, err = _agentapi(d.port, d.token, cmd, timeout=60, extra_env=env_extra)
     if err or kind != "ok":
         die(err or _short_err(raw), _exit_code_for(kind))
