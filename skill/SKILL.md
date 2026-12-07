@@ -97,10 +97,11 @@ On Windows, use **PATHOS PANNEL** for session and round details. Use
 
 ### Fechamento Delegador (sintonia)
 
-During the session, the `PreCompact` hook (Claude Code and Codex) starts
-`pathos memory headlight` in the background: it reads the raw transcript slice
-since the last run, before compaction, and stores attunement moments (verbatim
-user quotes with what they answered) as a `_user` reference
+During the session, `pathos memory headlight` starts in the background on
+`PreCompact` (Claude Code and Codex), `SessionEnd` (Claude Code), and `Stop`
+every 45 minutes with at least 256 KB of new transcript (Claude Code and Codex):
+it reads the raw transcript slice since the last run and stores attunement
+moments (verbatim user quotes with what they answered) as a `_user` reference
 `headlight-<session8>-<n>`. It needs the Cerebras credential and is a no-op
 without it. At session close, start from `pathos memory sintonia draft --user
 --since-card`: it drafts the updated user card from the headlights and prints
