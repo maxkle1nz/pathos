@@ -107,6 +107,8 @@ Use `memory import --file <bundle>` in the receiving project. See [memory comman
 
 For multi-client token and API cost reports across Claude Code, Codex and Antigravity, pass a report mode flag (`--daily`, `--weekly`, `--monthly`, `--session` or `--blocks`) with optional `--since`, `--until`, `--client` and `--json` (`schema: "pathos-usage-report-v1"`). USD estimates use the bundled [multi-client rate catalog](skill/references/usage-rates.json) and [OpenAI API rate catalog](skill/references/openai-rates.json) (overridable via `PATHOS_USAGE_RATES`), while bare `pathos usage report` still lists saved SQLite milestones. Models without an API tariff are flagged explicitly as `"sem tarifa"`. For Codex, pricing follows the request's model, service tier and length, matching separate compact events once by response ID. See the [Codex ledger](skill/bin/usage-codex.mjs), [report engine](skill/bin/usage-report.mjs) and [sample format](skill/references/continuous-memory.md).
 
+To pick a model by cost and task, run `pathos usage models [--client claude|codex|antigravity] [--task <word>] [--all] [--json]` (`schema: "pathos-usage-models-v1"`). It lists each current model with its line, standard price per 1M input and output tokens and what it is best for, from cheapest to most expensive.
+
 ```sh
 pathos usage report --daily --since 20261201
 pathos usage report --session --last 10 --json

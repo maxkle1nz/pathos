@@ -101,7 +101,9 @@ from context occupancy and account quota. Run `pathos usage report` with
 multi-client token totals and API cost estimates using the bundled rate catalogs
 (`references/usage-rates.json` and `references/openai-rates.json`; override via
 `PATHOS_USAGE_RATES`); unpriced models are flagged explicitly as `"sem tarifa"`.
-Bare `pathos usage report` continues returning saved SQLite milestones. To cache
+To choose a model by cost and task, run `pathos usage models [--client <c>]
+[--task <word>] [--json]`; it lists line, standard price and `bestFor`, cheapest
+first. Bare `pathos usage report` continues returning saved SQLite milestones. To cache
 Antigravity plan quota from JSON (`agy quota --raw`), run
 `pathos usage quota antigravity --file <json|->`. On Windows, use **PATHOS PANNEL**
 for session and round details. Use `pathos usage dashboard` for saved samples.

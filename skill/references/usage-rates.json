@@ -8,6 +8,8 @@
     "claude": {
       "models": {
         "claude-opus-5-5": {
+          "line": "opus",
+          "bestFor": "Daily engine for agentic software engineering and complex work: code, long agents, short fixes, decisions and hard problems",
           "inputTokens": 4,
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 5,
@@ -19,7 +21,8 @@
           "cacheReadTokens": 0.5,
           "cacheCreationTokens": 6.25,
           "cacheCreation1hTokens": 10,
-          "outputTokens": 25
+          "outputTokens": 25,
+          "bestFor": "legacy"
         },
         "claude-opus-4-8": {
           "inputTokens": 5,
@@ -64,6 +67,8 @@
           "outputTokens": 75
         },
         "claude-sonnet-5-5": {
+          "line": "sonnet",
+          "bestFor": "Speed and quality at half the Opus price: writing, long document analysis, synthesis, summary, reports, everyday code, automation",
           "inputTokens": 2,
           "cacheReadTokens": 0.1,
           "cacheCreationTokens": 2.5,
@@ -75,7 +80,8 @@
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 2.5,
           "cacheCreation1hTokens": 4,
-          "outputTokens": 10
+          "outputTokens": 10,
+          "bestFor": "legacy"
         },
         "claude-sonnet-4-6": {
           "inputTokens": 3,
@@ -111,6 +117,8 @@
           "outputTokens": 15
         },
         "claude-haiku-5-5": {
+          "line": "haiku",
+          "bestFor": "High volume at minimal cost: classification, data extraction, routing, trivial mechanical work (rename, sweep, count), simple search",
           "inputTokens": 0.1,
           "cacheReadTokens": 0.01,
           "cacheCreationTokens": 0.125,
@@ -130,7 +138,8 @@
           "cacheReadTokens": 0.1,
           "cacheCreationTokens": 1.25,
           "cacheCreation1hTokens": 2,
-          "outputTokens": 5
+          "outputTokens": 5,
+          "bestFor": "legacy"
         },
         "claude-3-5-haiku": {
           "inputTokens": 0.8,
@@ -139,6 +148,8 @@
           "outputTokens": 4
         },
         "claude-fable-5-2": {
+          "line": "fable",
+          "bestFor": "Frontier for extreme problems that stall other models: complex migrations, deep reasoning, long-horizon agents (reserved: only on explicit request)",
           "inputTokens": 8,
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 10,
@@ -150,7 +161,8 @@
           "cacheReadTokens": 0.25,
           "cacheCreationTokens": 12.5,
           "cacheCreation1hTokens": 20,
-          "outputTokens": 50
+          "outputTokens": 50,
+          "bestFor": "legacy"
         },
         "claude-fable-5": {
           "inputTokens": 10,
@@ -164,14 +176,16 @@
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 10,
           "cacheCreation1hTokens": 16,
-          "outputTokens": 40
+          "outputTokens": 40,
+          "bestFor": "legacy"
         },
         "claude-mythos-5-1": {
           "inputTokens": 10,
           "cacheReadTokens": 0.25,
           "cacheCreationTokens": 12.5,
           "cacheCreation1hTokens": 20,
-          "outputTokens": 50
+          "outputTokens": 50,
+          "bestFor": "legacy"
         },
         "claude-mythos-5": {
           "inputTokens": 10,
@@ -185,16 +199,22 @@
     "antigravity": {
       "models": {
         "gemini-4-hydrogen": {
+          "line": "hydrogen",
+          "bestFor": "Fast daily driver of generation 4: scoped code in long missions, agents, automation, review",
           "inputTokens": 1.5,
           "cacheReadTokens": 0.075,
           "outputTokens": 7.5
         },
         "gemini-4-neon": {
+          "line": "neon",
+          "bestFor": "Complex multimodal work and deep analysis of large data (1M window): research, wide repository reading, review",
           "inputTokens": 3,
           "cacheReadTokens": 0.15,
           "outputTokens": 15
         },
         "gemini-4-carbon": {
+          "line": "carbon",
+          "bestFor": "Frontier: hard software engineering, deep reasoning, external opinion and critical verdict (askgod)",
           "inputTokens": 4,
           "cacheReadTokens": 0.2,
           "outputTokens": 20
@@ -202,9 +222,13 @@
         "gemini-4-argon": {
           "inputTokens": 4,
           "cacheReadTokens": 0.2,
-          "outputTokens": 20
+          "outputTokens": 20,
+          "line": "argon",
+          "bestFor": "legacy"
         },
         "gemini-3.8-flash": {
+          "line": "flash",
+          "bestFor": "Long-range software engineering, autonomous agents and complex workflows at low cost; fast sweep",
           "inputTokens": 0.75,
           "cacheReadTokens": 0.075,
           "outputTokens": 3.75
@@ -217,7 +241,9 @@
         "gemini-3.6-flash": {
           "inputTokens": 0.75,
           "cacheReadTokens": 0.075,
-          "outputTokens": 3.75
+          "outputTokens": 3.75,
+          "line": "flash",
+          "bestFor": "Everyday tasks, code generation and balanced multimodal understanding"
         },
         "gemini-3.5-flash": {
           "inputTokens": 1.5,
@@ -227,7 +253,9 @@
         "gemini-3.5-flash-lite": {
           "inputTokens": 0.3,
           "cacheReadTokens": 0.03,
-          "outputTokens": 2.5
+          "outputTokens": 2.5,
+          "line": "flash-lite",
+          "bestFor": "High volume at low cost: classification, data extraction, real-time chat"
         },
         "gemini-3.1-pro-preview": {
           "inputTokens": 2,
@@ -238,12 +266,16 @@
             "inputTokens": 4,
             "cacheReadTokens": 0.4,
             "outputTokens": 18
-          }
+          },
+          "line": "pro",
+          "bestFor": "Advanced reasoning, finance, law and analysis of large codebases (higher price above 200k tokens)"
         },
         "gemini-3.1-flash-lite": {
           "inputTokens": 0.25,
           "cacheReadTokens": 0.025,
-          "outputTokens": 1.5
+          "outputTokens": 1.5,
+          "line": "flash-lite",
+          "bestFor": "Cheapest large-scale processing: quick summary, document triage"
         },
         "gemini-3-flash-preview": {
           "inputTokens": 0.5,
