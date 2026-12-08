@@ -567,6 +567,7 @@ Usage:
   pathos usage <sample|mark|quota|report|dashboard>
   pathos usage report [--daily|--weekly|--monthly|--session|--blocks] [--since AAAAMMDD] [--until AAAAMMDD] [--client claude|codex|antigravity] [--json]
   pathos next-prompt --file <json|-> [--mission <scope> --memory-ids <id,id>] [--send-reviewed <hash>]
+  pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]
   pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor>
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]

@@ -333,7 +333,7 @@ function add(db, slug, event, existing, imported = false) {
 }
 
 // Shared validation for the isolated sync pilot (pilot/sync). The CLI behaviour does not depend on these exports.
-export { normalize, add, heads, bucket, portable, SCHEMA, dataHome };
+export { normalize, add, heads, bucket, portable, portableValue, SCHEMA, dataHome };
 
 // Headlights: secret check shared with the memory store, so captured moments obey the same filter.
 export const isSensitive = (value) => typeof value === "string" && SECRET.test(value);

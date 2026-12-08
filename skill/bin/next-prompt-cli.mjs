@@ -1,9 +1,11 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { generateNextPrompt, previewNextPrompt } from "./next-prompt.mjs";
+import { prepareNextPromptSession } from "./next-prompt-session.mjs";
 import { runMemory } from "./memory.mjs";
 
 const maxFileBytes = 16 * 1024;
 const supportedFlags = new Set(["_", "file", "mission", "memoryIds", "sendReviewed", "json"]);
+const prepareFlags = new Set(["_", "client", "transcript", "mission", "limit", "json"]);
 const recordId = /^[a-z0-9][a-z0-9._-]{0,95}$/;
 const scopeId = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,109}$/;
 
@@ -59,6 +61,19 @@ function withProjectMemory(input, { mission, memoryIds }, cwd) {
 }
 
 export async function runNextPrompt(args, cwd) {
+  if (args._[1] === "prepare") {
+    if (args._.length !== 2 || Object.keys(args).some(flag => !prepareFlags.has(flag)) ||
+        typeof args.client !== "string" || !["claude", "codex"].includes(args.client)) {
+      throw Error("Usage: pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]");
+    }
+    return prepareNextPromptSession({
+      client: args.client,
+      transcript: typeof args.transcript === "string" ? args.transcript : undefined,
+      cwd,
+      mission: typeof args.mission === "string" ? args.mission : undefined,
+      limit: args.limit,
+    });
+  }
   if (args._.length !== 1 || Object.keys(args).some(flag => !supportedFlags.has(flag)) ||
       typeof args.file !== "string" || !args.file.length) {
     throw Error("Usage: pathos next-prompt --file <json|-> [--mission <scope> --memory-ids <id,id>] [--send-reviewed <hash>]");
