@@ -98,6 +98,27 @@ const head = (text, max) => {
   return flat.length > max ? flat.slice(0, max) + "…" : flat;
 };
 
+function normalizeIsoTimestamp(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : "";
+}
+
+function extractEntryCwd(obj, client) {
+  if (client === "claude") {
+    return typeof obj?.cwd === "string" && obj.cwd.trim() ? obj.cwd.trim() : "";
+  }
+  if ((obj?.type === "session_meta" || obj?.type === "turn_context") && typeof obj?.payload?.cwd === "string" && obj.payload.cwd.trim()) {
+    return obj.payload.cwd.trim();
+  }
+  const rawUser = codexMessage(obj, "user");
+  if (rawUser && rawUser.includes("<environment_context>")) {
+    const match = rawUser.match(/<cwd>([^<]+)<\/cwd>/i);
+    if (match && match[1].trim()) return match[1].trim();
+  }
+  return "";
+}
+
 function extractTranscriptEntry(line, client) {
   if (!line.trim()) return null;
   let obj;
@@ -107,7 +128,8 @@ function extractTranscriptEntry(line, client) {
     return null;
   }
   if (client === "claude" && obj?.isSidechain === true) return null;
-  const at = typeof obj?.timestamp === "string" ? obj.timestamp : "";
+  const at = normalizeIsoTimestamp(obj?.timestamp);
+  const cwd = extractEntryCwd(obj, client);
   const assistant = (client === "claude" ? claudeAssistant(obj) : codexMessage(obj, "assistant")) ?? "";
   const raw = client === "claude" ? claudeUser(obj) : codexMessage(obj, "user");
   let user = null;
@@ -117,32 +139,62 @@ function extractTranscriptEntry(line, client) {
       user = cleaned;
     }
   }
-  return { at, assistant, user };
+  return { at, cwd, assistant, user };
 }
 
 function createTranscriptParser(client) {
   if (!["claude", "codex"].includes(client)) throw new Error("Use --client claude or --client codex.");
   const turns = [];
   let assistant = "";
+  let assistantParts = [];
+  let firstAt = "";
   let lastAt = "";
+  let firstCwd = "";
+  let currentCwd = "";
   const close = () => {
     const previous = turns[turns.length - 1];
-    if (previous && previous.reacted === undefined) previous.reacted = head(assistant, REACTED_CHARS);
+    if (previous && previous.reacted === undefined) {
+      previous.reacted = head(assistant, REACTED_CHARS);
+      previous.reactedSources = assistantParts;
+      previous.reactedAt = assistantParts.find((part) => part.at)?.at ?? "";
+    }
   };
   return {
     push(line) {
       const entry = extractTranscriptEntry(line, client);
       if (!entry) return;
-      if (entry.at) lastAt = entry.at;
-      if (entry.assistant) assistant += (assistant ? "\n" : "") + entry.assistant;
+      if (entry.at) {
+        if (!firstAt) firstAt = entry.at;
+        lastAt = entry.at;
+      }
+      if (entry.cwd) {
+        if (!firstCwd) firstCwd = entry.cwd;
+        currentCwd = entry.cwd;
+      }
+      if (entry.assistant) {
+        assistant += (assistant ? "\n" : "") + entry.assistant;
+        assistantParts.push({ text: entry.assistant, at: entry.at, cwd: entry.cwd || currentCwd });
+      }
       if (entry.user === null) return;
       close();
-      turns.push({ at: entry.at, user: entry.user, asked: askedTail(assistant), changed: [] });
+      const askedAt = [...assistantParts].reverse().find((part) => part.at)?.at ?? "";
+      turns.push({
+        at: entry.at,
+        cwd: entry.cwd || currentCwd,
+        user: entry.user,
+        asked: askedTail(assistant),
+        askedSources: assistantParts,
+        askedAt,
+        changed: [],
+      });
       assistant = "";
+      assistantParts = [];
     },
     finish() {
       close();
+      turns.startAt = firstAt;
       turns.endAt = lastAt;
+      turns.cwd = firstCwd;
       return turns;
     },
   };
@@ -527,11 +579,10 @@ export function readSlice(path, start) {
   return { text: buffer.subarray(0, used).toString("utf8"), from, end: from + used, size };
 }
 
-// Streams complete lines after the stored offset without loading multi-hundred-MB slices into one string.
-function parseSlice(path, start, client) {
+// Streams complete lines from a file offset with an 8 MB line guard; callback returns false to stop early.
+function streamLines(path, start, onLine) {
   const size = statSync(path).size;
   const from = start > size ? 0 : start;
-  const parser = createTranscriptParser(client);
   const maxLineBytes = 8 * 1024 * 1024;
   const chunk = Buffer.allocUnsafe(65536);
   const fd = openSync(path, "r");
@@ -540,9 +591,10 @@ function parseSlice(path, start, client) {
   let pendingBytes = 0;
   let parts = [];
   let oversized = false;
+  let stopped = false;
   try {
     let n;
-    while ((n = readSync(fd, chunk, 0, chunk.length, pos)) > 0) {
+    while (!stopped && (n = readSync(fd, chunk, 0, chunk.length, pos)) > 0) {
       pos += n;
       let offset = 0;
       while (offset < n) {
@@ -566,7 +618,11 @@ function parseSlice(path, start, client) {
           const segment = chunk.subarray(offset, nl);
           let lineBuf = parts.length ? Buffer.concat([...parts, segment]) : segment;
           if (lineBuf.length && lineBuf[lineBuf.length - 1] === 0x0d) lineBuf = lineBuf.subarray(0, -1);
-          parser.push(lineBuf.toString("utf8"));
+          if (onLine(lineBuf.toString("utf8")) === false) {
+            used += lineBytes;
+            stopped = true;
+            break;
+          }
         }
         used += lineBytes;
         pendingBytes = 0;
@@ -578,7 +634,37 @@ function parseSlice(path, start, client) {
   } finally {
     closeSync(fd);
   }
-  return { turns: parser.finish(), from, end: from + used, size };
+  return { from, end: from + used, size };
+}
+
+// Reads initial session cwd and start timestamp from the transcript header without scanning the whole file.
+function readTranscriptMeta(path, client, maxLines = 200) {
+  let cwd = "";
+  let startAt = "";
+  let seen = 0;
+  streamLines(path, 0, (line) => {
+    seen += 1;
+    const entry = extractTranscriptEntry(line, client);
+    if (entry) {
+      if (!startAt && entry.at) startAt = entry.at;
+      if (!cwd && entry.cwd) cwd = entry.cwd;
+    }
+    if ((cwd && startAt) || seen >= maxLines) return false;
+  });
+  return { cwd, startAt };
+}
+
+// Streams complete lines after the stored offset without loading multi-hundred-MB slices into one string.
+function parseSlice(path, start, client) {
+  const parser = createTranscriptParser(client);
+  const { from, end, size } = streamLines(path, start, (line) => {
+    parser.push(line);
+  });
+  const turns = parser.finish();
+  const header = from > 0 ? readTranscriptMeta(path, client) : { cwd: "", startAt: "" };
+  const cwd = header.cwd || turns.cwd || "";
+  const startAt = header.startAt || turns.startAt || "";
+  return { turns, from, end, size, cwd, startAt };
 }
 
 export function sessionOf(path, explicit) {
@@ -735,8 +821,44 @@ function commitmentRejection(quote, by, observation, speakers) {
   return !observation || hasControl(quote) || hasControl(observation) ? "invalid commitment text or quote" : null;
 }
 
+function lineMatch(text, quote) {
+  return typeof text === "string" && text.split(/\r?\n/).some((line) => line.includes(quote));
+}
+
+function commitmentOrigin(quote, by, chunkTurns, sessionStartAt = "", sessionCwd = "") {
+  const fallbackAt = normalizeIsoTimestamp(sessionStartAt);
+  if (by === "user") {
+    const turn = chunkTurns.find((candidate) => lineMatch(candidate.user, quote));
+    return {
+      originAt: normalizeIsoTimestamp(turn?.at) || fallbackAt,
+      cwd: turn?.cwd || sessionCwd || "",
+    };
+  }
+  for (const turn of chunkTurns) {
+    if (lineMatch(turn.asked, quote)) {
+      const part = Array.isArray(turn.askedSources)
+        ? turn.askedSources.find((src) => lineMatch(src?.text, quote) || ws(src?.text ?? "").includes(quote))
+        : null;
+      return {
+        originAt: normalizeIsoTimestamp(part?.at || turn.askedAt || turn.at) || fallbackAt,
+        cwd: part?.cwd || turn.cwd || sessionCwd || "",
+      };
+    }
+    if (lineMatch(turn.reacted, quote)) {
+      const part = Array.isArray(turn.reactedSources)
+        ? turn.reactedSources.find((src) => lineMatch(src?.text, quote) || ws(src?.text ?? "").includes(quote))
+        : null;
+      return {
+        originAt: normalizeIsoTimestamp(part?.at || turn.reactedAt || turn.at) || fallbackAt,
+        cwd: part?.cwd || turn.cwd || sessionCwd || "",
+      };
+    }
+  }
+  return { originAt: fallbackAt, cwd: sessionCwd || "" };
+}
+
 // Quotes must come from the speaker in this chunk. Only commitments can quote the assistant.
-export function validateMoments(moments, chunkTurns) {
+export function validateMoments(moments, chunkTurns, { sessionStartAt = "", sessionCwd = "" } = {}) {
   const users = chunkTurns.map((turn) => ws(turn.user));
   const quoteLines = (speaker) => chunkTurns.flatMap((turn) =>
     (speaker === "user" ? [turn.user] : [turn.asked, turn.reacted]).flatMap((source) => source?.split(/\r?\n/) ?? []));
@@ -757,8 +879,20 @@ export function validateMoments(moments, chunkTurns) {
       reason = "sensitive or missing field";
     }
     if (reason) rejected.push({ ...moment, reason });
-    else kept.push({ quote: commitment ? commitmentQuote : ws(quote), kind: moment.kind,
-      ...(commitment ? { by } : {}), novelty: NOVELTY.includes(moment.novelty) ? moment.novelty : "new",
+    else if (commitment) {
+      const origin = commitmentOrigin(commitmentQuote, by, chunkTurns, sessionStartAt, sessionCwd);
+      kept.push({
+        quote: commitmentQuote,
+        kind: moment.kind,
+        by,
+        novelty: NOVELTY.includes(moment.novelty) ? moment.novelty : "new",
+        observation,
+        effect: ws(moment.effect).slice(0, 140),
+        ...(origin.originAt ? { originAt: origin.originAt } : {}),
+        ...(origin.cwd ? { cwd: origin.cwd } : {}),
+      });
+    } else kept.push({ quote: ws(quote), kind: moment.kind,
+      novelty: NOVELTY.includes(moment.novelty) ? moment.novelty : "new",
       observation, effect: ws(moment.effect).slice(0, 140) });
   }
   return { kept, rejected };
@@ -865,13 +999,14 @@ export async function headlight(args) {
       });
       usage.input += used.prompt_tokens ?? used.input_tokens ?? 0;
       usage.output += used.completion_tokens ?? used.output_tokens ?? 0;
-      const result = validateMoments(content?.moments, chunk.turns);
+      const result = validateMoments(content?.moments, chunk.turns, { sessionStartAt: slice.startAt, sessionCwd: slice.cwd });
       rejected.push(...result.rejected);
       moments.push(...dedupe(result.kept, seen));
     }
+    const publicMoments = moments.map(({ cwd: _cwd, ...rest }) => rest);
     const spent = { inputTokens: usage.input, outputTokens: usage.output, costUSD: Number(cost(usage.input, usage.output).toFixed(4)) };
     const report = { session: session.id, client, from: slice.from, end: slice.end, estimate, usage: spent,
-      moments: moments.length, rejected: rejected.length, strongest: strongest(moments), all: moments, rejectedMoments: rejected };
+      moments: publicMoments.length, rejected: rejected.length, strongest: strongest(publicMoments), all: publicMoments, rejectedMoments: rejected };
     if (typeof args.out === "string") writeFileSync(args.out, JSON.stringify(report, null, 2));
     if (dry) return { dryRun: true, ...report };
     let stored = null;
@@ -879,11 +1014,11 @@ export async function headlight(args) {
       mkdirSync(headlightHome(), { recursive: true, mode: 0o700 });
       const date = new Date().toISOString();
       const evidencePath = join(headlightHome(), "headlight-" + session.short + "-" + date.replace(/[:.]/g, "-") + ".json");
-      writeFileSync(evidencePath, JSON.stringify({ session: session.id, client, at: date, moments }, null, 2));
+      writeFileSync(evidencePath, JSON.stringify({ session: session.id, client, at: date, moments: publicMoments }, null, 2));
       stored = storeHeadlight({
-        session8: session.short, origin: client, evidencePath,
+        session8: session.short, origin: client, evidencePath, cwd: slice.cwd,
         title: "Headlight " + date.slice(0, 10) + " · " + moments.length + " momento" + (moments.length === 1 ? "" : "s"),
-        detail: compactDetail(moments.filter((moment) => moment.kind !== "commitment")),
+        detail: compactDetail(publicMoments.filter((moment) => moment.kind !== "commitment")),
         commitments: moments.filter((moment) => moment.kind === "commitment"),
       });
     }
