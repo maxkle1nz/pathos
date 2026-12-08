@@ -55,6 +55,25 @@ jobs:
       - run: python -m unittest skill/agy/tests/test_offline.py
       - run: npm run build
 
+  macos-latest:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: npm ci
+      - run: npm run lint:docs
+      - run: npm run test:cli
+      - run: node --test skill/test/*.test.mjs
+      - run: python -m unittest skill/agy/tests/test_offline.py
+      - run: npm run build
+
   pr-hygiene:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

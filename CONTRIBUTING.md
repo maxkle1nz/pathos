@@ -7,7 +7,7 @@ Before opening a PR:
 1. Keep the skill small and operational.
 2. Do not add secret values to examples.
 3. Preserve the distinction between proven state and narrative.
-4. Expect CI to run on Node 24 and Python 3.11 across Ubuntu (`build`) and Windows (`windows-latest`), plus `pr-hygiene` on pull requests.
+4. Expect CI to run on Node 24 and Python 3.11 across Ubuntu (`build`), Windows (`windows-latest`) and macOS on Apple Silicon (`macos-latest`), plus `pr-hygiene` on pull requests.
 5. Run the full CI check suite:
 
 ```bash
