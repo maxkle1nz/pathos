@@ -635,3 +635,16 @@ test("old mtime sync skips overwriting newer destination file", (t) => {
   assert.equal(res.status, 0, res.stderr);
   assert.equal(readFileSync(dst, "utf8"), "newer sub");
 });
+
+test("envForAccount injects the API key only for key accounts and only when asked", async () => {
+  const { envForAccount } = await import("../bin/pool.mjs");
+  const base = { USERPROFILE: "C:/u", HOME: "C:/u", ANTHROPIC_API_KEY: "left-in-shell" };
+  const readKey = (name) => (name === "anthropic-api-key" ? "sk-ant-test-0000000000" : "");
+  const paid = { name: "api", home: "C:/u/.claude-api", key: "anthropic-api-key", paid: true };
+  const sub = { name: "b", home: "C:/u/.claude-b" };
+  assert.equal(envForAccount("claude", paid, base, { withKey: true, readKey }).ANTHROPIC_API_KEY, "sk-ant-test-0000000000");
+  assert.equal(envForAccount("claude", sub, base, { withKey: true, readKey }).ANTHROPIC_API_KEY, undefined);
+  assert.equal(envForAccount("claude", paid, base).ANTHROPIC_API_KEY, "left-in-shell"); // env/login paths never read the vault
+  assert.throws(() => envForAccount("claude", { ...paid, key: "missing" }, base, { withKey: true, readKey }),
+    /ausente no cofre.*pathos credentials set missing --clipboard/);
+});
