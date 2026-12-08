@@ -25,6 +25,7 @@ import { pathToFileURL } from "node:url";
 import { codexUsage } from "./usage-codex.mjs";
 import { codexEntries } from "./usage-native.mjs";
 import { createMissionHandoff, isPidAlive } from "./mission.mjs";
+import { readCredential } from "./credentials.mjs";
 
 export const POOL_SCHEMA = "pathos-pool-v1";
 export const POOL_ACCOUNTS_SCHEMA = "pathos-pool-accounts-v1";
@@ -546,8 +547,19 @@ export function selectAccountOrder(tool, rawChildArgs, {
   return { order, childArgs, model };
 }
 
-export function envForAccount(tool, acc, baseEnv = process.env) {
+// API-key accounts: the key goes only into the child's environment, never to stdout or files.
+const KEY_ENV = { codex: "CODEX_API_KEY", claude: "ANTHROPIC_API_KEY" };
+
+export function envForAccount(tool, acc, baseEnv = process.env, { withKey = false, readKey = readCredential } = {}) {
   const env = { ...baseEnv };
+  if (withKey && acc.key) {
+    const secret = readKey(acc.key);
+    if (!secret) throw new Error(`Conta ${tool}/${acc.name}: chave "${acc.key}" ausente no cofre. Try: pathos credentials set ${acc.key} --clipboard`);
+    env[KEY_ENV[tool]] = secret;
+  } else if (withKey) {
+    // Subscription accounts must not be billed through a key left in the parent shell.
+    delete env[KEY_ENV[tool]];
+  }
   const defHome = defaultAccountHome(tool, "a", baseEnv);
   const norm = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
   if (norm(acc.home) === norm(defHome)) {
@@ -1101,7 +1113,7 @@ export async function runPool(tool, rawChildArgs, {
   for (let i = 0; i < order.length; i += 1) {
     const acc = order[i];
     stderr.write(`[pool] ${tool} na conta ${acc.name}\n`);
-    const childEnv = envForAccount(tool, acc, env);
+    const childEnv = envForAccount(tool, acc, env, { withKey: true });
     const resolvedBin = resolveCliBinary(tool, childEnv);
     const attemptStartMs = nowFn();
     const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
