@@ -1,0 +1,8 @@
+{
+  "name": "pathos-proximo",
+  "version": "0.1.0",
+  "description": "Draft the next user prompt into the Claude Code input box via PATHOS",
+  "author": {
+    "name": "Max Kle1nz"
+  }
+}

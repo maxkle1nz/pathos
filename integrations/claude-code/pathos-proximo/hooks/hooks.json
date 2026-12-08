@@ -1,0 +1,4 @@
+{
+  "description": "PATHOS /proximo command mod",
+  "modules": ["./register.js"]
+}
