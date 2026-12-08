@@ -8,10 +8,13 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   archiveMission,
+  DEFAULT_ERROR_GRACE_MINUTES,
   detectQuotaErrorInLog,
   evaluateMission,
   getMissionStatus,
   MISSION_SCHEMA,
+  sanitizeErrorSummary,
+  slugify,
   startMission,
   waitForMissions,
 } from "../bin/mission.mjs";
@@ -390,4 +393,467 @@ test("mission wait blocks until state change, handles timeout, and mission done 
   const allAfter = await getMissionStatus({ includeArchived: true, env });
   assert.equal(allAfter.missions.length, 1);
   assert.equal(allAfter.missions[0].state, "ARCHIVED");
+});
+
+function makeFakeAgyForDispatch(dir) {
+  const script = join(dir, "fake_agy_dispatch.py");
+  writeFileSync(
+    script,
+    [
+      "import json, sys",
+      "cmd = sys.argv[1] if len(sys.argv) > 1 else ''",
+      "rest = sys.argv[2:]",
+      "if cmd == 'new':",
+      "    cid = '11111111-2222-3333-4444-555555555555'",
+      "    sys.stderr.write(f'follow it: agy tail {cid[:8]} -f\\n')",
+      "    sys.stdout.write(json.dumps({'conversationId': cid, 'model': 'flash_lite'}))",
+      "    sys.exit(0)",
+      "sys.stdout.write(json.dumps({'cmd': cmd, 'args': rest}))",
+      "sys.exit(0)",
+    ].join("\n") + "\n",
+    "utf8"
+  );
+  return script;
+}
+
+test("pathos agent new registers mission with --mission and derives slug with --report", async (t) => {
+  const { base, ws, env, runCli, runJson } = sandbox(t);
+  const fakeScript = makeFakeAgyForDispatch(base);
+  const testEnv = { ...env, PATHOS_AGY_SCRIPT: fakeScript };
+
+  // 1. Dispatch with explicit --mission and --report (--json)
+  const resJson = runJson(
+    [
+      "agent", "new",
+      "--yes",
+      "--model", "flash_lite",
+      "--workspace", ws,
+      "--mission", "auto-dispatch-mission",
+      "--report", "REPORT.md",
+      "--json",
+      "Fix user authentication",
+    ],
+    { env: testEnv }
+  );
+  assert.equal(resJson.conversationId, "11111111-2222-3333-4444-555555555555");
+  assert.ok(resJson.mission, "expected mission object in json");
+  assert.equal(resJson.mission.id, "auto-dispatch-mission");
+  assert.equal(resJson.mission.agent.raw, "agy:11111111-2222-3333-4444-555555555555");
+  assert.equal(resJson.mission.workspace, ws);
+
+  const status1 = await getMissionStatus({ env: testEnv });
+  assert.equal(status1.missions.length, 1);
+  assert.equal(status1.missions[0].id, "auto-dispatch-mission");
+  assert.equal(status1.missions[0].state, "RUNNING");
+
+  // 2. Dispatch with --report only and --title (text mode: prints mission id at the end)
+  const resText = runCli(
+    [
+      "agent", "new",
+      "--yes",
+      "--model", "flash_lite",
+      "--workspace", ws,
+      "--title", "Refactor Payment Flow",
+      "--report", "REPORT-PAYMENT.md",
+      "Implement checkout logic",
+    ],
+    { env: testEnv }
+  );
+  assert.equal(resText.status, 0, resText.stderr);
+  assert.match(resText.stdout, /mission:\s*refactor-payment-flow/);
+
+  const status2 = await getMissionStatus({ env: testEnv });
+  assert.equal(status2.missions.length, 2);
+  const m2 = status2.missions.find((m) => m.id === "refactor-payment-flow");
+  assert.ok(m2, "refactor-payment-flow mission should be registered");
+  assert.equal(m2.state, "RUNNING");
+});
+
+test("agy conversation in ERROR_MESSAGE older than error-grace-minutes is DEAD with redacted summary; recent error is RUNNING", async (t) => {
+  const { base, ws, env } = sandbox(t);
+  const transcriptPath = join(base, "transcript.jsonl");
+
+  const mission = startMission(
+    {
+      id: "error-grace-check",
+      workspace: ws,
+      agent: "agy:22222222-3333-4444-5555-666666666666",
+      report: "REPORT.md",
+    },
+    { cwd: ws, env }
+  );
+
+  const fakeRunAgy = async (sub) => {
+    if (sub === "ledger") return { exitCode: 0, json: { entries: [] }, stdout: "{}" };
+    if (sub === "show") {
+      return {
+        exitCode: 0,
+        json: {
+          conversationId: "22222222-3333-4444-5555-666666666666",
+          steps: [],
+          transcript: transcriptPath,
+        },
+      };
+    }
+    return { exitCode: 0, stdout: "" };
+  };
+
+  // Case 1: Recent ERROR_MESSAGE (1 minute ago) -> RUNNING
+  const now = Date.now();
+  writeFileSync(
+    transcriptPath,
+    JSON.stringify({
+      step_index: 5,
+      source: "MODEL",
+      type: "ERROR_MESSAGE",
+      error: "Rate limit exceeded. Please retry.",
+      created_at: new Date(now - 60_000).toISOString(),
+    }) + "\n",
+    "utf8"
+  );
+
+  const recentEval = await evaluateMission(mission, {
+    now,
+    errorGraceMinutes: 5,
+    runAgyFn: fakeRunAgy,
+  });
+  assert.equal(recentEval.state, "RUNNING");
+  assert.equal(recentEval.reason, "conversa agy em retry após ERROR_MESSAGE recente");
+
+  // Case 2: ERROR_MESSAGE older than grace (10 minutes ago) with secret -> DEAD with redacted secret
+  writeFileSync(
+    transcriptPath,
+    JSON.stringify({
+      step_index: 6,
+      source: "MODEL",
+      type: "ERROR_MESSAGE",
+      error: "API error with token: AIzaSyFakeSecretKey000000000000000 in request",
+      created_at: new Date(now - 10 * 60_000).toISOString(),
+    }) + "\n",
+    "utf8"
+  );
+
+  const deadEval = await evaluateMission(mission, {
+    now,
+    errorGraceMinutes: 5,
+    runAgyFn: fakeRunAgy,
+  });
+  assert.equal(deadEval.state, "DEAD");
+  assert.match(deadEval.reason, /conversa agy parou em erro:/);
+  assert.ok(!deadEval.reason.includes("AIzaSyFakeSecretKey"), "secret must be redacted");
+  assert.ok(deadEval.reason.includes("[REDACTED]"));
+
+  // Case 3: ERROR_MESSAGE with no text exposed -> says "erro sem texto no daemon"
+  writeFileSync(
+    transcriptPath,
+    JSON.stringify({
+      step_index: 7,
+      source: "MODEL",
+      type: "ERROR_MESSAGE",
+      created_at: new Date(now - 10 * 60_000).toISOString(),
+    }) + "\n",
+    "utf8"
+  );
+
+  const noTextEval = await evaluateMission(mission, {
+    now,
+    errorGraceMinutes: 5,
+    runAgyFn: fakeRunAgy,
+  });
+  assert.equal(noTextEval.state, "DEAD");
+  assert.match(noTextEval.reason, /erro sem texto no daemon/);
+});
+
+test("agy conversation with ERROR_MESSAGE followed by new report evaluates to DONE", async (t) => {
+  const { base, ws, env } = sandbox(t);
+  const transcriptPath = join(base, "transcript.jsonl");
+  const reportPath = join(ws, "REPORT.md");
+
+  const mission = startMission(
+    {
+      id: "error-then-done",
+      workspace: ws,
+      agent: "agy:33333333-4444-5555-6666-777777777777",
+      report: reportPath,
+    },
+    { cwd: ws, env }
+  );
+
+  const now = Date.now();
+  writeFileSync(
+    transcriptPath,
+    JSON.stringify({
+      step_index: 8,
+      source: "MODEL",
+      type: "ERROR_MESSAGE",
+      error: "Transient network timeout",
+      created_at: new Date(now - 10 * 60_000).toISOString(),
+    }) + "\n",
+    "utf8"
+  );
+
+  const fakeRunAgy = async (sub) => {
+    if (sub === "ledger") return { exitCode: 0, json: { entries: [] }, stdout: "{}" };
+    if (sub === "show") {
+      return {
+        exitCode: 0,
+        json: {
+          conversationId: "33333333-4444-5555-6666-777777777777",
+          steps: [],
+          transcript: transcriptPath,
+        },
+      };
+    }
+    return { exitCode: 0, stdout: "" };
+  };
+
+  // Without report, it is DEAD
+  const deadBefore = await evaluateMission(mission, { now, runAgyFn: fakeRunAgy });
+  assert.equal(deadBefore.state, "DEAD");
+
+  // Write new report -> becomes DONE
+  writeFileSync(reportPath, "# Mission Completed Successfully\nAll tasks verified.\n", "utf8");
+  const doneAfter = await evaluateMission(mission, { now, runAgyFn: fakeRunAgy });
+  assert.equal(doneAfter.state, "DONE");
+  assert.equal(doneAfter.reason, "relatório novo gravado com hash alterado");
+});
+
+test("real-world case (08/12, 05:38): step status 7 (tool execution failure) does NOT mark conversation DEAD", async (t) => {
+  const { base, ws, env } = sandbox(t);
+  const transcriptPath = join(base, "transcript.jsonl");
+
+  const mission = startMission(
+    {
+      id: "status-7-real-case",
+      workspace: ws,
+      agent: "agy:44444444-5555-6666-7777-888888888888",
+      report: "REPORT.md",
+    },
+    { cwd: ws, env }
+  );
+
+  const now = Date.now();
+  writeFileSync(
+    transcriptPath,
+    JSON.stringify({
+      step_index: 226,
+      source: "MODEL",
+      type: "GENERIC",
+      status: "RUNNING",
+      created_at: new Date(now - 30_000).toISOString(),
+    }) + "\n",
+    "utf8"
+  );
+
+  const fakeRunAgy = async (sub) => {
+    if (sub === "ledger") return { exitCode: 0, json: { entries: [{ conversationId: "44444444-5555-6666-7777-888888888888", status: "active" }] }, stdout: "{}" };
+    if (sub === "show") {
+      return {
+        exitCode: 0,
+        json: {
+          conversationId: "44444444-5555-6666-7777-888888888888",
+          steps: [
+            { idx: 226, step_type: 15, status: 3 },
+            { idx: 227, step_type: 132, status: 7 },
+          ],
+          transcript: transcriptPath,
+        },
+      };
+    }
+    return { exitCode: 0, stdout: "" };
+  };
+
+  const evalResult = await evaluateMission(mission, { now, runAgyFn: fakeRunAgy });
+  assert.equal(evalResult.state, "RUNNING");
+  assert.notEqual(evalResult.reason, "conversa agy terminou com status 7");
+});
+
+test("slugify and sanitizeErrorSummary sanitize input and strip secrets", () => {
+  assert.equal(slugify("Refactor Auth Module!"), "refactor-auth-module");
+  assert.equal(slugify("Missão: Corrigir Bug #42"), "missao-corrigir-bug-42");
+  assert.equal(slugify("---leading-and-trailing---"), "leading-and-trailing");
+
+  const clean = sanitizeErrorSummary("Error: AIzaSyFakeSecretKey000000000000000 failed with Bearer SuperSecretBearerToken and token=secret123");
+  assert.ok(!clean.includes("AIzaSyFakeSecretKey"));
+  assert.ok(!clean.includes("secret123"));
+  assert.ok(!clean.includes("SuperSecretBearerToken"));
+  assert.ok(!clean.includes("$1"), "capture group must expand instead of literal $1");
+  assert.match(clean, /token=\[REDACTED\]/);
+  assert.match(clean, /Bearer \[REDACTED\]/);
+  assert.ok(clean.length <= 160);
+});
+
+test("daemon IDLE status, tail ERROR_MESSAGE fallback, and active retry step after ERROR_MESSAGE", async (t) => {
+  const { base, ws, env } = sandbox(t);
+  const transcriptPath = join(base, "transcript.jsonl");
+  const now = Date.now();
+
+  const mission = startMission(
+    {
+      id: "daemon-idle-and-retry",
+      workspace: ws,
+      agent: "agy:55555555-6666-7777-8888-999999999999",
+      report: "REPORT.md",
+    },
+    { cwd: ws, env }
+  );
+
+  // 1. Recent ERROR_MESSAGE (30s ago) + daemon CASCADE_RUN_STATUS_IDLE -> DEAD immediately
+  writeFileSync(
+    transcriptPath,
+    JSON.stringify({
+      step_index: 9,
+      source: "MODEL",
+      type: "ERROR_MESSAGE",
+      error: { message: "Upstream model unavailable" },
+      created_at: new Date(now - 30_000).toISOString(),
+    }) + "\n",
+    "utf8"
+  );
+
+  const idleDead = await evaluateMission(mission, {
+    now,
+    errorGraceMinutes: 5,
+    runAgyFn: async (sub) => {
+      if (sub === "ledger") return { exitCode: 0, json: { entries: [] }, stdout: "{}" };
+      if (sub === "show") {
+        return {
+          exitCode: 0,
+          json: {
+            conversationId: "55555555-6666-7777-8888-999999999999",
+            metadata: { conversationMetadata: { status: "CASCADE_RUN_STATUS_IDLE" } },
+            steps: [{ idx: 9, step_type: 99, status: 3 }],
+            transcript: transcriptPath,
+          },
+        };
+      }
+      return { exitCode: 0, stdout: "" };
+    },
+  });
+  assert.equal(idleDead.state, "DEAD");
+  assert.match(idleDead.reason, /Upstream model unavailable/);
+
+  // 2. Old ERROR_MESSAGE in transcript, but SQLite has a newer RUNNING step -> RUNNING (retrying)
+  writeFileSync(
+    transcriptPath,
+    JSON.stringify({
+      step_index: 9,
+      source: "MODEL",
+      type: "ERROR_MESSAGE",
+      error: "Transient error",
+      created_at: new Date(now - 10 * 60_000).toISOString(),
+    }) + "\n",
+    "utf8"
+  );
+
+  const retryActive = await evaluateMission(mission, {
+    now,
+    errorGraceMinutes: 5,
+    runAgyFn: async (sub) => {
+      if (sub === "ledger") return { exitCode: 0, json: { entries: [] }, stdout: "{}" };
+      if (sub === "show") {
+        return {
+          exitCode: 0,
+          json: {
+            conversationId: "55555555-6666-7777-8888-999999999999",
+            steps: [
+              { idx: 9, step_type: 99, status: 3 },
+              { idx: 10, step_type: 15, status: 2 },
+            ],
+            transcript: transcriptPath,
+          },
+        };
+      }
+      return { exitCode: 0, stdout: "" };
+    },
+  });
+  assert.equal(retryActive.state, "RUNNING");
+
+  // 3. Tail fallback with ERROR_MESSAGE and content text when transcript file is absent
+  const tailDead = await evaluateMission(mission, {
+    now,
+    errorGraceMinutes: 5,
+    runAgyFn: async (sub) => {
+      if (sub === "ledger") return { exitCode: 0, json: { entries: [] }, stdout: "{}" };
+      if (sub === "show") {
+        return {
+          exitCode: 0,
+          json: {
+            conversationId: "55555555-6666-7777-8888-999999999999",
+            steps: [],
+            transcript: null,
+          },
+        };
+      }
+      if (sub === "tail") {
+        return {
+          exitCode: 0,
+          stdout: "[  12] ERROR_MESSAGE          ERROR        SYSTEM   Backend timeout while streaming\n",
+        };
+      }
+      return { exitCode: 0, stdout: "" };
+    },
+  });
+  assert.equal(tailDead.state, "DEAD");
+  assert.match(tailDead.reason, /Backend timeout while streaming/);
+});
+
+test("pathos agent new pre-validates missing --report, duplicate active mission, and skips registration on failed dispatch", (t) => {
+  const { base, ws, env, runCli, runJson } = sandbox(t);
+  const markerFile = join(base, "dispatched.flag");
+  const fakeScript = join(base, "fake_agy_guard.py");
+  writeFileSync(
+    fakeScript,
+    [
+      "import json, pathlib, sys",
+      `marker = pathlib.Path(${JSON.stringify(markerFile)})`,
+      "marker.write_text('called', encoding='utf-8')",
+      "cmd = sys.argv[1] if len(sys.argv) > 1 else ''",
+      "if '--fail' in sys.argv:",
+      "    sys.stderr.write('model mismatch\\n')",
+      "    sys.exit(4)",
+      "sys.stdout.write(json.dumps({'conversationId': '66666666-7777-8888-9999-aaaaaaaaaaaa'}))",
+      "sys.exit(0)",
+    ].join("\n") + "\n",
+    "utf8"
+  );
+  const testEnv = { ...env, PATHOS_AGY_SCRIPT: fakeScript };
+
+  // 1. --mission without --report fails before invoking agy
+  const missingReport = runCli(
+    ["agent", "new", "--yes", "--here", "--mission", "no-report", "Do work"],
+    { env: testEnv }
+  );
+  assert.notEqual(missingReport.status, 0);
+  assert.match(missingReport.stderr, /Missing --report/);
+  assert.throws(() => readFileSync(markerFile, "utf8"), /ENOENT/);
+
+  // 2. Failed dispatch (exit 4) must NOT register the mission
+  const failedDispatch = runCli(
+    ["agent", "new", "--yes", "--here", "--mission", "fail-dispatch", "--report", "REPORT.md", "--fail", "Do work"],
+    { env: testEnv }
+  );
+  assert.equal(failedDispatch.status, 4);
+  const afterFail = runJson(["mission", "status", "--json"], { env: testEnv });
+  assert.equal(afterFail.missions.length, 0);
+
+  // 3. Successful --here dispatch registers, and duplicate --mission fails before invoking agy
+  const ok = runJson(
+    ["agent", "new", "--yes", "--here", "--mission", "dup-check", "--report", "REPORT.md", "--json", "Do work"],
+    { env: testEnv }
+  );
+  assert.equal(ok.mission.id, "dup-check");
+  assert.equal(ok.mission.workspace, ws);
+
+  const markerBeforeDup = readFileSync(markerFile, "utf8");
+  assert.equal(markerBeforeDup, "called");
+  rmSync(markerFile, { force: true });
+
+  const dup = runCli(
+    ["agent", "new", "--yes", "--here", "--mission", "dup-check", "--report", "REPORT.md", "Do work again"],
+    { env: testEnv }
+  );
+  assert.notEqual(dup.status, 0);
+  assert.match(dup.stderr, /already active/);
+  assert.throws(() => readFileSync(markerFile, "utf8"), /ENOENT/);
 });

@@ -60,7 +60,9 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 ## Agents and next prompt
 
 - `pathos agent status` and `pathos agent ledger --json` show delegated agents; there is no `agent ls`. Check `agent status` before delegating.
+- `pathos agent new --yes ... --mission <id> --report <file>` automatically registers the mission on verified dispatch (if `--mission` is omitted, the slug is derived from `--title` or first prompt text).
 - `pathos mission start --id <slug> --workspace <dir> --agent codex:<pid|log>|agy:<conversationId> --report <file>` tracks external missions (`status`, `wait`, `done`, `schema: "pathos-mission-v1"`): inherited reports stay `RUNNING`/`STALE`/`DEAD` until a newer hash is written.
+- Agy conversations ending in `ERROR_MESSAGE` turn `DEAD` after `--error-grace-minutes <N>` (default 5) without a new report; recent errors stay `RUNNING` for model recovery. Tool execution errors (`status: 7`, `step_type: 132`) are intermediate step outcomes, never conversation termination.
 - `pathos next-prompt prepare --client claude|codex --transcript <path>` runs after a complete answer, not mid-turn. The reviewed payload must stay under 12 KB and carry no private paths.
 
 ## Running `status`

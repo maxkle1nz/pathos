@@ -619,7 +619,7 @@ Usage:
   pathos agent status
   pathos agent quota [--raw]
   pathos agent models [--filter <text>] [--all] [--json]
-  pathos agent new --yes --model <id> [--workspace <path>|--here] [--keep] [--max-invocations <n>] [--title <text>] <prompt>
+  pathos agent new --yes --model <id> [--workspace <path>|--here] [--keep] [--max-invocations <n>] [--title <text>] [--mission <id>] [--report <arquivo>] [--json] <prompt>
   pathos agent send --yes <id> <content>
   pathos agent show <id> [--steps <n>] [--json]
   pathos agent tail <id> [-n <lines>] [-f] [--full]
@@ -630,6 +630,217 @@ Usage:
 Safety:
   gc without --yes is a dry run. setup, grants, ledger adopt, and direct Gemini API commands are not exposed.
 `;
+
+function extractConversationId(output) {
+  if (!output) return null;
+  if (typeof output === "object") {
+    if (typeof output.conversationId === "string" && output.conversationId) return output.conversationId;
+    if (typeof output.cascadeId === "string" && output.cascadeId) return output.cascadeId;
+  }
+  const str = typeof output === "string" ? output : JSON.stringify(output);
+  const match = str.match(/"(?:conversationId|cascadeId)"\s*:\s*"([a-f0-9-]{36})"/i);
+  if (match) return match[1];
+  const uuidMatch = str.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i);
+  return uuidMatch ? uuidMatch[0] : null;
+}
+
+function parseAgentNewArgs(argv) {
+  let mission = null;
+  let report = null;
+  let workspace = null;
+  let project = null;
+  let here = false;
+  let title = null;
+  let json = false;
+  let prompt = null;
+  const restForAgy = [];
+  const agyValueFlags = new Set(["--model", "--verify-timeout", "--max-invocations"]);
+  let afterDoubleDash = false;
+
+  const takeValue = (idx, flagName) => {
+    const next = argv[idx + 1];
+    if (next === undefined || next.startsWith("--")) {
+      throw new Error(`Missing value for ${flagName}.`);
+    }
+    return next;
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (afterDoubleDash) {
+      if (prompt === null) prompt = arg;
+      restForAgy.push(arg);
+      continue;
+    }
+    if (arg === "--") {
+      afterDoubleDash = true;
+      restForAgy.push(arg);
+      continue;
+    }
+    if (arg === "--mission") {
+      mission = takeValue(i, "--mission");
+      i += 1;
+    } else if (arg.startsWith("--mission=")) {
+      mission = arg.slice("--mission=".length);
+    } else if (arg === "--report") {
+      report = takeValue(i, "--report");
+      i += 1;
+    } else if (arg.startsWith("--report=")) {
+      report = arg.slice("--report=".length);
+    } else if (arg === "--workspace") {
+      workspace = takeValue(i, "--workspace");
+      restForAgy.push(arg, workspace);
+      i += 1;
+    } else if (arg.startsWith("--workspace=")) {
+      workspace = arg.slice("--workspace=".length);
+      restForAgy.push(arg);
+    } else if (arg === "--project") {
+      project = takeValue(i, "--project");
+      restForAgy.push(arg, project);
+      i += 1;
+    } else if (arg.startsWith("--project=")) {
+      project = arg.slice("--project=".length);
+      restForAgy.push(arg);
+    } else if (arg === "--here") {
+      here = true;
+      restForAgy.push(arg);
+    } else if (arg === "--title") {
+      title = takeValue(i, "--title");
+      restForAgy.push(arg, title);
+      i += 1;
+    } else if (arg.startsWith("--title=")) {
+      title = arg.slice("--title=".length);
+      restForAgy.push(arg);
+    } else if (arg === "--json") {
+      json = true;
+    } else if (agyValueFlags.has(arg)) {
+      restForAgy.push(arg);
+      if (i + 1 < argv.length) {
+        restForAgy.push(argv[++i]);
+      }
+    } else {
+      if (!arg.startsWith("-") && prompt === null) {
+        prompt = arg;
+      }
+      restForAgy.push(arg);
+    }
+  }
+
+  const hasMission = Boolean(mission !== null || report !== null);
+  return {
+    mission,
+    report,
+    workspace,
+    project,
+    here,
+    title,
+    json,
+    prompt,
+    hasMission,
+    restForAgy,
+  };
+}
+
+async function handleAgentNew(rawArgs, { cwd = process.cwd(), env = process.env } = {}) {
+  const parsed = parseAgentNewArgs(rawArgs);
+  const wantsJson = parsed.json;
+
+  let missionId = null;
+  let dispatchWorkspace = null;
+
+  if (parsed.hasMission) {
+    let effectiveTitle = parsed.title;
+    if (!effectiveTitle && parsed.prompt) {
+      effectiveTitle = parsed.prompt.split("\n")[0].slice(0, 60);
+    }
+    const { assertSlug, isMissionActive, slugify } = await import("./mission.mjs");
+    missionId = parsed.mission !== null ? parsed.mission : slugify(effectiveTitle || "");
+    if (!missionId) {
+      throw new Error("Missing --title or --mission to derive mission id.");
+    }
+    assertSlug(missionId, "id");
+
+    if (!parsed.report) {
+      throw new Error("Missing --report <file>.");
+    }
+
+    if (isMissionActive(missionId, env)) {
+      throw new Error(`Mission '${missionId}' is already active. Archive it with 'pathos mission done ${missionId}' or choose another --mission id.`);
+    }
+
+    const { homedir } = await import("node:os");
+    const { statSync } = await import("node:fs");
+    const effectiveProject = parsed.project || env.ANTIGRAVITY_PROJECT_ID;
+    dispatchWorkspace = parsed.workspace
+      ? resolve(cwd, parsed.workspace)
+      : (parsed.here || effectiveProject)
+        ? cwd
+        : resolve(env.AGY_SANDBOX_WORKSPACE || join(homedir(), "agy-sandbox"));
+
+    const stat = statSync(dispatchWorkspace, { throwIfNoEntry: false });
+    if (!stat || !stat.isDirectory()) {
+      throw new Error(`Workspace directory not found: ${dispatchWorkspace}`);
+    }
+  }
+
+  const { runAgy } = await import("./agy-bridge.mjs");
+  const result = await runAgy("new", parsed.restForAgy, {
+    cwd,
+    env,
+    json: wantsJson,
+    stream: !wantsJson,
+    onStdout: wantsJson ? undefined : (chunk) => process.stdout.write(chunk),
+    onStderr: (chunk) => process.stderr.write(chunk),
+  });
+
+  if (result.exitCode !== 0) {
+    if (wantsJson && result.stdout) {
+      process.stdout.write(result.stdout);
+    }
+    process.exitCode = result.exitCode;
+    return;
+  }
+
+  if (!parsed.hasMission) {
+    if (wantsJson && result.stdout) {
+      process.stdout.write(result.stdout);
+    }
+    process.exitCode = result.exitCode;
+    return;
+  }
+
+  const convId = extractConversationId(result.json || result.stdout);
+  if (!convId) {
+    throw new Error("Could not extract conversationId from agy dispatch output.");
+  }
+
+  const { startMission } = await import("./mission.mjs");
+  const missionRecord = startMission(
+    {
+      id: missionId,
+      workspace: dispatchWorkspace,
+      agent: `agy:${convId}`,
+      report: parsed.report,
+    },
+    { cwd, env }
+  );
+
+  if (wantsJson) {
+    let out = result.json;
+    if (!out && result.stdout) {
+      try {
+        out = JSON.parse(result.stdout);
+      } catch {}
+    }
+    if (!out || typeof out !== "object") out = {};
+    out.mission = missionRecord;
+    process.stdout.write(JSON.stringify(out, null, 2) + "\n");
+  } else {
+    console.log("mission: " + missionRecord.id);
+  }
+
+  process.exitCode = 0;
+}
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -650,6 +861,10 @@ async function main() {
         return;
       }
       const { runAgy } = await import("./agy-bridge.mjs");
+      if (agentSub === "new") {
+        await handleAgentNew(rest, { cwd: process.cwd() });
+        return;
+      }
       const wantsJson = rest.includes("--json") || (agentSub === "quota" && rest.includes("--raw"));
       const result = await runAgy(agentSub, rest, {
         // --here and relative --workspace resolve against the caller's directory, not the install.
