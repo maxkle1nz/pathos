@@ -248,4 +248,4 @@ See the [security policy](SECURITY.md) and the [credential and extraction setup]
 | [`docs/examples/`](docs/examples/) | Synthetic quickstart records and evidence |
 | [`src/`](src/) | Public landing page |
 
-Run `node --test skill/test/*.test.mjs`, `npm run test:cli` and `npm run lint:docs` before opening a PR. Include the environment and actual result for changes that affect proof or usage attribution. See [Contributing](CONTRIBUTING.md), the [project site](https://maxkle1nz.github.io/pathos/) and the [MIT license](LICENSE).
+Before opening a PR, run `npm run lint:docs`, `npm run test:cli`, `node --test skill/test/*.test.mjs`, `python -m unittest skill/agy/tests/test_offline.py`, `npm run build`, and `node scripts/check-pr.mjs --base origin/main`, keeping `README.md` and `README.pt-BR.md` in sync. Include the environment and actual result (including skipped tests) in the PR template. See [Contributing](CONTRIBUTING.md), the [project site](https://maxkle1nz.github.io/pathos/) and the [MIT license](LICENSE).

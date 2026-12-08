@@ -824,6 +824,12 @@ test("SessionStart spawns sweep detached, logs pending count, skips active sessi
   assert.equal(lines[0].trigger, "SessionStart-sweep");
   assert.equal(lines[0].session, orphanId);
 
+  // Wait for the detached sweep to exit (summary logged, lock released) so a slow runner cannot race the next hook.
+  const sweepLock = join(box.home, "headlights", "sweep.lock");
+  const sweepDone = () => !existsSync(sweepLock) && /Headlight sweep \(SessionStart-sweep\)/.test(readFileSync(hookLog, "utf8"));
+  for (let i = 0; i < 120 && !sweepDone(); i++) await new Promise((r) => setTimeout(r, 250));
+  assert.ok(sweepDone(), "background SessionStart sweep exited and released its lock");
+
   // Next SessionStart with 0 pending logs "0 pendentes" and skips spawning.
   const second = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
   assert.equal(second.status, 0);
