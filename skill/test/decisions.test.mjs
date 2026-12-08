@@ -175,7 +175,8 @@ test("PATHOS USER (_user) scope: visible everywhere, init _user refused, fail cl
   // decide on a fresh store must fail closed with the exact "not enrolled" message and create no state.sqlite.
   const freshDecide = box.raw(["memory", "decide", "No fallback"], { cwd: box.elsewhere });
   assert.notEqual(freshDecide.status, 0);
-  assert.equal(freshDecide.stderr.trim(), "PATHOS error: Project is not enrolled. Run pathos memory init <project>.");
+  assert.match(freshDecide.stderr, /not enrolled for this folder\. Pass --project <slug>/);
+  assert.match(freshDecide.stderr, /pathos memory init <slug> \(add --attach/);
   assert.equal(existsSync(join(box.home, "state.sqlite")), false);
 
   // Fail closed when cwd is unenrolled and neither --user nor --project is given.
@@ -526,17 +527,11 @@ test("rotate status, memory status, --project override, --max-age, and worktree 
   assert.equal(globalStatus.enrolled, false);
   assert.deepEqual(globalStatus.projects, ["alpha", "beta"]);
 
-  // --project on unsupported commands must fail with a clear error instead of being silently ignored.
+  // --project on commands that name no project must fail with a clear error instead of being silently ignored.
   for (const cmd of [
     ["memory", "init", "gamma", "--project", "alpha"],
-    ["memory", "record", "--file", "-", "--project", "alpha"],
-    ["memory", "checkpoint", "--file", "-", "--project", "alpha"],
-    ["memory", "show", "a1", "--project", "alpha"],
-    ["memory", "export", "--project", "alpha"],
-    ["memory", "import", "--file", "-", "--project", "alpha"],
-    ["memory", "resolve", "a1", "--keep", "00000000-0000-0000-0000-000000000000", "--origin", "cli", "--project", "alpha"],
     ["memory", "rotate", "watch", "--client", "codex", "--mission", "m", "--stage", "s", "--project", "alpha"],
-    ["usage", "report", "--project", "alpha"],
+    ["usage", "quota", "antigravity", "--file", "-", "--project", "alpha"],
   ]) {
     const res = box.raw(cmd, { cwd: repoA, input: "{}" });
     assert.notEqual(res.status, 0, "expected --project failure for: " + cmd.join(" "));

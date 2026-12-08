@@ -55,6 +55,12 @@ node ~/.codex/skills/pathos/bin/memory-install.mjs claude --preview
 node ~/.codex/skills/pathos/bin/memory-install.mjs claude --apply
 ```
 
+To call plain `pathos` from cmd, PowerShell, Git Bash and agent shells, add `--shim-dir <folder>` to an `--apply` run. It writes `pathos.cmd` and an extensionless POSIX `pathos` script into that folder, both running the installed `pathos.mjs`. Put that folder on your user `PATH` (Git Bash and subagent shells inherit it); without it, shells answer `command not found` and the fallback is `node <path>/bin/pathos.mjs`.
+
+```sh
+node ~/.codex/skills/pathos/bin/memory-install.mjs codex --apply --shim-dir ~/bin
+```
+
 To update, pull the checkout and copy `skill/` over the installed folders again. The hooks pick up the new version on the next session.
 
 Enable the hook through your client's trust flow and confirm the next session receives the checkpoint. The installer also accepts `antigravity`. To roll back, remove the PATHOS entries or restore the installer backup if the settings have had no further edits. The manual commands work with hooks disabled. [Setup and command reference](skill/references/continuous-memory.md)

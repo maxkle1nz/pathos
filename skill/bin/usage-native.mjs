@@ -283,7 +283,7 @@ export function nativeUsage(args) {
   const client = args.client ?? "codex";
   if (!["codex", "claude", "antigravity"].includes(client)) throw new Error("Cliente PATHOS desconhecido.");
   const id = args.session ?? (client === "codex" ? process.env.CODEX_THREAD_ID : undefined);
-  if (typeof id !== "string" || !ID.test(id)) throw new Error("Informe o ID da sessão com --session.");
+  if (typeof id !== "string" || !ID.test(id)) throw new Error("Informe o ID da sessão com --session <id> (no Codex vem de CODEX_THREAD_ID; no Claude Code use --client claude, que descobre a sessão).");
   const file = sourceFile(client, id, args.transcript);
   if (!file) throw new Error("Telemetria nativa indisponível para essa sessão.");
   const catalog = loadRatesCatalog();
