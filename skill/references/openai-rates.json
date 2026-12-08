@@ -9,36 +9,50 @@
   },
   "models": {
     "gpt-6.2-sol": {
+      "line": "sol",
+      "bestFor": "Daily driver: code, scripts, review, document and data analysis, writing (preferred)",
       "longContext": true,
       "standard": { "inputTokens": 2, "cacheReadTokens": 0.1, "cacheCreationTokens": 2.5, "outputTokens": 10 },
       "fast": { "inputTokens": 4, "cacheReadTokens": 0.2, "cacheCreationTokens": 5, "outputTokens": 20 }
     },
     "gpt-6.2-astra": {
+      "line": "astra",
+      "bestFor": "Frontier: complex architecture, large refactors, hard debugging, deep reasoning, long multi-step autonomous agents (preferred over 6)",
       "longContext": true,
       "standard": { "inputTokens": 8, "cacheReadTokens": 0.4, "cacheCreationTokens": 10, "outputTokens": 40 },
       "fast": { "inputTokens": 16, "cacheReadTokens": 0.8, "cacheCreationTokens": 20, "outputTokens": 80 }
     },
     "gpt-6.1-sol": {
+      "line": "sol",
+      "bestFor": "Daily driver: code, scripts, review, document and data analysis, writing (prefer 6.2)",
       "longContext": true,
       "standard": { "inputTokens": 2, "cacheReadTokens": 0.1, "cacheCreationTokens": 2.5, "outputTokens": 10 },
       "fast": { "inputTokens": 4, "cacheReadTokens": 0.2, "cacheCreationTokens": 5, "outputTokens": 20 }
     },
     "gpt-6.1-terra": {
+      "line": "terra",
+      "bestFor": "Computer and screen use, visual reasoning (charts, screenshots, PDFs, images), clear natural writing",
       "longContext": true,
       "standard": { "inputTokens": 1, "cacheReadTokens": 0.05, "cacheCreationTokens": 1.25, "outputTokens": 5 },
       "fast": { "inputTokens": 2, "cacheReadTokens": 0.1, "cacheCreationTokens": 2.5, "outputTokens": 10 }
     },
     "gpt-6-astra": {
+      "line": "astra",
+      "bestFor": "Frontier: complex architecture, large refactors, hard debugging, deep reasoning, long multi-step autonomous agents (prefer 6.2)",
       "longContext": true,
       "standard": { "inputTokens": 10, "cacheReadTokens": 1, "cacheCreationTokens": 12.5, "outputTokens": 50 },
       "fast": { "inputTokens": 20, "cacheReadTokens": 2, "cacheCreationTokens": 25, "outputTokens": 100 }
     },
     "gpt-6-sol": {
+      "line": "sol",
+      "bestFor": "Daily driver: code, scripts, review, document and data analysis, writing (prefer 6.2)",
       "longContext": true,
       "standard": { "inputTokens": 2, "cacheReadTokens": 0.2, "cacheCreationTokens": 2.5, "outputTokens": 10 },
       "fast": { "inputTokens": 4, "cacheReadTokens": 0.4, "cacheCreationTokens": 5, "outputTokens": 20 }
     },
     "gpt-6-luna": {
+      "line": "luna",
+      "bestFor": "High volume at low cost: classification, simple extraction, translation, short summaries, repetitive tasks (preferred: faster and cheaper than 5.6)",
       "longContext": true,
       "standard": { "inputTokens": 0.1, "cacheReadTokens": 0.01, "cacheCreationTokens": 0.125, "outputTokens": 0.5 },
       "fast": { "inputTokens": 0.2, "cacheReadTokens": 0.02, "cacheCreationTokens": 0.25, "outputTokens": 1 }
@@ -68,6 +82,8 @@
       "fast": { "inputTokens": 4, "cacheReadTokens": 0.4, "cacheCreationTokens": 5, "outputTokens": 24 }
     },
     "gpt-5.6-luna": {
+      "line": "luna",
+      "bestFor": "High volume at low cost: classification, simple extraction, translation, short summaries, repetitive tasks (prefer 6 Luna)",
       "longContext": true,
       "standard": { "inputTokens": 0.2, "cacheReadTokens": 0.02, "cacheCreationTokens": 0.25, "outputTokens": 1.2 },
       "fast": { "inputTokens": 0.4, "cacheReadTokens": 0.04, "cacheCreationTokens": 0.5, "outputTokens": 2.4 }

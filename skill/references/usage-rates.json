@@ -8,6 +8,8 @@
     "claude": {
       "models": {
         "claude-opus-5-5": {
+          "line": "opus",
+          "bestFor": "Short fixes, decisions and hard problems",
           "inputTokens": 4,
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 5,
@@ -64,6 +66,8 @@
           "outputTokens": 75
         },
         "claude-sonnet-5-5": {
+          "line": "sonnet",
+          "bestFor": "Synthesis, summary, reports, short reading",
           "inputTokens": 2,
           "cacheReadTokens": 0.1,
           "cacheCreationTokens": 2.5,
@@ -111,6 +115,8 @@
           "outputTokens": 15
         },
         "claude-haiku-5-5": {
+          "line": "haiku",
+          "bestFor": "Trivial mechanical work (rename, sweep, count), simple search",
           "inputTokens": 0.1,
           "cacheReadTokens": 0.01,
           "cacheCreationTokens": 0.125,
@@ -139,6 +145,8 @@
           "outputTokens": 4
         },
         "claude-fable-5-2": {
+          "line": "fable",
+          "bestFor": "Reserved: only on explicit request",
           "inputTokens": 8,
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 10,
@@ -185,16 +193,22 @@
     "antigravity": {
       "models": {
         "gemini-4-hydrogen": {
+          "line": "hydrogen",
+          "bestFor": "Scoped code in long missions, review",
           "inputTokens": 1.5,
           "cacheReadTokens": 0.075,
           "outputTokens": 7.5
         },
         "gemini-4-neon": {
+          "line": "neon",
+          "bestFor": "Research and wide repository reading, review",
           "inputTokens": 3,
           "cacheReadTokens": 0.15,
           "outputTokens": 15
         },
         "gemini-4-carbon": {
+          "line": "carbon",
+          "bestFor": "External opinion and critical verdict (askgod)",
           "inputTokens": 4,
           "cacheReadTokens": 0.2,
           "outputTokens": 20
@@ -205,6 +219,8 @@
           "outputTokens": 20
         },
         "gemini-3.8-flash": {
+          "line": "flash",
+          "bestFor": "Fast, cheap sweep",
           "inputTokens": 0.75,
           "cacheReadTokens": 0.075,
           "outputTokens": 3.75
