@@ -830,6 +830,8 @@ export function buildModel(raw, options = {}) {
       conflict: Boolean(rec.conflict),
       revisionsCount: rec.revisions?.length ?? 1,
       isCheckpoint: Boolean(rec.checkpoint || head.checkpoint),
+      // The checkpoint stays state "open" on disk; closure is a stage-closed signal bound to the head revision.
+      stageClosed: Boolean(rec.stageClosed) && !rec.conflict,
     };
     enrichedById.set(rec.id, item);
     if (item.revision) enrichedByRevision.set(item.revision, item);
@@ -859,9 +861,10 @@ export function buildModel(raw, options = {}) {
         proofRec.build === item.build &&
         proofRec.environment === item.environment;
 
-      if (proofValid && item.state === "closed") {
+      const closed = item.state === "closed" || item.stageClosed;
+      if (proofValid && closed) {
         proofStatus = "pass";
-      } else if (item.state === "closed") {
+      } else if (closed) {
         proofStatus = "neutral";
       } else {
         proofStatus = "open";
