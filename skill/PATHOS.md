@@ -1,0 +1,64 @@
+# PATHOS field manual
+
+Short operating notes for agents that call the `pathos` CLI. Each line comes from a real mistake agents made: a week of sessions logged 318 failed calls out of 1,502. The CLI now explains its own syntax (`pathos <group> <command> --help`), accepts `--project <slug>` on project commands and points to the fix when a folder is not enrolled. This manual covers what the CLI cannot tell you.
+
+## Before anything
+
+- `pathos` works in PowerShell, cmd and Git Bash. If a shell still says "command not found", call `node <skill>/bin/pathos.mjs` directly.
+- Ask a command for its own syntax with `--help`. Guessing costs a retry.
+- Run from the project's repository, or pass `--project <slug>`. To link a new clone or worktree: `pathos memory init <slug> --attach`.
+- Pick a model with `pathos usage models --task <word>` (`code`, `summary`, `review`): the cheapest model that fits comes first.
+
+## Decisions
+
+- Text first, then the id: `pathos memory decide "<text>" --id <slug>`. Not `decide <slug> "<text>"`, and there is no `--title` or `--detail`.
+- `--user` for preferences that hold in every project; without it the decision belongs to the current project.
+- `--supersedes <id>` rewrites that same decision: omit `--id`, or give the same id. For a new decision that replaces an old one, record the new one and drop the old.
+- List with `pathos memory decisions` (project) or `pathos memory decisions --user`. Do not combine `--all` with `--user`.
+
+## Promises
+
+- Close with `pathos memory promise --done <id> --proof "<what proves it>"`. The id comes right after `--done`; there is no `--id` flag.
+- A closed promise cannot be reopened. If you closed the wrong one, record it again and say so.
+
+## Test proof (`memory record`)
+
+- Always `--file <path>`, or `--file -` for stdin.
+- A finished test needs flat fields: `id`, `kind: "test"`, `state` (`pass`/`fail`), `scope`, `environment`, `origin`, `title`, `build`, `detail`, and `evidence: { "label", "path" }`.
+- Keep the `revision` UUID it returns; that is what a checkpoint's `proof` expects.
+
+```json
+{"id":"smoke","kind":"test","state":"pass","scope":"demo/manual","environment":"win-local","origin":"claude","title":"Smoke","build":"abc1234","detail":"All commands answered.","evidence":{"label":"log","path":"proof.log"}}
+```
+
+## Stage checkpoint (`memory checkpoint`)
+
+- JSON only, all fields flat at the top level. Do not nest them under `checkpoint: {}`, and do not pass markdown.
+- `id`, `environment`, `origin` and `run` are slugs: lowercase letters, digits, `.`, `_`, `-`.
+- `detail` is one line, at most 600 characters, with no keys or tokens.
+- `proof` and `parents` take PATHOS `revision` UUIDs, never git SHAs. To update or close a stage, add `"parents": ["<revision you read>"]` and `"stageClosed": true`.
+
+```json
+{"id":"etapa-1","scope":"demo/manual","origin":"claude","title":"Done","detail":"Checked.","build":"abc1234","environment":"win-local","run":"run-01","next":"Write the manual","proof":"<record revision>","ifUnavailable":"Rerun the check"}
+```
+
+## Building JSON
+
+- Never assemble JSON by string interpolation in the shell: Windows `\` paths break it. Serialize with `ConvertTo-Json` or `JSON.stringify`, or write a file with your editor tool, then pass `--file`.
+
+## Reading state
+
+- Stage history: `pathos memory resume --mission <m> --stage <s>`. `memory show` takes a record id, not `--mission`/`--stage`.
+- A `resume` for a stage that does not exist returns no records and still exits 0. List what exists with `pathos memory status` before retrying.
+- User-level cards: `pathos memory sintonia show --user`; `--project _user` is not a project.
+- Session rotation: `pathos memory rotate status`. There is no `rotate list`.
+- Usage dashboard: `pathos usage dashboard --out <path>`; it writes HTML, not `--json`.
+
+## Agents and next prompt
+
+- `pathos agent status` and `pathos agent ledger --json` show delegated agents; there is no `agent ls`. Check `agent status` before delegating.
+- `pathos next-prompt prepare --client claude|codex --transcript <path>` runs after a complete answer, not mid-turn. The reviewed payload must stay under 12 KB and carry no private paths.
+
+## Running `status`
+
+- `pathos status --json` reads the current folder. Run it from a project repository, not from a drive root or a system folder.
