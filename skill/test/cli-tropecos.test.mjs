@@ -24,6 +24,8 @@ function sandbox(t) {
   delete env.CLAUDE_SESSION_ID;
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.CODEX_THREAD_ID;
+  delete env.CLAUDECODE;
+  delete env.CLAUDE_CODE_ENTRYPOINT;
   const raw = (command, options = {}) => spawnSync(node, ["--disable-warning=ExperimentalWarning", cli, ...command], {
     env, cwd, encoding: "utf8", ...options,
   });
@@ -155,6 +157,10 @@ test("usage sample accepts --label/--milestone, defaults the milestone and infer
   const defaulted = ok(["usage", "sample", "--client", "claude"]);
   assert.match(defaulted.mark, /^checkpoint-\d{4}$/);
   assert.equal(defaulted.milestoneDefaulted, true);
+
+  const detected = ok(["usage", "sample", "--label", "etapa-5"], { env: { ...env, CLAUDECODE: "1" } });
+  assert.equal(detected.clientInferred, "claude");
+  assert.equal(detected.sessionInferred.via, "latest-transcript");
 
   const explicit = ok(["usage", "sample", "etapa-3", "--client", "claude", "--session", "11111111-1111-4111-8111-111111111111"]);
   assert.equal(explicit.sessionInferred, undefined);

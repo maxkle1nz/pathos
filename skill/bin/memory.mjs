@@ -2222,16 +2222,19 @@ export function runMemory(args, cwd = process.cwd()) {
       if (command === "mark" && !named.length) fail("Missing milestone. Usage: pathos usage mark <milestone> --file <json|->");
       if (command === "sample") {
         const milestone = named[0] ?? defaultMilestone();
-        let sampleArgs = args;
+        // Without --client, a Claude Code shell samples Claude; everything else keeps the codex default.
+        const detected = args.client === undefined && args.session === undefined && detectClient() === "claude";
+        let sampleArgs = detected ? { ...args, client: "claude" } : args;
         let inferred;
-        if ((args.client ?? "codex") === "claude" && args.session === undefined) {
+        if ((sampleArgs.client ?? "codex") === "claude" && args.session === undefined) {
           inferred = inferClaudeSession(cwd);
           if (!inferred) fail("No Claude Code session found for this folder. Pass --session <id> (the transcript file name without .jsonl).");
-          sampleArgs = { ...args, session: inferred.id, ...(inferred.transcript && args.transcript === undefined ? { transcript: inferred.transcript } : {}) };
+          sampleArgs = { ...sampleArgs, session: inferred.id, ...(inferred.transcript && args.transcript === undefined ? { transcript: inferred.transcript } : {}) };
         }
         const saved = markUsage(db, slug, key(milestone, "milestone"), nativeUsage(sampleArgs), true);
         const notes = {
           ...(named.length ? {} : { milestoneDefaulted: true }),
+          ...(detected ? { clientInferred: "claude" } : {}),
           ...(inferred ? { sessionInferred: { id: inferred.id, via: inferred.via } } : {}),
         };
         return Object.keys(notes).length && saved && typeof saved === "object" ? { ...saved, ...notes } : saved;
