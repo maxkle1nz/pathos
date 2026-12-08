@@ -6,8 +6,9 @@ working agreements. When enrollment finds this file it adds an unverified refere
 
 - pathos memory init lighthouse-demo
 - pathos memory init lighthouse-demo --attach (link a separate local clone explicitly)
-- pathos memory decide "<text>" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>]
+- pathos memory decide "<text>" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--check "<cmd>" [--check-cwd <dir>]] [--project <slug>]
 - pathos memory decisions [--user | --all] [--project <slug>] [--json]
+- pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]
 - pathos memory idea "<text>" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]
 - pathos memory ideas [--project <slug>|--all] [--json]
 - pathos memory promise "<text>" [--id <id>] [--user] [--by user|agent] [--quote "<literal quote>"]
