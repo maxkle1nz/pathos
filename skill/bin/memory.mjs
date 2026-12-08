@@ -82,7 +82,7 @@ function location(cwd) {
     if (relCommon) common = resolve(cwd, relCommon);
   }
   const root = git(cwd, ["rev-parse", "--show-toplevel"]) || cwd;
-  const real = realpathSync(common || root);
+  const real = realpathSync.native(common || root);
   const format = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
   const altReal = common && basename(real).toLowerCase() === ".git" ? dirname(real) : "";
   return { root, locator: format(real), ...(altReal ? { fallbackLocator: format(altReal) } : {}) };
