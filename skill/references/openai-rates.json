@@ -52,7 +52,7 @@
     },
     "gpt-6-luna": {
       "line": "luna",
-      "bestFor": "High volume at low cost: classification, simple extraction, translation, short summaries, repetitive tasks (preferred: faster and cheaper than 5.6)",
+      "bestFor": "High volume at low cost: classification, simple extraction, translation, short summary, repetitive tasks (preferred: faster and cheaper than 5.6)",
       "longContext": true,
       "standard": { "inputTokens": 0.1, "cacheReadTokens": 0.01, "cacheCreationTokens": 0.125, "outputTokens": 0.5 },
       "fast": { "inputTokens": 0.2, "cacheReadTokens": 0.02, "cacheCreationTokens": 0.25, "outputTokens": 1 }
@@ -83,7 +83,7 @@
     },
     "gpt-5.6-luna": {
       "line": "luna",
-      "bestFor": "High volume at low cost: classification, simple extraction, translation, short summaries, repetitive tasks (prefer 6 Luna)",
+      "bestFor": "High volume at low cost: classification, simple extraction, translation, short summary, repetitive tasks (prefer 6 Luna)",
       "longContext": true,
       "standard": { "inputTokens": 0.2, "cacheReadTokens": 0.02, "cacheCreationTokens": 0.25, "outputTokens": 1.2 },
       "fast": { "inputTokens": 0.4, "cacheReadTokens": 0.04, "cacheCreationTokens": 0.5, "outputTokens": 2.4 }
