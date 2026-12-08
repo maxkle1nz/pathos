@@ -30,7 +30,7 @@ test("usage models --task filters by a word in bestFor", () => {
   assert.ok(code.includes("gpt-6.2-sol"));
   assert.ok(!code.includes("claude-haiku-5-5"));
   const summary = listModels({ task: "SUMMARY" }).models.map((m) => m.model);
-  assert.deepEqual(summary, ["gpt-6-luna", "gpt-5.6-luna", "claude-sonnet-5-5"]);
+  assert.deepEqual(summary, ["gpt-6-luna", "gpt-5.6-luna", "gemini-3.1-flash-lite", "claude-sonnet-5-5"]);
   assert.throws(() => listModels({ client: "nope" }), /Unknown client/);
 });
 

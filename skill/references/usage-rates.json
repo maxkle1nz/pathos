@@ -194,21 +194,21 @@
       "models": {
         "gemini-4-hydrogen": {
           "line": "hydrogen",
-          "bestFor": "Scoped code in long missions, review",
+          "bestFor": "Fast daily driver of generation 4: scoped code in long missions, agents, automation, review",
           "inputTokens": 1.5,
           "cacheReadTokens": 0.075,
           "outputTokens": 7.5
         },
         "gemini-4-neon": {
           "line": "neon",
-          "bestFor": "Research and wide repository reading, review",
+          "bestFor": "Complex multimodal work and deep analysis of large data (1M window): research, wide repository reading, review",
           "inputTokens": 3,
           "cacheReadTokens": 0.15,
           "outputTokens": 15
         },
         "gemini-4-carbon": {
           "line": "carbon",
-          "bestFor": "External opinion and critical verdict (askgod)",
+          "bestFor": "Frontier: hard software engineering, deep reasoning, external opinion and critical verdict (askgod)",
           "inputTokens": 4,
           "cacheReadTokens": 0.2,
           "outputTokens": 20
@@ -216,11 +216,13 @@
         "gemini-4-argon": {
           "inputTokens": 4,
           "cacheReadTokens": 0.2,
-          "outputTokens": 20
+          "outputTokens": 20,
+          "line": "argon",
+          "bestFor": "legacy"
         },
         "gemini-3.8-flash": {
           "line": "flash",
-          "bestFor": "Fast, cheap sweep",
+          "bestFor": "Long-range software engineering, autonomous agents and complex workflows at low cost; fast sweep",
           "inputTokens": 0.75,
           "cacheReadTokens": 0.075,
           "outputTokens": 3.75
@@ -233,7 +235,9 @@
         "gemini-3.6-flash": {
           "inputTokens": 0.75,
           "cacheReadTokens": 0.075,
-          "outputTokens": 3.75
+          "outputTokens": 3.75,
+          "line": "flash",
+          "bestFor": "Everyday tasks, code generation and balanced multimodal understanding"
         },
         "gemini-3.5-flash": {
           "inputTokens": 1.5,
@@ -243,7 +247,9 @@
         "gemini-3.5-flash-lite": {
           "inputTokens": 0.3,
           "cacheReadTokens": 0.03,
-          "outputTokens": 2.5
+          "outputTokens": 2.5,
+          "line": "flash-lite",
+          "bestFor": "High volume at low cost: classification, data extraction, real-time chat"
         },
         "gemini-3.1-pro-preview": {
           "inputTokens": 2,
@@ -254,12 +260,16 @@
             "inputTokens": 4,
             "cacheReadTokens": 0.4,
             "outputTokens": 18
-          }
+          },
+          "line": "pro",
+          "bestFor": "Advanced reasoning, finance, law and analysis of large codebases (higher price above 200k tokens)"
         },
         "gemini-3.1-flash-lite": {
           "inputTokens": 0.25,
           "cacheReadTokens": 0.025,
-          "outputTokens": 1.5
+          "outputTokens": 1.5,
+          "line": "flash-lite",
+          "bestFor": "Cheapest large-scale processing: quick summary, document triage"
         },
         "gemini-3-flash-preview": {
           "inputTokens": 0.5,
