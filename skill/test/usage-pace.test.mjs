@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildPaceReport, readQuotaLive } from "../bin/usage-pace-cli.mjs";
-import { computePace, lowQuotaAlerts } from "../bin/usage-pace.mjs";
+import { computePace, lowQuotaAlerts, paceLabel } from "../bin/usage-pace.mjs";
 import { saveQuota } from "../bin/usage-quota.mjs";
 import { renderStatusline } from "../bin/statusline.mjs";
 
@@ -16,17 +16,36 @@ const START = Date.UTC(2026, 11, 8, 12, 0, 0);
 test("pace state thresholds distinguish slack, on pace, above pace and exhaustion", () => {
   assert.equal(computePace({ usedPercent: 0, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 10 }).state, "folga");
   assert.equal(computePace({ usedPercent: 50, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 2 }).state, "no ritmo");
-  assert.equal(computePace({ usedPercent: 10, windowStart: START, windowMs: WINDOW, now: START }).state, "acima do ritmo");
+  // Linear projection: any use ahead of elapsed time projects past 100%, so "acima do ritmo" only shows when nothing can be projected.
+  assert.equal(computePace({ usedPercent: 30, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 5 }).state, "vai estourar antes de renovar");
   const projected = computePace({ usedPercent: 20, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 10 });
   assert.equal(projected.state, "vai estourar antes de renovar");
   assert.equal(projected.estimatedAt, START + WINDOW / 2);
+});
+
+test("early in the window (<10% elapsed) it does not project unless use is already >= 50%", () => {
+  const week = 7 * 24 * 3600_000;
+  const early = computePace({ usedPercent: 15, windowStart: START, windowMs: week, now: START + week * 0.0235 });
+  assert.equal(early.state, "cedo para projetar");
+  assert.equal("projectionPercent" in early, false);
+  assert.equal("estimatedAt" in early, false);
+  assert.equal(paceLabel(early, START), "");
+  assert.equal(computePace({ usedPercent: 50, windowStart: START, windowMs: week, now: START + week * 0.0235 }).state, "vai estourar antes de renovar");
+});
+
+test("estimated exhaustion shows the date when it is not today (local zone)", () => {
+  const now = Date.UTC(2026, 11, 8, 7, 21);
+  const same = paceLabel({ state: "vai estourar antes de renovar", estimatedAt: Date.UTC(2026, 11, 8, 20, 0) }, now, "UTC");
+  const other = paceLabel({ state: "vai estourar antes de renovar", estimatedAt: Date.UTC(2026, 11, 9, 2, 46) }, now, "UTC");
+  assert.equal(same, "estoura ~20:00");
+  assert.equal(other, "estoura ~09/12 02:46");
 });
 
 test("pace accepts a reset time, avoids division by zero at window start and rejects missing or expired data", () => {
   const atStart = computePace({ usedPercent: 15, resetsAt: START + WINDOW, windowMs: WINDOW, now: START });
   assert.equal(atStart.pace, 15);
   assert.equal("projectionPercent" in atStart, false);
-  assert.equal(atStart.state, "acima do ritmo");
+  assert.equal(atStart.state, "cedo para projetar");
   assert.deepEqual(computePace({ usedPercent: 20, windowMs: WINDOW, now: START }), { state: "sem leitura" });
   assert.deepEqual(computePace({ usedPercent: 20, resetsAt: START, windowMs: WINDOW, now: START }), { state: "sem leitura" });
   assert.deepEqual(computePace({ usedPercent: 101, windowStart: START, windowMs: WINDOW, now: START }), { state: "sem leitura" });
@@ -45,7 +64,7 @@ test("status line adds markers for above-pace and projected-exhaustion windows o
   const above = renderStatusline({}, { now: START, timeZone: "UTC", quota: {
     five_hour: { usedPercent: 15, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
   } });
-  assert.match(above, /ritmo \+15%/);
+  assert.doesNotMatch(above, /ritmo|estoura/);
   const exhausts = renderStatusline({}, { now: START + WINDOW / 10, timeZone: "UTC", quota: {
     five_hour: { usedPercent: 20, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
   } });
