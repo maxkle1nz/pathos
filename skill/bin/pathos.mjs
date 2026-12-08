@@ -661,6 +661,11 @@ async function main() {
       process.exitCode = result.exitCode;
       return;
     }
+    if (command === "usage" && subcommand === "models") {
+      const { runUsageModelsCli } = await import("./usage-models.mjs");
+      runUsageModelsCli(args);
+      return;
+    }
     if ((command === "memory" || command === "usage") && args.help) {
       const { subcommandHelp, runMemory } = await import("./memory.mjs");
       console.log((subcommand && subcommandHelp(command, subcommand, args._[2])) || runMemory({ _: [command] }, ROOT));
@@ -669,11 +674,6 @@ async function main() {
     if (command === "panorama") {
       const { runPanoramaCli } = await import("./panorama.mjs");
       await runPanoramaCli(args, subcommand, ROOT);
-      return;
-    }
-    if (command === "usage" && subcommand === "models") {
-      const { runUsageModelsCli } = await import("./usage-models.mjs");
-      runUsageModelsCli(args);
       return;
     }
     if (!command || command === "help" || args.help) return help();
