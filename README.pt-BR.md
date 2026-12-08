@@ -159,7 +159,7 @@ Use `memory import --file <bundle>` no projeto de destino. Veja os [comandos e c
 
 ## Telemetria e PATHOS PANNEL
 
-`pathos usage pace [--client claude|codex|antigravity] [--json]` compara a cota usada com o tempo decorrido em cada janela de cinco horas ou semanal (`schema: "pathos-usage-pace-v1"`). Cobre também o Antigravity e imprime `cota baixa: <motor> X%` quando algum motor tem menos de 15% restantes (`pathos usage models` mostra o mesmo aviso). A statusline do Claude mostra um aviso curto de ritmo ou de esgotamento estimado apenas quando o uso está adiantado ou deve acabar antes da renovação.
+`pathos usage pace [--client claude|codex|antigravity] [--json]` compara a cota usada com o tempo decorrido em cada janela de cinco horas ou semanal (`schema: "pathos-usage-pace-v1"`) e diz se há folga, se está no ritmo ou se vai estourar antes de renovar (com a hora, e o dia quando não for hoje); com menos de 10% da janela decorridos, diz que é cedo para projetar. Cobre também o Antigravity e imprime `cota baixa: <motor> X%` quando algum motor tem menos de 15% restantes (`pathos usage models` mostra o mesmo aviso). A statusline do Claude mostra a marca `estoura ~HH:MM` apenas quando uma janela deve acabar antes da renovação.
 
 ```sh
 pathos usage pace
