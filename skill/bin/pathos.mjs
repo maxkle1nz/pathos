@@ -672,6 +672,7 @@ async function main() {
           "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] [--json]"],
         sweep: [["dryRun", "minIdle", "json", "activeSession", "session", "activeTranscript", "trigger"],
           "pathos memory headlight sweep [--dry-run] [--min-idle <min>] [--json]"],
+        repair: [["dryRun", "json"], "pathos memory headlight repair [--dry-run] [--json]"],
         cost: [["since", "json"], "pathos memory headlight cost [--since <date>] [--json]"],
         budget: [["set", "at", "json"], "pathos memory headlight budget --set <USD> [--at <date>] [--json]"],
       };
@@ -684,6 +685,9 @@ async function main() {
       } else if (action === "sweep") {
         result = await hl.headlightSweep(args);
         text = hl.formatSweep(result);
+      } else if (action === "repair") {
+        result = hl.headlightRepair(args);
+        text = hl.formatRepair(result);
       } else if (action === "cost") {
         result = hl.headlightCost(args);
         text = hl.formatCostReport(result);
@@ -691,7 +695,7 @@ async function main() {
         result = hl.headlightBudget(args);
         text = hl.formatBudget(result);
       } else {
-        throw new Error("Unknown headlight command. Use: pathos memory headlight [--transcript ...] | sweep | cost | budget.");
+        throw new Error("Unknown headlight command. Use: pathos memory headlight [--transcript ...] | sweep | repair | cost | budget.");
       }
       if (args.json) console.log(JSON.stringify(result, null, 2));
       else console.log(text);

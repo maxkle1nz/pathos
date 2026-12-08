@@ -5,7 +5,10 @@ import { spawn } from "node:child_process";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { credentialCommand, readCredential } from "./credentials.mjs";
-import { SINTONIA_BYTES, dataHome, headlightSources, isSensitive, storeFacts, storeHeadlight } from "./memory.mjs";
+import {
+  SINTONIA_BYTES, applyPromiseRepairs, dataHome, headlightSources, isSensitive,
+  projectForCwd, promiseRepairSnapshot, storeFacts, storeHeadlight,
+} from "./memory.mjs";
 import { sessionRoots } from "./usage-native.mjs";
 
 export const MODEL = "qwen-3.8-27b";
@@ -1600,6 +1603,314 @@ export function formatSweep(report) {
   ];
   for (const s of report.sessions) {
     lines.push(`- ${s.client} ${s.session.slice(0, 8)} · ${s.status}${s.status === "ok" ? ` (${s.moments} moments${s.stored ? ", " + s.stored : ""})` : s.error ? ": " + s.error : ""}`);
+  }
+  return lines.join("\n");
+}
+
+// ---------- promise scope & originAt repair ----------
+
+const HEADLIGHT_DETAIL_RE = /\bcapturado pelo headlight (headlight-([a-z0-9]{1,8})-\d+)\b/;
+const REPAIR_DAY_MS = 24 * 60 * 60 * 1000;
+
+function readEvidenceSession(hl) {
+  const candidates = [
+    typeof hl?.evidence?.path === "string" ? hl.evidence.path : "",
+    typeof hl?.evidence?.label === "string" && hl.evidence.label ? join(headlightHome(), hl.evidence.label) : "",
+  ].filter(Boolean);
+  for (const path of candidates) {
+    try {
+      if (!existsSync(path)) continue;
+      const parsed = JSON.parse(readFileSync(path, "utf8"));
+      const session = typeof parsed?.session === "string" && parsed.session.trim() ? parsed.session.trim().toLowerCase() : "";
+      const client = ["claude", "codex"].includes(parsed?.client) ? parsed.client : "";
+      if (session) return { session, client };
+    } catch {
+      // Ignore unreadable or missing evidence files and fall back to session8 lookup.
+    }
+  }
+  return { session: "", client: "" };
+}
+
+function indexTranscripts() {
+  const byFullId = new Map();
+  const byShortId = new Map();
+  for (const client of ["claude", "codex"]) {
+    for (const root of sessionRoots(client)) {
+      for (const file of walkTranscripts(root, client)) {
+        let session;
+        try {
+          session = sessionOf(file);
+        } catch {
+          continue;
+        }
+        const fullKey = client + ":" + session.id;
+        if (!byFullId.has(fullKey)) byFullId.set(fullKey, file);
+        const shortKey = client + ":" + session.short;
+        const list = byShortId.get(shortKey) ?? [];
+        if (!list.includes(file)) list.push(file);
+        byShortId.set(shortKey, list);
+      }
+    }
+  }
+  return { byFullId, byShortId };
+}
+
+function inspectTranscriptForPromise(transcriptPath, client, { quote, by }) {
+  const cleanQuote = typeof quote === "string" ? quote.trim() : "";
+  const normQuote = cleanQuote ? ws(cleanQuote) : "";
+  let firstAt = "";
+  let firstCwd = "";
+  let currentCwd = "";
+  let matched = false;
+  let matchedAt = "";
+  let matchedCwd = "";
+
+  streamLines(transcriptPath, 0, (line) => {
+    if (!line.trim()) return;
+    if (firstAt && firstCwd) {
+      // Fast filter before JSON.parse on multi-hundred-MB rollouts: skip non-message tool outputs when header is known.
+      if (client === "codex") {
+        const hasRelevantType = line.includes('"response_item"') || line.includes('"turn_context"') || line.includes('"session_meta"');
+        if (!hasRelevantType) return;
+        if (line.includes('"response_item"') && !line.includes('"message"')) return;
+      } else {
+        const hasRelevant = line.includes('"cwd"') || line.includes('"user"') || line.includes('"assistant"');
+        if (!hasRelevant) return;
+        if (line.includes('"tool_result"') && !line.includes('"cwd"')) return;
+      }
+    }
+    const entry = extractTranscriptEntry(line, client);
+    if (!entry) return;
+    if (entry.at && !firstAt) firstAt = entry.at;
+    if (entry.cwd) {
+      if (!firstCwd) firstCwd = entry.cwd;
+      currentCwd = entry.cwd;
+    }
+    if (!matched && cleanQuote) {
+      const checkUser = !by || by === "user";
+      const checkAgent = !by || by === "agent";
+      const userHit = checkUser && entry.user !== null && (lineMatch(entry.user, cleanQuote) || ws(entry.user).includes(normQuote));
+      const agentHit = checkAgent && Boolean(entry.assistant) && (lineMatch(entry.assistant, cleanQuote) || ws(entry.assistant).includes(normQuote));
+      if (userHit || agentHit) {
+        matched = true;
+        matchedAt = entry.at || "";
+        matchedCwd = entry.cwd || currentCwd || firstCwd;
+        if (firstAt && firstCwd) return false;
+      }
+    }
+    if (!cleanQuote && firstAt && firstCwd) return false;
+  });
+
+  return {
+    matched,
+    cwd: matchedCwd || firstCwd || currentCwd || "",
+    sessionCwd: firstCwd || "",
+    originAt: matchedAt || firstAt || "",
+    matchedAt,
+    startAt: firstAt,
+  };
+}
+
+export function headlightRepair(args = {}) {
+  const dry = args.dryRun === true;
+  const now = Number.isFinite(args.now) ? args.now : Date.now();
+  const { promises, headlights } = promiseRepairSnapshot();
+  const transcripts = indexTranscripts();
+  const items = [];
+  const plan = [];
+
+  const ageOf = (iso) => {
+    const ms = typeof iso === "string" ? Date.parse(iso) : NaN;
+    return Number.isFinite(ms) ? Math.max(0, Math.floor((now - ms) / REPAIR_DAY_MS)) : 0;
+  };
+
+  for (const promise of promises) {
+    const match = typeof promise.detail === "string" ? promise.detail.match(HEADLIGHT_DETAIL_RE) : null;
+    const fromAgeDays = ageOf(promise.originAt ?? promise.at);
+    if (!match) {
+      items.push({
+        id: promise.id,
+        title: promise.title,
+        status: "skipped",
+        reason: "not-from-headlight",
+        fromProject: promise.project,
+        toProject: promise.project,
+        at: promise.at,
+        fromOriginAt: promise.originAt ?? null,
+        toOriginAt: promise.originAt ?? null,
+        fromAgeDays,
+        toAgeDays: fromAgeDays,
+        changed: false,
+      });
+      continue;
+    }
+
+    const headlightId = match[1];
+    const session8 = match[2];
+    const hl = headlights[headlightId];
+    const ev = readEvidenceSession(hl);
+    const client = ev.client || (["claude", "codex"].includes(hl?.origin) ? hl.origin : (["claude", "codex"].includes(promise.origin) ? promise.origin : ""));
+    if (!client) {
+      items.push({
+        id: promise.id,
+        title: promise.title,
+        headlightId,
+        status: "unresolved",
+        reason: "unknown-client",
+        fromProject: promise.project,
+        toProject: promise.project,
+        at: promise.at,
+        fromOriginAt: promise.originAt ?? null,
+        toOriginAt: promise.originAt ?? null,
+        fromAgeDays,
+        toAgeDays: fromAgeDays,
+        changed: false,
+      });
+      continue;
+    }
+
+    const fullPath = ev.session ? transcripts.byFullId.get(client + ":" + ev.session) : null;
+    const candidates = fullPath ? [fullPath] : (transcripts.byShortId.get(client + ":" + session8) ?? []);
+    if (!candidates.length) {
+      items.push({
+        id: promise.id,
+        title: promise.title,
+        headlightId,
+        client,
+        session: ev.session || session8,
+        status: "unresolved",
+        reason: "transcript-not-found",
+        fromProject: promise.project,
+        toProject: promise.project,
+        at: promise.at,
+        fromOriginAt: promise.originAt ?? null,
+        toOriginAt: promise.originAt ?? null,
+        fromAgeDays,
+        toAgeDays: fromAgeDays,
+        changed: false,
+      });
+      continue;
+    }
+
+    let picked = null;
+    let pickedPath = "";
+    for (const candidate of candidates) {
+      const info = inspectTranscriptForPromise(candidate, client, { quote: promise.quote, by: promise.by });
+      if (info.matched) {
+        picked = info;
+        pickedPath = candidate;
+        break;
+      }
+      if (!picked && candidates.length === 1) {
+        picked = info;
+        pickedPath = candidate;
+      }
+    }
+
+    if (!picked) {
+      items.push({
+        id: promise.id,
+        title: promise.title,
+        headlightId,
+        client,
+        session: ev.session || session8,
+        status: "unresolved",
+        reason: "ambiguous-session",
+        fromProject: promise.project,
+        toProject: promise.project,
+        at: promise.at,
+        fromOriginAt: promise.originAt ?? null,
+        toOriginAt: promise.originAt ?? null,
+        fromAgeDays,
+        toAgeDays: fromAgeDays,
+        changed: false,
+      });
+      continue;
+    }
+
+    const resolvedSession = ev.session || (pickedPath ? sessionOf(pickedPath).id : session8);
+    const toProject = projectForCwd(picked.cwd, picked.sessionCwd) ?? "_user";
+    const toOriginAt = picked.originAt || promise.originAt || null;
+    const toAgeDays = ageOf(toOriginAt ?? promise.at);
+    const projectChanged = toProject !== promise.project;
+    const originAtChanged = Boolean(toOriginAt && toOriginAt !== (promise.originAt ?? null));
+    const changed = projectChanged || originAtChanged;
+    const safeCwd = picked.cwd && !isSensitive(picked.cwd) ? picked.cwd : (picked.sessionCwd && !isSensitive(picked.sessionCwd) ? picked.sessionCwd : null);
+
+    const entry = {
+      id: promise.id,
+      title: promise.title,
+      headlightId,
+      client,
+      session: resolvedSession,
+      cwd: safeCwd,
+      status: changed ? (dry ? "would-update" : "updated") : "unchanged",
+      ...(!picked.matched && picked.startAt ? { reason: "fallback-session-start" } : {}),
+      fromProject: promise.project,
+      toProject,
+      at: promise.at,
+      fromOriginAt: promise.originAt ?? null,
+      toOriginAt,
+      fromAgeDays,
+      toAgeDays,
+      changed,
+    };
+    items.push(entry);
+    if (changed) {
+      plan.push({
+        id: promise.id,
+        fromProject: promise.project,
+        fromRevision: promise.revision,
+        toProject,
+        originAt: toOriginAt ?? undefined,
+      });
+    }
+  }
+
+  let updated = 0;
+  if (!dry && plan.length) {
+    const applied = applyPromiseRepairs(plan);
+    const byId = new Map(applied.map((row) => [row.id, row]));
+    for (const item of items) {
+      if (!item.changed) continue;
+      const res = byId.get(item.id);
+      if (res && ["moved", "updated-origin-at"].includes(res.action)) {
+        item.action = res.action;
+        item.revision = res.revision;
+        updated += 1;
+      } else {
+        item.status = "skipped";
+        item.reason = res?.reason ?? "not-applied";
+        item.changed = false;
+      }
+    }
+  }
+
+  return {
+    dryRun: dry,
+    total: items.length,
+    scanned: items.filter((item) => Boolean(item.headlightId)).length,
+    skipped: items.filter((item) => item.status === "skipped").length,
+    unresolved: items.filter((item) => item.status === "unresolved").length,
+    unchanged: items.filter((item) => item.status === "unchanged").length,
+    wouldUpdate: dry ? items.filter((item) => item.changed).length : 0,
+    updated,
+    items,
+  };
+}
+
+export function formatRepair(report) {
+  const mode = report.dryRun ? "Headlight repair dry run" : "Headlight repair";
+  const count = report.dryRun ? `${report.wouldUpdate} would update` : `${report.updated} updated`;
+  const lines = [
+    `${mode} · ${report.total} open promises (${report.scanned} from headlights, ${report.skipped} manual/skipped, ${report.unresolved} unresolved, ${report.unchanged} unchanged, ${count})`,
+  ];
+  for (const item of report.items) {
+    const proj = item.fromProject === item.toProject ? item.fromProject : `${item.fromProject} -> ${item.toProject}`;
+    const origin = item.toOriginAt ? `originAt=${item.toOriginAt}` : "originAt=none";
+    const age = item.fromAgeDays === item.toAgeDays ? `${item.fromAgeDays}d` : `${item.fromAgeDays}d -> ${item.toAgeDays}d`;
+    const extra = item.reason ? ` (${item.reason})` : "";
+    lines.push(`- [${item.status}] ${item.id} · ${proj} · ${origin} · ${age}${extra} · ${item.title}`);
   }
   return lines.join("\n");
 }

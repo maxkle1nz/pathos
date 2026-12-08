@@ -436,6 +436,142 @@ export function storeFacts() {
   }
 }
 
+export function projectForCwd(...cwds) {
+  const db = open(false);
+  if (!db) return null;
+  try {
+    return resolveProjectByCwd(db, ...cwds);
+  } finally {
+    db.close();
+  }
+}
+
+// Read-only snapshot of open promises across all projects and headlight events, for headlight repair.
+export function promiseRepairSnapshot() {
+  const db = open(false);
+  if (!db) return { promises: [], headlights: {} };
+  try {
+    const slugs = [USER_SLUG, ...enrolledProjects(db)];
+    const promises = [];
+    for (const slug of slugs) {
+      for (const event of openPromises(events(db, slug))) {
+        promises.push({ ...event, project: slug });
+      }
+    }
+    promises.sort((a, b) => (a.originAt ?? a.at).localeCompare(b.originAt ?? b.at) || a.id.localeCompare(b.id));
+    const headlights = {};
+    for (const event of events(db, USER_SLUG)) {
+      if (HEADLIGHT_ID.test(event.id)) {
+        headlights[event.id] = { id: event.id, origin: event.origin, at: event.at, evidence: event.evidence };
+      }
+    }
+    return { promises, headlights };
+  } finally {
+    db.close();
+  }
+}
+
+// Applies explicit promise scope/originAt repairs using append-only revisions while preserving recording timestamps.
+export function applyPromiseRepairs(repairs) {
+  if (!Array.isArray(repairs) || !repairs.length) return [];
+  const db = open(false);
+  if (!db) return [];
+  try {
+    return atomic(db, () => {
+      const eventsBySlug = new Map();
+      const eventsFor = (slug) => {
+        let list = eventsBySlug.get(slug);
+        if (!list) {
+          list = events(db, slug);
+          eventsBySlug.set(slug, list);
+        }
+        return list;
+      };
+      const results = [];
+      for (const item of repairs) {
+        const { id, fromProject, fromRevision, toProject, originAt } = item;
+        const sourceEvents = eventsFor(fromProject);
+        const currentGroup = heads(sourceEvents).find((group) => isPromise(group[0]) && group[0].id === id &&
+          group.some((event) => event.state === "open"));
+        if (!currentGroup || currentGroup.length !== 1 || currentGroup[0].revision !== fromRevision) {
+          results.push({ id, action: "skipped", reason: "stale-head" });
+          continue;
+        }
+        const head = currentGroup[0];
+        const nextOriginAt = originAt ?? head.originAt;
+        const projectChanged = toProject !== fromProject;
+        const originAtChanged = Boolean(nextOriginAt && nextOriginAt !== head.originAt);
+        if (!projectChanged && !originAtChanged) {
+          results.push({ id, action: "unchanged" });
+          continue;
+        }
+        if (!projectChanged) {
+          const updated = add(db, fromProject, normalize({
+            ...head,
+            originAt: nextOriginAt,
+            revision: undefined,
+            parents: [head.revision],
+          }), sourceEvents);
+          results.push({ id, action: "updated-origin-at", fromProject, toProject, revision: updated.revision, originAt: updated.originAt ?? null });
+          continue;
+        }
+        if (toProject === USER_SLUG) {
+          ensureUserProject(db);
+        } else if (!db.prepare("SELECT slug FROM projects WHERE slug=?").get(toProject)) {
+          results.push({ id, action: "skipped", reason: "unknown-project" });
+          continue;
+        }
+        const targetEvents = eventsFor(toProject);
+        const existingOpen = openPromises(targetEvents).find((event) =>
+          event.id === head.id || promiseTextKey(event.title) === promiseTextKey(head.title));
+        let targetRev;
+        if (existingOpen) {
+          if (nextOriginAt && nextOriginAt !== existingOpen.originAt) {
+            const targetGroup = heads(targetEvents).find((group) => isPromise(group[0]) && group[0].id === existingOpen.id);
+            if (targetGroup?.length === 1 && targetGroup[0].revision === existingOpen.revision) {
+              const updatedTarget = add(db, toProject, normalize({
+                ...existingOpen,
+                originAt: nextOriginAt,
+                revision: undefined,
+                parents: [existingOpen.revision],
+              }), targetEvents);
+              targetRev = updatedTarget.revision;
+            } else {
+              targetRev = existingOpen.revision;
+            }
+          } else {
+            targetRev = existingOpen.revision;
+          }
+        } else {
+          const created = savePromise(db, toProject, targetEvents, {
+            id: head.id,
+            title: head.title,
+            detail: head.detail,
+            by: head.by,
+            quote: head.quote,
+            origin: head.origin,
+            originAt: nextOriginAt,
+            at: head.at,
+          });
+          targetRev = created.revision;
+        }
+        add(db, fromProject, normalize({
+          ...head,
+          state: "closed",
+          revision: undefined,
+          at: undefined,
+          parents: [head.revision],
+          detail: "Movido para projeto " + toProject,
+        }), sourceEvents);
+        results.push({ id, action: "moved", fromProject, toProject, revision: targetRev, originAt: nextOriginAt ?? null });
+      }
+      return results;
+    });
+  } finally {
+    db.close();
+  }
+}
+
 // Headlights and the current user card, for sintonia draft.
 export function headlightSources() {
   const db = open(false);
@@ -1901,7 +2037,7 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>] | draft [--user] [--since-card] [--card <md>] [--moments <json>]\n" +
     "pathos memory ficha add [--project <slug>] [--mission <m>] [--stage <id>] --title <t> --line <text>... | --file <ficha.md>\n" +
     "pathos memory ficha list [--project <slug>|--all] [--limit N] [--json] | import <file.md> [--project <slug>]\n" +
-    "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] | sweep [--dry-run] [--min-idle <min>] [--json] | cost [--since <date>] [--json] | budget [--set <USD> [--at <date>]] [--json]\n" +
+    "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] | sweep [--dry-run] [--min-idle <min>] [--json] | repair [--dry-run] [--json] | cost [--since <date>] [--json] | budget [--set <USD> [--at <date>]] [--json]\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
     "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>] | status [--project <slug>]\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +
