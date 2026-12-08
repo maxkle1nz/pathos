@@ -2,9 +2,59 @@
 
 # PATHOS
 
-PATHOS gives a new agent a place to start when work crosses chats, worktrees or coding clients. It keeps project decisions, scoped test results and checkpoints in a local SQLite catalog. Start the next chat with the active stage, its proof and the first action to take.
+PATHOS is the local control plane for one person working with many AI coding agents. It remembers what you decided, what agents promised and what was proven, tracks what each session cost, and hands every new chat the state it needs, in Claude Code, Codex and Antigravity.
 
-Use the CLI on its own, or load the skill and optional startup hooks in Codex or Claude Code. The core workflow runs locally with Node.js and Git.
+It is built around proof and trust. PATHOS learns how you work, holds agents to what they said they would do, measures what each session spent, and treats work as done only when a recorded test backs it. Everything lives in a local SQLite catalog, driven by one CLI, a skill and optional client hooks.
+
+## What it does for you
+
+**Continuity across chats and clients.** Decisions, test results and checkpoints survive `/clear`, compaction and a switch from one client to another. A checkpoint names the stage, its proof and the first action, so the next chat resumes without rereading a transcript.
+
+```sh
+pathos memory decide "Use SQLite for the catalog" --id catalog-store
+pathos memory resume --mission main --stage restart-check
+```
+
+**Promises.** When an agent says it will do something, record it. Open promises show up at the start of every session and before compaction until someone closes them with proof or drops them with a reason.
+
+```sh
+pathos memory promise "Write the release notes" --id release-notes --by agent
+pathos memory promise --done release-notes --proof "CHANGELOG.md updated in the release commit"
+```
+
+**Cost, quota and model choice.** Sample native usage at milestones, report token use and estimated API cost across clients, and pick the cheapest model that fits a task. The Claude Code status line shows context and plan quota as you work.
+
+```sh
+pathos usage sample opening --client claude
+pathos usage models --task code
+```
+
+**Your agent fleet.** `pathos agent` dispatches and follows Antigravity agents, with an explicit `--yes` before anything starts, a ledger of what ran and a quota check. In Claude Code, the optional [`/proximo` plugin](integrations/claude-code/pathos-proximo/) drafts your next prompt from the end of the conversation and the project memory.
+
+```sh
+pathos agent quota
+pathos agent ledger
+```
+
+**How to work with you.** A sintonia card, one for you and one per project, carries your working preferences into every new session. With a Cerebras key, the hooks also draft updates to it from recent transcripts for you to review.
+
+```sh
+pathos memory sintonia show --user
+```
+
+Agents that call the CLI should read the [field manual](skill/PATHOS.md): short notes on the syntax mistakes agents actually made.
+
+## What runs on its own
+
+Once the hooks are installed, you do not need to remember any of the commands above to keep continuity:
+
+- **Session start.** The new chat receives your sintonia card, active decisions, open promises and the checkpoint to resume. After `/clear`, it receives only the slim resume of the stage you were on.
+- **Before compaction.** Decisions, promises and the checkpoint are injected again so they survive the summary.
+- **End of each turn.** A usage sample is saved and a one-line usage summary is shown. Set `PATHOS_USAGE_LINE=0` to hide it; in Antigravity the line is off unless set to `1`.
+- **Session end (Claude Code).** Pending session rotations are checked and, with a Cerebras key, the sintonia pass runs.
+- **Status line (Claude Code).** Point `statusLine` in your Claude Code settings to `pathos statusline` to see context and plan quota; the reading is cached for `usage sample` and the panels.
+
+The hooks run on Claude Code, Codex and Antigravity, with the events each client supports. PATHOS has no scheduler of its own.
 
 ## Quickstart
 
@@ -149,13 +199,16 @@ pathos panorama --html --out .pathos/panorama.html
 
 The Windows panel lists Codex and Claude Code. The round reconciliation shown above applies to Codex. The CLI can also read supported Antigravity telemetry. Client schemas and hook support can change. Confirm a fresh session resumes correctly before relying on an automatic hook. When a hook fails, the last valid checkpoint remains available through the CLI.
 
+## Privacy and what stays local
+
+- **On your machine.** The catalog, decisions, promises, checkpoints, usage samples and sintonia cards are stored in local SQLite. PATHOS reads the native usage logs your clients already write; it does not upload them. The browser panel listens on loopback only.
+- **What uses the network.** The sintonia pass in the hooks, `memory propose`, `memory assist` and `next-prompt` send transcript or record excerpts to Cerebras, and only when a Cerebras key is configured. Without a key they do nothing. Each call's cost is logged locally. `memory assist` and `next-prompt` also require the hash of the excerpt you reviewed. `pathos agent` hands your prompt to Antigravity, which runs it under your plan.
+- **Credentials.** On Windows, `pathos credentials set cerebras --clipboard` saves the key with per-user DPAPI protection, outside the project catalog.
+- **Transfers.** Reviewed exports carry structured records and omit native usage logs and local evidence paths. Inspect the preview before transferring. Keep secrets and raw transcripts out of records.
+
 ## Security
 
-Records and usage samples are stored locally. Reviewed exports carry structured records and omit native usage logs and local evidence paths. Inspect the preview for project-specific private information before transferring it. Keep secrets and raw transcripts out of records. The browser dashboard listens on loopback.
-
-The optional proposal extractor works with offline fixtures. A Cerebras call requires a reviewed excerpt hash, explicit pricing and a spending limit. It produces suggestions that need review. On Windows, `pathos credentials set cerebras --clipboard` can save the key with per-user DPAPI protection. The credential remains outside the project catalog and is read for explicitly requested inference. [Credential and extraction setup](skill/references/continuous-memory.md) · [Security policy](SECURITY.md)
-
-Custodian starts with an inventory. An explicit apply moves eligible artifacts into a local archive, with a receipt. Run `custodian scan --dry-run` before making changes and inspect the paths. See the [Custodian procedure](skill/SKILL.md).
+See the [security policy](SECURITY.md) and the [credential and extraction setup](skill/references/continuous-memory.md). Custodian starts with an inventory; run `custodian scan --dry-run` and inspect the paths before an explicit apply moves artifacts into a local archive with a receipt. See the [Custodian procedure](skill/SKILL.md).
 
 ## Repository and contributing
 
