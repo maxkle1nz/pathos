@@ -6,13 +6,14 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 
 - `pathos` works in PowerShell, cmd and Git Bash. If a shell still says "command not found", call `node <skill>/bin/pathos.mjs` directly.
 - Ask a command for its own syntax with `--help`. Guessing costs a retry.
-- Run from the project's repository, or pass `--project <slug>`. To link a new clone or worktree: `pathos memory init <slug> --attach`.
+- Run from the project's repository, or pass `--project <slug>`. Linked Git worktrees normally inherit the project. To link a new clone explicitly, run `pathos memory init <slug> --attach`.
 - Pick a model with `pathos usage models --task <word>` (`code`, `summary`, `review`): the cheapest model that fits comes first.
+- Use `pathos usage sample <milestone>` to name a reading. With no milestone, the command warns and uses `sample-HHMM` based on local time. A queued sample from a read-only catalog merges on the next successful write to that catalog.
 - Refresh local model rates from LiteLLM with `pathos usage rates update [--dry-run] [--source <url|file>]` (preserves `line` and `bestFor`).
 
 ## Decisions
 
-- Text first, then the id: `pathos memory decide "<text>" --id <slug>`. Not `decide <slug> "<text>"`, and there is no `--title` or `--detail`.
+- Give the decision text before its id with `pathos memory decide "<text>" --id <slug>`. Use `--text` or `--title` to pass the same text as a flag.
 - `--user` for preferences that hold in every project; without it the decision belongs to the current project.
 - `--supersedes <id>` rewrites that same decision: omit `--id`, or give the same id. For a new decision that replaces an old one, record the new one and drop the old.
 - List with `pathos memory decisions` (project) or `pathos memory decisions --user`. Do not combine `--all` with `--user`.

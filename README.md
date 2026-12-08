@@ -136,6 +136,8 @@ node ~/.codex/skills/pathos/bin/memory-install.mjs claude --apply
 
 To call plain `pathos` from cmd, PowerShell, Git Bash and agent shells, add `--shim-dir <folder>` to an `--apply` run. It writes `pathos.cmd` and an extensionless POSIX `pathos` script into that folder, both running the installed `pathos.mjs`. Put that folder on your user `PATH` (Git Bash and subagent shells inherit it); without it, shells answer `command not found` and the fallback is `node <path>/bin/pathos.mjs`.
 
+The Git Bash launcher preserves quoted arguments and passes POSIX paths through as typed.
+
 ```sh
 node ~/.codex/skills/pathos/bin/memory-install.mjs codex --apply --shim-dir ~/bin
 ```
@@ -190,6 +192,8 @@ pathos usage pace --client claude --json
 ```
 
 `pathos usage sample opening` reads a client's native usage at a milestone. Codex can identify the current chat via `CODEX_THREAD_ID`. For a specific recording use `--client` and `--session`. Compare deltas within one session. Input, cache read, cache write and output are kept separately. Reasoning is part of output. Context measures current window occupancy, and quota measures the account limit reported by the client.
+
+Without a milestone, `pathos usage sample` uses the local time as `sample-HHMM` and prints a warning. If SQLite is read-only, PATHOS queues the sample under the catalog's `pending` directory or in the OS temporary directory. The next successful write to that catalog merges queued samples.
 
 For multi-client token and API cost reports across Claude Code, Codex and Antigravity, pass a report mode flag (`--daily`, `--weekly`, `--monthly`, `--session` or `--blocks`) with optional `--since`, `--until`, `--client` and `--json` (`schema: "pathos-usage-report-v1"`). USD estimates use the bundled [multi-client rate catalog](skill/references/usage-rates.json) and [OpenAI API rate catalog](skill/references/openai-rates.json) (overridable via `PATHOS_USAGE_RATES`), while bare `pathos usage report` still lists saved SQLite milestones. Models without an API tariff are flagged explicitly as `"sem tarifa"`. For Codex, pricing follows the request's model, service tier and length, matching separate compact events once by response ID. See the [Codex ledger](skill/bin/usage-codex.mjs), [report engine](skill/bin/usage-report.mjs) and [sample format](skill/references/continuous-memory.md).
 

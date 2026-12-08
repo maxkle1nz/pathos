@@ -136,6 +136,8 @@ node ~/.codex/skills/pathos/bin/memory-install.mjs claude --apply
 
 Para chamar `pathos` direto no cmd, no PowerShell, no Git Bash e nos shells de agentes, acrescente `--shim-dir <pasta>` a uma execução com `--apply`. O instalador grava nessa pasta o `pathos.cmd` e um script POSIX `pathos` sem extensão, os dois apontando para o `pathos.mjs` instalado. Coloque essa pasta no `PATH` do usuário (o Git Bash e os subagentes herdam); sem isso, o shell responde `command not found` e a saída é `node <caminho>/bin/pathos.mjs`.
 
+O script do Git Bash preserva argumentos entre aspas e repassa caminhos POSIX tal como foram digitados.
+
 ```sh
 node ~/.codex/skills/pathos/bin/memory-install.mjs codex --apply --shim-dir ~/bin
 ```
@@ -190,6 +192,8 @@ pathos usage pace --client claude --json
 ```
 
 `pathos usage sample opening` lê a telemetria nativa do cliente em um marco. O Codex pode identificar o chat atual por `CODEX_THREAD_ID`. Para um registro específico, use `--client` e `--session`. Compare deltas dentro da mesma sessão. Entrada, cache lido, cache gravado e saída ficam separados. Raciocínio faz parte da saída. Contexto mede a ocupação da janela, e a cota vem do limite de conta informado pelo cliente.
+
+Se você omitir o marco, `pathos usage sample` usa a hora local no formato `sample-HHMM` e emite um aviso. Se o SQLite estiver em modo somente leitura, o PATHOS coloca a amostra na pasta `pending` do catálogo ou na pasta temporária do sistema. A próxima gravação bem-sucedida nesse catálogo incorpora as amostras da fila.
 
 Para relatórios consolidados de tokens e custo equivalente em API entre Claude Code, Codex e Antigravity, passe um modo (`--daily`, `--weekly`, `--monthly`, `--session` ou `--blocks`) com `--since`, `--until`, `--client` e `--json` opcionais (`schema: "pathos-usage-report-v1"`). As estimativas em dólar usam o [catálogo multi-cliente de tarifas](skill/references/usage-rates.json) e o [catálogo da API OpenAI](skill/references/openai-rates.json) (sobrescrevíveis via `PATHOS_USAGE_RATES`), enquanto `pathos usage report` sem flags continua listando os marcos salvos no SQLite. Modelos sem tarifa aparecem explicitamente como `"sem tarifa"`. No Codex, o cálculo considera modelo, modalidade e faixa de contexto, associando compactações uma única vez pelo ID de resposta. Veja o [cálculo do Codex](skill/bin/usage-codex.mjs), o [motor de relatórios](skill/bin/usage-report.mjs) e o [formato da amostra](skill/references/continuous-memory.md).
 
