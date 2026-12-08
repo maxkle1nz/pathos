@@ -665,7 +665,7 @@ async function main() {
     }
     if (command === "usage" && subcommand === "models") {
       const { runUsageModelsCli } = await import("./usage-models.mjs");
-      runUsageModelsCli(args);
+      await runUsageModelsCli(args);
       return;
     }
     if (command === "usage" && subcommand === "rates") {
@@ -675,7 +675,7 @@ async function main() {
     }
     if (command === "usage" && subcommand === "pace") {
       const { runUsagePaceCli } = await import("./usage-pace-cli.mjs");
-      runUsagePaceCli(args);
+      await runUsagePaceCli(args);
       return;
     }
     if ((command === "memory" || command === "usage") && args.help) {

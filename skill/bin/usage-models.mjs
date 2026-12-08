@@ -1,6 +1,6 @@
 import { loadRatesCatalog } from "./usage-prices.mjs";
 import { lowQuotaAlerts } from "./usage-pace.mjs";
-import { readQuota } from "./usage-pace-cli.mjs";
+import { readQuotas } from "./usage-pace-cli.mjs";
 
 export const MODELS_SCHEMA = "pathos-usage-models-v1";
 const CLIENTS = ["claude", "codex", "antigravity"];
@@ -76,18 +76,18 @@ export function formatModels(result) {
   return `${table}\n\n${footer}`;
 }
 
-export function runUsageModelsCli(args, out = console.log) {
+export async function runUsageModelsCli(args, out = console.log) {
   if (args.help) {
     out(USAGE_MODELS_HELP);
     return;
   }
   if (args.project !== undefined) throw new Error("--project is not supported for usage models.");
   const result = listModels({ client: args.client, task: args.task, all: Boolean(args.all) });
-  const lowQuota = lowQuotaAlerts(Object.fromEntries(CLIENTS.map((name) => [name, safeQuota(name)])));
+  const lowQuota = lowQuotaAlerts(await safeQuotas());
   if (args.json) out(JSON.stringify({ ...result, lowQuota }, null, 2));
   else out([formatModels(result), ...lowQuota.map((alert) => alert.line)].join("\n"));
 }
 
-function safeQuota(name) {
-  try { return readQuota(name); } catch { return undefined; }
+async function safeQuotas() {
+  try { return (await readQuotas()).quotas; } catch { return {}; }
 }

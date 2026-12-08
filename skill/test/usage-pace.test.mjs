@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildPaceReport } from "../bin/usage-pace-cli.mjs";
+import { buildPaceReport, readQuotaLive } from "../bin/usage-pace-cli.mjs";
 import { computePace, lowQuotaAlerts } from "../bin/usage-pace.mjs";
 import { saveQuota } from "../bin/usage-quota.mjs";
 import { renderStatusline } from "../bin/statusline.mjs";
@@ -93,12 +93,33 @@ test("low quota alert fires under 15% remaining, per engine, and stays silent ot
   const previous = process.env.PATHOS_MEMORY_HOME;
   process.env.PATHOS_MEMORY_HOME = folder;
   t.after(() => { if (previous === undefined) delete process.env.PATHOS_MEMORY_HOME; else process.env.PATHOS_MEMORY_HOME = previous; });
-  saveQuota("antigravity", { gemini_5h: { usedPercent: 95, windowMinutes: 300, resetsAt: nowSeconds() + 3600, observedAt: nowSeconds() } });
-  for (const args of [["usage", "pace", "--client", "antigravity"], ["usage", "models"]]) {
+  saveQuota("claude", { five_hour: { usedPercent: 95, windowMinutes: 300, resetsAt: nowSeconds() + 3600, observedAt: nowSeconds() } });
+  for (const args of [["usage", "pace", "--client", "claude"], ["usage", "models"]]) {
     const out = spawnSync(process.execPath, [cli, ...args], { env, encoding: "utf8" });
     assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, /cota baixa: antigravity 5%/);
+    assert.match(out.stdout, /cota baixa: claude 5%/);
   }
+});
+
+test("codex pace reads the newest rollout sample even when it is old", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "pathos-pace-codex-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const now = Date.now();
+  const at = new Date(now - 3 * 3600_000);
+  const day = join(home, "sessions", String(at.getFullYear()), String(at.getMonth() + 1).padStart(2, "0"), String(at.getDate()).padStart(2, "0"));
+  mkdirSync(day, { recursive: true });
+  const line = (o) => JSON.stringify(o);
+  writeFileSync(join(day, "rollout-x.jsonl"), [
+    line({ type: "session_meta", timestamp: at.toISOString(), payload: { id: "abc", cwd: "D:/x" } }),
+    line({ type: "event_msg", timestamp: at.toISOString(), payload: { type: "token_count", rate_limits: { limit_id: "codex",
+      primary: { used_percent: 97, window_minutes: 300, resets_at: Math.round(now / 1000) + 3600 } } } }),
+  ].join("\n") + "\n");
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = home;
+  t.after(() => { if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; });
+  const { quota } = await readQuotaLive("codex", now);
+  assert.equal(quota.five_hour.usedPercent, 97);
+  assert.equal(lowQuotaAlerts({ codex: quota })[0].line, "cota baixa: codex 3%");
 });
 
 function nowSeconds() {
