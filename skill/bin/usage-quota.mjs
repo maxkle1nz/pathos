@@ -1,9 +1,9 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-// Plan quota is account-wide, so the last reading from any session of a client is valid for every session
-// of that client. The cache stays local, next to the PATHOS memory, and holds percentages only.
+// The client-wide cache keeps the last reading for usage reports. Claude also caches by account directory.
 const CLIENTS = ["claude", "codex", "antigravity"];
 const FRESH_MS = 30 * 60 * 1000;
 const WINDOWS = { five_hour: 300, seven_day: 10080, seven_day_opus: 10080, seven_day_sonnet: 10080 };
@@ -12,8 +12,15 @@ const BASE_NAMES = new Set(["", "primary", "secondary", "five_hour", "seven_day"
 
 const percent = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.min(value, 100) : undefined;
 
-export function quotaHome() {
-  return join(resolve(process.env.PATHOS_MEMORY_HOME || join(process.env.LOCALAPPDATA || homedir(), ".pathos", "memory")), "quota");
+export function quotaHome(env = process.env) {
+  return join(resolve(env.PATHOS_MEMORY_HOME || join(env.LOCALAPPDATA || homedir(), ".pathos", "memory")), "quota");
+}
+
+function claudeAccountQuotaFile(configDir, env) {
+  const dir = resolve(configDir || env.CLAUDE_CONFIG_DIR || join(env.USERPROFILE || env.HOME || homedir(), ".claude"));
+  const normalized = process.platform === "win32" ? dir.toLowerCase() : dir;
+  const id = createHash("sha1").update(normalized).digest("hex").slice(0, 12);
+  return join(quotaHome(env), `claude@${id}.json`);
 }
 
 // Seconds since the epoch; Claude sends seconds, some builds send ISO strings.
@@ -69,23 +76,40 @@ export function antigravityQuota(raw, now = Date.now()) {
   return Object.keys(quota).length ? quota : undefined;
 }
 
-export function saveQuota(client, quota) {
+export function saveQuota(client, quota, env = process.env) {
   if (!CLIENTS.includes(client) || !quota) return false;
-  const folder = quotaHome();
+  const folder = quotaHome(env);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const file = join(folder, client + ".json");
-  const temp = file + "." + process.pid + ".tmp";
-  writeFileSync(temp, JSON.stringify(quota), { mode: 0o600 });
-  renameSync(temp, file);
+  const files = [join(folder, client + ".json")];
+  if (client === "claude") files.push(claudeAccountQuotaFile(undefined, env));
+  const content = JSON.stringify(quota);
+  for (const file of files) {
+    const temp = file + "." + process.pid + ".tmp";
+    writeFileSync(temp, content, { mode: 0o600 });
+    renameSync(temp, file);
+  }
   return true;
 }
 
-export function loadQuota(client, now = Date.now(), freshMs = FRESH_MS) {
+function readQuotaFile(file) {
+  try {
+    const quota = JSON.parse(readFileSync(file, "utf8"));
+    return quota && typeof quota === "object" ? quota : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function readClaudeAccountQuota(configDir, env = process.env) {
+  return readQuotaFile(claudeAccountQuotaFile(configDir, env));
+}
+
+export function loadQuota(client, now = Date.now(), freshMs = FRESH_MS, { account = false } = {}) {
   if (!CLIENTS.includes(client)) return undefined;
-  let quota;
-  try { quota = JSON.parse(readFileSync(join(quotaHome(), client + ".json"), "utf8")); } catch { return undefined; }
-  if (!quota || typeof quota !== "object") return undefined;
-  const fresh = Object.fromEntries(Object.entries(quota).filter(([, entry]) =>
+  const quota = client === "claude" && account
+    ? readClaudeAccountQuota()
+    : readQuotaFile(join(quotaHome(), client + ".json"));
+  const fresh = Object.fromEntries(Object.entries(quota ?? {}).filter(([, entry]) =>
     percent(entry?.usedPercent) !== undefined && Number.isFinite(entry.observedAt) &&
     now - entry.observedAt * 1000 <= freshMs &&
     // A window that already reset says nothing about the new one.

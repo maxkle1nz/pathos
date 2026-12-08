@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -46,7 +47,7 @@ test("Claude status line quota maps to the Codex quota shape", () => {
   assert.equal(claudeQuota({}), undefined);
 });
 
-test("Quota cache is account-wide, expires when stale and drops windows that already reset", (t) => {
+test("Quota cache expires when stale and drops windows that already reset", (t) => {
   home(t);
   assert.equal(loadQuota("claude", NOW), undefined);
   saveQuota("claude", claudeQuota(payload(), NOW));
@@ -55,6 +56,29 @@ test("Quota cache is account-wide, expires when stale and drops windows that alr
   const afterFiveHourReset = loadQuota("claude", NOW + 3601 * 1000, 10 * 3600 * 1000);
   assert.deepEqual(Object.keys(afterFiveHourReset), ["seven_day"]);
   assert.equal(saveQuota("other", {}), false);
+});
+
+test("saveQuota retains the global cache and writes Claude readings by normalized config directory", (t) => {
+  const folder = home(t);
+  const quotaDir = join(folder, "quota");
+  const defaultDir = join(folder, ".claude");
+  const customDir = join(folder, "Claude-B");
+  const env = { PATHOS_MEMORY_HOME: folder, USERPROFILE: folder, HOME: folder };
+  const defaultQuota = claudeQuota(payload(), NOW);
+  const customQuota = { five_hour: { ...defaultQuota.five_hour, usedPercent: 5 } };
+
+  const cacheFor = (dir) => {
+    const path = process.platform === "win32" ? dir.toLowerCase() : dir;
+    const id = createHash("sha1").update(path).digest("hex").slice(0, 12);
+    return join(quotaDir, `claude@${id}.json`);
+  };
+  const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(saveQuota("claude", defaultQuota, env), true);
+  assert.deepEqual(read(join(quotaDir, "claude.json")), defaultQuota);
+  assert.equal(saveQuota("claude", customQuota, { ...env, CLAUDE_CONFIG_DIR: `${folder}/ignored/../Claude-B/` }), true);
+  assert.deepEqual(read(cacheFor(defaultDir)), defaultQuota);
+  assert.deepEqual(read(cacheFor(customDir)), customQuota);
+  assert.deepEqual(read(join(quotaDir, "claude.json")), customQuota);
 });
 
 test("Status line shows model, context and plan quota without dollars", (t) => {
@@ -82,6 +106,24 @@ test("Status line runs as a Claude Code command", (t) => {
     env: { ...process.env, PATHOS_MEMORY_HOME: folder, NO_COLOR: "1" }, encoding: "utf8" });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /^PATHOS · Opus 5\.5 · ctx 68k\/1M 7% · 5h 42%/);
+});
+
+test("Status line reuses only a reading from its current Claude account", (t) => {
+  const folder = home(t);
+  const script = fileURLToPath(new URL("../bin/statusline.mjs", import.meta.url));
+  const customDir = join(folder, "Claude-A");
+  const env = { ...process.env, NO_COLOR: "1" };
+  const run = (input, configDir) => {
+    const result = spawnSync(process.execPath, [script], { input: JSON.stringify(input),
+      env: { ...env, CLAUDE_CONFIG_DIR: configDir }, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const now = Math.floor(Date.now() / 1000);
+  assert.match(run({ rate_limits: { five_hour: { used_percentage: 45, resets_at: now + 3600 } } }, customDir), /5h 45%/);
+  const equivalentDir = process.platform === "win32" ? customDir.toUpperCase() : customDir;
+  assert.match(run({}, equivalentDir), /5h 45%/);
+  assert.match(run({}, join(folder, "Claude-B")), /cota: aguardando leitura/);
 });
 
 test("Per-answer line leads with the quota cost, then delta, context and quota", () => {

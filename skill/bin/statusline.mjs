@@ -67,7 +67,7 @@ export function statusline(input, options = {}) {
   if (live) {
     try { saveQuota("claude", live); } catch { /* the line still renders without the cache */ }
   }
-  const quota = live ?? loadQuota("claude", now);
+  const quota = live ?? loadQuota("claude", now, undefined, { account: true });
   return renderStatusline(payload, { ...options, now, quota });
 }
 
