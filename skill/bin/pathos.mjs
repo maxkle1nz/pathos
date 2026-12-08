@@ -576,7 +576,8 @@ Usage:
   pathos next-prompt --file <json|-> [--mission <scope> --memory-ids <id,id>] [--send-reviewed <hash>]
   pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]
   pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor>
-  pathos mission <start|status|wait|done>
+  pathos mission <start|status|wait|done|handoff>
+  pathos pool <status|add|import|setup|login|env|run>
   pathos inbox <add|list|open|done|drop>
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]
@@ -903,6 +904,11 @@ async function main() {
     if (command === "mission") {
       const { runMissionCli } = await import("./mission.mjs");
       process.exitCode = await runMissionCli(args, subcommand, process.cwd());
+      return;
+    }
+    if (command === "pool") {
+      const { runPoolCli } = await import("./pool.mjs");
+      process.exitCode = await runPoolCli(process.argv.slice(3), process.cwd(), process.env);
       return;
     }
     if (command === "inbox") {
