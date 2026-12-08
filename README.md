@@ -44,6 +44,15 @@ pathos agent quota
 pathos agent ledger
 ```
 
+**Real mission state across external agents.** `pathos mission` tracks Codex and Antigravity runs by their actual process, conversation, git worktree, and report baseline (hash and mtime at start, or `"ausente"`), distinguishing `RUNNING`, `DONE`, `STALE`, and `DEAD` (`schema: "pathos-mission-v1"`). Use `wait` instead of ad-hoc polling loops, and `done` to archive finished missions.
+
+```sh
+pathos mission start --id feat-x --workspace . --agent codex:4242 --report REPORT.md
+pathos mission status
+pathos mission wait feat-x --timeout 30m
+pathos mission done feat-x
+```
+
 **How to work with you.** A sintonia card, one for you and one per project, carries your working preferences into every new session. With a Cerebras key, the hooks also draft updates to it from recent transcripts for you to review.
 
 ```sh
