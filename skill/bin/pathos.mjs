@@ -683,7 +683,7 @@ async function main() {
       return;
     }
     if (command === "memory" && subcommand === "propose") {
-      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
+      if (args.project !== undefined) throw new Error("--project is not supported for memory propose.");
       const { assertKnownFlags } = await import("./memory.mjs");
       assertKnownFlags(args, ["file", "response", "sendReviewed", "model", "inputUsdPerMillion", "outputUsdPerMillion", "maxUsd"],
         "pathos memory propose --file <excerpt.txt> [--response <proposals.json>] [--send-reviewed <sha256> --model <m> --input-usd-per-million <r> --output-usd-per-million <r> --max-usd <limit>]");
@@ -739,7 +739,7 @@ async function main() {
       return;
     }
     if (command === "memory" && subcommand === "assist") {
-      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
+      if (args.project !== undefined) throw new Error("--project is not supported for memory assist.");
       const { assertKnownFlags } = await import("./memory.mjs");
       assertKnownFlags(args, ["file", "sendReviewed"], "pathos memory assist --file <notes.json> [--send-reviewed <sha256>]");
       const { assist } = await import("./memory-assist.mjs");
@@ -757,7 +757,7 @@ async function main() {
       return;
     }
     if (command === "usage" && subcommand === "dashboard") {
-      if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
+      if (args.project !== undefined) throw new Error("--project is not supported for usage dashboard.");
       const { usageDashboard } = await import("./usage-dashboard.mjs");
       usageDashboard(args, ROOT);
       return;

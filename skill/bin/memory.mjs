@@ -162,6 +162,16 @@ function enrolledProjects(db) {
   return db.prepare("SELECT slug FROM projects WHERE slug != ? ORDER BY slug").all(USER_SLUG).map((row) => row.slug);
 }
 
+// Teaches the fix instead of only naming the problem: --project, enrolled slugs, and init --attach.
+function notEnrolled(db) {
+  const slugs = enrolledProjects(db);
+  const list = slugs.length
+    ? " Enrolled projects: " + slugs.slice(0, 5).join(", ") + (slugs.length > 5 ? " (+" + (slugs.length - 5) + " more)" : "") + "."
+    : " No project is enrolled yet.";
+  return "This folder is not an enrolled project. Pass --project <slug> to work on an enrolled project from anywhere." +
+    list + " To enroll this folder, run pathos memory init <slug> (add --attach for another clone or worktree of an enrolled project).";
+}
+
 function ensureUserProject(db) {
   db.prepare("INSERT OR IGNORE INTO projects VALUES (?, ?)").run(USER_SLUG, USER_LOCATOR);
 }
@@ -186,7 +196,8 @@ function resolveProject(db, cwd, args) {
   if (args.project !== undefined) {
     const slug = key(args.project, "project");
     if (!db || !db.prepare("SELECT slug FROM projects WHERE slug=?").get(slug)) {
-      fail("Unknown project: " + slug + ".");
+      const slugs = enrolledProjects(db);
+      fail("Unknown project: " + slug + "." + (slugs.length ? " Enrolled projects: " + slugs.slice(0, 5).join(", ") + "." : ""));
     }
     return slug;
   }
@@ -1447,7 +1458,7 @@ function listDecisions(db, cwd, args) {
     targets = [USER_SLUG];
   } else {
     projectSlug = resolveProject(db, cwd, args);
-    if (!projectSlug) fail("Project is not enrolled. Run pathos memory init <project>.");
+    if (!projectSlug) fail(notEnrolled(db));
     targets = args.all ? [projectSlug, USER_SLUG] : [projectSlug];
   }
   const collected = [];
@@ -1504,8 +1515,9 @@ function promiseCommand(db, cwd, title, args) {
   if ((args.proof !== undefined && (!closing || dropping)) || (args.reason !== undefined && !dropping)) {
     fail("Use --proof with --done and --reason with --drop.");
   }
-  const slug = args.user ? USER_SLUG : project(db, cwd);
-  if (!slug) fail("Project is not enrolled. Run pathos memory init <project>.");
+  if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
+  const slug = args.user ? USER_SLUG : resolveProject(db, cwd, args);
+  if (!slug) fail(notEnrolled(db));
   if (!db) fail("No open promise found: " + id + ".");
   return atomic(db, () => {
     if (args.user && !closing) ensureUserProject(db);
@@ -1528,8 +1540,9 @@ function promiseCommand(db, cwd, title, args) {
 
 function listPromises(db, cwd, args) {
   if (args.user && args.all) fail("Cannot combine --user with --all.");
-  const slug = args.user ? null : project(db, cwd);
-  if (!slug && !args.user && !args.all) fail("Project is not enrolled. Run pathos memory init <project>.");
+  if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
+  const slug = args.user ? null : resolveProject(db, cwd, args);
+  if (!slug && !args.user && !args.all) fail(notEnrolled(db));
   const targets = [slug, args.user || args.all ? USER_SLUG : null].filter(Boolean);
   const items = promiseRows(db, targets);
   if (args.json) return items;
@@ -1572,7 +1585,7 @@ function parseDecisionArgs(arg, args) {
 function decideCommand(db, cwd, parsed, args) {
   if (!db) {
     if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
-    fail("Project is not enrolled. Run pathos memory init <project>.");
+    fail(notEnrolled(db));
   }
   return atomic(db, () => {
     let targetSlug;
@@ -1581,7 +1594,7 @@ function decideCommand(db, cwd, parsed, args) {
       targetSlug = USER_SLUG;
     } else {
       targetSlug = resolveProject(db, cwd, args);
-      if (!targetSlug) fail("Project is not enrolled. Run pathos memory init <project>.");
+      if (!targetSlug) fail(notEnrolled(db));
     }
     const all = events(db, targetSlug);
     const currentHeads = heads(all);
@@ -1665,14 +1678,14 @@ function sintoniaCommand(db, cwd, sub, args) {
   if (!db) {
     if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
     if (args.user) return "No sintonia card yet.";
-    fail("Project is not enrolled. Run pathos memory init <project>.");
+    fail(notEnrolled(db));
   }
   let slug;
   if (args.user) {
     slug = USER_SLUG;
   } else {
     slug = resolveProject(db, cwd, args);
-    if (!slug) fail("Project is not enrolled. Run pathos memory init <project>.");
+    if (!slug) fail(notEnrolled(db));
   }
   const label = slug === USER_SLUG ? "usuário" : slug;
   if (sub === "show") {
@@ -1745,7 +1758,7 @@ function fichaCommand(db, cwd, sub, fileArg, args) {
       targets = enrolledProjects(db);
     } else {
       projectSlug = resolveProject(db, cwd, args);
-      if (!projectSlug) fail("Project is not enrolled. Run pathos memory init <project>.");
+      if (!projectSlug) fail(notEnrolled(db));
       targets = [projectSlug];
     }
     const collected = [];
@@ -1828,7 +1841,7 @@ function fichaCommand(db, cwd, sub, fileArg, args) {
   const origin = rawOrigin !== undefined ? key(rawOrigin, "origin") : detectClient();
   const explicitId = args.id !== undefined ? key(args.id, "id") : undefined;
   const slug = resolveProject(db, cwd, args);
-  if (!slug) fail("Project is not enrolled. Run pathos memory init <project>.");
+  if (!slug) fail(notEnrolled(db));
   const scope = mission && SCOPE.test(mission) ? mission : "project";
   const id = explicitId ?? ("ficha-" + createHash("sha256").update(JSON.stringify([title, mission, stage, lines])).digest("hex").slice(0, 12));
   const warning = lines.length > FICHA_SOFT_MAX
@@ -1923,12 +1936,12 @@ const MEMORY_FLAG_SPECS = {
       usage: "pathos memory decisions [--user | --all] [--project <slug>] [--json]",
     },
     promise: {
-      allowed: ["id", "user", "by", "quote", "done", "drop", "proof", "reason"],
-      usage: 'pathos memory promise "<text>" [--id <id>] [--user] [--by user|agent] [--quote "<literal quote>"] | --done <id> [--proof "<proof>"] [--user] | --drop <id> [--reason "<reason>"] [--user]',
+      allowed: ["id", "user", "by", "quote", "done", "drop", "proof", "reason", "project"],
+      usage: 'pathos memory promise "<text>" [--id <id>] [--user | --project <slug>] [--by user|agent] [--quote "<literal quote>"] | --done <id> [--proof "<proof>"] [--user] | --drop <id> [--reason "<reason>"] [--user]',
     },
     promises: {
-      allowed: ["user", "all", "json"],
-      usage: "pathos memory promises [--user | --all] [--json]",
+      allowed: ["user", "all", "json", "project"],
+      usage: "pathos memory promises [--user | --all] [--project <slug>] [--json]",
     },
     sintonia: {
       set: {
@@ -1954,17 +1967,17 @@ const MEMORY_FLAG_SPECS = {
         usage: "pathos memory ficha import <file.md> [--project <slug>]",
       },
     },
-    record: { allowed: ["file"], usage: "pathos memory record --file <json|->" },
-    checkpoint: { allowed: ["file"], usage: "pathos memory checkpoint --file <json|->" },
+    record: { allowed: ["file", "project"], usage: "pathos memory record --file <json|-> [--project <slug>]" },
+    checkpoint: { allowed: ["file", "project"], usage: "pathos memory checkpoint --file <json|-> [--project <slug>]" },
     resume: {
       allowed: ["mission", "stage", "project", "excludeRevisions", "excludePromises"],
       usage: "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>]",
     },
     status: { allowed: ["project"], usage: "pathos memory status [--project <slug>]" },
-    show: { allowed: [], usage: "pathos memory show <id>" },
-    resolve: { allowed: ["keep", "origin"], usage: "pathos memory resolve <id> --keep <revision> --origin <client>" },
-    export: { allowed: ["out", "reviewed"], usage: "pathos memory export [--out <json> --reviewed]" },
-    import: { allowed: ["file"], usage: "pathos memory import --file <json>" },
+    show: { allowed: ["project"], usage: "pathos memory show <id> [--project <slug>]" },
+    resolve: { allowed: ["keep", "origin", "project"], usage: "pathos memory resolve <id> --keep <revision> --origin <client> [--project <slug>]" },
+    export: { allowed: ["out", "reviewed", "project"], usage: "pathos memory export [--out <json> --reviewed] [--project <slug>]" },
+    import: { allowed: ["file", "project"], usage: "pathos memory import --file <json> [--project <slug>]" },
     rotate: {
       policy: {
         allowed: ["threshold", "hard", "ceiling", "maxAge", "max-age", "ttl", "project"],
@@ -1995,12 +2008,12 @@ const MEMORY_FLAG_SPECS = {
   },
   usage: {
     sample: {
-      allowed: ["client", "session", "transcript", "automatic"],
-      usage: "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>]",
+      allowed: ["client", "session", "transcript", "automatic", "project"],
+      usage: "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] [--project <slug>]",
     },
-    mark: { allowed: ["file"], usage: "pathos usage mark <milestone> --file <json|->" },
+    mark: { allowed: ["file", "project"], usage: "pathos usage mark <milestone> --file <json|-> [--project <slug>]" },
     quota: { allowed: ["file"], usage: "pathos usage quota antigravity --file <json|->" },
-    report: { allowed: [], usage: "pathos usage report" },
+    report: { allowed: ["project"], usage: "pathos usage report [--project <slug>]" },
   },
 };
 
@@ -2108,10 +2121,12 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
     "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
   );
-  const supportsProject = args._[0] === "memory" &&
-    (["status", "resume", "decide", "decisions", "sintonia", "ficha"].includes(command) || (command === "rotate" && ["policy", "status"].includes(arg)));
-  if (args.project !== undefined && !supportsProject) {
-    fail("--project is only supported for memory status, resume, decide, decisions, sintonia, ficha, and rotate status|policy.");
+  // Session-scoped commands (init, rotate watch|close|evaluate|resume|dismiss, usage quota) name no project.
+  const rejectsProject = args._[0] === "memory"
+    ? command === "init" || (command === "rotate" && !["policy", "status"].includes(arg))
+    : command === "quota";
+  if (args.project !== undefined && rejectsProject) {
+    fail("--project is not supported for " + args._.slice(0, command === "rotate" ? 3 : 2).join(" ") + ".");
   }
   validateMemoryFlags(args);
   if (args._[0] === "usage" && command === "quota") {
@@ -2159,17 +2174,17 @@ export function runMemory(args, cwd = process.cwd()) {
     if (args._[0] === "memory" && command === "sintonia") return sintoniaCommand(db, cwd, arg, args);
     if (args._[0] === "memory" && command === "ficha") return fichaCommand(db, cwd, arg, args._[3], args);
     if (args._[0] === "memory" && command === "rotate" && ["status", "evaluate", "resume", "dismiss"].includes(arg)) {
-      if (arg !== "status" && !db) return args.automatic ? "" : fail("Project is not enrolled. Run pathos memory init <project>.");
+      if (arg !== "status" && !db) return args.automatic ? "" : fail(notEnrolled(db));
       return rotateSession(db, arg, args, cwd);
     }
     const projectScoped = args._[0] === "memory" && (["status", "resume"].includes(command) || (command === "rotate" && arg === "policy"));
-    const slug = projectScoped ? resolveProject(db, cwd, args) : project(db, cwd);
+    const slug = projectScoped || args.project !== undefined ? resolveProject(db, cwd, args) : project(db, cwd);
     if (!slug) {
       if (command === "status" && args._[0] === "memory") {
         return { enrolled: false, locator: location(cwd).locator, projects: enrolledProjects(db) };
       }
       return command === "resume" || (command === "rotate" && args.automatic) || (args._[0] === "usage" && command === "sample" && args.automatic) ? "" :
-        fail("Project is not enrolled. Run pathos memory init <project>.");
+        fail(notEnrolled(db));
     }
     if (args._[0] === "usage") {
       if (["sample", "mark"].includes(command) && arg === undefined) fail("Missing milestone. Usage: pathos usage " + command + " <milestone>");
