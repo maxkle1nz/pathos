@@ -6052,6 +6052,7 @@ def main():
     pt.add_argument("--full", action="store_true", help="use transcript_full.jsonl")
 
     pn = sub.add_parser("new", help="dispatch a NEW Antigravity agent (spends Gemini quota)")
+    pn.add_argument("--json", action="store_true", help="print machine-readable JSON")
     pn.add_argument("--model", default="flash_lite",
                     help="an exact model id from `agy models` (e.g. gemini-4-argon-high), "
                          "validated against the live catalog before dispatch; a tier "
