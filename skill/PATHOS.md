@@ -54,6 +54,7 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 - User-level cards: `pathos memory sintonia show --user`; `--project _user` is not a project.
 - Session rotation: `pathos memory rotate status`. There is no `rotate list`.
 - Usage dashboard: `pathos usage dashboard --out <path>`; it writes HTML, not `--json`.
+- Quota pace: `pathos usage pace [--client claude|codex|antigravity] [--json]` compares the current quota percentage with elapsed time in each renewal window; engines under 15% left print `cota baixa: <engine> X%` (also in `usage models`); the Claude status line shows a marker only when ahead of pace or projected to exhaust quota before reset.
 
 ## Agents and next prompt
 
