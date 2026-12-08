@@ -2655,3 +2655,14 @@ export function activityBusy(client, payload = {}) {
   }
   return undefined;
 }
+
+export {
+  open as openMemoryDb,
+  atomic as atomicMemory,
+  project as detectMemoryProject,
+  detectClient as detectMemoryClient,
+  key as validateMemoryKey,
+  text as validateMemoryText,
+  SECRET as MEMORY_SECRET_RE,
+  ANSI as MEMORY_ANSI_RE,
+};
