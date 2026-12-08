@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { handleClosedPipes } from "./cli-stdio.mjs";
 import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
 import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight, spawnSweep } from "./memory-headlight.mjs";
+
+handleClosedPipes();
 
 const EVENTS = ["PreCompact", "SessionStart", "SessionEnd", "Stop", "SubagentStop", "UserPromptSubmit"];
 const client = process.argv[2];
