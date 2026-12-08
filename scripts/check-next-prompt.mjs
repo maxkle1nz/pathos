@@ -52,7 +52,7 @@ test("abstains on explicit JSON null and rejects malformed or private drafts", a
   const reviewedHash = previewNextPrompt(input).sha256;
   const run = provider => generateNextPrompt(input, { reviewedHash, provider });
   assert.equal((await run(async () => response(null))).draft, null);
-  assert.equal((await run(async () => response("Aprovo a publicação do pacote Brisa para Windows."))).draft, null);
+  assert.equal((await run(async () => response("Aprovo a publicação do pacote Brisa para Windows."))).draft, "Aprovo a publicação do pacote Brisa para Windows.");
   await assert.rejects(run(async () => ({ choices: [{ message: { content: "not json" } }] })), /invalid JSON/);
   await assert.rejects(run(async () => response("email max@example.com")), /unsafe or oversized/);
   await assert.rejects(run(async () => ({ choices: [{ finish_reason: "length", message: { content: '{"draft":"truncated"}' } }] })), /incomplete response/);
