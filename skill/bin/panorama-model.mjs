@@ -837,6 +837,7 @@ export function buildModel(raw, options = {}) {
 
   const changes = [];
   for (const item of enrichedById.values()) {
+    if (item.ficha) continue;
     let proofStatus = "neutral";
     if (item.conflict || item.state === "fail") {
       proofStatus = "fail";
@@ -1303,7 +1304,22 @@ export function buildModel(raw, options = {}) {
     },
     ethos: {
       note: "Ficha do agente · sem placar acumulado (decisão de 07/12)",
-      items: [],
+      items: (Array.isArray(raw?.fichas?.fichas) ? raw.fichas.fichas : Array.isArray(raw?.fichas) ? raw.fichas : [])
+        .map((f) => ({
+          id: f.id ?? "",
+          project: sanitizeText(f.project || project || ""),
+          title: sanitizeText(f.title || ""),
+          mission: sanitizeText(f.mission || ""),
+          stage: sanitizeText(f.stage || ""),
+          origin: sanitizeText(f.origin || ""),
+          at: f.at ?? null,
+          timeLabel: f.at ? formatClock(f.at, now, timeZone) : "sem horário",
+          dateLabel: f.at ? formatShortDate(f.at, timeZone) : "",
+          lines: (Array.isArray(f.lines) ? f.lines : []).map((line) => ({
+            text: sanitizeText(typeof line === "string" ? line : line?.text ?? ""),
+            verdict: line?.verdict === "right" || line?.verdict === "wrong" ? line.verdict : "",
+          })),
+        })),
     },
   };
 }
@@ -1334,6 +1350,11 @@ export async function readLiveModel(options = {}) {
   const promisesJson = safeRun({ _: ["memory", "promises"], all: true, json: true }) ?? [];
   const userSintoniaText = safeRun({ _: ["memory", "sintonia", "show"], user: true }) ?? "";
   const projectSintoniaText = safeRun({ _: ["memory", "sintonia", "show"] }) ?? "";
+  const fichaList = safeRun({
+    _: ["memory", "ficha", "list"],
+    ...(status.enrolled ? {} : { all: true }),
+    json: true,
+  }) ?? { fichas: [] };
 
   const showsById = {};
   for (const rec of status.records ?? []) {
@@ -1379,6 +1400,7 @@ export async function readLiveModel(options = {}) {
       promises: promisesJson,
       userSintoniaText,
       projectSintoniaText,
+      fichas: fichaList,
       headlightError,
       quotas,
       agyProbe,

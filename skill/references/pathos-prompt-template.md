@@ -54,6 +54,7 @@ Known problems:
 
 Proof standard:
 - <commands/artifacts that must pass>
+- Facade audit (for UI work): run in the real environment and confirm every visible element is wired to real data or a real action (no hardcoded values, static text posing as live readings, dead buttons/links, unlistened events, or omitted server fields). Probe from the inside (debugger/CDP, headless, API); never seize real mouse/keyboard except as a last resort. Report verified vs. facade items.
 
 Do not:
 - Do not write secrets into files.

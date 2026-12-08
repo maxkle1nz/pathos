@@ -1297,13 +1297,42 @@ function renderSintoniaTab(model) {
 }
 
 function renderEthosTab(model) {
+  const items = Array.isArray(model.ethos?.items) ? model.ethos.items : [];
+  const cards = items.length
+    ? items
+        .map((item) => {
+          const meta = [item.project, item.mission, item.stage, item.origin].filter(Boolean).join(" · ");
+          const linesHtml = (item.lines ?? [])
+            .map((line) => {
+              const badge =
+                line.verdict === "right"
+                  ? `<span class="mono proof-meta-pass">[certo]</span> `
+                  : line.verdict === "wrong"
+                    ? `<span class="mono" style="font-size:10px;font-weight:600;color:var(--pathos-ink)">[errado]</span> `
+                    : "";
+              return `<li style="font-size:12px;line-height:1.45;padding:3px 0">${badge}${esc(line.text)}</li>`;
+            })
+            .join("");
+          return `<div class="plate-box" data-at="${esc(item.at ?? "")}">
+            <div class="row-top">
+              <span class="row-name">${esc(item.title)}</span>
+              <span class="mono row-meta">${esc(item.dateLabel || item.timeLabel || "")}</span>
+            </div>
+            ${meta ? `<span class="mono row-source">${esc(meta)}</span>` : ""}
+            <ul class="plain-list" style="margin-top:4px">${linesHtml}</ul>
+          </div>`;
+        })
+        .join("")
+    : `<div class="plate-box">
+        <span style="font-size:13px;font-weight:500">Sem ficha registrada neste escopo</span>
+        <span class="row-detail">${esc(model.ethos?.note || "A ficha registra até 3 linhas verificáveis no fechamento da missão (afirmou X · certo/errado · como se viu), sem contador acumulado.")}</span>
+        <code class="cmd-chip">pathos memory ficha add --project &lt;slug&gt; --title "..." --line "..."</code>
+      </div>`;
+
   return `<section class="section">
     <h2 class="section-title">Ethos · Ficha do agente</h2>
-    <div class="plate-box">
-      <span style="font-size:13px;font-weight:500">Sem placar acumulado nesta versão</span>
-      <span class="row-detail">${esc(model.ethos?.note || "A ficha registra até 3 linhas verificáveis no fechamento da missão (afirmou X · certo/errado · como se viu), sem contador acumulado.")}</span>
-      <span class="mono row-source">decisão: panorama-ficha-sem-placar · 07/12</span>
-    </div>
+    ${cards}
+    <span class="mono row-source">${esc(model.ethos?.note || "Ficha do agente · sem placar acumulado")}</span>
   </section>`;
 }
 
@@ -1865,6 +1894,10 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
       var sintView = document.querySelector('[data-view="sintonia"]');
       if (sintView) sintView.innerHTML = data.sintoniaHtml;
     }
+    if (typeof data.ethosHtml === "string") {
+      var ethosView = document.querySelector('[data-view="ethos"]');
+      if (ethosView) ethosView.innerHTML = data.ethosHtml;
+    }
     if (typeof data.consumoHtml === "string") {
       var consView = document.querySelector('[data-view="consumo"]');
       if (consView) consView.innerHTML = data.consumoHtml;
@@ -1933,6 +1966,7 @@ export function renderLiveFragmentFields(model) {
     agoraHtml: renderAgoraSectionsHtml(model),
     trabalhoHtml: renderTrabalhoTab(model),
     sintoniaHtml: renderSintoniaTab(model),
+    ethosHtml: renderEthosTab(model),
     consumoHtml: renderConsumoTab(model),
     railHtml: renderRailContentHtml(model, { isStandaloneTrilho: false }),
   };
