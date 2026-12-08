@@ -1,0 +1,1274 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { runAgy } from "./agy-bridge.mjs";
+
+export const MISSION_SCHEMA = "pathos-mission-v1";
+export const DEFAULT_STALE_MINUTES = 20;
+export const DEFAULT_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
+export const DEFAULT_WAIT_INTERVAL_MS = 2000;
+const AGY_PROBE_TIMEOUT_MS = 10_000;
+const AGY_RETRY_GRACE_MS = 2 * 60 * 1000;
+const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,95}$/;
+
+export const MISSION_HELP = `Usage:
+  pathos mission <start|status|wait|done> [options]
+
+Commands:
+  start   Register an external agent mission and capture report/git baselines
+  status  Show current state (RUNNING, DONE, STALE, DEAD) and new commits
+  wait    Block until any watched mission changes state
+  done    Archive a mission
+
+Example:
+  pathos mission start --id feat-x --workspace . --agent codex:1234 --report REPORT.md`;
+
+const SUBCOMMAND_HELP = {
+  start: `Usage:
+  pathos mission start --id <slug> --workspace <dir> --agent <codex:<pid|log>|agy:<conversationId>> --report <file> [--log <file>] [--json]
+
+Registers an external agent mission and records the initial report hash/mtime (or "ausente"), git HEAD, and agent target.
+
+  --id <slug>         Mission identifier (lowercase letters, digits, ., _, -)
+  --workspace <dir>   Worktree or repository directory for the mission
+  --agent <spec>      codex:<pid|log> or agy:<conversationId>
+  --report <file>     Report path (relative paths resolve from --workspace)
+  --log <file>        Optional agent log file path
+  --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
+
+Example:
+  pathos mission start --id feat-x --workspace . --agent codex:4242 --report .agent/REPORT.md`,
+
+  status: `Usage:
+  pathos mission status [<id>...] [--stale-minutes <N>] [--all] [--json]
+
+Evaluates active missions (or specific IDs):
+  RUNNING  Agent active or workspace/log updated recently
+  DONE     Report is newer than start and its SHA-256 hash changed
+  STALE    Report, log, and worktree git have not changed for N minutes (default ${DEFAULT_STALE_MINUTES})
+  DEAD     codex PID exited or log ends in quota error; agy conversation ended without a new report
+
+  --stale-minutes <N> Inactivity threshold in minutes (default: ${DEFAULT_STALE_MINUTES}; alias: --stale)
+  --all               Include archived missions
+  --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
+
+Example:
+  pathos mission status --json`,
+
+  wait: `Usage:
+  pathos mission wait <id>... [--timeout 30m] [--interval 2s] [--stale-minutes <N>] [--json]
+
+Blocks until at least one watched mission changes state (or is already DONE/DEAD), then prints the change.
+
+  --timeout <dur>     Max wait time (e.g. 30m, 90s, 1h, 500ms; default: 30m)
+  --interval <dur>    Poll interval (default: 2s; alias: --poll)
+  --stale-minutes <N> Inactivity threshold in minutes (default: ${DEFAULT_STALE_MINUTES}; alias: --stale)
+  --all               Watch all active missions when no <id> is passed
+  --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
+
+Example:
+  pathos mission wait feat-x --timeout 30m`,
+
+  done: `Usage:
+  pathos mission done <id> [--json]
+
+Archives an active mission so it no longer appears in default status checks.
+
+  --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
+
+Example:
+  pathos mission done feat-x`,
+};
+
+export function missionHelp(subcommand) {
+  if (subcommand && Object.hasOwn(SUBCOMMAND_HELP, subcommand)) {
+    return SUBCOMMAND_HELP[subcommand];
+  }
+  return MISSION_HELP;
+}
+
+export function missionDataHome(env = process.env) {
+  return resolve(env.PATHOS_MEMORY_HOME || join(env.LOCALAPPDATA || homedir(), ".pathos", "memory"));
+}
+
+function missionsDir(env = process.env) {
+  return join(missionDataHome(env), "missions");
+}
+
+function archiveDir(env = process.env) {
+  return join(missionsDir(env), "archive");
+}
+
+function activeMissionPath(id, env = process.env) {
+  return join(missionsDir(env), `${id}.json`);
+}
+
+function assertSlug(id, label = "id") {
+  if (typeof id !== "string" || !SLUG_RE.test(id)) {
+    throw new Error(`Invalid mission ${label}: "${id ?? ""}". Use lowercase letters, digits, '.', '_' or '-'.`);
+  }
+  return id;
+}
+
+function assertKnownFlags(args, allowed, usage) {
+  const allowedSet = new Set(["_", ...allowed]);
+  const unknown = Object.keys(args).filter((k) => !allowedSet.has(k));
+  if (unknown.length > 0) {
+    throw new Error(`Unknown flag(s): ${unknown.map((k) => `--${k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`).join(", ")}\n\n${usage}`);
+  }
+}
+
+function writeJsonAtomic(targetPath, data) {
+  const dir = resolve(targetPath, "..");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = `${targetPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+  renameSync(tmp, targetPath);
+}
+
+function readJsonFile(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function sha256Buffer(buf) {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+function inspectFileSnapshot(filePath) {
+  if (!filePath) {
+    return { status: "ausente", present: false, sha256: null, mtimeMs: null, mtime: null, size: null };
+  }
+  const st = statSync(filePath, { throwIfNoEntry: false });
+  if (!st || !st.isFile()) {
+    return { status: "ausente", present: false, sha256: null, mtimeMs: null, mtime: null, size: null };
+  }
+  const content = readFileSync(filePath);
+  return {
+    status: "present",
+    present: true,
+    sha256: sha256Buffer(content),
+    mtimeMs: st.mtimeMs,
+    mtime: new Date(st.mtimeMs).toISOString(),
+    size: st.size,
+  };
+}
+
+function inspectStatSnapshot(filePath) {
+  if (!filePath) {
+    return { present: false, mtimeMs: null, mtime: null, size: null };
+  }
+  const st = statSync(filePath, { throwIfNoEntry: false });
+  if (!st || !st.isFile()) {
+    return { present: false, mtimeMs: null, mtime: null, size: null };
+  }
+  return {
+    present: true,
+    mtimeMs: st.mtimeMs,
+    mtime: new Date(st.mtimeMs).toISOString(),
+    size: st.size,
+  };
+}
+
+function gitCmd(cwd, args) {
+  try {
+    return execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch {
+    return null;
+  }
+}
+
+function captureGitState(workspace) {
+  const insideRaw = gitCmd(workspace, ["rev-parse", "--is-inside-work-tree"]);
+  if (insideRaw === null || insideRaw.trim() !== "true") {
+    return {
+      inside: false,
+      gitDir: null,
+      head: null,
+      headCommitAtMs: null,
+      branch: null,
+      statusHash: null,
+      dirtyMaxMtimeMs: 0,
+      indexMtimeMs: null,
+      headRefMtimeMs: null,
+    };
+  }
+
+  let gitDir = gitCmd(workspace, ["rev-parse", "--path-format=absolute", "--git-dir"])?.trim() || "";
+  if (!gitDir) {
+    const relDir = gitCmd(workspace, ["rev-parse", "--git-dir"])?.trim() || "";
+    if (relDir) gitDir = resolve(workspace, relDir);
+  }
+  const head = gitCmd(workspace, ["rev-parse", "--verify", "HEAD"])?.trim() || null;
+  const headCtRaw = head ? gitCmd(workspace, ["log", "-1", "--format=%ct", "HEAD"])?.trim() : "";
+  const headCommitAtMs = headCtRaw && /^\d+$/.test(headCtRaw) ? Number(headCtRaw) * 1000 : null;
+  const branch = gitCmd(workspace, ["branch", "--show-current"])?.trim() || "detached";
+
+  const statusZ = gitCmd(workspace, ["--no-optional-locks", "status", "--porcelain=v1", "-z"]) ?? "";
+  const statusHash = sha256Buffer(Buffer.from(statusZ, "utf8"));
+  let dirtyMaxMtimeMs = 0;
+  if (statusZ) {
+    const entries = statusZ.split("\0").filter(Boolean);
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      const code = entry.slice(0, 2);
+      const relPath = entry.slice(3);
+      if (relPath) {
+        const st = statSync(join(workspace, relPath), { throwIfNoEntry: false });
+        if (st && Number.isFinite(st.mtimeMs) && st.mtimeMs > dirtyMaxMtimeMs) {
+          dirtyMaxMtimeMs = st.mtimeMs;
+        }
+      }
+      if (code.includes("R") || code.includes("C")) {
+        i += 1; // Skip old path in -z output.
+      }
+    }
+  }
+
+  const headLogMtimeMs = gitDir ? (statSync(join(gitDir, "logs", "HEAD"), { throwIfNoEntry: false })?.mtimeMs ?? null) : null;
+  const headRefMtimeMs = gitDir ? (statSync(join(gitDir, "HEAD"), { throwIfNoEntry: false })?.mtimeMs ?? null) : null;
+
+  return {
+    inside: true,
+    gitDir: gitDir || null,
+    head,
+    headCommitAtMs,
+    branch,
+    statusHash,
+    dirtyMaxMtimeMs,
+    headLogMtimeMs,
+    headRefMtimeMs,
+  };
+}
+
+function listNewCommits(workspace, baselineHead, currentHead) {
+  if (!currentHead || (baselineHead && baselineHead === currentHead)) {
+    return [];
+  }
+  const range = baselineHead ? `${baselineHead}..HEAD` : "HEAD";
+  let raw = gitCmd(workspace, ["log", "--format=%H%x09%h%x09%s%x09%cI", range]);
+  if (raw === null && baselineHead) {
+    // Baseline commit may have been rebased/amended; fall back to recent commits.
+    raw = gitCmd(workspace, ["log", "-n", "10", "--format=%H%x09%h%x09%s%x09%cI", "HEAD"]);
+  }
+  if (!raw || !raw.trim()) return [];
+  return raw
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [sha, shortSha, subject, committedAt] = line.split("\t");
+      return { sha, shortSha, subject, committedAt };
+    });
+}
+
+function resolveTargetPath(rawPath, workspace, cwd, preferCwd = false) {
+  if (isAbsolute(rawPath)) return resolve(rawPath);
+  if (preferCwd) {
+    const cwdCandidate = resolve(cwd, rawPath);
+    if (existsSync(cwdCandidate)) return cwdCandidate;
+  }
+  return resolve(workspace, rawPath);
+}
+
+function parseAgentSpec(agentSpec, explicitLog, workspace, cwd) {
+  if (typeof agentSpec !== "string" || !agentSpec.trim()) {
+    throw new Error("Missing --agent. Expected codex:<pid|log> or agy:<conversationId>.");
+  }
+  const colon = agentSpec.indexOf(":");
+  if (colon <= 0) {
+    throw new Error(`Invalid --agent "${agentSpec}". Expected codex:<pid|log> or agy:<conversationId>.`);
+  }
+  const client = agentSpec.slice(0, colon).trim().toLowerCase();
+  const target = agentSpec.slice(colon + 1).trim();
+  if (!target) {
+    throw new Error(`Invalid --agent "${agentSpec}": missing target after "${client}:".`);
+  }
+
+  let logPath = explicitLog ? resolveTargetPath(explicitLog, workspace, cwd, true) : null;
+
+  if (client === "codex") {
+    if (/^\d+$/.test(target)) {
+      const pid = Number(target);
+      if (!Number.isSafeInteger(pid) || pid <= 0) {
+        throw new Error(`Invalid codex PID "${target}".`);
+      }
+      return { raw: agentSpec, client: "codex", pid, conversationId: null, log: logPath };
+    }
+    const agentLog = resolveTargetPath(target, workspace, cwd, true);
+    if (logPath && logPath !== agentLog) {
+      throw new Error(`Conflicting log paths between --agent (${agentLog}) and --log (${logPath}).`);
+    }
+    return { raw: agentSpec, client: "codex", pid: null, conversationId: null, log: agentLog };
+  }
+
+  if (client === "agy") {
+    if (/\s/.test(target) || target.length < 4) {
+      throw new Error(`Invalid agy conversationId "${target}".`);
+    }
+    return { raw: agentSpec, client: "agy", pid: null, conversationId: target, log: logPath };
+  }
+
+  throw new Error(`Unsupported agent client "${client}". Expected codex:<pid|log> or agy:<conversationId>.`);
+}
+
+export function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+const QUOTA_ERROR_PATTERNS = [
+  /\b(?:insufficient_quota|usage_limit_reached|quota_exceeded)\b/i,
+  /you(?:'ve| have) hit your usage limit/i,
+  /exceeded your (?:current )?quota/i,
+  /\b(?:error|fatal|exception|429|failed)\b[^\n]{0,120}\b(?:quota|usage limit|rate_limit_exceeded)\b/i,
+  /\b(?:quota|usage limit)\b[^\n]{0,80}\b(?:exceeded|exhausted|reached|depleted)\b/i,
+  /\b(?:sem cota|cota esgotada|erro de cota)\b/i,
+];
+
+function readTailText(filePath, maxBytes = 16 * 1024) {
+  let fd;
+  try {
+    fd = openSync(filePath, "r");
+    const st = fstatSync(fd);
+    const len = Math.min(st.size, maxBytes);
+    const offset = Math.max(0, st.size - len);
+    const buf = Buffer.alloc(len);
+    if (len > 0) readSync(fd, buf, 0, len, offset);
+    return { text: buf.toString("utf8"), mtimeMs: st.mtimeMs, size: st.size };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+}
+
+export function detectQuotaErrorInLog(logPath) {
+  const tail = readTailText(logPath);
+  if (!tail || !tail.text) return null;
+  const lines = tail.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const tailLines = lines.slice(-10);
+  for (let i = tailLines.length - 1; i >= 0; i -= 1) {
+    const line = tailLines[i];
+    for (const pattern of QUOTA_ERROR_PATTERNS) {
+      if (pattern.test(line)) {
+        return line.slice(0, 200);
+      }
+    }
+  }
+  return null;
+}
+
+function readTranscriptTailEntries(transcriptPath) {
+  const tail = readTailText(transcriptPath, 32 * 1024);
+  if (!tail) return { entries: [], mtimeMs: null };
+  const lines = tail.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const entries = [];
+  for (const line of lines) {
+    try {
+      entries.push(JSON.parse(line));
+    } catch {
+      // Partial leading chunk or malformed line; ignore.
+    }
+  }
+  return { entries, mtimeMs: tail.mtimeMs };
+}
+
+function parseAgyTailLines(stdout) {
+  if (typeof stdout !== "string" || !stdout.trim()) return [];
+  const out = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const m = rawLine.match(/^\[\s*(\d+)\]\s+(\S+)\s+(\S+)\s+(\S+)\s*(.*)$/);
+    if (m) {
+      out.push({
+        stepIndex: Number(m[1]),
+        type: m[2],
+        status: m[3],
+        source: m[4],
+        content: m[5]?.trim() ?? "",
+      });
+    }
+  }
+  return out;
+}
+
+function tryParseJson(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export async function inspectAgyConversation(conversationId, {
+  runAgyFn = runAgy,
+  now = Date.now(),
+  cwd,
+} = {}) {
+  const [ledgerRes, showRes] = await Promise.allSettled([
+    runAgyFn("ledger", ["--json"], { cwd, timeoutMs: AGY_PROBE_TIMEOUT_MS, json: true }),
+    runAgyFn("show", [conversationId, "--steps", "10", "--json"], { cwd, timeoutMs: AGY_PROBE_TIMEOUT_MS, json: true }),
+  ]);
+
+  let ledgerEntry = null;
+  if (ledgerRes.status === "fulfilled" && ledgerRes.value) {
+    const parsed = ledgerRes.value.json ?? tryParseJson(ledgerRes.value.stdout);
+    const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+    const low = conversationId.toLowerCase();
+    const matches = entries.filter((e) => {
+      const cid = String(e?.conversationId ?? "").toLowerCase();
+      return cid === low || cid.startsWith(low);
+    });
+    if (matches.length > 0) {
+      ledgerEntry = matches.at(-1);
+    }
+  }
+
+  let show = null;
+  if (showRes.status === "fulfilled" && showRes.value) {
+    show = showRes.value.json ?? tryParseJson(showRes.value.stdout);
+  }
+
+  if (ledgerEntry?.deleted && !show) {
+    return {
+      available: true,
+      finished: true,
+      active: false,
+      lastActivityMs: null,
+      reason: "conversa removida no ledger agy",
+      ledgerStatus: ledgerEntry.status ?? "deleted",
+    };
+  }
+
+  let transcriptEntries = [];
+  let transcriptMtimeMs = null;
+  if (typeof show?.transcript === "string" && show.transcript) {
+    const t = readTranscriptTailEntries(show.transcript);
+    transcriptEntries = t.entries;
+    transcriptMtimeMs = t.mtimeMs;
+  }
+
+  let tailLines = [];
+  if (transcriptEntries.length === 0) {
+    try {
+      const tailRes = await runAgyFn("tail", [conversationId, "-n", "10"], { cwd, timeoutMs: AGY_PROBE_TIMEOUT_MS });
+      if (tailRes?.stdout) {
+        tailLines = parseAgyTailLines(tailRes.stdout);
+      }
+    } catch {
+      // Tail unavailable; continue with show/ledger data.
+    }
+  }
+
+  const steps = Array.isArray(show?.steps) ? show.steps : [];
+  const lastStep = steps.at(-1) ?? null;
+  const lastTranscript = transcriptEntries.at(-1) ?? null;
+  const lastTail = tailLines.at(-1) ?? null;
+
+  let lastActivityMs = transcriptMtimeMs;
+  const tCreatedMs = typeof lastTranscript?.created_at === "string" ? Date.parse(lastTranscript.created_at) : NaN;
+  if (Number.isFinite(tCreatedMs)) {
+    lastActivityMs = lastActivityMs ? Math.max(lastActivityMs, tCreatedMs) : tCreatedMs;
+  }
+  const finishedAtMs = typeof show?.finishedAt === "string" ? Date.parse(show.finishedAt) : NaN;
+  if (Number.isFinite(finishedAtMs)) {
+    lastActivityMs = lastActivityMs ? Math.max(lastActivityMs, finishedAtMs) : finishedAtMs;
+  }
+
+  // Check for any in-progress step first.
+  const isInProgressStep = (st) => {
+    const up = typeof st === "string" ? st.toUpperCase() : "";
+    return st === 1 || st === 2 || st === 8 ||
+      up === "RUNNING" || up === "PENDING" || up === "BUSY" || up === "WAITING" || up === "STREAMING";
+  };
+
+  if (steps.some((s) => isInProgressStep(s?.status)) ||
+      isInProgressStep(lastTranscript?.status) ||
+      isInProgressStep(lastTail?.status)) {
+    return {
+      available: true,
+      finished: false,
+      active: true,
+      lastActivityMs,
+      reason: "passo agy em andamento",
+      ledgerStatus: ledgerEntry?.status ?? null,
+    };
+  }
+
+  // Check if ledger marks deleted after show confirmed no running steps.
+  if (ledgerEntry?.deleted) {
+    return {
+      available: true,
+      finished: true,
+      active: false,
+      lastActivityMs,
+      reason: "conversa removida no ledger agy",
+      ledgerStatus: ledgerEntry.status ?? "deleted",
+    };
+  }
+
+  // Check explicit error/cancelled step status in SQLite steps.
+  const isFailedStatus = (st) => {
+    const up = typeof st === "string" ? st.toUpperCase() : "";
+    return st === 4 || st === 6 || st === 7 || up === "ERROR" || up === "CANCELLED" || up === "CANCELED";
+  };
+  if (lastStep && isFailedStatus(lastStep.status)) {
+    return {
+      available: true,
+      finished: true,
+      active: false,
+      lastActivityMs,
+      reason: `conversa agy terminou com status ${lastStep.status}`,
+      ledgerStatus: ledgerEntry?.status ?? null,
+    };
+  }
+
+  // Check transcript terminal response (PLANNER_RESPONSE DONE without pending tool_calls).
+  if (lastTranscript) {
+    const hasTools = Array.isArray(lastTranscript.tool_calls) && lastTranscript.tool_calls.length > 0;
+    if (lastTranscript.type === "PLANNER_RESPONSE" && lastTranscript.status === "DONE" && !hasTools) {
+      return {
+        available: true,
+        finished: true,
+        active: false,
+        lastActivityMs,
+        reason: "conversa agy terminou (PLANNER_RESPONSE sem tool_calls) sem relatório novo",
+        ledgerStatus: ledgerEntry?.status ?? null,
+      };
+    }
+    if (lastTranscript.type === "ERROR_MESSAGE") {
+      const errText = String(lastTranscript.error ?? "");
+      const ageMs = Number.isFinite(lastActivityMs) ? now - lastActivityMs : Infinity;
+      if (ageMs >= AGY_RETRY_GRACE_MS) {
+        return {
+          available: true,
+          finished: true,
+          active: false,
+          lastActivityMs,
+          reason: errText ? `conversa agy parou em erro: ${errText.slice(0, 120)}` : "conversa agy parou em ERROR_MESSAGE",
+          ledgerStatus: ledgerEntry?.status ?? null,
+        };
+      }
+      return {
+        available: true,
+        finished: false,
+        active: true,
+        lastActivityMs,
+        reason: "conversa agy em retry após ERROR_MESSAGE recente",
+        ledgerStatus: ledgerEntry?.status ?? null,
+      };
+    }
+  }
+
+  // Check rendered tail fallback when transcript file was not readable directly.
+  if (lastTail) {
+    if (lastTail.type === "PLANNER_RESPONSE" && lastTail.status === "DONE" && lastTail.content) {
+      return {
+        available: true,
+        finished: true,
+        active: false,
+        lastActivityMs,
+        reason: "conversa agy terminou (tail PLANNER_RESPONSE) sem relatório novo",
+        ledgerStatus: ledgerEntry?.status ?? null,
+      };
+    }
+  }
+
+  // Check SQLite step_type 15 (PLANNER_RESPONSE) DONE when no transcript/tail detail contradicts.
+  if (lastStep && (lastStep.status === 3 || String(lastStep.status).toUpperCase() === "DONE") && lastStep.step_type === 15) {
+    const ageMs = Number.isFinite(lastActivityMs) ? now - lastActivityMs : Infinity;
+    if (!lastTranscript && ageMs >= AGY_RETRY_GRACE_MS) {
+      return {
+        available: true,
+        finished: true,
+        active: false,
+        lastActivityMs,
+        reason: "conversa agy terminou (step 15 DONE) sem relatório novo",
+        ledgerStatus: ledgerEntry?.status ?? null,
+      };
+    }
+  }
+
+  if (!show && !ledgerEntry && tailLines.length === 0) {
+    return {
+      available: false,
+      finished: false,
+      active: false,
+      lastActivityMs: null,
+      reason: "sonda agy indisponível",
+      ledgerStatus: null,
+    };
+  }
+
+  return {
+    available: true,
+    finished: false,
+    active: Boolean(lastActivityMs && now - lastActivityMs < AGY_RETRY_GRACE_MS),
+    lastActivityMs,
+    reason: "conversa agy sem sinal de término",
+    ledgerStatus: ledgerEntry?.status ?? null,
+  };
+}
+
+export function startMission(options, { cwd = process.cwd(), env = process.env } = {}) {
+  const id = assertSlug(options.id, "id");
+  if (!options.workspace || typeof options.workspace !== "string") {
+    throw new Error("Missing --workspace <dir>.");
+  }
+  const workspace = resolve(cwd, options.workspace);
+  const wsStat = statSync(workspace, { throwIfNoEntry: false });
+  if (!wsStat || !wsStat.isDirectory()) {
+    throw new Error(`Workspace directory not found: ${workspace}`);
+  }
+
+  if (!options.report || typeof options.report !== "string") {
+    throw new Error("Missing --report <file>.");
+  }
+
+  const targetPath = activeMissionPath(id, env);
+  if (existsSync(targetPath)) {
+    throw new Error(`Mission '${id}' is already active. Archive it with 'pathos mission done ${id}' or choose another --id.`);
+  }
+
+  const agent = parseAgentSpec(options.agent, options.log, workspace, cwd);
+  const reportPath = resolveTargetPath(options.report, workspace, cwd, false);
+  const reportBaseline = inspectFileSnapshot(reportPath);
+  const logBaseline = agent.log ? inspectStatSnapshot(agent.log) : null;
+  const gitState = captureGitState(workspace);
+  const nowMs = Date.now();
+
+  const record = {
+    schema: MISSION_SCHEMA,
+    id,
+    workspace,
+    agent,
+    report: {
+      path: reportPath,
+      baseline: reportBaseline,
+    },
+    log: {
+      path: agent.log,
+      baseline: logBaseline,
+    },
+    git: {
+      inside: gitState.inside,
+      gitDir: gitState.gitDir,
+      baselineHead: gitState.head,
+      baselineBranch: gitState.branch,
+      baselineStatusHash: gitState.statusHash,
+      baselineDirtyMaxMtimeMs: gitState.dirtyMaxMtimeMs,
+      baselineHeadLogMtimeMs: gitState.headLogMtimeMs,
+      baselineHeadRefMtimeMs: gitState.headRefMtimeMs,
+    },
+    startedAt: new Date(nowMs).toISOString(),
+    startedAtMs: nowMs,
+    lastKnownState: "RUNNING",
+    archivedAt: null,
+  };
+
+  writeJsonAtomic(targetPath, record);
+  return record;
+}
+
+function loadActiveMissions(env = process.env) {
+  const dir = missionsDir(env);
+  if (!existsSync(dir)) return [];
+  const items = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".json")) continue;
+    const data = readJsonFile(join(dir, name));
+    if (data && typeof data.id === "string") {
+      items.push(data);
+    }
+  }
+  return items.sort((a, b) => (a.startedAtMs ?? 0) - (b.startedAtMs ?? 0) || a.id.localeCompare(b.id));
+}
+
+function loadArchivedMissions(env = process.env) {
+  const dir = archiveDir(env);
+  if (!existsSync(dir)) return [];
+  const items = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".json")) continue;
+    const data = readJsonFile(join(dir, name));
+    if (data && typeof data.id === "string") {
+      items.push(data);
+    }
+  }
+  return items.sort((a, b) => (a.startedAtMs ?? 0) - (b.startedAtMs ?? 0) || a.id.localeCompare(b.id));
+}
+
+export async function evaluateMission(mission, {
+  staleMinutes = DEFAULT_STALE_MINUTES,
+  now = Date.now(),
+  isPidAliveFn = isPidAlive,
+  runAgyFn = runAgy,
+} = {}) {
+  const startedAtMs = Number.isFinite(mission.startedAtMs) ? mission.startedAtMs : Date.parse(mission.startedAt);
+  const reportBaseline = mission.report?.baseline ?? { status: "ausente", present: false, sha256: null, mtimeMs: null };
+  const currentReport = inspectFileSnapshot(mission.report?.path);
+
+  const hashChanged = currentReport.present && currentReport.sha256 !== reportBaseline.sha256;
+  const newerThanStart =
+    currentReport.present &&
+    Number.isFinite(currentReport.mtimeMs) &&
+    currentReport.mtimeMs >= startedAtMs - 5 &&
+    (!reportBaseline.present || !Number.isFinite(reportBaseline.mtimeMs) || currentReport.mtimeMs >= reportBaseline.mtimeMs);
+  const reportDone = Boolean(hashChanged && newerThanStart);
+
+  // Check log activity and quota error.
+  const logPath = mission.log?.path ?? mission.agent?.log ?? null;
+  const logBaseline = mission.log?.baseline ?? null;
+  const currentLog = logPath ? inspectStatSnapshot(logPath) : null;
+  const logChanged = Boolean(
+    currentLog?.present &&
+    (!logBaseline?.present ||
+      currentLog.mtimeMs > (logBaseline.mtimeMs ?? -Infinity) ||
+      currentLog.size !== logBaseline.size)
+  );
+  const logActivityMs = logChanged && Number.isFinite(currentLog.mtimeMs) ? currentLog.mtimeMs : null;
+  const reportActivityMs =
+    currentReport.present &&
+    (!reportBaseline.present || currentReport.mtimeMs > (reportBaseline.mtimeMs ?? -Infinity))
+      ? currentReport.mtimeMs
+      : null;
+
+  // Check git worktree activity and new commits since start.
+  const wsExists = Boolean(mission.workspace && statSync(mission.workspace, { throwIfNoEntry: false })?.isDirectory());
+  const currentGit = wsExists ? captureGitState(mission.workspace) : { inside: false, head: null };
+  const newCommits =
+    currentGit.inside ? listNewCommits(mission.workspace, mission.git?.baselineHead ?? null, currentGit.head) : [];
+
+  let gitActivityMs = null;
+  if (currentGit.inside) {
+    const headChanged = currentGit.head !== (mission.git?.baselineHead ?? null);
+    if (headChanged) {
+      gitActivityMs = Math.max(
+        gitActivityMs ?? 0,
+        currentGit.headCommitAtMs ?? 0,
+        currentGit.headLogMtimeMs ?? 0,
+        currentGit.headRefMtimeMs ?? 0
+      );
+    }
+    if (
+      Number.isFinite(currentGit.headLogMtimeMs) &&
+      (!Number.isFinite(mission.git?.baselineHeadLogMtimeMs) || currentGit.headLogMtimeMs > mission.git.baselineHeadLogMtimeMs)
+    ) {
+      gitActivityMs = Math.max(gitActivityMs ?? 0, currentGit.headLogMtimeMs);
+    }
+    if (currentGit.dirtyMaxMtimeMs > (mission.git?.baselineDirtyMaxMtimeMs ?? 0)) {
+      gitActivityMs = Math.max(gitActivityMs ?? 0, currentGit.dirtyMaxMtimeMs);
+    }
+    if (currentGit.statusHash !== (mission.git?.baselineStatusHash ?? null)) {
+      gitActivityMs = Math.max(gitActivityMs ?? 0, currentGit.dirtyMaxMtimeMs || now);
+    }
+  }
+
+  // Inspect agent-specific liveness.
+  let deadReason = null;
+  let agentState = {};
+  let agyActivityMs = null;
+
+  if (mission.agent?.client === "codex") {
+    const pid = mission.agent.pid ?? null;
+    const pidAlive = pid !== null ? isPidAliveFn(pid) : null;
+    const quotaError = logPath ? detectQuotaErrorInLog(logPath) : null;
+    if (pid !== null && !pidAlive) {
+      deadReason = `PID codex ${pid} não existe mais`;
+    } else if (quotaError) {
+      deadReason = `log termina em erro de cota: ${quotaError}`;
+    }
+    agentState = { client: "codex", pid, pidAlive, quotaError };
+  } else if (mission.agent?.client === "agy") {
+    const agyInfo = await inspectAgyConversation(mission.agent.conversationId, {
+      runAgyFn,
+      now,
+      cwd: mission.workspace,
+    });
+    if (Number.isFinite(agyInfo.lastActivityMs)) {
+      agyActivityMs = agyInfo.lastActivityMs;
+    }
+    if (agyInfo.finished) {
+      deadReason = agyInfo.reason;
+    }
+    agentState = {
+      client: "agy",
+      conversationId: mission.agent.conversationId,
+      ...agyInfo,
+    };
+  }
+
+  const activityCandidates = [startedAtMs, reportActivityMs, logActivityMs, gitActivityMs, agyActivityMs].filter((v) =>
+    Number.isFinite(v)
+  );
+  const lastActivityMs = Math.max(...activityCandidates);
+  const inactiveMs = Math.max(0, now - lastActivityMs);
+  const inactiveMinutes = Math.round((inactiveMs / 60_000) * 100) / 100;
+  const staleThresholdMs = staleMinutes * 60_000;
+
+  let state;
+  let reason;
+  if (mission.archivedAt) {
+    state = "ARCHIVED";
+    reason = `arquivada em ${mission.archivedAt}`;
+  } else if (reportDone) {
+    state = "DONE";
+    reason = "relatório novo gravado com hash alterado";
+  } else if (deadReason) {
+    state = "DEAD";
+    reason = deadReason;
+  } else if (inactiveMs >= staleThresholdMs) {
+    state = "STALE";
+    reason = `sem atividade em relatório, log ou git há ${inactiveMinutes} min (limite ${staleMinutes} min)`;
+  } else {
+    state = "RUNNING";
+    reason = newCommits.length
+      ? `ativa (${newCommits.length} commit(s) novo(s))`
+      : agentState.reason || "em execução";
+  }
+
+  return {
+    id: mission.id,
+    state,
+    reason,
+    agent: mission.agent,
+    workspace: mission.workspace,
+    startedAt: mission.startedAt,
+    lastActivityAt: new Date(lastActivityMs).toISOString(),
+    inactiveMinutes,
+    staleMinutes,
+    archivedAt: mission.archivedAt ?? null,
+    report: {
+      path: mission.report?.path ?? null,
+      baselineStatus: reportBaseline.status ?? (reportBaseline.present ? "present" : "ausente"),
+      baselineHash: reportBaseline.sha256 ?? null,
+      baselineMtime: reportBaseline.mtime ?? null,
+      currentStatus: currentReport.status,
+      currentHash: currentReport.sha256,
+      currentMtime: currentReport.mtime,
+      changed: hashChanged,
+      newerThanStart,
+    },
+    log: logPath
+      ? {
+          path: logPath,
+          present: Boolean(currentLog?.present),
+          mtime: currentLog?.mtime ?? null,
+          changed: logChanged,
+        }
+      : null,
+    git: {
+      inside: Boolean(currentGit.inside),
+      baselineHead: mission.git?.baselineHead ?? null,
+      currentHead: currentGit.head ?? null,
+      newCommitsCount: newCommits.length,
+      newCommits,
+    },
+    agentState,
+  };
+}
+
+export async function getMissionStatus({
+  ids = [],
+  staleMinutes = DEFAULT_STALE_MINUTES,
+  includeArchived = false,
+  now = Date.now(),
+  env = process.env,
+  isPidAliveFn = isPidAlive,
+  runAgyFn = runAgy,
+} = {}) {
+  if (!Number.isFinite(staleMinutes) || staleMinutes <= 0) {
+    throw new Error(`Invalid --stale-minutes "${staleMinutes}". Must be a positive number.`);
+  }
+  let missions = loadActiveMissions(env);
+  if (includeArchived) {
+    missions = [...missions, ...loadArchivedMissions(env)];
+  }
+  if (ids.length > 0) {
+    const wanted = new Set(ids.map((id) => assertSlug(id, "id")));
+    const byId = new Map(missions.map((m) => [m.id, m]));
+    for (const id of wanted) {
+      if (!byId.has(id)) {
+        throw new Error(`Mission '${id}' not found.`);
+      }
+    }
+    missions = missions.filter((m) => wanted.has(m.id));
+  }
+
+  const evaluated = await Promise.all(
+    missions.map((m) => evaluateMission(m, { staleMinutes, now, isPidAliveFn, runAgyFn }))
+  );
+  return {
+    schema: MISSION_SCHEMA,
+    command: "status",
+    generatedAt: new Date(now).toISOString(),
+    staleMinutes,
+    missions: evaluated,
+  };
+}
+
+export function parseDurationMs(spec, defaultMs = DEFAULT_WAIT_TIMEOUT_MS) {
+  if (spec === undefined || spec === null || spec === "") return defaultMs;
+  if (typeof spec === "number" && Number.isFinite(spec) && spec > 0) return spec * 1000;
+  const m = String(spec).trim().match(/^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/i);
+  if (!m) {
+    throw new Error(`Invalid duration "${spec}". Use e.g. 30m, 90s, 1h, or 500ms.`);
+  }
+  const value = Number(m[1]);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`Duration "${spec}" must be greater than 0.`);
+  }
+  const unit = (m[2] ?? "s").toLowerCase();
+  if (unit === "ms") return Math.round(value);
+  if (unit === "s") return Math.round(value * 1000);
+  if (unit === "m") return Math.round(value * 60_000);
+  if (unit === "h") return Math.round(value * 3_600_000);
+  throw new Error(`Unsupported duration unit "${unit}".`);
+}
+
+function sleepMs(ms, signal) {
+  return new Promise((resolvePromise) => {
+    if (signal?.aborted) return resolvePromise();
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolvePromise();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolvePromise();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export async function waitForMissions({
+  ids = [],
+  all = false,
+  timeoutMs = DEFAULT_WAIT_TIMEOUT_MS,
+  intervalMs = DEFAULT_WAIT_INTERVAL_MS,
+  staleMinutes = DEFAULT_STALE_MINUTES,
+  env = process.env,
+  isPidAliveFn = isPidAlive,
+  runAgyFn = runAgy,
+  signal,
+} = {}) {
+  let targetIds = ids.map((id) => assertSlug(id, "id"));
+  if (targetIds.length === 0) {
+    if (all) {
+      targetIds = loadActiveMissions(env).map((m) => m.id);
+    } else {
+      throw new Error("Specify at least one mission <id> (or pass --all).");
+    }
+  }
+  if (targetIds.length === 0) {
+    throw new Error("No active missions to wait on.");
+  }
+
+  const startMs = Date.now();
+  const initialStatus = await getMissionStatus({
+    ids: targetIds,
+    staleMinutes,
+    now: startMs,
+    env,
+    isPidAliveFn,
+    runAgyFn,
+  });
+
+  const initialById = new Map();
+  const immediateChanges = [];
+  for (const item of initialStatus.missions) {
+    initialById.set(item.id, item.state);
+    if (item.state === "DONE" || item.state === "DEAD") {
+      immediateChanges.push({
+        id: item.id,
+        from: "RUNNING",
+        to: item.state,
+        reason: item.reason,
+        mission: item,
+      });
+    }
+  }
+
+  if (immediateChanges.length > 0) {
+    return {
+      schema: MISSION_SCHEMA,
+      command: "wait",
+      timedOut: false,
+      elapsedMs: Date.now() - startMs,
+      changed: immediateChanges,
+      missions: initialStatus.missions,
+    };
+  }
+
+  const deadline = startMs + timeoutMs;
+  while (Date.now() < deadline && !signal?.aborted) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await sleepMs(Math.min(intervalMs, remaining), signal);
+    if (signal?.aborted) break;
+
+    const current = await getMissionStatus({
+      ids: targetIds,
+      staleMinutes,
+      now: Date.now(),
+      env,
+      isPidAliveFn,
+      runAgyFn,
+    });
+
+    const changed = [];
+    for (const item of current.missions) {
+      const prev = initialById.get(item.id);
+      if (item.state !== prev) {
+        changed.push({
+          id: item.id,
+          from: prev,
+          to: item.state,
+          reason: item.reason,
+          mission: item,
+        });
+      }
+    }
+    if (changed.length > 0) {
+      return {
+        schema: MISSION_SCHEMA,
+        command: "wait",
+        timedOut: false,
+        elapsedMs: Date.now() - startMs,
+        changed,
+        missions: current.missions,
+      };
+    }
+  }
+
+  const finalStatus = await getMissionStatus({
+    ids: targetIds,
+    staleMinutes,
+    now: Date.now(),
+    env,
+    isPidAliveFn,
+    runAgyFn,
+  });
+  return {
+    schema: MISSION_SCHEMA,
+    command: "wait",
+    timedOut: true,
+    elapsedMs: Date.now() - startMs,
+    changed: [],
+    missions: finalStatus.missions,
+  };
+}
+
+export async function archiveMission(id, {
+  env = process.env,
+  now = Date.now(),
+  isPidAliveFn = isPidAlive,
+  runAgyFn = runAgy,
+} = {}) {
+  const slug = assertSlug(id, "id");
+  const activePath = activeMissionPath(slug, env);
+  if (!existsSync(activePath)) {
+    throw new Error(`Active mission '${slug}' not found.`);
+  }
+  const mission = readJsonFile(activePath);
+  if (!mission) {
+    throw new Error(`Failed to read mission '${slug}'.`);
+  }
+  let evaluated = null;
+  try {
+    evaluated = await evaluateMission(mission, { now, isPidAliveFn, runAgyFn });
+  } catch {
+    evaluated = null;
+  }
+
+  const archivedAt = new Date(now).toISOString();
+  const archivedRecord = {
+    ...mission,
+    archivedAt,
+    finalState: evaluated?.state ?? null,
+    finalReason: evaluated?.reason ?? null,
+    newCommitsCount: evaluated?.git?.newCommitsCount ?? 0,
+  };
+
+  const dir = archiveDir(env);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stamp = archivedAt.replace(/[:.]/g, "-");
+  let dest = join(dir, `${slug}.json`);
+  if (existsSync(dest)) {
+    dest = join(dir, `${slug}--${stamp}.json`);
+  }
+  writeJsonAtomic(dest, archivedRecord);
+  rmSync(activePath, { force: true });
+
+  return {
+    schema: MISSION_SCHEMA,
+    command: "done",
+    archived: true,
+    archivePath: dest,
+    mission: archivedRecord,
+  };
+}
+
+function formatMissionStart(record) {
+  const rep = record.report.baseline.present
+    ? `${record.report.path} (sha256:${record.report.baseline.sha256.slice(0, 12)} mtime:${record.report.baseline.mtime})`
+    : `${record.report.path} (ausente)`;
+  const head = record.git.baselineHead ? record.git.baselineHead.slice(0, 8) : "none";
+  return [
+    `mission ${record.id} started`,
+    `  agent:     ${record.agent.raw}`,
+    `  workspace: ${record.workspace} (HEAD ${head})`,
+    `  report:    ${rep}`,
+    `  startedAt: ${record.startedAt}`,
+  ].join("\n");
+}
+
+function formatMissionStatus(report) {
+  if (report.missions.length === 0) {
+    return "No active missions.";
+  }
+  const lines = [];
+  for (const m of report.missions) {
+    const commits = m.git.newCommitsCount > 0
+      ? `${m.git.newCommitsCount} new commit(s)`
+      : "0 new commits";
+    lines.push(`${m.state.padEnd(7)} ${m.id}  [${m.agent.raw}]  ${commits}  (inactive ${m.inactiveMinutes}m)`);
+    lines.push(`        reason: ${m.reason}`);
+    if (m.git.newCommits.length > 0) {
+      for (const c of m.git.newCommits.slice(0, 5)) {
+        lines.push(`        + ${c.shortSha} ${c.subject}`);
+      }
+      if (m.git.newCommits.length > 5) {
+        lines.push(`        ... +${m.git.newCommits.length - 5} more`);
+      }
+    }
+  }
+  return lines.join("\n");
+}
+
+function formatMissionWait(result) {
+  if (result.timedOut) {
+    return `TIMEOUT after ${Math.round(result.elapsedMs / 1000)}s (no state change)`;
+  }
+  return result.changed
+    .map((c) => `${c.id}: ${c.from} -> ${c.to} (${c.reason})`)
+    .join("\n");
+}
+
+export async function runMissionCli(args, subcommand, cwd = process.cwd(), out = console.log) {
+  if (!subcommand || subcommand === "help") {
+    out(missionHelp());
+    return 0;
+  }
+  if (args.help) {
+    out(missionHelp(subcommand));
+    return 0;
+  }
+
+  if (subcommand === "start") {
+    assertKnownFlags(args, ["id", "workspace", "agent", "report", "log", "json"], SUBCOMMAND_HELP.start);
+    const id = args.id ?? args._[2];
+    const record = startMission(
+      { id, workspace: args.workspace, agent: args.agent, report: args.report, log: args.log },
+      { cwd }
+    );
+    if (args.json) {
+      out(JSON.stringify({ schema: MISSION_SCHEMA, command: "start", mission: record }, null, 2));
+    } else {
+      out(formatMissionStart(record));
+    }
+    return 0;
+  }
+
+  if (subcommand === "status") {
+    assertKnownFlags(args, ["id", "staleMinutes", "stale", "all", "json"], SUBCOMMAND_HELP.status);
+    const ids = [...args._.slice(2), ...(typeof args.id === "string" ? [args.id] : [])];
+    const staleRaw = args.staleMinutes ?? args.stale;
+    const staleMinutes = staleRaw === undefined ? DEFAULT_STALE_MINUTES : Number(staleRaw);
+    const result = await getMissionStatus({
+      ids,
+      staleMinutes,
+      includeArchived: Boolean(args.all),
+    });
+    out(args.json ? JSON.stringify(result, null, 2) : formatMissionStatus(result));
+    return 0;
+  }
+
+  if (subcommand === "wait") {
+    assertKnownFlags(
+      args,
+      ["id", "timeout", "interval", "poll", "staleMinutes", "stale", "all", "json"],
+      SUBCOMMAND_HELP.wait
+    );
+    const ids = [...args._.slice(2), ...(typeof args.id === "string" ? [args.id] : [])];
+    const timeoutMs = parseDurationMs(args.timeout, DEFAULT_WAIT_TIMEOUT_MS);
+    const intervalMs = parseDurationMs(args.interval ?? args.poll, DEFAULT_WAIT_INTERVAL_MS);
+    const staleRaw = args.staleMinutes ?? args.stale;
+    const staleMinutes = staleRaw === undefined ? DEFAULT_STALE_MINUTES : Number(staleRaw);
+
+    const ac = new AbortController();
+    const onSig = () => ac.abort();
+    process.on("SIGINT", onSig);
+    process.on("SIGTERM", onSig);
+    try {
+      const result = await waitForMissions({
+        ids,
+        all: Boolean(args.all),
+        timeoutMs,
+        intervalMs,
+        staleMinutes,
+        signal: ac.signal,
+      });
+      out(args.json ? JSON.stringify(result, null, 2) : formatMissionWait(result));
+      return result.timedOut ? 1 : 0;
+    } finally {
+      process.off("SIGINT", onSig);
+      process.off("SIGTERM", onSig);
+    }
+  }
+
+  if (subcommand === "done") {
+    assertKnownFlags(args, ["id", "json"], SUBCOMMAND_HELP.done);
+    const id = args._[2] ?? args.id;
+    if (!id) throw new Error("Missing mission <id>.\n\n" + SUBCOMMAND_HELP.done);
+    const result = await archiveMission(id);
+    if (args.json) {
+      out(JSON.stringify(result, null, 2));
+    } else {
+      out(`mission ${result.mission.id} archived (${result.mission.finalState ?? "archived"})`);
+    }
+    return 0;
+  }
+
+  throw new Error(`Unknown mission subcommand '${subcommand}'.\n\n${MISSION_HELP}`);
+}
