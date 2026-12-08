@@ -42,55 +42,104 @@ export function sanitizeErrorSummary(text, maxLen = 160) {
   if (typeof text !== "string" || !text.trim()) return "";
   let clean = text
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]")
-    .replace(/(?:api[-_]?key|token|secret|password|bearer)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
-    .replace(/sk-[0-9A-Za-z]{20,}/g, "[REDACTED]")
+    .replace(/\b(api[-_]?key|token|secret|password|bearer)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [REDACTED]")
+    .replace(/\b(?:sk|ghp|gho|ya29)[-_]?[0-9A-Za-z._-]{16,}/g, "[REDACTED]")
     .replace(/\r?\n|\r/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return clean.slice(0, maxLen);
 }
 
+function unwrapErrorCandidate(candidate) {
+  if (candidate === null || candidate === undefined) return "";
+  if (typeof candidate === "string") return candidate.trim();
+  if (typeof candidate === "object") {
+    for (const key of ["message", "detail", "error", "errorMessage", "error_message"]) {
+      const nested = candidate[key];
+      if (typeof nested === "string" && nested.trim()) return nested.trim();
+    }
+    const serialized = JSON.stringify(candidate);
+    return serialized && serialized !== "{}" ? serialized : "";
+  }
+  return String(candidate).trim();
+}
+
 function extractAgyErrorText(lastTranscript, show, lastStep, lastTail) {
+  const convMeta = show?.metadata?.conversationMetadata?.metadata ?? show?.metadata?.conversationMetadata ?? null;
+  const innerMeta = show?.metadata?.metadata ?? null;
   const candidates = [
     lastTranscript?.error,
+    lastTranscript?.error_message,
+    lastTranscript?.errorMessage,
     lastTranscript?.message,
     lastTranscript?.detail,
+    lastTranscript?.content,
     show?.daemon_error?.detail,
     show?.daemon_error?.message,
     typeof show?.daemon_error === "string" ? show.daemon_error : null,
     show?.metadata?.error,
     show?.metadata?.errorMessage,
     show?.metadata?.detail,
+    innerMeta?.error,
+    innerMeta?.errorMessage,
+    convMeta?.error,
+    convMeta?.errorMessage,
     lastStep?.error,
     lastStep?.detail,
     lastTail?.error,
     lastTail?.detail,
+    lastTail?.content,
   ];
   for (const c of candidates) {
-    if (c !== null && c !== undefined) {
-      const text = typeof c === "string" ? c.trim() : JSON.stringify(c);
-      if (text && text !== "{}" && text !== '""') {
-        return text;
-      }
+    const text = unwrapErrorCandidate(c);
+    if (text && text !== "{}" && text !== '""') {
+      return text;
     }
   }
   return "";
 }
 
+const IDLE_OR_FINISHED_STATUSES = new Set([
+  "IDLE",
+  "CASCADE_RUN_STATUS_IDLE",
+  "STOPPED",
+  "CASCADE_RUN_STATUS_STOPPED",
+  "FINISHED",
+  "CASCADE_RUN_STATUS_FINISHED",
+  "CLOSED",
+  "COMPLETED",
+  "TERMINATED",
+  "DEAD",
+  "CANCELLED",
+  "CANCELED",
+  "CASCADE_RUN_STATUS_CANCELLED",
+  "CASCADE_RUN_STATUS_CANCELED",
+  "ERROR",
+  "FAILED",
+]);
+
 function isConversationIdleOrFinished(show, ledgerEntry) {
-  const meta = show?.metadata;
-  if (meta && typeof meta === "object") {
+  const metaLayers = [
+    show,
+    show?.metadata,
+    show?.metadata?.metadata,
+    show?.metadata?.conversationMetadata,
+    show?.metadata?.conversationMetadata?.metadata,
+  ];
+  for (const meta of metaLayers) {
+    if (!meta || typeof meta !== "object") continue;
     if (meta.idle === true || meta.finished === true || meta.closed === true) return true;
     if (meta.running === false || meta.is_running === false) return true;
-    const st = String(meta.status ?? meta.state ?? meta.executionState ?? "").toUpperCase();
-    if (["IDLE", "STOPPED", "FINISHED", "CLOSED", "COMPLETED", "TERMINATED", "DEAD", "CANCELLED", "CANCELED", "ERROR"].includes(st)) {
+    const st = String(meta.status ?? meta.state ?? meta.executionState ?? meta.runStatus ?? meta.cascadeRunStatus ?? "").toUpperCase();
+    if (IDLE_OR_FINISHED_STATUSES.has(st)) {
       return true;
     }
   }
   if (ledgerEntry) {
     if (ledgerEntry.deleted) return true;
-    const lst = String(ledgerEntry.status ?? "").toLowerCase();
-    if (["idle", "finished", "closed", "deleted", "stopped", "dead"].includes(lst)) {
+    const lst = String(ledgerEntry.status ?? "").toUpperCase();
+    if (IDLE_OR_FINISHED_STATUSES.has(lst) || lst === "DELETED") {
       return true;
     }
   }
@@ -591,8 +640,34 @@ export async function inspectAgyConversation(conversationId, {
     };
   }
 
-  // Check explicit error in transcript / tail first, before evaluating in-progress steps
-  if (lastTranscript?.type === "ERROR_MESSAGE" || lastTail?.type === "ERROR_MESSAGE") {
+  const isInProgressStep = (st) => {
+    const up = typeof st === "string" ? st.toUpperCase() : "";
+    return st === 1 || st === 2 || st === 8 ||
+      up === "RUNNING" || up === "PENDING" || up === "BUSY" || up === "WAITING" || up === "STREAMING";
+  };
+
+  // If SQLite steps show active progress (e.g. a retry step started after a transcript ERROR_MESSAGE), keep RUNNING.
+  if (steps.some((s) => isInProgressStep(s?.status))) {
+    return {
+      available: true,
+      finished: false,
+      active: true,
+      lastActivityMs,
+      reason: "passo agy em andamento",
+      ledgerStatus: ledgerEntry?.status ?? null,
+    };
+  }
+
+  // Check explicit ERROR_MESSAGE in transcript / tail (only if no newer SQLite step superseded it).
+  const transcriptIdx = Number.isFinite(lastTranscript?.step_index) ? lastTranscript.step_index : null;
+  const tailIdx = Number.isFinite(lastTail?.stepIndex) ? lastTail.stepIndex : null;
+  const lastStepIdx = Number.isFinite(lastStep?.idx) ? lastStep.idx : null;
+  const hasNewerSqliteStep =
+    lastStepIdx !== null &&
+    ((transcriptIdx !== null && lastStepIdx > transcriptIdx) ||
+      (lastTranscript === null && tailIdx !== null && lastStepIdx > tailIdx));
+
+  if (!hasNewerSqliteStep && (lastTranscript?.type === "ERROR_MESSAGE" || lastTail?.type === "ERROR_MESSAGE")) {
     const ageMs = Number.isFinite(lastActivityMs) ? now - lastActivityMs : Infinity;
     const daemonFinished = isConversationIdleOrFinished(show, ledgerEntry);
     if (daemonFinished || ageMs >= graceMs) {
@@ -617,15 +692,8 @@ export async function inspectAgyConversation(conversationId, {
     };
   }
 
-  // Check for any in-progress step.
-  const isInProgressStep = (st) => {
-    const up = typeof st === "string" ? st.toUpperCase() : "";
-    return st === 1 || st === 2 || st === 8 ||
-      up === "RUNNING" || up === "PENDING" || up === "BUSY" || up === "WAITING" || up === "STREAMING";
-  };
-
-  if (steps.some((s) => isInProgressStep(s?.status)) ||
-      isInProgressStep(lastTranscript?.status) ||
+  // Check for any in-progress step in transcript / tail.
+  if (isInProgressStep(lastTranscript?.status) ||
       isInProgressStep(lastTail?.status)) {
     return {
       available: true,
@@ -710,6 +778,17 @@ export async function inspectAgyConversation(conversationId, {
     };
   }
 
+  if (isConversationIdleOrFinished(show, ledgerEntry)) {
+    return {
+      available: true,
+      finished: true,
+      active: false,
+      lastActivityMs,
+      reason: "conversa agy ociosa ou encerrada no daemon sem relatório novo",
+      ledgerStatus: ledgerEntry?.status ?? null,
+    };
+  }
+
   return {
     available: true,
     finished: false,
@@ -718,6 +797,11 @@ export async function inspectAgyConversation(conversationId, {
     reason: "conversa agy sem sinal de término",
     ledgerStatus: ledgerEntry?.status ?? null,
   };
+}
+
+export function isMissionActive(id, env = process.env) {
+  const slug = assertSlug(id, "id");
+  return existsSync(activeMissionPath(slug, env));
 }
 
 export function startMission(options, { cwd = process.cwd(), env = process.env } = {}) {
@@ -1165,6 +1249,7 @@ export async function waitForMissions({
   const finalStatus = await getMissionStatus({
     ids: targetIds,
     staleMinutes,
+    errorGraceMinutes,
     now: Date.now(),
     env,
     isPidAliveFn,
