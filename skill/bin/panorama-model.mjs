@@ -757,6 +757,11 @@ function buildSessionContext(usageEntries, now, timeZone) {
 /**
  * Pure model builder from already-read PATHOS sources (testable with fixtures).
  */
+// A stage is done when its head is closed, carries a stage-closed signal, or is a passing test.
+function isStageDone(s) {
+  return s.state === "closed" || Boolean(s.stageClosed) || (s.kind === "test" && s.state === "pass");
+}
+
 export function buildModel(raw, options = {}) {
   const now = Number.isFinite(options.now) ? options.now : Date.now();
   const timeZone = options.timeZone ?? DEFAULT_TIMEZONE;
@@ -809,7 +814,7 @@ export function buildModel(raw, options = {}) {
     const headRevId = rec.revisions?.[0]?.revision;
     const head =
       history.find((item) => item.revision === headRevId) ??
-      history.at(-1) ??
+      history.filter((item) => !rec.scope || item.scope === rec.scope).at(-1) ??
       {
         id: rec.id,
         kind: rec.checkpoint ? "next" : "reference",
@@ -833,7 +838,7 @@ export function buildModel(raw, options = {}) {
       // The checkpoint stays state "open" on disk; closure is a stage-closed signal bound to the head revision.
       stageClosed: Boolean(rec.stageClosed) && !rec.conflict,
     };
-    enrichedById.set(rec.id, item);
+    enrichedById.set(`${rec.scope ?? ""}|${rec.id}`, item);
     if (item.revision) enrichedByRevision.set(item.revision, item);
   }
 
@@ -895,6 +900,7 @@ export function buildModel(raw, options = {}) {
       evidence: item.evidence ?? { label: "", status: "unavailable" },
       checkpoint: item.checkpoint ?? null,
       conflict: item.conflict,
+      stageClosed: item.stageClosed,
       proofStatus,
     });
   }
@@ -1055,7 +1061,7 @@ export function buildModel(raw, options = {}) {
   const mandalaStages = stagesOrdered.map((s) => ({
     id: s.id,
     title: s.title,
-    closed: s.state === "closed" || (s.kind === "test" && s.state === "pass"),
+    closed: isStageDone(s),
     proofPass: s.proofStatus === "pass",
   }));
 
@@ -1077,7 +1083,7 @@ export function buildModel(raw, options = {}) {
     weights,
   });
 
-  const activeStage = stagesOrdered.find((s) => !(s.state === "closed" || (s.kind === "test" && s.state === "pass"))) ??
+  const activeStage = stagesOrdered.find((s) => !isStageDone(s)) ??
     stagesOrdered.at(-1) ??
     null;
 

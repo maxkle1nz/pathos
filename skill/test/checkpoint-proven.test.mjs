@@ -41,8 +41,14 @@ function sandbox(t) {
     for (const rec of status.records) showsById[rec.id] = mem(["show", rec.id]);
     return buildModel({ status, showsById }).changes.find((c) => c.id === id)?.proofStatus;
   };
+  const model = () => {
+    const status = mem(["status"]);
+    const showsById = {};
+    for (const rec of status.records) showsById[rec.id] = mem(["show", rec.id]);
+    return buildModel({ status, showsById });
+  };
   mem(["init", "proven-test"]);
-  return { suite, checkpoint, proofOf };
+  return { mem, stdin, suite, checkpoint, proofOf, model };
 }
 
 test("closed checkpoint with a valid pass proof shows as proven", (t) => {
@@ -73,4 +79,23 @@ test("a new revision after closing reopens the stage", (t) => {
   box.checkpoint({ parents: [closed.revision], proof: proof.revision, ifUnavailable: "Rodar a suíte de novo",
     next: "Reabrir a etapa" });
   assert.equal(box.proofOf(), "open");
+});
+
+// Demo format: the same id also lives as a closed pending in another scope, and the
+// mission stage list (trilho, mandala) must agree with "O que mudou".
+test("closed proven checkpoint is closed in the mission stages, beside a same-id record elsewhere", (t) => {
+  const box = sandbox(t);
+  const pending = box.mem(["record"], { file: box.stdin({ id: "impl", kind: "pending", state: "open", scope: "falado",
+    origin: "claude", title: "Spoken pending", detail: "" }) });
+  box.mem(["record"], { file: box.stdin({ id: "impl", kind: "pending", state: "closed", scope: "falado",
+    origin: "claude", title: "Spoken pending", detail: "done", parents: [pending.revision] }) });
+  const proof = box.suite();
+  box.checkpoint({ proof: proof.revision, ifUnavailable: "Rodar a suíte de novo", stageClosed: true });
+  const model = box.model();
+  const impl = model.changes.filter((c) => c.id === "impl");
+  assert.deepEqual(impl.map((c) => [c.scope, c.proofStatus]).sort(), [["falado", "neutral"], [MISSION, "pass"]]);
+  assert.equal(model.mission.id, MISSION);
+  const ring = model.mission.stages.find((s) => s.id === "impl");
+  assert.equal(ring.closed, true);
+  assert.equal(ring.proofPass, true);
 });
