@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { claudeQuota, loadQuota, quotaEntries, resetLabel, saveQuota, windowLabel } from "./usage-quota.mjs";
+import { computePace, paceLabel } from "./usage-pace.mjs";
 
 // Claude Code status line: reads the session JSON on stdin and prints one line.
 // Plan quota (OAuth) is the main metric; it is also cached so `usage sample` and the dashboard can show it.
@@ -42,6 +43,11 @@ export function renderStatusline(payload, { quota, now = Date.now(), color = fal
   if (entries.length) {
     for (const [name, entry] of entries) {
       const reset = resetLabel(entry.resetsAt, now, timeZone);
+      const pace = computePace({ usedPercent: entry.usedPercent,
+        resetsAt: Number.isFinite(entry.resetsAt) ? entry.resetsAt * 1000 : undefined,
+        windowMs: Number.isFinite(entry.windowMinutes) ? entry.windowMinutes * 60_000 : undefined, now });
+      const marker = paceLabel(pace, now, timeZone);
+      if (marker) parts.push(marker);
       parts.push(paint(windowLabel(entry, name) + " " + Math.round(entry.usedPercent) + "%", entry.usedPercent, color) +
         (reset ? " até " + reset : ""));
     }
