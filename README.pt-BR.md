@@ -218,6 +218,17 @@ pathos panorama serve --port 4317
 pathos panorama --html --out .pathos/panorama.html
 ```
 
+### Fila de revisão (inbox)
+
+`pathos inbox` mantém uma fila única no SQLite local (`schema: "pathos-inbox-v1"`) para o que depende de teste, decisão ou revisão humana (`--kind test|decide|review`), ordenada do mais antigo ao mais novo e exibida no Panorama em **Precisa de você** (`/data.json` e `pathos panorama --json`). `open <id>` abre arquivos e URLs com o abridor do sistema (`start`/`open`/`xdg-open`), enquanto alvos que são comandos são apenas mostrados e nunca executados.
+
+```sh
+pathos inbox add --title "Check new build" --project demo --kind test --open build.log
+pathos inbox list --project demo --json
+pathos inbox open inb-1
+pathos inbox done inb-1 --note "Verified locally"
+```
+
 ## Limites conhecidos
 
 | Cliente | Integração verificada |
