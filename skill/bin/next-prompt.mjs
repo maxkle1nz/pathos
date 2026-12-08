@@ -31,7 +31,8 @@ function validateInput(input) {
   const normalized = { messages: input.messages.slice(-6).map(({ role, content }) => ({ role, content })), memory: (input.memory || []).map(({ id, text }) => ({ id, text })), ...(input.style ? { style: input.style } : {}) };
   const encoded = JSON.stringify(normalized);
   if (Buffer.byteLength(encoded, "utf8") > 8192) throw new Error("Conversation context exceeds 8 KB.");
-  checkExcerpt(encoded);
+  // Check the raw text, not its JSON encoding: an escape such as "a:\n" reads like a drive path.
+  checkExcerpt([...normalized.messages.map((m) => m.content), ...normalized.memory.map((m) => m.text), normalized.style || ""].join("\n"));
   return normalized;
 }
 
