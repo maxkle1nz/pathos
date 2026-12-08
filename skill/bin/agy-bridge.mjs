@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-export const DEFAULT_AGY_SCRIPT = fileURLToPath(new URL("../agy/agy.py", import.meta.url));
+export const DEFAULT_AGY_SCRIPT = process.env.PATHOS_AGY_SCRIPT || fileURLToPath(new URL("../agy/agy.py", import.meta.url));
 export const ALLOWED_SUBCOMMANDS = new Set([
   "status", "quota", "models", "new", "send", "show", "tail", "ledger", "gc", "doctor",
 ]);

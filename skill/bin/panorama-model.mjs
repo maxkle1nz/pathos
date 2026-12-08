@@ -512,7 +512,8 @@ function classifyAgyConversationState({ status, show, transcriptMeta, chosen, sh
   const lastStepMs = lastStepAt ? Date.parse(lastStepAt) : NaN;
   const recentStep = Number.isFinite(lastStepMs) && now - lastStepMs <= AGY_RECENT_STEP_MS;
   const isFailedStatus =
-    st === 4 || st === 6 || st === 7 || stUpper === "ERROR" || stUpper === "CANCELLED" || stUpper === "CANCELED";
+    (st === 4 || st === 6 || stUpper === "ERROR" || stUpper === "CANCELLED" || stUpper === "CANCELED") &&
+    lastStep?.step_type !== 132;
 
   if (recentStep && !isFailedStatus) {
     return { state: "working", reason: "último passo há menos de 2 min", finishedAt: null };
