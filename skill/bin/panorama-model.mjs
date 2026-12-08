@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { runAgy } from "./agy-bridge.mjs";
+import { listInbox } from "./inbox.mjs";
 import { promisesNotice, runMemory } from "./memory.mjs";
 import { headlightErrorNotice } from "./memory-headlight.mjs";
 import { readClaudeSessions } from "./panorama-claude.mjs";
@@ -87,6 +88,7 @@ export async function loadPathosModules(binDir = DEFAULT_PATHOS_BIN) {
     return {
       runMemory,
       promisesNotice,
+      listInbox,
       loadQuota,
       quotaEntries,
       windowLabel,
@@ -96,14 +98,16 @@ export async function loadPathosModules(binDir = DEFAULT_PATHOS_BIN) {
       pathosCli: DEFAULT_PATHOS_CLI,
     };
   }
-  const [memoryMod, quotaMod, headlightMod] = await Promise.all([
+  const [memoryMod, quotaMod, headlightMod, inboxMod] = await Promise.all([
     import(pathToFileURL(join(binDir, "memory.mjs")).href),
     import(pathToFileURL(join(binDir, "usage-quota.mjs")).href),
     import(pathToFileURL(join(binDir, "memory-headlight.mjs")).href),
+    import(pathToFileURL(join(binDir, "inbox.mjs")).href).catch(() => null),
   ]);
   return {
     runMemory: memoryMod.runMemory,
     promisesNotice: memoryMod.promisesNotice,
+    listInbox: inboxMod?.listInbox ?? null,
     loadQuota: quotaMod.loadQuota,
     quotaEntries: quotaMod.quotaEntries,
     windowLabel: quotaMod.windowLabel,
@@ -1270,7 +1274,28 @@ export function buildModel(raw, options = {}) {
       source: entry.source ?? "usage report",
     }));
 
-  const hasSignal = decisionsPending.length > 0 || failures.length > 0;
+  const rawInbox = Array.isArray(raw?.inbox?.items) ? raw.inbox.items : Array.isArray(raw?.inbox) ? raw.inbox : [];
+  const inbox = rawInbox.map((item) => {
+    const createdAt = item.createdAt ?? item.at ?? null;
+    const target = sanitizeText(item.open ?? "");
+    const openKind = item.openKind ?? "";
+    const id = sanitizeText(item.id ?? "");
+    return {
+      id,
+      project: sanitizeText(item.project || project || "geral"),
+      title: sanitizeText(item.title ?? ""),
+      kind: item.kind ?? "review",
+      open: target,
+      openKind,
+      from: sanitizeText(item.from ?? ""),
+      createdAt,
+      age: item.age ?? "",
+      timeLabel: createdAt ? formatClock(createdAt, now, timeZone) : "sem horário",
+      command: openKind === "command" ? target : id ? `pathos inbox open ${id}` : "",
+    };
+  });
+
+  const hasSignal = decisionsPending.length > 0 || failures.length > 0 || inbox.length > 0;
 
   return {
     schema: "pathos-panorama-v1",
@@ -1282,6 +1307,11 @@ export function buildModel(raw, options = {}) {
     north,
     decisionsPending,
     failures,
+    inbox,
+    needs: {
+      total: inbox.length,
+      items: inbox,
+    },
     agents,
     claudeSessionRows,
     codexSessionRows,
@@ -1377,6 +1407,13 @@ export async function readLiveModel(options = {}) {
     ...(status.enrolled ? {} : { all: true }),
     json: true,
   }) ?? { fichas: [] };
+  const inboxList = (() => {
+    try {
+      return mods.listInbox ? mods.listInbox({ all: false, now }) : { items: [] };
+    } catch {
+      return { items: [] };
+    }
+  })();
 
   const showsById = {};
   for (const rec of status.records ?? []) {
@@ -1423,6 +1460,7 @@ export async function readLiveModel(options = {}) {
       userSintoniaText,
       projectSintoniaText,
       fichas: fichaList,
+      inbox: inboxList,
       headlightError,
       quotas,
       agyProbe,

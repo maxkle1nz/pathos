@@ -182,6 +182,13 @@ export function formatPanoramaSummary(model, options = {}) {
       const extra = failures.length > 1 ? ` (+${failures.length - 1})` : "";
       lines.push(`Falha ativa (${failures.length}): ${cleanPlain(failures[0].title, titleCap)}${extra}`);
     }
+    const inbox = Array.isArray(model?.inbox) ? model.inbox : [];
+    if (inbox.length > 0) {
+      const first = inbox[0];
+      const extra = inbox.length > 1 ? ` (+${inbox.length - 1})` : "";
+      const projTag = first.project ? ` [${cleanPlain(first.project, 20)}]` : "";
+      lines.push(`Precisa de voce (${inbox.length}): ${cleanPlain(first.title, titleCap)}${projTag}${extra}`);
+    }
 
     const working = collectWorkingAgents(model);
     if (working.length > 0) {

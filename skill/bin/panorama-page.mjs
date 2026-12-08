@@ -806,6 +806,44 @@ function renderSignalSection(model) {
     </section>`);
   }
 
+  const inboxItems = Array.isArray(model.inbox) ? model.inbox : [];
+  if (inboxItems.length) {
+    const count = inboxItems.length;
+    const first = inboxItems[0];
+    let bodyHtml;
+    if (count === 1) {
+      const meta = [first.id, first.project, first.kind, first.age ? `há ${first.age}` : first.timeLabel, first.from ? `de ${first.from}` : ""].filter(Boolean).join(" · ");
+      bodyHtml = `<p class="signal-text">${esc(first.title)}</p>
+      ${first.open && first.openKind !== "command" ? `<span class="row-detail">${esc(first.open)}</span>` : ""}
+      ${first.command ? `<code class="cmd-chip">${esc(first.command)}</code>` : ""}
+      <span class="mono row-source">${esc(meta)}</span>`;
+    } else {
+      const rows = inboxItems.slice(0, 5).map((item) => {
+        const meta = [item.id, item.project, item.kind, item.age ? `há ${item.age}` : item.timeLabel].filter(Boolean).join(" · ");
+        return `<li style="padding:4px 0;border-top:1px solid var(--pathos-line)">
+          <div class="row-top">
+            <span style="font-size:12.5px;font-weight:500">${esc(item.title)}</span>
+            <span class="mono row-meta">${esc(item.age || item.timeLabel || "")}</span>
+          </div>
+          <span class="mono row-source">${esc(meta)}</span>
+          ${item.command ? `<code class="cmd-chip">${esc(item.command)}</code>` : ""}
+        </li>`;
+      }).join("");
+      const extraNote = count > 5 ? `<span class="mono row-source">+${count - 5} na fila · pathos inbox</span>` : "";
+      bodyHtml = `<ul class="plain-list">${rows}</ul>${extraNote}`;
+    }
+    cards.push(`<section class="signal-card" aria-label="Precisa de você">
+      <div class="signal-head">
+        <span class="signal-badge-row mono">
+          <span class="signal-box stop2go"><span class="signal-dot"></span></span>
+          PRECISA DE VOCÊ
+        </span>
+        <span class="mono" style="color:var(--pathos-muted)">${count} na fila</span>
+      </div>
+      ${bodyHtml}
+    </section>`);
+  }
+
   return `<div id="signal-section" style="display:flex;flex-direction:column;gap:12px">${cards.join("\n")}</div>`;
 }
 
@@ -1431,12 +1469,19 @@ function renderMandalaTooltip(model) {
 function renderSignalTooltip(model, signalCount) {
   const pendingCount = model.decisionsPending?.length ?? 0;
   const failCount = model.failures?.length ?? 0;
-  const first = model.decisionsPending?.[0] ?? model.failures?.[0] ?? null;
-  const kindLabel = pendingCount > 0 ? "DECISÃO SUA" : "FALHA ATIVA";
+  const inboxCount = model.inbox?.length ?? 0;
+  const first = model.decisionsPending?.[0] ?? model.failures?.[0] ?? model.inbox?.[0] ?? null;
+  const kindLabel = pendingCount > 0 ? "DECISÃO SUA" : failCount > 0 ? "FALHA ATIVA" : "PRECISA DE VOCÊ";
   const summary = first?.title || `${signalCount} item aguardando você`;
   const sourceClock = first
-    ? `${first.source || "pathos"} · ${first.timeLabel || model.clockLabel || "agora"}`
+    ? `${first.source || first.project || "pathos"} · ${first.timeLabel || model.clockLabel || "agora"}`
     : `pathos · ${model.clockLabel || "agora"}`;
+
+  const countsBreakdown = [
+    pendingCount > 0 ? `${pendingCount} decisão(ões)` : "",
+    failCount > 0 ? `${failCount} falha(s)` : "",
+    inboxCount > 0 ? `${inboxCount} na fila` : "",
+  ].filter(Boolean);
 
   return `<div class="rail-tooltip is-signal" role="tooltip" id="rail-tip-signal" aria-hidden="true">
     <div class="rail-tip-card">
@@ -1446,7 +1491,7 @@ function renderSignalTooltip(model, signalCount) {
       </div>
       <div class="rail-tip-line" style="--i:1">${esc(summary)}</div>
       ${first?.detail ? `<div class="rail-tip-line rail-tip-muted" style="--i:2">${esc(first.detail)}</div>` : ""}
-      ${failCount > 0 && pendingCount > 0 ? `<div class="rail-tip-line rail-tip-muted" style="--i:3">${pendingCount} decisão(ões) · ${failCount} falha(s)</div>` : ""}
+      ${countsBreakdown.length > 1 ? `<div class="rail-tip-line rail-tip-muted" style="--i:3">${esc(countsBreakdown.join(" · "))}</div>` : ""}
       <div class="rail-tip-line rail-tip-meta mono" style="--i:4">${esc(sourceClock)}</div>
     </div>
     ${renderPlumbSvg()}
@@ -1468,7 +1513,7 @@ function renderRailContentHtml(model, { isStandaloneTrilho = false } = {}) {
       </div>`
     )
     .join("");
-  const signalCount = (model.decisionsPending?.length ?? 0) + (model.failures?.length ?? 0);
+  const signalCount = (model.decisionsPending?.length ?? 0) + (model.failures?.length ?? 0) + (model.inbox?.length ?? 0);
   const signalCell =
     signalCount > 0
       ? `<div class="rail-cell" data-hover-key="signal">
