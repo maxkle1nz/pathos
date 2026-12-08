@@ -4,7 +4,7 @@
 
 O PATHOS é o control plane local de quem trabalha sozinho com muitos agentes de IA de código. Ele lembra o que você decidiu, o que os agentes prometeram e o que foi provado, acompanha quanto cada sessão custou e entrega a cada chat novo o estado de que ele precisa, no Claude Code, no Codex e no Antigravity.
 
-<p align="center"><img src="docs/images/panorama.png" width="360" alt="Painel PATHOS Panorama, 360 px de largura, tema escuro, com dados sintéticos de demonstração de um projeto chamado lighthouse: Claude, Antigravity e Codex ociosos, dois checkpoints de release, cinco decisões gravadas hoje e duas promessas abertas."></p>
+<p align="center"><img src="docs/images/panorama.png" width="360" alt="Painel PATHOS Panorama, 360 px de largura, tema escuro, com dados sintéticos de demonstração de um projeto chamado lighthouse: Claude trabalhando no lighthouse, Codex ocioso, um norte curto do usuário, dois checkpoints de release, cinco decisões gravadas hoje e duas promessas abertas."></p>
 
 A base é prova e confiança. O PATHOS aprende como você trabalha, cobra dos agentes o que eles disseram que fariam, mede o que cada sessão gastou e só considera um trabalho pronto quando há um teste registrado por trás. Tudo fica num catálogo SQLite local, operado por um CLI, uma skill e hooks opcionais nos clientes.
 

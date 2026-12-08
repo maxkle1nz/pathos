@@ -4,7 +4,7 @@
 
 PATHOS is the local control plane for one person working with many AI coding agents. It remembers what you decided, what agents promised and what was proven, tracks what each session cost, and hands every new chat the state it needs, in Claude Code, Codex and Antigravity.
 
-<p align="center"><img src="docs/images/panorama.png" width="360" alt="PATHOS Panorama panel, 360 px wide, dark theme, showing synthetic demo data for a project called lighthouse: Claude, Antigravity and Codex idle, two release checkpoints, five decisions recorded today and two open promises."></p>
+<p align="center"><img src="docs/images/panorama.png" width="360" alt="PATHOS Panorama panel, 360 px wide, dark theme, showing synthetic demo data for a project called lighthouse: Claude working on lighthouse, Codex idle, a short user north, two release checkpoints, five decisions recorded today and two open promises."></p>
 
 It is built around proof and trust. PATHOS learns how you work, holds agents to what they said they would do, measures what each session spent, and treats work as done only when a recorded test backs it. Everything lives in a local SQLite catalog, driven by one CLI, a skill and optional client hooks.
 
