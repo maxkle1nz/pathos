@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="914" height="204" viewBox="0 0 914 204" role="img" aria-label="pathos · model routing">
+<title>pathos · model routing</title>
+<rect width="914" height="204" rx="8" fill="#13171B"/>
+<rect x="0.5" y="0.5" width="913" height="203" rx="8" fill="none" stroke="#293038"/>
+<line x1="0" y1="36" x2="914" y2="36" stroke="#293038"/>
+<g font-family="ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, 'Liberation Mono', monospace" font-size="13">
+<text x="20" y="23" fill="#9BA2AB" letter-spacing="0.6">PATHOS · MODEL ROUTING</text>
+<text x="20" y="64" fill="#ECE8DF" xml:space="preserve"><tspan fill="#E58A54">$</tspan> pathos usage models --task summary</text>
+<g fill="#ECE8DF">
+<text x="20" y="84" xml:space="preserve"><tspan>Client       Model                  Line        In/1M  Out/1M  Best for</tspan></text>
+<text x="20" y="104" xml:space="preserve"><tspan>codex        gpt-6-luna             luna        $0.1   $0.5    High volume at low cost: classification, simple …</tspan></text>
+<text x="20" y="124" xml:space="preserve"><tspan>codex        gpt-5.6-luna           luna        $0.2   $1.2    High volume at low cost: classification, simple …</tspan></text>
+<text x="20" y="144" xml:space="preserve"><tspan>antigravity  gemini-3.1-flash-lite  flash-lite  $0.25  $1.5    Cheapest large-scale processing: quick summary, …</tspan></text>
+<text x="20" y="164" xml:space="preserve"><tspan>claude       claude-sonnet-5-5      sonnet      $2     $10     Speed and quality at half the Opus price: writin…</tspan></text>
+</g>
+</g>
+</svg>

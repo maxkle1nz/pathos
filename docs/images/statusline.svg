@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="641" height="124" viewBox="0 0 641 124" role="img" aria-label="pathos · status line (demo data)">
+<title>pathos · status line (demo data)</title>
+<rect width="641" height="124" rx="8" fill="#13171B"/>
+<rect x="0.5" y="0.5" width="640" height="123" rx="8" fill="none" stroke="#293038"/>
+<line x1="0" y1="36" x2="641" y2="36" stroke="#293038"/>
+<g font-family="ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, 'Liberation Mono', monospace" font-size="13">
+<text x="20" y="23" fill="#9BA2AB" letter-spacing="0.6">PATHOS · STATUS LINE (DEMO DATA)</text>
+<text x="20" y="64" fill="#ECE8DF" xml:space="preserve"><tspan fill="#E58A54">$</tspan> pathos statusline</text>
+<g fill="#ECE8DF">
+<text x="20" y="84" xml:space="preserve"><tspan fill="#9BA2AB">PATHOS</tspan><tspan> · Sonnet · </tspan><tspan fill="#64A887">ctx 68k/200k 34%</tspan><tspan> · </tspan><tspan fill="#64A887">5h 38%</tspan><tspan> até 03:57 · </tspan><tspan fill="#E58A54">sem 71%</tspan><tspan> até sex 15:17</tspan></text>
+</g>
+</g>
+</svg>
