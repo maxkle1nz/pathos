@@ -4,9 +4,13 @@
 
 PATHOS is the local control plane for one person working with many AI coding agents. It remembers what you decided, what agents promised and what was proven, tracks what each session cost, and hands every new chat the state it needs, in Claude Code, Codex and Antigravity.
 
+<p align="center"><img src="docs/images/panorama.png" width="360" alt="PATHOS Panorama panel, 360 px wide, dark theme, showing synthetic demo data for a project called lighthouse: Claude, Antigravity and Codex idle, two release checkpoints, five decisions recorded today and two open promises."></p>
+
 It is built around proof and trust. PATHOS learns how you work, holds agents to what they said they would do, measures what each session spent, and treats work as done only when a recorded test backs it. Everything lives in a local SQLite catalog, driven by one CLI, a skill and optional client hooks.
 
 ## What it does for you
+
+![Diagram: you at the center, PATHOS as a local layer around you that keeps decisions, promises, proof and cost, with Claude Code, Codex and Antigravity connected to it.](docs/images/pathos-map.svg)
 
 **Continuity across chats and clients.** Decisions, test results and checkpoints survive `/clear`, compaction and a switch from one client to another. A checkpoint names the stage, its proof and the first action, so the next chat resumes without rereading a transcript.
 
@@ -28,6 +32,8 @@ pathos memory promise --done release-notes --proof "CHANGELOG.md updated in the 
 pathos usage sample opening --client claude
 pathos usage models --task code
 ```
+
+![Terminal output of pathos statusline with demo data: model Sonnet, context 68k of 200k (34%), five-hour quota 38%, weekly quota 71% with reset times.](docs/images/statusline.svg)
 
 **Your agent fleet.** `pathos agent` dispatches and follows Antigravity agents, with an explicit `--yes` before anything starts, a ledger of what ran and a quota check. In Claude Code, the optional [`/proximo` plugin](integrations/claude-code/pathos-proximo/) drafts your next prompt from the end of the conversation and the project memory.
 
@@ -158,6 +164,8 @@ Use `memory import --file <bundle>` in the receiving project. See [memory comman
 For multi-client token and API cost reports across Claude Code, Codex and Antigravity, pass a report mode flag (`--daily`, `--weekly`, `--monthly`, `--session` or `--blocks`) with optional `--since`, `--until`, `--client` and `--json` (`schema: "pathos-usage-report-v1"`). USD estimates use the bundled [multi-client rate catalog](skill/references/usage-rates.json) and [OpenAI API rate catalog](skill/references/openai-rates.json) (overridable via `PATHOS_USAGE_RATES`), while bare `pathos usage report` still lists saved SQLite milestones. Models without an API tariff are flagged explicitly as `"sem tarifa"`. For Codex, pricing follows the request's model, service tier and length, matching separate compact events once by response ID. See the [Codex ledger](skill/bin/usage-codex.mjs), [report engine](skill/bin/usage-report.mjs) and [sample format](skill/references/continuous-memory.md).
 
 To pick a model by cost and task, run `pathos usage models [--client claude|codex|antigravity] [--task <word>] [--all] [--json]` (`schema: "pathos-usage-models-v1"`). It lists each current model with its line, standard price per 1M input and output tokens and what it is best for, from cheapest to most expensive.
+
+![Terminal output of pathos usage models --task summary: a table of client, model, line, price per million input and output tokens and best use, from cheapest to most expensive.](docs/images/usage-models.svg)
 
 ```sh
 pathos usage report --daily --since 20261201

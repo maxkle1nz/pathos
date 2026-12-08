@@ -4,9 +4,13 @@
 
 O PATHOS é o control plane local de quem trabalha sozinho com muitos agentes de IA de código. Ele lembra o que você decidiu, o que os agentes prometeram e o que foi provado, acompanha quanto cada sessão custou e entrega a cada chat novo o estado de que ele precisa, no Claude Code, no Codex e no Antigravity.
 
+<p align="center"><img src="docs/images/panorama.png" width="360" alt="Painel PATHOS Panorama, 360 px de largura, tema escuro, com dados sintéticos de demonstração de um projeto chamado lighthouse: Claude, Antigravity e Codex ociosos, dois checkpoints de release, cinco decisões gravadas hoje e duas promessas abertas."></p>
+
 A base é prova e confiança. O PATHOS aprende como você trabalha, cobra dos agentes o que eles disseram que fariam, mede o que cada sessão gastou e só considera um trabalho pronto quando há um teste registrado por trás. Tudo fica num catálogo SQLite local, operado por um CLI, uma skill e hooks opcionais nos clientes.
 
 ## O que ele faz por você
+
+![Diagrama: você no centro, o PATHOS como camada local ao seu redor que guarda decisões, promessas, prova e custo, com Claude Code, Codex e Antigravity ligados a ela.](docs/images/pathos-map.svg)
 
 **Continuidade entre chats e clientes.** Decisões, resultados de teste e checkpoints sobrevivem ao `/clear`, à compactação e à troca de cliente. O checkpoint diz a etapa, a prova e a primeira ação, e o próximo chat retoma sem reler a transcrição.
 
@@ -28,6 +32,8 @@ pathos memory promise --done release-notes --proof "CHANGELOG.md updated in the 
 pathos usage sample opening --client claude
 pathos usage models --task code
 ```
+
+![Saída de terminal do pathos statusline com dados de demonstração: modelo Sonnet, contexto 68k de 200k (34%), cota de cinco horas em 38%, cota semanal em 71% com horários de reinício.](docs/images/statusline.svg)
 
 **Sua frota de agentes.** O `pathos agent` despacha e acompanha agentes do Antigravity, com um `--yes` explícito antes de qualquer início, um registro do que rodou e a consulta de cota. No Claude Code, o [plugin `/proximo`](integrations/claude-code/pathos-proximo/), opcional, rascunha o seu próximo prompt a partir do fim da conversa e da memória do projeto.
 
@@ -158,6 +164,8 @@ Use `memory import --file <bundle>` no projeto de destino. Veja os [comandos e c
 Para relatórios consolidados de tokens e custo equivalente em API entre Claude Code, Codex e Antigravity, passe um modo (`--daily`, `--weekly`, `--monthly`, `--session` ou `--blocks`) com `--since`, `--until`, `--client` e `--json` opcionais (`schema: "pathos-usage-report-v1"`). As estimativas em dólar usam o [catálogo multi-cliente de tarifas](skill/references/usage-rates.json) e o [catálogo da API OpenAI](skill/references/openai-rates.json) (sobrescrevíveis via `PATHOS_USAGE_RATES`), enquanto `pathos usage report` sem flags continua listando os marcos salvos no SQLite. Modelos sem tarifa aparecem explicitamente como `"sem tarifa"`. No Codex, o cálculo considera modelo, modalidade e faixa de contexto, associando compactações uma única vez pelo ID de resposta. Veja o [cálculo do Codex](skill/bin/usage-codex.mjs), o [motor de relatórios](skill/bin/usage-report.mjs) e o [formato da amostra](skill/references/continuous-memory.md).
 
 Para escolher um modelo pelo custo e pela tarefa, rode `pathos usage models [--client claude|codex|antigravity] [--task <palavra>] [--all] [--json]` (`schema: "pathos-usage-models-v1"`). Ele lista cada modelo atual com sua linha, o preço padrão por 1M de tokens de entrada e saída e a função indicada, do mais barato ao mais caro.
+
+![Saída de terminal do pathos usage models --task summary: tabela de cliente, modelo, linha, preço por milhão de tokens de entrada e saída e uso indicado, do mais barato ao mais caro.](docs/images/usage-models.svg)
 
 ```sh
 pathos usage report --daily --since 20261201
