@@ -517,3 +517,45 @@ test("O que mudou in Agora shows at most 3 items, groups by mission, and collaps
   assert.doesNotMatch(visibleAgoraText, /rev-[1-6]|fonte:/);
   assert.doesNotMatch(visibleAgoraText, /rev-d-[1-3]/);
 });
+
+test("Ethos tab renders real ficha items without terracotta or prohibited ratio strings and exposes ethosHtml", () => {
+  const now = Date.parse("2026-12-07T20:05:00.000Z");
+  const modelEmpty = buildModel({ status: { project: "demo", records: [] }, fichas: [] }, { now, ...quotaHelpers });
+  const htmlEmpty = renderPanelHtml(modelEmpty);
+  assert.match(htmlEmpty, /pathos memory ficha add --project/);
+  assert.doesNotMatch(htmlEmpty, /#C84B1C|#E58A54/i);
+
+  const modelWithFichas = buildModel(
+    {
+      status: { project: "pathos-sintonia", records: [] },
+      fichas: [
+        {
+          id: "ficha-111122223333",
+          project: "pathos-sintonia",
+          mission: "m2",
+          stage: "fechamento",
+          title: "Sessão Delegador (Claude Opus 5.5)",
+          origin: "claude",
+          at: "2026-12-07T20:00:00.000Z",
+          lines: [
+            { text: "Certo: rodou servidor real antes de entregar", verdict: "right" },
+            { text: "Errado: deixou texto estático passar sem aviso", verdict: "wrong" },
+          ],
+        },
+      ],
+    },
+    { now, ...quotaHelpers }
+  );
+  assert.equal(modelWithFichas.hasSignal, false);
+  const htmlWithFichas = renderPanelHtml(modelWithFichas);
+  const payload = buildDataPayload(modelWithFichas);
+
+  assert.doesNotMatch(htmlWithFichas, /#C84B1C|#E58A54/i);
+  assert.doesNotMatch(htmlWithFichas, /calibratedRatio|certo · errado/);
+  assert.match(htmlWithFichas, /Sessão Delegador \(Claude Opus 5\.5\)/);
+  assert.match(htmlWithFichas, /\[certo\]/);
+  assert.match(htmlWithFichas, /\[errado\]/);
+  assert.match(htmlWithFichas, /pathos-sintonia · m2 · fechamento · claude/);
+  assert.equal(typeof payload.ethosHtml, "string");
+  assert.match(payload.ethosHtml, /Sessão Delegador \(Claude Opus 5\.5\)/);
+});

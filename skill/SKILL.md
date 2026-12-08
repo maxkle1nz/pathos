@@ -113,10 +113,11 @@ Run `pathos panorama` for a concise, plain-text read-only summary (capped at
 1,200 UTF-8 bytes, without ANSI colors or emojis): mission stage, pending
 decisions (`decisão sua`), active client sessions, up to 3 recent changes, and
 quota warnings above 80% or without a recent reading. Use `--json` for the full
-`pathos-panorama-v1` payload, `serve [--port 4317]` for the local loopback panel
-(`/`, `/data.json`, `/trilho`), or `--html --out <file.html>` (`--trilho`
-optional) for a standalone HTML snapshot. Panorama only reads the catalog,
-session tails, and caches; it never writes to SQLite or agent memory.
+`pathos-panorama-v1` payload (including `ethos` from `ficha list`),
+`serve [--port 4317]` for the local loopback panel (`/`, `/data.json`, `/trilho`),
+or `--html --out <file.html>` (`--trilho` optional) for a standalone HTML snapshot.
+Panorama only reads the catalog, session tails, and caches; it never writes to
+SQLite or agent memory.
 
 ### Fechamento Delegador (sintonia)
 
@@ -144,6 +145,8 @@ After approval, save them with `pathos memory sintonia set --file <card.md>
 (at most 1400 bytes each; `--source <letter.md>` points to the full letter).
 `SessionStart` injects the user card, then the project card, before decisions.
 Check them with `pathos memory sintonia show [--user] [--history]`.
+
+When closing a mission, record the agent's verifiable ficha (`pathos memory ficha add --project <slug> [--mission <m>] [--stage <id>] --title "<session/agent>" --line "<text>"` or `--file ficha.md`; migrate markdown files with `pathos memory ficha import <file.md> --project <slug>`; list newest-first with `pathos memory ficha list [--project <slug>|--all] [--limit N] [--json]`). Keep up to 3 verifiable lines (`claim · right/wrong · how verified`; 4–5 warns, >5 or 0 fails), with no accumulated score, no secrets, and no transcripts.
 
 Read [continuous memory commands and examples](references/continuous-memory.md)
 when using these modes. Only enroll a project when intended by the user.
@@ -275,6 +278,14 @@ continuity. Use a new output path if a separate scaffold is useful.
    - Define what counts as done. Prefer causal runtime proof, structured
      artifacts, tests, browser smoke, release/checkpoint gates, and exact
      commands over narrative confidence.
+   - Facade audit (required before declaring any UI-facing change done): run the
+     deliverable in its real environment and confirm every visible element is
+     wired to real data or a real action. Check for hardcoded values, static
+     text posing as live readings, dead buttons/menus/links, events with no
+     listener, and UI fields omitted by the server. Probe from the inside
+     (debugger/CDP, headless browser, API); never seize the user's real mouse
+     or keyboard except as a last resort. List in the delivery report what was
+     verified live and what remains a facade.
 
 9. Write the next-agent prompt.
    - Include first files to read, first commands to run, what not to do, how to

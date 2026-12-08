@@ -55,6 +55,11 @@ function cardText(value) {
 }
 
 const isCard = (value) => value?.kind === "reference" && value?.id === SINTONIA_ID;
+const FICHA_SCHEMA = "pathos-ficha-v1";
+const FICHA_SOFT_MAX = 3;
+const FICHA_HARD_MAX = 5;
+const FICHA_VERDICTS = ["right", "wrong", ""];
+const isFicha = (value) => value?.kind === "reference" && value?.ficha !== undefined;
 
 function key(value, name) {
   if (typeof value !== "string" || !KEY.test(value)) fail("Invalid identifier: " + name);
@@ -242,6 +247,24 @@ function normalize(value, imported = false) {
       event.checkpoint.ifUnavailable = text(checkpoint.ifUnavailable, "ifUnavailable", 400);
     }
   }
+  if (value.ficha !== undefined) {
+    const ficha = value.ficha;
+    if (kind !== "reference" || state !== "unverified" || !ficha || typeof ficha !== "object" || Array.isArray(ficha) ||
+        ficha.version !== 1 || !Array.isArray(ficha.lines) || ficha.lines.length < 1 || ficha.lines.length > FICHA_HARD_MAX) {
+      fail("Invalid ficha record.");
+    }
+    event.ficha = {
+      version: 1,
+      mission: text(ficha.mission, "mission", 110, true),
+      stage: ficha.stage ? key(ficha.stage, "stage") : "",
+      lines: ficha.lines.map((entry) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) fail("Invalid ficha line.");
+        const verdict = entry.verdict ?? "";
+        if (!FICHA_VERDICTS.includes(verdict)) fail("Invalid ficha verdict.");
+        return { text: text(entry.text, "ficha.line", 600), verdict };
+      }),
+    };
+  }
   const date = value.at ?? new Date().toISOString();
   if (typeof date !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(date) || !Number.isFinite(Date.parse(date))) {
     fail("Invalid event timestamp.");
@@ -250,7 +273,7 @@ function normalize(value, imported = false) {
 }
 
 const bucket = (e) => JSON.stringify(e.checkpoint ? [e.id, "checkpoint", e.scope] : [e.id, e.kind, e.scope, e.environment]);
-const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents, e.by, e.quote]);
+const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents, e.by, e.quote, e.ficha]);
 const events = (db, slug) => db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((row) => JSON.parse(row.payload));
 
 function portableValue(value) {
@@ -268,6 +291,13 @@ function portable(event) {
         ...event.checkpoint,
         next: portableValue(event.checkpoint.next),
         ...(event.checkpoint.proof ? { ifUnavailable: portableValue(event.checkpoint.ifUnavailable) } : {}),
+      },
+    } : {}),
+    ...(event.ficha ? {
+      ficha: {
+        ...event.ficha,
+        lines: event.ficha.lines.map((line) => ({ ...line, text: portableValue(line.text) })),
+        ...(event.ficha.mission ? { mission: portableValue(event.ficha.mission) } : {}),
       },
     } : {}),
   };
@@ -459,7 +489,7 @@ function resume(groups, slug, cwd, mission, excludeRevisions, excludePromises) {
     const [event] = group;
     if ((event.kind === "pending" || event.kind === "next") && event.state === "closed") return false;
     if (exclude?.has(event.revision)) return false;
-    if (isCard(event)) return false;
+    if (isCard(event) || isFicha(event)) return false;
     return true;
   });
   if (excludeRevisions !== undefined && !visible.length) return "";
@@ -1490,6 +1520,152 @@ function sintoniaCommand(db, cwd, sub, args) {
   });
 }
 
+function parseFichaVerdict(rawLine) {
+  const raw = text(rawLine, "ficha.line", 600);
+  if (/^(right|wrong)\s*:\s*$/i.test(raw)) fail("Ficha line cannot be empty after verdict prefix.");
+  const prefix = raw.match(/^(right|wrong)\s*:\s*(.+)$/i);
+  if (prefix) return { text: text(prefix[2], "ficha.line", 600), verdict: prefix[1].toLowerCase() };
+  const mapVerdict = (word) => (["certo", "right"].includes(word.toLowerCase()) ? "right" : "wrong");
+  const colonMarker = raw.match(/(?:^|[.·|;]\s*)(certo|errado|right|wrong)\s*:/i);
+  if (colonMarker) return { text: raw, verdict: mapVerdict(colonMarker[1]) };
+  const sepMarker = raw.match(/(?:·|\|)\s*(certo|errado|right|wrong)\s*(?:·|\||$)/i);
+  if (sepMarker) return { text: raw, verdict: mapVerdict(sepMarker[1]) };
+  const hasRight = /\b(?:certo|right)\b/i.test(raw);
+  const hasWrong = /\b(?:errado|wrong)\b/i.test(raw);
+  if (hasRight && !hasWrong) return { text: raw, verdict: "right" };
+  if (hasWrong && !hasRight) return { text: raw, verdict: "wrong" };
+  return { text: raw, verdict: "" };
+}
+
+function parseFichaMarkdown(rawContent, overrideTitle) {
+  if (typeof rawContent !== "string") fail("Invalid ficha file.");
+  const nonEmpty = rawContent.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n")
+    .map((line) => line.trim()).filter(Boolean);
+  if (!nonEmpty.length) fail("Ficha file is empty.");
+  const startsWithBullet = /^[-*]\s+/.test(nonEmpty[0]);
+  if (startsWithBullet && overrideTitle === undefined) {
+    fail("Ficha file must start with a title line before '- ' entries.");
+  }
+  const title = text(overrideTitle !== undefined ? overrideTitle : nonEmpty[0].replace(/^#+\s*/, "").trim(), "title", 170);
+  const bulletLines = startsWithBullet ? nonEmpty : nonEmpty.slice(1);
+  if (!bulletLines.length) fail("Ficha requires at least 1 line.");
+  const lines = bulletLines.map((line) => {
+    const match = line.match(/^[-*]\s+(.+)$/);
+    if (!match) fail("Invalid ficha line (expected '- <text>').");
+    return parseFichaVerdict(match[1]);
+  });
+  return { title, lines };
+}
+
+function fichaCommand(db, cwd, sub, fileArg, args) {
+  if (sub === "list") {
+    if (args.all && args.project !== undefined) fail("Cannot combine --all with --project.");
+    const limit = args.limit !== undefined ? positive(args.limit, "limit") : null;
+    let projectSlug = null;
+    let targets;
+    if (args.all) {
+      targets = enrolledProjects(db);
+    } else {
+      projectSlug = resolveProject(db, cwd, args);
+      if (!projectSlug) fail("Project is not enrolled. Run pathos memory init <project>.");
+      targets = [projectSlug];
+    }
+    const collected = [];
+    if (db) {
+      for (const slug of targets) {
+        const rowsWithOrder = db.prepare("SELECT rowid, payload FROM events WHERE project=? ORDER BY rowid").all(slug);
+        const all = [];
+        const rowidByRev = new Map();
+        for (const row of rowsWithOrder) {
+          const parsed = JSON.parse(row.payload);
+          all.push(parsed);
+          rowidByRev.set(parsed.revision, row.rowid);
+        }
+        for (const group of heads(all)) {
+          if (group.length !== 1) continue;
+          const [event] = group;
+          if (!isFicha(event)) continue;
+          collected.push({ event, project: slug, rowid: rowidByRev.get(event.revision) ?? 0 });
+        }
+      }
+    }
+    collected.sort((a, b) => b.event.at.localeCompare(a.event.at) || b.rowid - a.rowid);
+    const limited = limit !== null ? collected.slice(0, limit) : collected;
+    const fichas = limited.map(({ event, project: proj }) => ({
+      id: event.id,
+      project: proj,
+      title: event.title,
+      mission: event.ficha.mission || (event.scope !== "project" ? event.scope : ""),
+      stage: event.ficha.stage || "",
+      origin: event.origin,
+      at: event.at,
+      revision: event.revision,
+      lines: event.ficha.lines.map(({ text: lineText, verdict }) => ({ text: lineText, verdict })),
+    }));
+    if (args.json) {
+      return {
+        schema: FICHA_SCHEMA,
+        scope: args.all ? "all" : "project",
+        ...(projectSlug ? { project: projectSlug } : {}),
+        fichas,
+      };
+    }
+    return fichas.map((entry) => {
+      const meta = [entry.at.slice(0, 10), entry.project, entry.mission || null, entry.stage || null, entry.origin]
+        .filter(Boolean).join(", ");
+      const header = "[" + entry.id + "] " + entry.title + " (" + meta + ")";
+      const body = entry.lines.map((line) => "  - " + (line.verdict ? "[" + line.verdict + "] " : "") + line.text);
+      return [header, ...body].join("\n");
+    }).join("\n");
+  }
+  if (!["add", "import"].includes(sub)) {
+    fail("Usage: pathos memory ficha add [--project <slug>] [--mission <m>] [--stage <id>] --title <t> --line <text>... | --file <ficha.md> | list [--project <slug>|--all] [--limit N] [--json] | import <file.md> [--project <slug>]");
+  }
+  const sourceFile = sub === "import" ? (fileArg ?? args.file) : args.file;
+  if (sub === "import" && (typeof sourceFile !== "string" || !sourceFile.trim())) {
+    fail("Usage: pathos memory ficha import <file.md> [--project <slug>]");
+  }
+  if (sourceFile !== undefined && args.line !== undefined) {
+    fail("Cannot combine --file with --line.");
+  }
+  let title;
+  let lines;
+  if (sourceFile !== undefined) {
+    if (typeof sourceFile !== "string") fail("Specify the ficha file with --file <path> or --file -.");
+    const raw = readFileSync(sourceFile === "-" ? 0 : resolve(cwd, sourceFile), "utf8");
+    const overrideTitle = args.title !== undefined ? text(args.title, "title", 170) : undefined;
+    ({ title, lines } = parseFichaMarkdown(raw, overrideTitle));
+  } else {
+    title = text(args.title, "title", 170);
+    const rawLines = args.line === undefined ? [] : Array.isArray(args.line) ? args.line : [args.line];
+    if (!rawLines.length) fail("Ficha requires at least 1 line (--line or --file).");
+    lines = rawLines.map(parseFichaVerdict);
+  }
+  if (lines.length > FICHA_HARD_MAX) {
+    fail("Ficha accepts at most " + FICHA_HARD_MAX + " lines (got " + lines.length + "; target is up to " + FICHA_SOFT_MAX + ").");
+  }
+  const mission = text(args.mission, "mission", 110, true);
+  const stage = args.stage !== undefined ? key(args.stage, "stage") : "";
+  const rawOrigin = args.origin ?? args.client;
+  const origin = rawOrigin !== undefined ? key(rawOrigin, "origin") : detectClient();
+  const explicitId = args.id !== undefined ? key(args.id, "id") : undefined;
+  const slug = resolveProject(db, cwd, args);
+  if (!slug) fail("Project is not enrolled. Run pathos memory init <project>.");
+  const scope = mission && SCOPE.test(mission) ? mission : "project";
+  const id = explicitId ?? ("ficha-" + createHash("sha256").update(JSON.stringify([title, mission, stage, lines])).digest("hex").slice(0, 12));
+  const warning = lines.length > FICHA_SOFT_MAX
+    ? "Ficha has " + lines.length + " lines; target is up to " + FICHA_SOFT_MAX + " per mission."
+    : undefined;
+  return atomic(db, () => {
+    const all = events(db, slug);
+    const saved = add(db, slug, normalize({
+      id, kind: "reference", state: "unverified", scope, origin, title, detail: "",
+      ficha: { version: 1, mission, stage, lines },
+    }), all);
+    return warning ? { ...saved, warning } : saved;
+  });
+}
+
 // Session-scoped rotate commands work from any folder: the session, not the cwd, names the project.
 function rotateSession(db, sub, args, cwd) {
   if (sub === "status") {
@@ -1557,6 +1733,120 @@ function rotateSession(db, sub, args, cwd) {
   fail("Unknown rotate command.");
 }
 
+const MEMORY_FLAG_SPECS = {
+  memory: {
+    init: { allowed: ["attach"], usage: "pathos memory init <project> [--attach]" },
+    decide: {
+      allowed: ["user", "id", "supersedes", "closes", "project", "client", "origin", "scope"],
+      usage: "pathos memory decide '<texto>' --id <slug> [--user] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]",
+    },
+    decisions: {
+      allowed: ["user", "all", "project", "json"],
+      usage: "pathos memory decisions [--user | --all] [--project <slug>] [--json]",
+    },
+    promise: {
+      allowed: ["id", "user", "by", "quote", "done", "drop", "proof", "reason"],
+      usage: 'pathos memory promise "<text>" [--id <id>] [--user] [--by user|agent] [--quote "<literal quote>"] | --done <id> [--proof "<proof>"] [--user] | --drop <id> [--reason "<reason>"] [--user]',
+    },
+    promises: {
+      allowed: ["user", "all", "json"],
+      usage: "pathos memory promises [--user | --all] [--json]",
+    },
+    sintonia: {
+      set: {
+        allowed: ["file", "source", "user", "project", "client", "origin"],
+        usage: "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>]",
+      },
+      show: {
+        allowed: ["history", "user", "project"],
+        usage: "pathos memory sintonia show [--history] [--user | --project <slug>]",
+      },
+    },
+    ficha: {
+      list: {
+        allowed: ["project", "all", "limit", "json"],
+        usage: "pathos memory ficha list [--project <slug>|--all] [--limit N] [--json]",
+      },
+      add: {
+        allowed: ["project", "mission", "stage", "title", "line", "file", "id", "origin", "client"],
+        usage: "pathos memory ficha add [--project <slug>] [--mission <m>] [--stage <id>] --title <t> --line <text>... | --file <ficha.md>",
+      },
+      import: {
+        allowed: ["project", "mission", "stage", "title", "file", "id", "origin", "client"],
+        usage: "pathos memory ficha import <file.md> [--project <slug>]",
+      },
+    },
+    record: { allowed: ["file"], usage: "pathos memory record --file <json|->" },
+    checkpoint: { allowed: ["file"], usage: "pathos memory checkpoint --file <json|->" },
+    resume: {
+      allowed: ["mission", "stage", "project", "excludeRevisions", "excludePromises"],
+      usage: "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>]",
+    },
+    status: { allowed: ["project"], usage: "pathos memory status [--project <slug>]" },
+    show: { allowed: [], usage: "pathos memory show <id>" },
+    resolve: { allowed: ["keep", "origin"], usage: "pathos memory resolve <id> --keep <revision> --origin <client>" },
+    export: { allowed: ["out", "reviewed"], usage: "pathos memory export [--out <json> --reviewed]" },
+    import: { allowed: ["file"], usage: "pathos memory import --file <json>" },
+    rotate: {
+      policy: {
+        allowed: ["threshold", "hard", "ceiling", "maxAge", "max-age", "ttl", "project"],
+        usage: "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>]",
+      },
+      status: { allowed: ["project"], usage: "pathos memory rotate status [--project <slug>]" },
+      watch: {
+        allowed: ["client", "mission", "stage", "session"],
+        usage: "pathos memory rotate watch --client <c> --mission <text> --stage <id> [--session <id>]",
+      },
+      close: {
+        allowed: ["client", "mission", "stage", "session"],
+        usage: "pathos memory rotate close --client <c> --mission <text> --stage <id> [--session <id>]",
+      },
+      evaluate: {
+        allowed: ["client", "session", "transcriptText", "context", "transcript", "busy", "automatic"],
+        usage: "pathos memory rotate evaluate --client <c> [--session <id>]",
+      },
+      resume: {
+        allowed: ["client", "session", "pick", "predecessor", "automatic"],
+        usage: "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)",
+      },
+      dismiss: {
+        allowed: ["client", "pick", "reason", "session"],
+        usage: "pathos memory rotate dismiss --client <c> --pick <n> [--reason <text>]",
+      },
+    },
+  },
+  usage: {
+    sample: {
+      allowed: ["client", "session", "transcript", "automatic"],
+      usage: "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>]",
+    },
+    mark: { allowed: ["file"], usage: "pathos usage mark <milestone> --file <json|->" },
+    quota: { allowed: ["file"], usage: "pathos usage quota antigravity --file <json|->" },
+    report: { allowed: [], usage: "pathos usage report" },
+  },
+};
+
+export function assertKnownFlags(args, allowed, usage) {
+  // --json is accepted everywhere: memory commands already print JSON, and agents pass it by habit.
+  const allowedSet = new Set(["_", "help", "json", ...allowed]);
+  const unknown = Object.keys(args).filter((name) => args[name] !== undefined && !allowedSet.has(name));
+  if (!unknown.length) return;
+  const formatted = unknown.map((name) => (name.startsWith("-") ? name : "--" + name.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())));
+  fail("Unknown flag" + (formatted.length > 1 ? "s" : "") + ": " + formatted.join(", ") + ". Usage: " + usage);
+}
+
+function validateMemoryFlags(args) {
+  const [group, command, sub] = args._;
+  const spec = MEMORY_FLAG_SPECS[group]?.[command];
+  if (!spec) return;
+  if (Array.isArray(spec.allowed)) {
+    assertKnownFlags(args, spec.allowed, spec.usage);
+    return;
+  }
+  const subSpec = spec[sub];
+  if (subSpec) assertKnownFlags(args, subSpec.allowed, subSpec.usage);
+}
+
 export function runMemory(args, cwd = process.cwd()) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
@@ -1567,6 +1857,8 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory promise --done <id> [--proof \"<proof>\"] [--user] | --drop <id> [--reason \"<reason>\"] [--user]\n" +
     "pathos memory promises [--user | --all] [--json]\n" +
     "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>] | draft [--user] [--since-card] [--card <md>] [--moments <json>]\n" +
+    "pathos memory ficha add [--project <slug>] [--mission <m>] [--stage <id>] --title <t> --line <text>... | --file <ficha.md>\n" +
+    "pathos memory ficha list [--project <slug>|--all] [--limit N] [--json] | import <file.md> [--project <slug>]\n" +
     "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] | sweep [--dry-run] [--min-idle <min>] [--json] | cost [--since <date>] [--json] | budget [--set <USD> [--at <date>]] [--json]\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
     "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>] | status [--project <slug>]\n" +
@@ -1577,10 +1869,11 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
   );
   const supportsProject = args._[0] === "memory" &&
-    (["status", "resume", "decide", "decisions", "sintonia"].includes(command) || (command === "rotate" && ["policy", "status"].includes(arg)));
+    (["status", "resume", "decide", "decisions", "sintonia", "ficha"].includes(command) || (command === "rotate" && ["policy", "status"].includes(arg)));
   if (args.project !== undefined && !supportsProject) {
-    fail("--project is only supported for memory status, resume, decide, decisions, sintonia, and rotate status|policy.");
+    fail("--project is only supported for memory status, resume, decide, decisions, sintonia, ficha, and rotate status|policy.");
   }
+  validateMemoryFlags(args);
   if (args._[0] === "usage" && command === "quota") {
     if (arg !== "antigravity") fail("Unsupported quota client. Usage: pathos usage quota antigravity --file <json|->");
     const quota = antigravityQuota(input(args.file));
@@ -1624,6 +1917,7 @@ export function runMemory(args, cwd = process.cwd()) {
     if (args._[0] === "memory" && command === "promise") return promiseCommand(db, cwd, arg, args);
     if (args._[0] === "memory" && command === "promises") return listPromises(db, cwd, args);
     if (args._[0] === "memory" && command === "sintonia") return sintoniaCommand(db, cwd, arg, args);
+    if (args._[0] === "memory" && command === "ficha") return fichaCommand(db, cwd, arg, args._[3], args);
     if (args._[0] === "memory" && command === "rotate" && ["status", "evaluate", "resume", "dismiss"].includes(arg)) {
       if (arg !== "status" && !db) return args.automatic ? "" : fail("Project is not enrolled. Run pathos memory init <project>.");
       return rotateSession(db, arg, args, cwd);

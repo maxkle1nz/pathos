@@ -15,6 +15,9 @@ working agreements. When enrollment finds this file it adds an unverified refere
 - pathos memory sintonia set --file card.md [--source letter.md] [--user | --project <slug>]
 - pathos memory sintonia show [--history] [--user | --project <slug>]
 - pathos memory sintonia draft [--user] [--since-card] [--card card.md] [--moments headlights.json] [--json]
+- pathos memory ficha add --project <slug> [--mission <m>] [--stage <id>] --title "<session>" --line "<text>" [--line ...] | --file ficha.md
+- pathos memory ficha import <file.md> --project <slug>
+- pathos memory ficha list [--project <slug>|--all] [--limit N] [--json]
 - pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--out report.json]
 - pathos memory headlight sweep [--dry-run] [--min-idle <min>] [--json]
 - pathos memory headlight cost [--since <date>] [--json]
@@ -84,6 +87,18 @@ reference `sintonia`, kept as history: `show --history`). On `SessionStart`,
 Claude and Codex receive a Sintonia block (user card, then the
 current project's card) before the active decisions. Show it in 3 to 5 lines of
 behavior, not by reciting it.
+
+When closing a mission, record the agent ficha via `pathos memory ficha add`
+(`--project <slug>`, optional `--mission <m>` and `--stage <id>`, `--title` plus
+repeatable `--line`, or `--file ficha.md` with title on line 1 and `- ` bullets)
+or import an existing markdown sheet with `pathos memory ficha import <file.md>
+--project <slug>`. Aim for up to 3 verifiable lines (`afirmou X · certo/errado ·
+como se viu`; 4–5 warns, 0 or >5 fails); each line detects `verdict`
+(`right|wrong|""`) from `Certo`/`Errado`/`Right`/`Wrong` or an explicit prefix
+(`right: ...` / `wrong: ...`). There is no accumulated score, and secrets or
+transcripts are rejected. `pathos memory ficha list [--project <slug>|--all]
+[--limit N] [--json]` returns newest-first records under `schema:
+"pathos-ficha-v1"` (also read by Panorama's `ethos` section).
 
 Use one line per text field. Kinds and states are decision (approved, proposed),
 test (pass, fail, pending), pending/next (open, closed), reference (unverified).

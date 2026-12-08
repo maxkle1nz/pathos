@@ -606,3 +606,41 @@ test("rotate status, memory status, --project override, --max-age, and worktree 
   assert.equal(stageAlphaOnly.status, "check-proof");
   assert.equal(stageAlphaOnly.proof.status, "unavailable");
 });
+
+test("memory subcommands reject unknown flags instead of silently ignoring them (decide --text regression)", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "strict-flags"]);
+
+  // Real regression case: `pathos memory decide meu-slug --text 'texto'` must fail and store nothing.
+  const badDecide = box.raw(["memory", "decide", "meu-slug", "--text", "texto"]);
+  assert.notEqual(badDecide.status, 0);
+  assert.match(badDecide.stderr, /--text/);
+  assert.match(badDecide.stderr, /pathos memory decide '<texto>' --id <slug>/);
+  assert.equal(box.json(["memory", "decisions", "--json"]).decisions.length, 0);
+
+  // Unknown kebab-case flag and other memory subcommands using the same parser must fail with usage.
+  for (const [cmd, flag] of [
+    [["memory", "decide", "--unknown-flag", "algo"], "--unknown-flag"],
+    [["memory", "decisions", "--bogus"], "--bogus"],
+    [["memory", "promise", "Fazer algo", "--text", "nao"], "--text"],
+    [["memory", "promises", "--bogus"], "--bogus"],
+    [["memory", "ficha", "add", "--title", "t", "--text", "bad"], "--text"],
+    [["memory", "ficha", "list", "--bogus"], "--bogus"],
+    [["memory", "sintonia", "show", "--bogus"], "--bogus"],
+    [["memory", "status", "--bogus"], "--bogus"],
+    [["memory", "resume", "--bogus"], "--bogus"],
+    [["memory", "propose", "--file", "x", "--bogus"], "--bogus"],
+    [["memory", "assist", "--file", "x", "--bogus"], "--bogus"],
+    [["memory", "headlight", "cost", "--bogus"], "--bogus"],
+  ]) {
+    const res = box.raw(cmd);
+    assert.notEqual(res.status, 0, "expected unknown flag error for: " + cmd.join(" "));
+    assert.ok(res.stderr.includes(flag), "stderr should name " + flag + ": " + res.stderr);
+    assert.match(res.stderr, /Usage:/);
+  }
+});
+
+test("memory flags: --json is accepted on every memory command", async () => {
+  const { assertKnownFlags } = await import("../bin/memory.mjs");
+  assert.doesNotThrow(() => assertKnownFlags({ _: ["memory", "status"], json: true }, ["project"], "pathos memory status"));
+});
