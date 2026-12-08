@@ -159,7 +159,7 @@ Use `memory import --file <bundle>` in the receiving project. See [memory comman
 
 ## Usage and PATHOS PANNEL
 
-`pathos usage pace [--client claude|codex|antigravity] [--json]` compares quota used with elapsed time in each five-hour or weekly window (`schema: "pathos-usage-pace-v1"`). It also covers Antigravity and prints `cota baixa: <engine> X%` when any engine has less than 15% left (also shown by `pathos usage models`). The Claude status line adds a short pace or estimated exhaustion marker only when quota use is ahead or projected to run out before renewal.
+`pathos usage pace [--client claude|codex|antigravity] [--json]` compares quota used with elapsed time in each five-hour or weekly window (`schema: "pathos-usage-pace-v1"`) and reports slack, on pace, or will exhaust before renewal (with the time, and the day when it is not today); below 10% elapsed it says it is too early to project. It also covers Antigravity and prints `cota baixa: <engine> X%` when any engine has less than 15% left (also shown by `pathos usage models`). The Claude status line adds an `estoura ~HH:MM` marker only when a window is projected to run out before renewal.
 
 ```sh
 pathos usage pace

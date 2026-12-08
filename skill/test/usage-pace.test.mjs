@@ -13,11 +13,15 @@ import { renderStatusline } from "../bin/statusline.mjs";
 const WINDOW = 5 * 60 * 60 * 1000;
 const START = Date.UTC(2026, 11, 8, 12, 0, 0);
 
-test("pace state thresholds distinguish slack, on pace, above pace and exhaustion", () => {
+test("pace state thresholds distinguish slack, on pace and exhaustion", () => {
   assert.equal(computePace({ usedPercent: 0, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 10 }).state, "folga");
   assert.equal(computePace({ usedPercent: 50, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 2 }).state, "no ritmo");
-  // Linear projection: any use ahead of elapsed time projects past 100%, so "acima do ritmo" only shows when nothing can be projected.
   assert.equal(computePace({ usedPercent: 30, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 5 }).state, "vai estourar antes de renovar");
+  // +9 points projects past 100% but stays "no ritmo"; exactly +10 is exhaustion.
+  const near = computePace({ usedPercent: 59, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 2 });
+  assert.equal(near.state, "no ritmo");
+  assert.equal("estimatedAt" in near, false);
+  assert.equal(computePace({ usedPercent: 60, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 2 }).state, "vai estourar antes de renovar");
   const projected = computePace({ usedPercent: 20, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 10 });
   assert.equal(projected.state, "vai estourar antes de renovar");
   assert.equal(projected.estimatedAt, START + WINDOW / 2);
@@ -60,7 +64,7 @@ test("pace report uses quota window readers and exposes the versioned JSON schem
   assert.deepEqual(buildPaceReport(undefined, { now }), { schema: "pathos-usage-pace-v1", windows: [] });
 });
 
-test("status line adds markers for above-pace and projected-exhaustion windows only", () => {
+test("status line adds the exhaustion marker only", () => {
   const above = renderStatusline({}, { now: START, timeZone: "UTC", quota: {
     five_hour: { usedPercent: 15, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
   } });

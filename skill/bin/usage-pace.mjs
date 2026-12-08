@@ -19,12 +19,12 @@ export function computePace({ usedPercent, windowStart, resetsAt, windowMs, now 
   // Early in a window a linear projection is noise: only project once 10% has elapsed, or use is already heavy.
   const early = elapsedPercent < EARLY_PERCENT && usedPercent < EARLY_USED_PERCENT;
   const projectionPercent = elapsedMs > 0 && !early ? usedPercent / elapsedPercent * 100 : undefined;
-  const estimatedAt = projectionPercent > 100 ? start + elapsedMs * 100 / usedPercent : undefined;
+  // Three states by pace; a projection slightly past 100% while within +-10 points is still "no ritmo".
   const state = early ? "cedo para projetar"
-    : estimatedAt !== undefined ? "vai estourar antes de renovar"
+    : pace >= 10 ? "vai estourar antes de renovar"
     : pace <= -10 ? "folga"
-      : pace >= 10 ? "acima do ritmo"
-        : "no ritmo";
+      : "no ritmo";
+  const estimatedAt = state === "vai estourar antes de renovar" && usedPercent > 0 ? start + elapsedMs * 100 / usedPercent : undefined;
 
   return {
     state,
@@ -44,9 +44,6 @@ export function paceLabel(result, now = Date.now(), timeZone) {
     const day = (date) => date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", ...zone });
     // Without a date a time on another day reads as already past.
     return "estoura ~" + (day(at) === day(new Date(now)) ? "" : day(at) + " ") + time;
-  }
-  if (result?.state === "acima do ritmo" && Number.isFinite(result.pace)) {
-    return "ritmo +" + Math.round(result.pace) + "%";
   }
   return "";
 }
