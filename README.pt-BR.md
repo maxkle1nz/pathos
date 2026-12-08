@@ -248,4 +248,4 @@ Veja a [política de segurança](SECURITY.md) e a [configuração da credencial 
 | [`docs/examples/`](docs/examples/) | Registros e prova sintéticos do início rápido |
 | [`src/`](src/) | Site público |
 
-Rode `node --test skill/test/*.test.mjs`, `npm run test:cli` e `npm run lint:docs` antes de abrir um PR. Registre o ambiente e o resultado observado em mudanças que afetem provas ou atribuição de consumo. Veja o [guia de contribuição](CONTRIBUTING.md), o [site do projeto](https://maxkle1nz.github.io/pathos/) e a [licença MIT](LICENSE).
+Antes de abrir um PR, rode `npm run lint:docs`, `npm run test:cli`, `node --test skill/test/*.test.mjs`, `python -m unittest skill/agy/tests/test_offline.py`, `npm run build` e `node scripts/check-pr.mjs --base origin/main`, mantendo `README.md` e `README.pt-BR.md` em sincronia. Registre no modelo de PR o ambiente e o resultado observado (inclusive os testes pulados). Veja o [guia de contribuição](CONTRIBUTING.md), o [site do projeto](https://maxkle1nz.github.io/pathos/) e a [licença MIT](LICENSE).
