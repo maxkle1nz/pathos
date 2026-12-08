@@ -1,4 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 
 const BUNDLED_USAGE_RATES = JSON.parse(
   readFileSync(new URL("../references/usage-rates.json", import.meta.url), "utf8"),
@@ -8,6 +10,11 @@ const BUNDLED_OPENAI_RATES = JSON.parse(
 );
 
 export const UNPRICED_LABEL = "sem tarifa";
+
+export function ratesOverridePath() {
+  const home = resolve(process.env.PATHOS_MEMORY_HOME || join(process.env.LOCALAPPDATA || homedir(), ".pathos", "memory"));
+  return join(home, "usage-rates.override.json");
+}
 
 const EFFORT_SUFFIX_RE = /-(low|medium|high|xhigh)$/i;
 const DATE_SUFFIX_RE = /-\d{8}(?:[-@]v?\d+)?$/i;
@@ -49,44 +56,110 @@ function candidateKeys(client, model) {
   return [...new Set(out.filter(Boolean))];
 }
 
+const NESTED_RATE_KEYS = new Set(["standard", "fast", "aboveRates"]);
+const PROTECTED_META_KEYS = new Set(["line", "bestFor"]);
+
+function mergeModelEntry(baseEntry, overrideEntry) {
+  if (!overrideEntry || typeof overrideEntry !== "object") return baseEntry;
+  if (!baseEntry || typeof baseEntry !== "object") return { ...overrideEntry };
+  const merged = { ...baseEntry };
+  for (const [k, v] of Object.entries(overrideEntry)) {
+    if (PROTECTED_META_KEYS.has(k) || v === undefined) continue;
+    if (NESTED_RATE_KEYS.has(k) && v && typeof v === "object" && !Array.isArray(v)) {
+      merged[k] = baseEntry[k] && typeof baseEntry[k] === "object" ? { ...baseEntry[k], ...v } : { ...v };
+    } else {
+      merged[k] = v;
+    }
+  }
+  return merged;
+}
+
 function mergeModels(base, extra) {
   if (!extra || typeof extra !== "object") return base;
-  return { ...base, ...extra };
+  const out = { ...base };
+  for (const [model, entry] of Object.entries(extra)) {
+    out[model] = mergeModelEntry(out[model], entry);
+  }
+  return out;
+}
+
+export function loadBundledCatalog() {
+  return {
+    id: BUNDLED_USAGE_RATES.id,
+    openaiCatalogId: BUNDLED_OPENAI_RATES.id,
+    source: BUNDLED_USAGE_RATES.source,
+    verifiedOn: BUNDLED_USAGE_RATES.verifiedOn,
+    pricingSource: BUNDLED_USAGE_RATES.source,
+    pricingDate: BUNDLED_USAGE_RATES.verifiedOn,
+    hasOverride: false,
+    longContext: { ...(BUNDLED_OPENAI_RATES.longContext ?? { aboveInputTokens: 272000, inputMultiplier: 2, outputMultiplier: 1.5 }) },
+    clients: {
+      claude: structuredClone(BUNDLED_USAGE_RATES.clients?.claude?.models ?? {}),
+      antigravity: structuredClone(BUNDLED_USAGE_RATES.clients?.antigravity?.models ?? {}),
+      codex: structuredClone(BUNDLED_OPENAI_RATES.models ?? {}),
+    },
+  };
 }
 
 export function loadRatesCatalog(overridePath = process.env.PATHOS_USAGE_RATES) {
-  const claudeModels = { ...(BUNDLED_USAGE_RATES.clients?.claude?.models ?? {}) };
-  const antigravityModels = { ...(BUNDLED_USAGE_RATES.clients?.antigravity?.models ?? {}) };
-  const codexModels = { ...(BUNDLED_OPENAI_RATES.models ?? {}) };
-  let longContext = { ...(BUNDLED_OPENAI_RATES.longContext ?? { aboveInputTokens: 272000, inputMultiplier: 2, outputMultiplier: 1.5 }) };
-  let source = BUNDLED_USAGE_RATES.id;
-  let openaiCatalogId = BUNDLED_OPENAI_RATES.id;
+  const bundled = loadBundledCatalog();
+  let claudeModels = bundled.clients.claude;
+  let antigravityModels = bundled.clients.antigravity;
+  let codexModels = bundled.clients.codex;
+  let longContext = bundled.longContext;
+  let source = bundled.id;
+  const openaiCatalogId = bundled.openaiCatalogId;
+  let pricingSource = bundled.pricingSource;
+  let pricingDate = bundled.pricingDate;
+  let verifiedOn = bundled.verifiedOn;
+  let hasOverride = false;
 
-  if (overridePath && typeof overridePath === "string" && existsSync(overridePath)) {
+  const effectivePath = typeof overridePath === "string" && overridePath.trim()
+    ? overridePath.trim()
+    : ratesOverridePath();
+
+  if (effectivePath && existsSync(effectivePath)) {
     try {
-      const custom = JSON.parse(readFileSync(overridePath, "utf8"));
+      const custom = JSON.parse(readFileSync(effectivePath, "utf8"));
       if (custom && typeof custom === "object") {
+        hasOverride = true;
         // Supports both simplified { claude: {...}, antigravity: {...}, codex: {...} }
         // and full { clients: { claude: { models: ... } } } overrides.
         const customClaude = custom.clients?.claude?.models ?? custom.claude;
         const customAnti = custom.clients?.antigravity?.models ?? custom.antigravity;
         const customCodex = custom.clients?.codex?.models ?? custom.codex ?? custom.models;
-        if (customClaude) Object.assign(claudeModels, mergeModels(claudeModels, customClaude));
-        if (customAnti) Object.assign(antigravityModels, mergeModels(antigravityModels, customAnti));
-        if (customCodex) Object.assign(codexModels, mergeModels(codexModels, customCodex));
+        if (customClaude) claudeModels = mergeModels(claudeModels, customClaude);
+        if (customAnti) antigravityModels = mergeModels(antigravityModels, customAnti);
+        if (customCodex) codexModels = mergeModels(codexModels, customCodex);
         if (custom.longContext) longContext = { ...longContext, ...custom.longContext };
-        if (typeof custom.id === "string") source = `${source}+${custom.id}`;
+        if (typeof custom.id === "string" && custom.id.trim()) source = `${source}+${custom.id.trim()}`;
         else source = `${source}+override`;
+        if (typeof custom.source === "string" && custom.source.trim()) {
+          pricingSource = `${custom.source.trim()} + bundled fallback`;
+        } else {
+          pricingSource = `${bundled.pricingSource} + override`;
+        }
+        if (typeof custom.fetchedAt === "string" && custom.fetchedAt.trim()) {
+          pricingDate = custom.fetchedAt.trim();
+          const datePrefix = pricingDate.slice(0, 10);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(datePrefix)) verifiedOn = datePrefix;
+        } else if (typeof custom.verifiedOn === "string" && custom.verifiedOn.trim()) {
+          pricingDate = custom.verifiedOn.trim();
+          verifiedOn = pricingDate.slice(0, 10);
+        }
       }
     } catch {
-      // Ignore malformed override files only at discovery time? Actually preserve deterministic fallback unless invalid JSON is caught upstream.
+      // Ignore malformed override files so deterministic bundled fallback remains intact.
     }
   }
 
   return {
     id: source,
     openaiCatalogId,
-    verifiedOn: BUNDLED_USAGE_RATES.verifiedOn,
+    verifiedOn,
+    pricingSource,
+    pricingDate,
+    hasOverride,
     longContext,
     clients: {
       claude: claudeModels,
