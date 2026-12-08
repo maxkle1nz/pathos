@@ -639,3 +639,8 @@ test("memory subcommands reject unknown flags instead of silently ignoring them 
     assert.match(res.stderr, /Usage:/);
   }
 });
+
+test("memory flags: --json is accepted on every memory command", async () => {
+  const { assertKnownFlags } = await import("../bin/memory.mjs");
+  assert.doesNotThrow(() => assertKnownFlags({ _: ["memory", "status"], json: true }, ["project"], "pathos memory status"));
+});

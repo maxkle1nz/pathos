@@ -1827,7 +1827,8 @@ const MEMORY_FLAG_SPECS = {
 };
 
 export function assertKnownFlags(args, allowed, usage) {
-  const allowedSet = new Set(["_", "help", ...allowed]);
+  // --json is accepted everywhere: memory commands already print JSON, and agents pass it by habit.
+  const allowedSet = new Set(["_", "help", "json", ...allowed]);
   const unknown = Object.keys(args).filter((name) => args[name] !== undefined && !allowedSet.has(name));
   if (!unknown.length) return;
   const formatted = unknown.map((name) => (name.startsWith("-") ? name : "--" + name.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())));
