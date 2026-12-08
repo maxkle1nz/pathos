@@ -629,3 +629,53 @@ test("buildModel populates ethos.items from raw.fichas without score and exclude
   assert.equal(item.lines[1].verdict, "wrong");
   assert.doesNotMatch(item.lines[1].text, /sk-ant-api03-/);
 });
+
+test("buildModel exposes promise originAt, computes ageDays from originAt, and sorts by origin", () => {
+  const now = Date.parse("2026-12-08T02:00:00.000Z");
+  const model = buildModel(
+    {
+      status: { project: "mindblower", records: [] },
+      decisions: { decisions: [] },
+      promises: [
+        {
+          id: "p-today",
+          title: "Promessa manual de ontem",
+          project: "_user",
+          at: "2026-12-07T01:00:00.000Z",
+          ageDays: 1,
+        },
+        {
+          id: "p-origin",
+          title: "Promessa antiga varrida hoje",
+          project: "mindblower",
+          at: "2026-12-08T01:30:00.000Z",
+          originAt: "2026-12-05T01:00:00.000Z",
+          ageDays: 0,
+        },
+      ],
+    },
+    { now, ...quotaHelpers }
+  );
+
+  assert.equal(model.promises.total, 2);
+  assert.deepEqual(
+    model.promises.items.map(({ id, project, at, originAt, ageDays }) => ({ id, project, at, originAt, ageDays })),
+    [
+      {
+        id: "p-origin",
+        project: "mindblower",
+        at: "2026-12-08T01:30:00.000Z",
+        originAt: "2026-12-05T01:00:00.000Z",
+        ageDays: 3,
+      },
+      {
+        id: "p-today",
+        project: "_user",
+        at: "2026-12-07T01:00:00.000Z",
+        originAt: null,
+        ageDays: 1,
+      },
+    ]
+  );
+  assert.equal(model.promises.top3[0].id, "p-origin");
+});

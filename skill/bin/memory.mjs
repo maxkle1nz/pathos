@@ -127,16 +127,34 @@ function atomic(db, operation) {
   }
 }
 
+function findProjectByLocator(db, loc) {
+  if (!db || !loc) return null;
+  const primary = db.prepare("SELECT slug FROM projects WHERE locator=?").get(loc)?.slug;
+  if (primary) return primary;
+  const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").get();
+  return aliases ? db.prepare("SELECT project FROM workspaces WHERE locator=?").get(loc)?.project ?? null : null;
+}
+
 function project(db, cwd) {
   if (!db) return null;
   const { locator, fallbackLocator } = location(cwd);
-  const findByLocator = (loc) => {
-    const primary = db.prepare("SELECT slug FROM projects WHERE locator=?").get(loc)?.slug;
-    if (primary) return primary;
-    const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").get();
-    return aliases ? db.prepare("SELECT project FROM workspaces WHERE locator=?").get(loc)?.project ?? null : null;
-  };
-  return findByLocator(locator) ?? (fallbackLocator ? findByLocator(fallbackLocator) : null);
+  return findProjectByLocator(db, locator) ?? (fallbackLocator ? findProjectByLocator(db, fallbackLocator) : null);
+}
+
+function resolveProjectByCwd(db, ...cwds) {
+  if (!db) return null;
+  const format = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
+  for (const candidate of cwds) {
+    if (typeof candidate !== "string" || !candidate.trim()) continue;
+    try {
+      const slug = project(db, candidate);
+      if (slug) return slug;
+    } catch {
+      const direct = findProjectByLocator(db, format(resolve(candidate)));
+      if (direct) return direct;
+    }
+  }
+  return null;
 }
 
 function enrolledProjects(db) {
@@ -229,6 +247,12 @@ function normalize(value, imported = false) {
       event.by = value.by;
     }
     if (value.quote !== undefined) event.quote = text(value.quote, "quote", 600);
+    if (value.originAt !== undefined) {
+      if (typeof value.originAt !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value.originAt) || !Number.isFinite(Date.parse(value.originAt))) {
+        fail("Invalid event origin timestamp.");
+      }
+      event.originAt = value.originAt;
+    }
   }
   if (value.checkpoint !== undefined) {
     const checkpoint = value.checkpoint;
@@ -273,7 +297,7 @@ function normalize(value, imported = false) {
 }
 
 const bucket = (e) => JSON.stringify(e.checkpoint ? [e.id, "checkpoint", e.scope] : [e.id, e.kind, e.scope, e.environment]);
-const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents, e.by, e.quote, e.ficha]);
+const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents, e.by, e.quote, e.originAt, e.ficha]);
 const events = (db, slug) => db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((row) => JSON.parse(row.payload));
 
 function portableValue(value) {
@@ -341,7 +365,7 @@ export const isSensitive = (value) => typeof value === "string" && SECRET.test(v
 const HEADLIGHT_ID = /^headlight-[a-z0-9]{1,8}-\d+$/;
 
 // One headlight per run in the user store; kind reference/unverified, like the sintonia card it feeds.
-export function storeHeadlight({ session8, title, detail, evidencePath, origin, commitments = [] }) {
+export function storeHeadlight({ session8, title, detail, evidencePath, origin, cwd, commitments = [] }) {
   const db = open(true);
   try {
     return atomic(db, () => {
@@ -354,12 +378,25 @@ export function storeHeadlight({ session8, title, detail, evidencePath, origin, 
         title, detail, evidence: evidencePath ? { label: basename(evidencePath), path: evidencePath } : {},
       }), all);
       if (commitments.length) {
-        const open = [...openPromises(all), ...enrolledProjects(db).flatMap((slug) => openPromises(events(db, slug)))];
+        const eventsBySlug = new Map([[USER_SLUG, all]]);
+        const eventsFor = (slug) => {
+          let list = eventsBySlug.get(slug);
+          if (!list) {
+            list = events(db, slug);
+            eventsBySlug.set(slug, list);
+          }
+          return list;
+        };
+        const open = [...openPromises(all), ...enrolledProjects(db).flatMap((slug) => openPromises(eventsFor(slug)))];
         const titles = new Set(open.map((event) => promiseTextKey(event.title)));
-        for (const { observation, by, quote } of commitments) {
+        for (const { observation, by, quote, originAt, cwd: itemCwd } of commitments) {
           const normalized = promiseTextKey(observation);
           if (titles.has(normalized)) continue;
-          savePromise(db, USER_SLUG, all, { title: observation, detail: "capturado pelo headlight " + saved.id, by, quote, origin });
+          const targetSlug = resolveProjectByCwd(db, itemCwd, cwd) ?? USER_SLUG;
+          savePromise(db, targetSlug, eventsFor(targetSlug), {
+            title: observation, detail: "capturado pelo headlight " + saved.id, by, quote, origin,
+            ...(originAt ? { originAt } : {}),
+          });
           titles.add(normalized);
         }
       }
@@ -394,6 +431,142 @@ export function storeFacts() {
       }
     }
     return facts.filter((fact) => !SECRET.test(fact.text));
+  } finally {
+    db.close();
+  }
+}
+
+export function projectForCwd(...cwds) {
+  const db = open(false);
+  if (!db) return null;
+  try {
+    return resolveProjectByCwd(db, ...cwds);
+  } finally {
+    db.close();
+  }
+}
+
+// Read-only snapshot of open promises across all projects and headlight events, for headlight repair.
+export function promiseRepairSnapshot() {
+  const db = open(false);
+  if (!db) return { promises: [], headlights: {} };
+  try {
+    const slugs = [USER_SLUG, ...enrolledProjects(db)];
+    const promises = [];
+    for (const slug of slugs) {
+      for (const event of openPromises(events(db, slug))) {
+        promises.push({ ...event, project: slug });
+      }
+    }
+    promises.sort((a, b) => (a.originAt ?? a.at).localeCompare(b.originAt ?? b.at) || a.id.localeCompare(b.id));
+    const headlights = {};
+    for (const event of events(db, USER_SLUG)) {
+      if (HEADLIGHT_ID.test(event.id)) {
+        headlights[event.id] = { id: event.id, origin: event.origin, at: event.at, evidence: event.evidence };
+      }
+    }
+    return { promises, headlights };
+  } finally {
+    db.close();
+  }
+}
+
+// Applies explicit promise scope/originAt repairs using append-only revisions while preserving recording timestamps.
+export function applyPromiseRepairs(repairs) {
+  if (!Array.isArray(repairs) || !repairs.length) return [];
+  const db = open(false);
+  if (!db) return [];
+  try {
+    return atomic(db, () => {
+      const eventsBySlug = new Map();
+      const eventsFor = (slug) => {
+        let list = eventsBySlug.get(slug);
+        if (!list) {
+          list = events(db, slug);
+          eventsBySlug.set(slug, list);
+        }
+        return list;
+      };
+      const results = [];
+      for (const item of repairs) {
+        const { id, fromProject, fromRevision, toProject, originAt } = item;
+        const sourceEvents = eventsFor(fromProject);
+        const currentGroup = heads(sourceEvents).find((group) => isPromise(group[0]) && group[0].id === id &&
+          group.some((event) => event.state === "open"));
+        if (!currentGroup || currentGroup.length !== 1 || currentGroup[0].revision !== fromRevision) {
+          results.push({ id, action: "skipped", reason: "stale-head" });
+          continue;
+        }
+        const head = currentGroup[0];
+        const nextOriginAt = originAt ?? head.originAt;
+        const projectChanged = toProject !== fromProject;
+        const originAtChanged = Boolean(nextOriginAt && nextOriginAt !== head.originAt);
+        if (!projectChanged && !originAtChanged) {
+          results.push({ id, action: "unchanged" });
+          continue;
+        }
+        if (!projectChanged) {
+          const updated = add(db, fromProject, normalize({
+            ...head,
+            originAt: nextOriginAt,
+            revision: undefined,
+            parents: [head.revision],
+          }), sourceEvents);
+          results.push({ id, action: "updated-origin-at", fromProject, toProject, revision: updated.revision, originAt: updated.originAt ?? null });
+          continue;
+        }
+        if (toProject === USER_SLUG) {
+          ensureUserProject(db);
+        } else if (!db.prepare("SELECT slug FROM projects WHERE slug=?").get(toProject)) {
+          results.push({ id, action: "skipped", reason: "unknown-project" });
+          continue;
+        }
+        const targetEvents = eventsFor(toProject);
+        const existingOpen = openPromises(targetEvents).find((event) =>
+          event.id === head.id || promiseTextKey(event.title) === promiseTextKey(head.title));
+        let targetRev;
+        if (existingOpen) {
+          if (nextOriginAt && nextOriginAt !== existingOpen.originAt) {
+            const targetGroup = heads(targetEvents).find((group) => isPromise(group[0]) && group[0].id === existingOpen.id);
+            if (targetGroup?.length === 1 && targetGroup[0].revision === existingOpen.revision) {
+              const updatedTarget = add(db, toProject, normalize({
+                ...existingOpen,
+                originAt: nextOriginAt,
+                revision: undefined,
+                parents: [existingOpen.revision],
+              }), targetEvents);
+              targetRev = updatedTarget.revision;
+            } else {
+              targetRev = existingOpen.revision;
+            }
+          } else {
+            targetRev = existingOpen.revision;
+          }
+        } else {
+          const created = savePromise(db, toProject, targetEvents, {
+            id: head.id,
+            title: head.title,
+            detail: head.detail,
+            by: head.by,
+            quote: head.quote,
+            origin: head.origin,
+            originAt: nextOriginAt,
+            at: head.at,
+          });
+          targetRev = created.revision;
+        }
+        add(db, fromProject, normalize({
+          ...head,
+          state: "closed",
+          revision: undefined,
+          at: undefined,
+          parents: [head.revision],
+          detail: "Movido para projeto " + toProject,
+        }), sourceEvents);
+        results.push({ id, action: "moved", fromProject, toProject, revision: targetRev, originAt: nextOriginAt ?? null });
+      }
+      return results;
+    });
   } finally {
     db.close();
   }
@@ -550,9 +723,12 @@ function openPromises(all) {
 
 function promiseRows(db, targets) {
   const now = Date.now();
-  return (db ? targets.flatMap((slug) => openPromises(events(db, slug)).map((event) => ({
-    ...event, project: slug, ageDays: Math.max(0, Math.floor((now - Date.parse(event.at)) / DAY_MS)),
-  }))) : []).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  return (db ? targets.flatMap((slug) => openPromises(events(db, slug)).map((event) => {
+    const refAt = event.originAt ?? event.at;
+    return {
+      ...event, project: slug, ageDays: Math.max(0, Math.floor((now - Date.parse(refAt)) / DAY_MS)),
+    };
+  })) : []).sort((a, b) => (a.originAt ?? a.at).localeCompare(b.originAt ?? b.at) || a.id.localeCompare(b.id));
 }
 
 export function promisesNotice(cwd) {
@@ -1296,12 +1472,14 @@ function listDecisions(db, cwd, args) {
   return collected.map(({ event }) => "[" + event.id + "] " + event.title + " (" + event.at.slice(0, 10) + ", " + event.origin + ")").join("\n");
 }
 
-function savePromise(db, slug, all, { id, title, detail, by, quote, origin }) {
+function savePromise(db, slug, all, { id, title, detail, by, quote, origin, originAt, at }) {
   const normalizedTitle = text(title, "title", 170);
   const hash = createHash("sha256").update(promiseTextKey(normalizedTitle)).digest("hex").slice(0, 12);
   const candidate = normalize({
     id: id ?? "promise-" + hash, kind: "pending", state: "open", scope: PROMISE_SCOPE,
     title: normalizedTitle, detail, by, quote, origin,
+    ...(originAt !== undefined ? { originAt } : {}),
+    ...(at !== undefined ? { at } : {}),
   });
   const current = heads(all).find((group) => bucket(group[0]) === bucket(candidate));
   if (current?.length > 1) fail("Promise has conflicting revisions: " + candidate.id + ".");
@@ -1859,7 +2037,7 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>] | draft [--user] [--since-card] [--card <md>] [--moments <json>]\n" +
     "pathos memory ficha add [--project <slug>] [--mission <m>] [--stage <id>] --title <t> --line <text>... | --file <ficha.md>\n" +
     "pathos memory ficha list [--project <slug>|--all] [--limit N] [--json] | import <file.md> [--project <slug>]\n" +
-    "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] | sweep [--dry-run] [--min-idle <min>] [--json] | cost [--since <date>] [--json] | budget [--set <USD> [--at <date>]] [--json]\n" +
+    "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] | sweep [--dry-run] [--min-idle <min>] [--json] | repair [--dry-run] [--json] | cost [--since <date>] [--json] | budget [--set <USD> [--at <date>]] [--json]\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
     "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>] | status [--project <slug>]\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +

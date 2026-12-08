@@ -848,3 +848,229 @@ test("headlight streams multi-chunk slices and skips oversized lines without hit
   assert.equal(report.moments, 1);
   assert.equal(report.end, statSync(transcript).size);
 });
+
+test("headlight scopes Claude and Codex commitments by enrolled cwd with originAt, and keeps unenrolled in _user", (t) => {
+  const box = sandbox(t);
+  const enrolledDir = join(box.base, "enrolled-proj");
+  const unenrolledDir = join(box.base, "unenrolled-proj");
+  mkdirSync(enrolledDir);
+  mkdirSync(unenrolledDir);
+
+  const runIn = (dir, command, extraEnv = {}) => {
+    const res = spawnSync(node, [...nodeArgs, cli, ...command], { env: { ...box.env, ...extraEnv }, cwd: dir, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout);
+  };
+
+  runIn(enrolledDir, ["memory", "init", "alpha-proj"]);
+
+  // 1. Synthetic Claude session in enrolled cwd (runs from unrelated box.cwd to prove transcript cwd wins).
+  const claudeAgentAt = "2026-12-01T14:10:00.000Z";
+  const claudeUserAt = "2026-12-01T14:15:00.000Z";
+  const claudeTranscript = box.file("c1a0de01-0000-4000-8000-000000000001.jsonl", [
+    line({ type: "assistant", cwd: enrolledDir, timestamp: claudeAgentAt, message: { role: "assistant", content: [{ type: "text", text: "Vou revisar os shaders." }] } }),
+    line({ type: "user", cwd: enrolledDir, timestamp: claudeUserAt, message: { role: "user", content: "Eu vou gravar o demo novo." } }),
+    line({ type: "assistant", cwd: enrolledDir, timestamp: "2026-12-01T14:16:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "Combinado." }] } }),
+  ].join(""));
+  const claudeMock = box.file("claude-scope-mock.json", {
+    responses: [{
+      moments: [
+        { quote: "Vou revisar os shaders.", by: "agent", kind: "commitment", novelty: "new", observation: "Revisar os shaders", effect: "Acompanhar revisão." },
+        { quote: "Eu vou gravar o demo novo.", by: "user", kind: "commitment", novelty: "new", observation: "Gravar o demo novo", effect: "Lembrar do demo." },
+      ],
+    }],
+  });
+  const claudeReport = runIn(box.cwd, ["memory", "headlight", "--transcript", claudeTranscript, "--client", "claude", "--json"], { PATHOS_CEREBRAS_MOCK: claudeMock });
+  assert.equal(claudeReport.moments, 2);
+
+  // 2. Synthetic Codex session in enrolled cwd: one message with timestamp, one falling back to session_meta timestamp.
+  const codexStartAt = "2026-12-02T09:00:00.000Z";
+  const codexMsgAt = "2026-12-02T09:20:00.000Z";
+  const codexTranscript = box.file("rollout-2026-12-02T09-00-00-c0de0002-0000-4000-8000-000000000002.jsonl", [
+    line({ timestamp: codexStartAt, type: "session_meta", payload: { id: "c0de0002-0000-4000-8000-000000000002", cwd: enrolledDir } }),
+    line({ timestamp: codexMsgAt, type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Vou trocar o nome do mapa." }] } }),
+    line({ type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Vou medir o frametime amanhã." }] } }),
+  ].join(""));
+  const codexMock = box.file("codex-scope-mock.json", {
+    responses: [{
+      moments: [
+        { quote: "Vou trocar o nome do mapa.", by: "user", kind: "commitment", novelty: "new", observation: "Trocar o nome do mapa", effect: "Atualizar mapa." },
+        { quote: "Vou medir o frametime amanhã.", by: "agent", kind: "commitment", novelty: "new", observation: "Medir o frametime amanhã", effect: "Conferir medição." },
+      ],
+    }],
+  });
+  const codexReport = runIn(box.cwd, ["memory", "headlight", "--transcript", codexTranscript, "--client", "codex", "--json"], { PATHOS_CEREBRAS_MOCK: codexMock });
+  assert.equal(codexReport.moments, 2);
+
+  // 3. Synthetic Codex session in unenrolled cwd -> stays in _user with originAt.
+  const unenrolledAt = "2026-12-03T18:30:00.000Z";
+  const unenrolledTranscript = box.file("rollout-2026-12-03T18-30-00-00000003-0000-4000-8000-000000000003.jsonl", [
+    line({ timestamp: "2026-12-03T18:00:00.000Z", type: "session_meta", payload: { id: "00000003-0000-4000-8000-000000000003", cwd: unenrolledDir } }),
+    line({ timestamp: unenrolledAt, type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Vou organizar a pasta solta." }] } }),
+    line({ timestamp: "2026-12-03T18:31:00.000Z", type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Beleza." }] } }),
+  ].join(""));
+  const unenrolledMock = box.file("unenrolled-mock.json", {
+    responses: [{
+      moments: [
+        { quote: "Vou organizar a pasta solta.", by: "user", kind: "commitment", novelty: "new", observation: "Organizar a pasta solta", effect: "Confirmar organização." },
+      ],
+    }],
+  });
+  runIn(box.cwd, ["memory", "headlight", "--transcript", unenrolledTranscript, "--client", "codex", "--json"], { PATHOS_CEREBRAS_MOCK: unenrolledMock });
+
+  const projectPromises = runIn(enrolledDir, ["memory", "promises", "--json"]);
+  assert.deepEqual(
+    projectPromises.map(({ title, project, originAt }) => ({ title, project, originAt })),
+    [
+      { title: "Revisar os shaders", project: "alpha-proj", originAt: claudeAgentAt },
+      { title: "Gravar o demo novo", project: "alpha-proj", originAt: claudeUserAt },
+      { title: "Medir o frametime amanhã", project: "alpha-proj", originAt: codexStartAt },
+      { title: "Trocar o nome do mapa", project: "alpha-proj", originAt: codexMsgAt },
+    ]
+  );
+  // Recording time `at` stays recent (distinct from the backdated originAt), and ageDays uses originAt.
+  for (const p of projectPromises) {
+    assert.ok(Date.parse(p.at) > Date.parse(p.originAt), "recording time at is preserved as capture time");
+    assert.ok(p.ageDays >= 1, "ageDays is computed from originAt, not recording at");
+  }
+
+  const userPromises = runIn(box.cwd, ["memory", "promises", "--user", "--json"]);
+  assert.deepEqual(
+    userPromises.map(({ title, project, originAt }) => ({ title, project, originAt })),
+    [{ title: "Organizar a pasta solta", project: "_user", originAt: unenrolledAt }]
+  );
+});
+
+test("headlight repair --dry-run writes nothing and repair backfills project and originAt idempotently", (t) => {
+  const box = sandbox(t);
+  const enrolledDir = join(box.base, "beta-proj");
+  const unenrolledDir = join(box.base, "loose-dir");
+  mkdirSync(enrolledDir);
+  mkdirSync(unenrolledDir);
+
+  const claudeProjDir = join(box.claudeHome, "projects", "D--beta");
+  const codexDir = join(box.codexHome, "sessions", "2026", "12", "03");
+  mkdirSync(claudeProjDir, { recursive: true });
+  mkdirSync(codexDir, { recursive: true });
+
+  const claudeSid = "1111aaaa-1111-4111-8111-111111111111";
+  const claudeOriginAt = "2026-12-03T10:15:00.000Z";
+  writeFileSync(join(claudeProjDir, `${claudeSid}.jsonl`), [
+    line({ type: "user", cwd: enrolledDir, timestamp: claudeOriginAt, message: { role: "user", content: "Vou ajustar o menu principal." } }),
+    line({ type: "assistant", cwd: enrolledDir, timestamp: "2026-12-03T10:15:30.000Z", message: { role: "assistant", content: [{ type: "text", text: "Ok." }] } }),
+  ].join(""), "utf8");
+
+  const codexSid = "2222bbbb-2222-4222-8222-222222222222";
+  const codexOriginAt = "2026-12-04T12:00:00.000Z";
+  writeFileSync(join(codexDir, `rollout-2026-12-04T12-00-00-${codexSid}.jsonl`), [
+    line({ timestamp: "2026-12-04T11:55:00.000Z", type: "session_meta", payload: { id: codexSid, cwd: enrolledDir } }),
+    line({ timestamp: "2026-12-04T11:59:00.000Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Confere o som?" }] } }),
+    line({ timestamp: codexOriginAt, type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Vou calibrar o som da rail." }] } }),
+  ].join(""), "utf8");
+
+  const looseSid = "3333cccc-3333-4333-8333-333333333333";
+  const looseOriginAt = "2026-12-05T08:30:00.000Z";
+  writeFileSync(join(codexDir, `rollout-2026-12-05T08-30-00-${looseSid}.jsonl`), [
+    line({ timestamp: "2026-12-05T08:00:00.000Z", type: "session_meta", payload: { id: looseSid, cwd: unenrolledDir } }),
+    line({ timestamp: looseOriginAt, type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Vou checar os backups soltos." }] } }),
+    line({ timestamp: "2026-12-05T08:31:00.000Z", type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Anotado." }] } }),
+  ].join(""), "utf8");
+
+  const runIn = (dir, command) => {
+    const res = spawnSync(node, [...nodeArgs, cli, ...command], { env: box.env, cwd: dir, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout);
+  };
+
+  runIn(enrolledDir, ["memory", "init", "beta-proj"]);
+  // Seed one manual promise and three legacy _user headlight promises without originAt.
+  runIn(box.cwd, ["memory", "promise", "Manual global task", "--user", "--id", "manual-global"]);
+
+  const dbPath = join(box.home, "state.sqlite");
+  const recordedAt = "2026-12-07T21:00:00.000Z";
+  const db = new DatabaseSync(dbPath);
+  const insertUserEvent = (ev) => db.prepare("INSERT INTO events VALUES ('_user', ?, ?)").run(ev.revision, JSON.stringify(ev));
+  insertUserEvent({
+    id: "headlight-1111aaaa-1", kind: "reference", state: "unverified", scope: "project", origin: "claude",
+    title: "Headlight 2026-12-07 · 1 momento", detail: "", build: "", environment: "", evidence: { label: "", path: "" },
+    parents: [], revision: "11111111-1111-4111-8111-111111111111", at: recordedAt,
+  });
+  insertUserEvent({
+    id: "headlight-2222bbbb-1", kind: "reference", state: "unverified", scope: "project", origin: "codex",
+    title: "Headlight 2026-12-07 · 1 momento", detail: "", build: "", environment: "", evidence: { label: "", path: "" },
+    parents: [], revision: "22222222-2222-4222-8222-222222222222", at: recordedAt,
+  });
+  insertUserEvent({
+    id: "headlight-3333cccc-1", kind: "reference", state: "unverified", scope: "project", origin: "codex",
+    title: "Headlight 2026-12-07 · 1 momento", detail: "", build: "", environment: "", evidence: { label: "", path: "" },
+    parents: [], revision: "33333333-3333-4333-8333-333333333333", at: recordedAt,
+  });
+  insertUserEvent({
+    id: "legacy-claude", kind: "pending", state: "open", scope: "falado", origin: "claude",
+    title: "Ajustar o menu principal", detail: "capturado pelo headlight headlight-1111aaaa-1", build: "", environment: "",
+    evidence: { label: "", path: "" }, parents: [], by: "user", quote: "Vou ajustar o menu principal.",
+    revision: "aaaa1111-1111-4111-8111-111111111111", at: recordedAt,
+  });
+  insertUserEvent({
+    id: "legacy-codex", kind: "pending", state: "open", scope: "falado", origin: "codex",
+    title: "Calibrar o som da rail", detail: "capturado pelo headlight headlight-2222bbbb-1", build: "", environment: "",
+    evidence: { label: "", path: "" }, parents: [], by: "agent", quote: "Vou calibrar o som da rail.",
+    revision: "bbbb2222-2222-4222-8222-222222222222", at: recordedAt,
+  });
+  insertUserEvent({
+    id: "legacy-loose", kind: "pending", state: "open", scope: "falado", origin: "codex",
+    title: "Checar os backups soltos", detail: "capturado pelo headlight headlight-3333cccc-1", build: "", environment: "",
+    evidence: { label: "", path: "" }, parents: [], by: "user", quote: "Vou checar os backups soltos.",
+    revision: "cccc3333-3333-4333-8333-333333333333", at: recordedAt,
+  });
+  db.close();
+
+  const beforeBytes = readFileSync(dbPath);
+  const dry = runIn(box.cwd, ["memory", "headlight", "repair", "--dry-run", "--json"]);
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.total, 4);
+  assert.equal(dry.scanned, 3);
+  assert.equal(dry.skipped, 1);
+  assert.equal(dry.wouldUpdate, 3);
+  assert.equal(dry.updated, 0);
+  assert.deepEqual(readFileSync(dbPath), beforeBytes, "repair --dry-run must not modify state.sqlite");
+
+  const byId = Object.fromEntries(dry.items.map((item) => [item.id, item]));
+  assert.equal(byId["manual-global"].status, "skipped");
+  assert.equal(byId["legacy-claude"].toProject, "beta-proj");
+  assert.equal(byId["legacy-claude"].toOriginAt, claudeOriginAt);
+  assert.equal(byId["legacy-codex"].toProject, "beta-proj");
+  assert.equal(byId["legacy-codex"].toOriginAt, codexOriginAt);
+  assert.equal(byId["legacy-loose"].toProject, "_user");
+  assert.equal(byId["legacy-loose"].toOriginAt, looseOriginAt);
+
+  // Apply repair against the temporary PATHOS_MEMORY_HOME.
+  const applied = runIn(box.cwd, ["memory", "headlight", "repair", "--json"]);
+  assert.equal(applied.dryRun, false);
+  assert.equal(applied.updated, 3);
+
+  const betaPromises = runIn(enrolledDir, ["memory", "promises", "--json"]);
+  assert.deepEqual(
+    betaPromises.map(({ id, project, at, originAt }) => ({ id, project, at, originAt })),
+    [
+      { id: "legacy-claude", project: "beta-proj", at: recordedAt, originAt: claudeOriginAt },
+      { id: "legacy-codex", project: "beta-proj", at: recordedAt, originAt: codexOriginAt },
+    ]
+  );
+
+  const userPromises = runIn(box.cwd, ["memory", "promises", "--user", "--json"]);
+  assert.deepEqual(
+    userPromises.map(({ id, project, originAt }) => ({ id, project, originAt })),
+    [
+      { id: "legacy-loose", project: "_user", originAt: looseOriginAt },
+      { id: "manual-global", project: "_user", originAt: undefined },
+    ]
+  );
+  assert.equal(userPromises.find((p) => p.id === "legacy-loose").at, recordedAt, "recording timestamp at is preserved");
+
+  // Re-running repair is a no-op.
+  const second = runIn(box.cwd, ["memory", "headlight", "repair", "--dry-run", "--json"]);
+  assert.equal(second.wouldUpdate, 0);
+  assert.equal(second.unchanged, 3);
+  assert.equal(second.skipped, 1);
+});

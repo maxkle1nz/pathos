@@ -1091,17 +1091,29 @@ export function buildModel(raw, options = {}) {
   }
 
   // 6. Open promises
+  const PROMISE_DAY_MS = 24 * 60 * 60 * 1000;
   const sortedPromises = [...promises]
-    .map((p) => ({
-      id: p.id,
-      title: sanitizeText(p.title),
-      ageDays: Number.isFinite(p.ageDays) ? p.ageDays : 0,
-      at: p.at ?? null,
-      project: p.project ?? project ?? "user",
-      by: p.by ?? "agent",
-      quote: p.quote ? sanitizeText(p.quote) : "",
-    }))
-    .sort((a, b) => (a.at ?? "").localeCompare(b.at ?? "") || a.id.localeCompare(b.id));
+    .map((p) => {
+      const originAt = typeof p.originAt === "string" && Number.isFinite(Date.parse(p.originAt)) ? p.originAt : null;
+      const at = p.at ?? null;
+      const refAt = originAt ?? at;
+      const refMs = refAt ? Date.parse(refAt) : NaN;
+      const computedAge = Number.isFinite(refMs) ? Math.max(0, Math.floor((now - refMs) / PROMISE_DAY_MS)) : 0;
+      const ageDays = originAt
+        ? computedAge
+        : Number.isFinite(p.ageDays) ? p.ageDays : computedAge;
+      return {
+        id: p.id,
+        title: sanitizeText(p.title),
+        ageDays,
+        at,
+        originAt,
+        project: p.project ?? project ?? "user",
+        by: p.by ?? "agent",
+        quote: p.quote ? sanitizeText(p.quote) : "",
+      };
+    })
+    .sort((a, b) => (a.originAt ?? a.at ?? "").localeCompare(b.originAt ?? b.at ?? "") || a.id.localeCompare(b.id));
 
   // 7. Context and quotas
   const claudeMeters = buildQuotaMeters({

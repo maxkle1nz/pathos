@@ -5,7 +5,10 @@ import { spawn } from "node:child_process";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { credentialCommand, readCredential } from "./credentials.mjs";
-import { SINTONIA_BYTES, dataHome, headlightSources, isSensitive, storeFacts, storeHeadlight } from "./memory.mjs";
+import {
+  SINTONIA_BYTES, applyPromiseRepairs, dataHome, headlightSources, isSensitive,
+  projectForCwd, promiseRepairSnapshot, storeFacts, storeHeadlight,
+} from "./memory.mjs";
 import { sessionRoots } from "./usage-native.mjs";
 
 export const MODEL = "qwen-3.8-27b";
@@ -98,6 +101,27 @@ const head = (text, max) => {
   return flat.length > max ? flat.slice(0, max) + "…" : flat;
 };
 
+function normalizeIsoTimestamp(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : "";
+}
+
+function extractEntryCwd(obj, client) {
+  if (client === "claude") {
+    return typeof obj?.cwd === "string" && obj.cwd.trim() ? obj.cwd.trim() : "";
+  }
+  if ((obj?.type === "session_meta" || obj?.type === "turn_context") && typeof obj?.payload?.cwd === "string" && obj.payload.cwd.trim()) {
+    return obj.payload.cwd.trim();
+  }
+  const rawUser = codexMessage(obj, "user");
+  if (rawUser && rawUser.includes("<environment_context>")) {
+    const match = rawUser.match(/<cwd>([^<]+)<\/cwd>/i);
+    if (match && match[1].trim()) return match[1].trim();
+  }
+  return "";
+}
+
 function extractTranscriptEntry(line, client) {
   if (!line.trim()) return null;
   let obj;
@@ -107,7 +131,8 @@ function extractTranscriptEntry(line, client) {
     return null;
   }
   if (client === "claude" && obj?.isSidechain === true) return null;
-  const at = typeof obj?.timestamp === "string" ? obj.timestamp : "";
+  const at = normalizeIsoTimestamp(obj?.timestamp);
+  const cwd = extractEntryCwd(obj, client);
   const assistant = (client === "claude" ? claudeAssistant(obj) : codexMessage(obj, "assistant")) ?? "";
   const raw = client === "claude" ? claudeUser(obj) : codexMessage(obj, "user");
   let user = null;
@@ -117,32 +142,62 @@ function extractTranscriptEntry(line, client) {
       user = cleaned;
     }
   }
-  return { at, assistant, user };
+  return { at, cwd, assistant, user };
 }
 
 function createTranscriptParser(client) {
   if (!["claude", "codex"].includes(client)) throw new Error("Use --client claude or --client codex.");
   const turns = [];
   let assistant = "";
+  let assistantParts = [];
+  let firstAt = "";
   let lastAt = "";
+  let firstCwd = "";
+  let currentCwd = "";
   const close = () => {
     const previous = turns[turns.length - 1];
-    if (previous && previous.reacted === undefined) previous.reacted = head(assistant, REACTED_CHARS);
+    if (previous && previous.reacted === undefined) {
+      previous.reacted = head(assistant, REACTED_CHARS);
+      previous.reactedSources = assistantParts;
+      previous.reactedAt = assistantParts.find((part) => part.at)?.at ?? "";
+    }
   };
   return {
     push(line) {
       const entry = extractTranscriptEntry(line, client);
       if (!entry) return;
-      if (entry.at) lastAt = entry.at;
-      if (entry.assistant) assistant += (assistant ? "\n" : "") + entry.assistant;
+      if (entry.at) {
+        if (!firstAt) firstAt = entry.at;
+        lastAt = entry.at;
+      }
+      if (entry.cwd) {
+        if (!firstCwd) firstCwd = entry.cwd;
+        currentCwd = entry.cwd;
+      }
+      if (entry.assistant) {
+        assistant += (assistant ? "\n" : "") + entry.assistant;
+        assistantParts.push({ text: entry.assistant, at: entry.at, cwd: entry.cwd || currentCwd });
+      }
       if (entry.user === null) return;
       close();
-      turns.push({ at: entry.at, user: entry.user, asked: askedTail(assistant), changed: [] });
+      const askedAt = [...assistantParts].reverse().find((part) => part.at)?.at ?? "";
+      turns.push({
+        at: entry.at,
+        cwd: entry.cwd || currentCwd,
+        user: entry.user,
+        asked: askedTail(assistant),
+        askedSources: assistantParts,
+        askedAt,
+        changed: [],
+      });
       assistant = "";
+      assistantParts = [];
     },
     finish() {
       close();
+      turns.startAt = firstAt;
       turns.endAt = lastAt;
+      turns.cwd = firstCwd;
       return turns;
     },
   };
@@ -527,11 +582,10 @@ export function readSlice(path, start) {
   return { text: buffer.subarray(0, used).toString("utf8"), from, end: from + used, size };
 }
 
-// Streams complete lines after the stored offset without loading multi-hundred-MB slices into one string.
-function parseSlice(path, start, client) {
+// Streams complete lines from a file offset with an 8 MB line guard; callback returns false to stop early.
+function streamLines(path, start, onLine) {
   const size = statSync(path).size;
   const from = start > size ? 0 : start;
-  const parser = createTranscriptParser(client);
   const maxLineBytes = 8 * 1024 * 1024;
   const chunk = Buffer.allocUnsafe(65536);
   const fd = openSync(path, "r");
@@ -540,9 +594,10 @@ function parseSlice(path, start, client) {
   let pendingBytes = 0;
   let parts = [];
   let oversized = false;
+  let stopped = false;
   try {
     let n;
-    while ((n = readSync(fd, chunk, 0, chunk.length, pos)) > 0) {
+    while (!stopped && (n = readSync(fd, chunk, 0, chunk.length, pos)) > 0) {
       pos += n;
       let offset = 0;
       while (offset < n) {
@@ -566,7 +621,11 @@ function parseSlice(path, start, client) {
           const segment = chunk.subarray(offset, nl);
           let lineBuf = parts.length ? Buffer.concat([...parts, segment]) : segment;
           if (lineBuf.length && lineBuf[lineBuf.length - 1] === 0x0d) lineBuf = lineBuf.subarray(0, -1);
-          parser.push(lineBuf.toString("utf8"));
+          if (onLine(lineBuf.toString("utf8")) === false) {
+            used += lineBytes;
+            stopped = true;
+            break;
+          }
         }
         used += lineBytes;
         pendingBytes = 0;
@@ -578,7 +637,37 @@ function parseSlice(path, start, client) {
   } finally {
     closeSync(fd);
   }
-  return { turns: parser.finish(), from, end: from + used, size };
+  return { from, end: from + used, size };
+}
+
+// Reads initial session cwd and start timestamp from the transcript header without scanning the whole file.
+function readTranscriptMeta(path, client, maxLines = 200) {
+  let cwd = "";
+  let startAt = "";
+  let seen = 0;
+  streamLines(path, 0, (line) => {
+    seen += 1;
+    const entry = extractTranscriptEntry(line, client);
+    if (entry) {
+      if (!startAt && entry.at) startAt = entry.at;
+      if (!cwd && entry.cwd) cwd = entry.cwd;
+    }
+    if ((cwd && startAt) || seen >= maxLines) return false;
+  });
+  return { cwd, startAt };
+}
+
+// Streams complete lines after the stored offset without loading multi-hundred-MB slices into one string.
+function parseSlice(path, start, client) {
+  const parser = createTranscriptParser(client);
+  const { from, end, size } = streamLines(path, start, (line) => {
+    parser.push(line);
+  });
+  const turns = parser.finish();
+  const header = from > 0 ? readTranscriptMeta(path, client) : { cwd: "", startAt: "" };
+  const cwd = header.cwd || turns.cwd || "";
+  const startAt = header.startAt || turns.startAt || "";
+  return { turns, from, end, size, cwd, startAt };
 }
 
 export function sessionOf(path, explicit) {
@@ -735,8 +824,44 @@ function commitmentRejection(quote, by, observation, speakers) {
   return !observation || hasControl(quote) || hasControl(observation) ? "invalid commitment text or quote" : null;
 }
 
+function lineMatch(text, quote) {
+  return typeof text === "string" && text.split(/\r?\n/).some((line) => line.includes(quote));
+}
+
+function commitmentOrigin(quote, by, chunkTurns, sessionStartAt = "", sessionCwd = "") {
+  const fallbackAt = normalizeIsoTimestamp(sessionStartAt);
+  if (by === "user") {
+    const turn = chunkTurns.find((candidate) => lineMatch(candidate.user, quote));
+    return {
+      originAt: normalizeIsoTimestamp(turn?.at) || fallbackAt,
+      cwd: turn?.cwd || sessionCwd || "",
+    };
+  }
+  for (const turn of chunkTurns) {
+    if (lineMatch(turn.asked, quote)) {
+      const part = Array.isArray(turn.askedSources)
+        ? turn.askedSources.find((src) => lineMatch(src?.text, quote) || ws(src?.text ?? "").includes(quote))
+        : null;
+      return {
+        originAt: normalizeIsoTimestamp(part ? part.at : turn.askedAt) || fallbackAt,
+        cwd: part?.cwd || turn.cwd || sessionCwd || "",
+      };
+    }
+    if (lineMatch(turn.reacted, quote)) {
+      const part = Array.isArray(turn.reactedSources)
+        ? turn.reactedSources.find((src) => lineMatch(src?.text, quote) || ws(src?.text ?? "").includes(quote))
+        : null;
+      return {
+        originAt: normalizeIsoTimestamp(part ? part.at : turn.reactedAt) || fallbackAt,
+        cwd: part?.cwd || turn.cwd || sessionCwd || "",
+      };
+    }
+  }
+  return { originAt: fallbackAt, cwd: sessionCwd || "" };
+}
+
 // Quotes must come from the speaker in this chunk. Only commitments can quote the assistant.
-export function validateMoments(moments, chunkTurns) {
+export function validateMoments(moments, chunkTurns, { sessionStartAt = "", sessionCwd = "" } = {}) {
   const users = chunkTurns.map((turn) => ws(turn.user));
   const quoteLines = (speaker) => chunkTurns.flatMap((turn) =>
     (speaker === "user" ? [turn.user] : [turn.asked, turn.reacted]).flatMap((source) => source?.split(/\r?\n/) ?? []));
@@ -757,8 +882,20 @@ export function validateMoments(moments, chunkTurns) {
       reason = "sensitive or missing field";
     }
     if (reason) rejected.push({ ...moment, reason });
-    else kept.push({ quote: commitment ? commitmentQuote : ws(quote), kind: moment.kind,
-      ...(commitment ? { by } : {}), novelty: NOVELTY.includes(moment.novelty) ? moment.novelty : "new",
+    else if (commitment) {
+      const origin = commitmentOrigin(commitmentQuote, by, chunkTurns, sessionStartAt, sessionCwd);
+      kept.push({
+        quote: commitmentQuote,
+        kind: moment.kind,
+        by,
+        novelty: NOVELTY.includes(moment.novelty) ? moment.novelty : "new",
+        observation,
+        effect: ws(moment.effect).slice(0, 140),
+        ...(origin.originAt ? { originAt: origin.originAt } : {}),
+        ...(origin.cwd ? { cwd: origin.cwd } : {}),
+      });
+    } else kept.push({ quote: ws(quote), kind: moment.kind,
+      novelty: NOVELTY.includes(moment.novelty) ? moment.novelty : "new",
       observation, effect: ws(moment.effect).slice(0, 140) });
   }
   return { kept, rejected };
@@ -865,13 +1002,14 @@ export async function headlight(args) {
       });
       usage.input += used.prompt_tokens ?? used.input_tokens ?? 0;
       usage.output += used.completion_tokens ?? used.output_tokens ?? 0;
-      const result = validateMoments(content?.moments, chunk.turns);
+      const result = validateMoments(content?.moments, chunk.turns, { sessionStartAt: slice.startAt, sessionCwd: slice.cwd });
       rejected.push(...result.rejected);
       moments.push(...dedupe(result.kept, seen));
     }
+    const publicMoments = moments.map(({ cwd: _cwd, ...rest }) => rest);
     const spent = { inputTokens: usage.input, outputTokens: usage.output, costUSD: Number(cost(usage.input, usage.output).toFixed(4)) };
     const report = { session: session.id, client, from: slice.from, end: slice.end, estimate, usage: spent,
-      moments: moments.length, rejected: rejected.length, strongest: strongest(moments), all: moments, rejectedMoments: rejected };
+      moments: publicMoments.length, rejected: rejected.length, strongest: strongest(publicMoments), all: publicMoments, rejectedMoments: rejected };
     if (typeof args.out === "string") writeFileSync(args.out, JSON.stringify(report, null, 2));
     if (dry) return { dryRun: true, ...report };
     let stored = null;
@@ -879,11 +1017,11 @@ export async function headlight(args) {
       mkdirSync(headlightHome(), { recursive: true, mode: 0o700 });
       const date = new Date().toISOString();
       const evidencePath = join(headlightHome(), "headlight-" + session.short + "-" + date.replace(/[:.]/g, "-") + ".json");
-      writeFileSync(evidencePath, JSON.stringify({ session: session.id, client, at: date, moments }, null, 2));
+      writeFileSync(evidencePath, JSON.stringify({ session: session.id, client, at: date, moments: publicMoments }, null, 2));
       stored = storeHeadlight({
-        session8: session.short, origin: client, evidencePath,
+        session8: session.short, origin: client, evidencePath, cwd: slice.cwd,
         title: "Headlight " + date.slice(0, 10) + " · " + moments.length + " momento" + (moments.length === 1 ? "" : "s"),
-        detail: compactDetail(moments.filter((moment) => moment.kind !== "commitment")),
+        detail: compactDetail(publicMoments.filter((moment) => moment.kind !== "commitment")),
         commitments: moments.filter((moment) => moment.kind === "commitment"),
       });
     }
@@ -1465,6 +1603,314 @@ export function formatSweep(report) {
   ];
   for (const s of report.sessions) {
     lines.push(`- ${s.client} ${s.session.slice(0, 8)} · ${s.status}${s.status === "ok" ? ` (${s.moments} moments${s.stored ? ", " + s.stored : ""})` : s.error ? ": " + s.error : ""}`);
+  }
+  return lines.join("\n");
+}
+
+// ---------- promise scope & originAt repair ----------
+
+const HEADLIGHT_DETAIL_RE = /\bcapturado pelo headlight (headlight-([a-z0-9]{1,8})-\d+)\b/;
+const REPAIR_DAY_MS = 24 * 60 * 60 * 1000;
+
+function readEvidenceSession(hl) {
+  const candidates = [
+    typeof hl?.evidence?.path === "string" ? hl.evidence.path : "",
+    typeof hl?.evidence?.label === "string" && hl.evidence.label ? join(headlightHome(), hl.evidence.label) : "",
+  ].filter(Boolean);
+  for (const path of candidates) {
+    try {
+      if (!existsSync(path)) continue;
+      const parsed = JSON.parse(readFileSync(path, "utf8"));
+      const session = typeof parsed?.session === "string" && parsed.session.trim() ? parsed.session.trim().toLowerCase() : "";
+      const client = ["claude", "codex"].includes(parsed?.client) ? parsed.client : "";
+      if (session) return { session, client };
+    } catch {
+      // Ignore unreadable or missing evidence files and fall back to session8 lookup.
+    }
+  }
+  return { session: "", client: "" };
+}
+
+function indexTranscripts() {
+  const byFullId = new Map();
+  const byShortId = new Map();
+  for (const client of ["claude", "codex"]) {
+    for (const root of sessionRoots(client)) {
+      for (const file of walkTranscripts(root, client)) {
+        let session;
+        try {
+          session = sessionOf(file);
+        } catch {
+          continue;
+        }
+        const fullKey = client + ":" + session.id;
+        if (!byFullId.has(fullKey)) byFullId.set(fullKey, file);
+        const shortKey = client + ":" + session.short;
+        const list = byShortId.get(shortKey) ?? [];
+        if (!list.includes(file)) list.push(file);
+        byShortId.set(shortKey, list);
+      }
+    }
+  }
+  return { byFullId, byShortId };
+}
+
+function inspectTranscriptForPromise(transcriptPath, client, { quote, by }) {
+  const cleanQuote = typeof quote === "string" ? quote.trim() : "";
+  const normQuote = cleanQuote ? ws(cleanQuote) : "";
+  let firstAt = "";
+  let firstCwd = "";
+  let currentCwd = "";
+  let matched = false;
+  let matchedAt = "";
+  let matchedCwd = "";
+
+  streamLines(transcriptPath, 0, (line) => {
+    if (!line.trim()) return;
+    if (firstAt && firstCwd) {
+      // Fast filter before JSON.parse on multi-hundred-MB rollouts: skip non-message tool outputs when header is known.
+      if (client === "codex") {
+        const hasRelevantType = line.includes('"response_item"') || line.includes('"turn_context"') || line.includes('"session_meta"');
+        if (!hasRelevantType) return;
+        if (line.includes('"response_item"') && !line.includes('"message"')) return;
+      } else {
+        const hasRelevant = line.includes('"cwd"') || line.includes('"user"') || line.includes('"assistant"');
+        if (!hasRelevant) return;
+        if (line.includes('"tool_result"') && !line.includes('"cwd"')) return;
+      }
+    }
+    const entry = extractTranscriptEntry(line, client);
+    if (!entry) return;
+    if (entry.at && !firstAt) firstAt = entry.at;
+    if (entry.cwd) {
+      if (!firstCwd) firstCwd = entry.cwd;
+      currentCwd = entry.cwd;
+    }
+    if (!matched && cleanQuote) {
+      const checkUser = !by || by === "user";
+      const checkAgent = !by || by === "agent";
+      const userHit = checkUser && entry.user !== null && (lineMatch(entry.user, cleanQuote) || ws(entry.user).includes(normQuote));
+      const agentHit = checkAgent && Boolean(entry.assistant) && (lineMatch(entry.assistant, cleanQuote) || ws(entry.assistant).includes(normQuote));
+      if (userHit || agentHit) {
+        matched = true;
+        matchedAt = entry.at || "";
+        matchedCwd = entry.cwd || currentCwd || firstCwd;
+        if (firstAt && firstCwd) return false;
+      }
+    }
+    if (!cleanQuote && firstAt && firstCwd) return false;
+  });
+
+  return {
+    matched,
+    cwd: matchedCwd || firstCwd || currentCwd || "",
+    sessionCwd: firstCwd || "",
+    originAt: matchedAt || firstAt || "",
+    matchedAt,
+    startAt: firstAt,
+  };
+}
+
+export function headlightRepair(args = {}) {
+  const dry = args.dryRun === true;
+  const now = Number.isFinite(args.now) ? args.now : Date.now();
+  const { promises, headlights } = promiseRepairSnapshot();
+  const transcripts = indexTranscripts();
+  const items = [];
+  const plan = [];
+
+  const ageOf = (iso) => {
+    const ms = typeof iso === "string" ? Date.parse(iso) : NaN;
+    return Number.isFinite(ms) ? Math.max(0, Math.floor((now - ms) / REPAIR_DAY_MS)) : 0;
+  };
+
+  for (const promise of promises) {
+    const match = typeof promise.detail === "string" ? promise.detail.match(HEADLIGHT_DETAIL_RE) : null;
+    const fromAgeDays = ageOf(promise.originAt ?? promise.at);
+    if (!match) {
+      items.push({
+        id: promise.id,
+        title: promise.title,
+        status: "skipped",
+        reason: "not-from-headlight",
+        fromProject: promise.project,
+        toProject: promise.project,
+        at: promise.at,
+        fromOriginAt: promise.originAt ?? null,
+        toOriginAt: promise.originAt ?? null,
+        fromAgeDays,
+        toAgeDays: fromAgeDays,
+        changed: false,
+      });
+      continue;
+    }
+
+    const headlightId = match[1];
+    const session8 = match[2];
+    const hl = headlights[headlightId];
+    const ev = readEvidenceSession(hl);
+    const client = ev.client || (["claude", "codex"].includes(hl?.origin) ? hl.origin : (["claude", "codex"].includes(promise.origin) ? promise.origin : ""));
+    if (!client) {
+      items.push({
+        id: promise.id,
+        title: promise.title,
+        headlightId,
+        status: "unresolved",
+        reason: "unknown-client",
+        fromProject: promise.project,
+        toProject: promise.project,
+        at: promise.at,
+        fromOriginAt: promise.originAt ?? null,
+        toOriginAt: promise.originAt ?? null,
+        fromAgeDays,
+        toAgeDays: fromAgeDays,
+        changed: false,
+      });
+      continue;
+    }
+
+    const fullPath = ev.session ? transcripts.byFullId.get(client + ":" + ev.session) : null;
+    const candidates = fullPath ? [fullPath] : (transcripts.byShortId.get(client + ":" + session8) ?? []);
+    if (!candidates.length) {
+      items.push({
+        id: promise.id,
+        title: promise.title,
+        headlightId,
+        client,
+        session: ev.session || session8,
+        status: "unresolved",
+        reason: "transcript-not-found",
+        fromProject: promise.project,
+        toProject: promise.project,
+        at: promise.at,
+        fromOriginAt: promise.originAt ?? null,
+        toOriginAt: promise.originAt ?? null,
+        fromAgeDays,
+        toAgeDays: fromAgeDays,
+        changed: false,
+      });
+      continue;
+    }
+
+    let picked = null;
+    let pickedPath = "";
+    for (const candidate of candidates) {
+      const info = inspectTranscriptForPromise(candidate, client, { quote: promise.quote, by: promise.by });
+      if (info.matched) {
+        picked = info;
+        pickedPath = candidate;
+        break;
+      }
+      if (!picked && candidates.length === 1) {
+        picked = info;
+        pickedPath = candidate;
+      }
+    }
+
+    if (!picked) {
+      items.push({
+        id: promise.id,
+        title: promise.title,
+        headlightId,
+        client,
+        session: ev.session || session8,
+        status: "unresolved",
+        reason: "ambiguous-session",
+        fromProject: promise.project,
+        toProject: promise.project,
+        at: promise.at,
+        fromOriginAt: promise.originAt ?? null,
+        toOriginAt: promise.originAt ?? null,
+        fromAgeDays,
+        toAgeDays: fromAgeDays,
+        changed: false,
+      });
+      continue;
+    }
+
+    const resolvedSession = ev.session || (pickedPath ? sessionOf(pickedPath).id : session8);
+    const toProject = projectForCwd(picked.cwd, picked.sessionCwd) ?? "_user";
+    const toOriginAt = picked.originAt || promise.originAt || null;
+    const toAgeDays = ageOf(toOriginAt ?? promise.at);
+    const projectChanged = toProject !== promise.project;
+    const originAtChanged = Boolean(toOriginAt && toOriginAt !== (promise.originAt ?? null));
+    const changed = projectChanged || originAtChanged;
+    const safeCwd = picked.cwd && !isSensitive(picked.cwd) ? picked.cwd : (picked.sessionCwd && !isSensitive(picked.sessionCwd) ? picked.sessionCwd : null);
+
+    const entry = {
+      id: promise.id,
+      title: promise.title,
+      headlightId,
+      client,
+      session: resolvedSession,
+      cwd: safeCwd,
+      status: changed ? (dry ? "would-update" : "updated") : "unchanged",
+      ...(!picked.matched && picked.startAt ? { reason: "fallback-session-start" } : {}),
+      fromProject: promise.project,
+      toProject,
+      at: promise.at,
+      fromOriginAt: promise.originAt ?? null,
+      toOriginAt,
+      fromAgeDays,
+      toAgeDays,
+      changed,
+    };
+    items.push(entry);
+    if (changed) {
+      plan.push({
+        id: promise.id,
+        fromProject: promise.project,
+        fromRevision: promise.revision,
+        toProject,
+        originAt: toOriginAt ?? undefined,
+      });
+    }
+  }
+
+  let updated = 0;
+  if (!dry && plan.length) {
+    const applied = applyPromiseRepairs(plan);
+    const byId = new Map(applied.map((row) => [row.id, row]));
+    for (const item of items) {
+      if (!item.changed) continue;
+      const res = byId.get(item.id);
+      if (res && ["moved", "updated-origin-at"].includes(res.action)) {
+        item.action = res.action;
+        item.revision = res.revision;
+        updated += 1;
+      } else {
+        item.status = "skipped";
+        item.reason = res?.reason ?? "not-applied";
+        item.changed = false;
+      }
+    }
+  }
+
+  return {
+    dryRun: dry,
+    total: items.length,
+    scanned: items.filter((item) => Boolean(item.headlightId)).length,
+    skipped: items.filter((item) => item.status === "skipped").length,
+    unresolved: items.filter((item) => item.status === "unresolved").length,
+    unchanged: items.filter((item) => item.status === "unchanged").length,
+    wouldUpdate: dry ? items.filter((item) => item.changed).length : 0,
+    updated,
+    items,
+  };
+}
+
+export function formatRepair(report) {
+  const mode = report.dryRun ? "Headlight repair dry run" : "Headlight repair";
+  const count = report.dryRun ? `${report.wouldUpdate} would update` : `${report.updated} updated`;
+  const lines = [
+    `${mode} · ${report.total} open promises (${report.scanned} from headlights, ${report.skipped} manual/skipped, ${report.unresolved} unresolved, ${report.unchanged} unchanged, ${count})`,
+  ];
+  for (const item of report.items) {
+    const proj = item.fromProject === item.toProject ? item.fromProject : `${item.fromProject} -> ${item.toProject}`;
+    const origin = item.toOriginAt ? `originAt=${item.toOriginAt}` : "originAt=none";
+    const age = item.fromAgeDays === item.toAgeDays ? `${item.fromAgeDays}d` : `${item.fromAgeDays}d -> ${item.toAgeDays}d`;
+    const extra = item.reason ? ` (${item.reason})` : "";
+    lines.push(`- [${item.status}] ${item.id} · ${proj} · ${origin} · ${age}${extra} · ${item.title}`);
   }
   return lines.join("\n");
 }
