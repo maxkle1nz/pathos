@@ -648,52 +648,90 @@ function parseAgentNewArgs(argv) {
   let mission = null;
   let report = null;
   let workspace = null;
+  let project = null;
   let here = false;
   let title = null;
   let json = false;
   let prompt = null;
   const restForAgy = [];
+  const agyValueFlags = new Set(["--model", "--verify-timeout", "--max-invocations"]);
+  let afterDoubleDash = false;
+
+  const takeValue = (idx, flagName) => {
+    const next = argv[idx + 1];
+    if (next === undefined || next.startsWith("--")) {
+      throw new Error(`Missing value for ${flagName}.`);
+    }
+    return next;
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (afterDoubleDash) {
+      if (prompt === null) prompt = arg;
+      restForAgy.push(arg);
+      continue;
+    }
+    if (arg === "--") {
+      afterDoubleDash = true;
+      restForAgy.push(arg);
+      continue;
+    }
     if (arg === "--mission") {
-      mission = argv[++i];
+      mission = takeValue(i, "--mission");
+      i += 1;
     } else if (arg.startsWith("--mission=")) {
       mission = arg.slice("--mission=".length);
     } else if (arg === "--report") {
-      report = argv[++i];
+      report = takeValue(i, "--report");
+      i += 1;
     } else if (arg.startsWith("--report=")) {
       report = arg.slice("--report=".length);
     } else if (arg === "--workspace") {
-      workspace = argv[++i];
+      workspace = takeValue(i, "--workspace");
       restForAgy.push(arg, workspace);
+      i += 1;
     } else if (arg.startsWith("--workspace=")) {
       workspace = arg.slice("--workspace=".length);
+      restForAgy.push(arg);
+    } else if (arg === "--project") {
+      project = takeValue(i, "--project");
+      restForAgy.push(arg, project);
+      i += 1;
+    } else if (arg.startsWith("--project=")) {
+      project = arg.slice("--project=".length);
       restForAgy.push(arg);
     } else if (arg === "--here") {
       here = true;
       restForAgy.push(arg);
     } else if (arg === "--title") {
-      title = argv[++i];
+      title = takeValue(i, "--title");
       restForAgy.push(arg, title);
+      i += 1;
     } else if (arg.startsWith("--title=")) {
       title = arg.slice("--title=".length);
       restForAgy.push(arg);
     } else if (arg === "--json") {
       json = true;
+    } else if (agyValueFlags.has(arg)) {
+      restForAgy.push(arg);
+      if (i + 1 < argv.length) {
+        restForAgy.push(argv[++i]);
+      }
     } else {
-      if (!arg.startsWith("-") && prompt === null && i === argv.length - 1) {
+      if (!arg.startsWith("-") && prompt === null) {
         prompt = arg;
       }
       restForAgy.push(arg);
     }
   }
 
-  const hasMission = Boolean(mission || report);
+  const hasMission = Boolean(mission !== null || report !== null);
   return {
     mission,
     report,
     workspace,
+    project,
     here,
     title,
     json,
@@ -703,7 +741,7 @@ function parseAgentNewArgs(argv) {
   };
 }
 
-async function handleAgentNew(rawArgs, { cwd = process.cwd() } = {}) {
+async function handleAgentNew(rawArgs, { cwd = process.cwd(), env = process.env } = {}) {
   const parsed = parseAgentNewArgs(rawArgs);
   const wantsJson = parsed.json;
 
@@ -715,8 +753,8 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd() } = {}) {
     if (!effectiveTitle && parsed.prompt) {
       effectiveTitle = parsed.prompt.split("\n")[0].slice(0, 60);
     }
-    const { assertSlug, slugify } = await import("./mission.mjs");
-    missionId = parsed.mission ? parsed.mission : slugify(effectiveTitle || "");
+    const { assertSlug, isMissionActive, slugify } = await import("./mission.mjs");
+    missionId = parsed.mission !== null ? parsed.mission : slugify(effectiveTitle || "");
     if (!missionId) {
       throw new Error("Missing --title or --mission to derive mission id.");
     }
@@ -726,13 +764,18 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd() } = {}) {
       throw new Error("Missing --report <file>.");
     }
 
+    if (isMissionActive(missionId, env)) {
+      throw new Error(`Mission '${missionId}' is already active. Archive it with 'pathos mission done ${missionId}' or choose another --mission id.`);
+    }
+
     const { homedir } = await import("node:os");
     const { statSync } = await import("node:fs");
+    const effectiveProject = parsed.project || env.ANTIGRAVITY_PROJECT_ID;
     dispatchWorkspace = parsed.workspace
       ? resolve(cwd, parsed.workspace)
-      : parsed.here
+      : (parsed.here || effectiveProject)
         ? cwd
-        : (process.env.AGY_SANDBOX_WORKSPACE || resolve(homedir(), "agy-sandbox"));
+        : resolve(env.AGY_SANDBOX_WORKSPACE || join(homedir(), "agy-sandbox"));
 
     const stat = statSync(dispatchWorkspace, { throwIfNoEntry: false });
     if (!stat || !stat.isDirectory()) {
@@ -743,6 +786,7 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd() } = {}) {
   const { runAgy } = await import("./agy-bridge.mjs");
   const result = await runAgy("new", parsed.restForAgy, {
     cwd,
+    env,
     json: wantsJson,
     stream: !wantsJson,
     onStdout: wantsJson ? undefined : (chunk) => process.stdout.write(chunk),
@@ -778,7 +822,7 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd() } = {}) {
       agent: `agy:${convId}`,
       report: parsed.report,
     },
-    { cwd }
+    { cwd, env }
   );
 
   if (wantsJson) {
