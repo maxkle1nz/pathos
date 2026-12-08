@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,4 +88,38 @@ test("--project works on every project command and the not-enrolled error teache
   const unknown = raw(["memory", "show", "x", "--project", "gamma"], at);
   assert.notEqual(unknown.status, 0);
   assert.match(unknown.stderr, /Unknown project: gamma\. Enrolled projects: alpha, beta\./);
+});
+
+test("installer --shim-dir writes pathos.cmd and a POSIX pathos that run the same CLI", (t) => {
+  const { base, env } = sandbox(t);
+  const installer = fileURLToPath(new URL("../bin/memory-install.mjs", import.meta.url));
+  const settings = join(base, "claude-settings.json");
+  const shims = join(base, "shims");
+  const preview = spawnSync(node, [installer, "claude", "--preview", settings, "--shim-dir", shims], { env, encoding: "utf8" });
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).shims.applied, false);
+  assert.equal(existsSync(shims), false);
+
+  const apply = spawnSync(node, [installer, "claude", "--apply", settings, "--shim-dir", shims], { env, encoding: "utf8" });
+  assert.equal(apply.status, 0, apply.stderr);
+  const report = JSON.parse(apply.stdout).shims;
+  assert.equal(report.applied, true);
+  assert.match(report.path, /PATH/);
+  const posix = readFileSync(join(shims, "pathos"), "utf8");
+  assert.match(posix, /^#!\/bin\/sh\nexec '.+' --disable-warning=ExperimentalWarning '.+\/pathos\.mjs' "\$@"\n$/);
+  assert.ok(!posix.includes("\\"), "POSIX shim must use forward slashes");
+  assert.match(readFileSync(join(shims, "pathos.cmd"), "utf8"), /^@echo off\r\n".+" --disable-warning=ExperimentalWarning ".+pathos\.mjs" %\*\r\n$/);
+
+  // The POSIX shim runs under sh (Git Bash on Windows) when one is available.
+  const sh = spawnSync("sh", [join(shims, "pathos").replaceAll("\\", "/"), "memory", "status", "--help"], { env, encoding: "utf8" });
+  if (sh.error) t.diagnostic("sh not available: " + sh.error.message);
+  else {
+    assert.equal(sh.status, 0, sh.stderr);
+    assert.match(sh.stdout, /pathos memory status \[--project <slug>\]/);
+  }
+  if (process.platform === "win32") {
+    const cmd = spawnSync("cmd.exe", ["/d", "/c", join(shims, "pathos.cmd"), "usage", "sample", "--help"], { env, encoding: "utf8" });
+    assert.equal(cmd.status, 0, cmd.stderr);
+    assert.match(cmd.stdout, /pathos usage sample <milestone>/);
+  }
 });

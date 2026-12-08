@@ -3,10 +3,17 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { shimBodies, writeShims } from "./pathos-shims.mjs";
 
 const rawArgs = process.argv.slice(2);
 const withProximo = rawArgs.includes("--with-proximo");
-const positional = rawArgs.filter((arg) => arg !== "--with-proximo");
+const shimIndex = rawArgs.indexOf("--shim-dir");
+const shimDir = shimIndex === -1 ? null : rawArgs[shimIndex + 1];
+if (shimIndex !== -1 && (!shimDir || shimDir.startsWith("--"))) {
+  console.error("--shim-dir needs a folder, for example --shim-dir D:/Tools/pathos/bin");
+  process.exit(2);
+}
+const positional = rawArgs.filter((arg, index) => arg !== "--with-proximo" && (shimIndex === -1 || (index !== shimIndex && index !== shimIndex + 1)));
 const [client, mode, customFile] = positional;
 const home = homedir();
 const profiles = {
@@ -16,7 +23,7 @@ const profiles = {
 };
 const profile = profiles[client];
 if (!profile || !["--preview", "--apply"].includes(mode) || positional.length > 3) {
-  console.error("Usage: node memory-install.mjs codex|claude|antigravity --preview|--apply [config-file] [--with-proximo]");
+  console.error("Usage: node memory-install.mjs codex|claude|antigravity --preview|--apply [config-file] [--with-proximo] [--shim-dir <folder-on-PATH>]");
   process.exit(2);
 }
 if (withProximo && !["claude", "codex"].includes(client)) {
@@ -140,6 +147,19 @@ if (withProximo) {
   }
 }
 
+// --shim-dir writes pathos.cmd and an extensionless POSIX `pathos` so cmd, PowerShell and Git Bash all find it.
+let shimReport;
+if (shimDir) {
+  const cli = resolve(fileURLToPath(new URL("./pathos.mjs", import.meta.url)));
+  const dir = resolve(shimDir);
+  shimReport = { dir, files: Object.keys(shimBodies(cli)).map((name) => join(dir, name)), cli,
+    path: "Add " + dir + " to PATH (Windows user PATH; Git Bash inherits it).", applied: false };
+  if (mode === "--apply") {
+    writeShims(dir, cli);
+    shimReport.applied = true;
+  }
+}
+
 const changed = Object.keys(added).length > 0 || proximoChanged;
 if (mode === "--apply" && changed) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -158,4 +178,5 @@ console.log(JSON.stringify({
   applied: changed && mode === "--apply",
   added,
   ...(proximoReport ? { proximo: proximoReport } : {}),
+  ...(shimReport ? { shims: shimReport } : {}),
 }, null, 2));
