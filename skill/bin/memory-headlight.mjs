@@ -98,6 +98,28 @@ const head = (text, max) => {
   return flat.length > max ? flat.slice(0, max) + "…" : flat;
 };
 
+function extractTranscriptEntry(line, client) {
+  if (!line.trim()) return null;
+  let obj;
+  try {
+    obj = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (client === "claude" && obj?.isSidechain === true) return null;
+  const at = typeof obj?.timestamp === "string" ? obj.timestamp : "";
+  const assistant = (client === "claude" ? claudeAssistant(obj) : codexMessage(obj, "assistant")) ?? "";
+  const raw = client === "claude" ? claudeUser(obj) : codexMessage(obj, "user");
+  let user = null;
+  if (raw !== null && !injected(raw)) {
+    const cleaned = stripUserText(raw);
+    if (cleaned && !injected(cleaned) && cleaned.replace(/\[(?:pasted block|long code block) removed\]/g, "").trim()) {
+      user = cleaned;
+    }
+  }
+  return { at, assistant, user };
+}
+
 function createTranscriptParser(client) {
   if (!["claude", "codex"].includes(client)) throw new Error("Use --client claude or --client codex.");
   const turns = [];
@@ -109,22 +131,13 @@ function createTranscriptParser(client) {
   };
   return {
     push(line) {
-      if (!line.trim()) return;
-      let obj;
-      try {
-        obj = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (typeof obj?.timestamp === "string") lastAt = obj.timestamp;
-      const said = client === "claude" ? claudeAssistant(obj) : codexMessage(obj, "assistant") ?? "";
-      if (said) assistant += (assistant ? "\n" : "") + said;
-      const raw = client === "claude" ? claudeUser(obj) : codexMessage(obj, "user");
-      if (raw === null || injected(raw)) return;
-      const user = stripUserText(raw);
-      if (!user || injected(user) || !user.replace(/\[(?:pasted block|long code block) removed\]/g, "").trim()) return;
+      const entry = extractTranscriptEntry(line, client);
+      if (!entry) return;
+      if (entry.at) lastAt = entry.at;
+      if (entry.assistant) assistant += (assistant ? "\n" : "") + entry.assistant;
+      if (entry.user === null) return;
       close();
-      turns.push({ at: typeof obj.timestamp === "string" ? obj.timestamp : "", user, asked: askedTail(assistant), changed: [] });
+      turns.push({ at: entry.at, user: entry.user, asked: askedTail(assistant), changed: [] });
       assistant = "";
     },
     finish() {
@@ -135,9 +148,42 @@ function createTranscriptParser(client) {
   };
 }
 
+// Chronological user/assistant messages for next-prompt context building, reusing the same transcript extractors.
+export function createMessageParser(client) {
+  if (!["claude", "codex"].includes(client)) throw new Error("Use --client claude or --client codex.");
+  const messages = [];
+  const pushRole = (role, text) => {
+    const clean = String(text ?? "").trim();
+    if (!clean) return;
+    const last = messages[messages.length - 1];
+    if (last && last.role === role) {
+      last.content = last.content + "\n" + clean;
+    } else {
+      messages.push({ role, content: clean });
+    }
+  };
+  return {
+    push(line) {
+      const entry = extractTranscriptEntry(line, client);
+      if (!entry) return;
+      if (entry.assistant) pushRole("assistant", entry.assistant);
+      if (entry.user !== null) pushRole("user", entry.user);
+    },
+    finish() {
+      return messages;
+    },
+  };
+}
+
 // Turns: the user's own words verbatim (after stripping), what they answered ([asked]) and how the assistant reacted ([reacted]).
 export function parseTranscript(text, client) {
   const parser = createTranscriptParser(client);
+  for (const line of String(text).split(/\r?\n/)) parser.push(line);
+  return parser.finish();
+}
+
+export function parseTranscriptMessages(text, client) {
+  const parser = createMessageParser(client);
   for (const line of String(text).split(/\r?\n/)) parser.push(line);
   return parser.finish();
 }

@@ -1,10 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 
-const [client, mode, customFile] = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const withProximo = rawArgs.includes("--with-proximo");
+const positional = rawArgs.filter((arg) => arg !== "--with-proximo");
+const [client, mode, customFile] = positional;
 const home = homedir();
 const profiles = {
   codex: { file: join(process.env.CODEX_HOME || join(home, ".codex"), "hooks.json"), events: ["SessionStart", "PreCompact", "Stop", "SubagentStop"] },
@@ -12,8 +15,12 @@ const profiles = {
   antigravity: { file: join(home, ".gemini", "config", "hooks.json"), events: ["SessionStart", "PreCompact", "Stop"] },
 };
 const profile = profiles[client];
-if (!profile || !["--preview", "--apply"].includes(mode)) {
-  console.error("Usage: node memory-install.mjs codex|claude|antigravity --preview|--apply [config-file]");
+if (!profile || !["--preview", "--apply"].includes(mode) || positional.length > 3) {
+  console.error("Usage: node memory-install.mjs codex|claude|antigravity --preview|--apply [config-file] [--with-proximo]");
+  process.exit(2);
+}
+if (withProximo && !["claude", "codex"].includes(client)) {
+  console.error("--with-proximo is supported only for claude and codex.");
   process.exit(2);
 }
 
@@ -87,7 +94,53 @@ for (const event of profile.events) {
   handlers.push(entry);
   added[event] = entry;
 }
-const changed = Object.keys(added).length > 0;
+let proximoReport;
+let proximoChanged = false;
+if (withProximo) {
+  const pathosCli = resolve(fileURLToPath(new URL("../../bin/pathos.mjs", import.meta.url)));
+  if (client === "claude") {
+    const sourceDir = resolve(fileURLToPath(new URL("../../integrations/claude-code/pathos-proximo", import.meta.url)));
+    const targetDir = join(dirname(file), "skills", "pathos-proximo");
+    const env = config.env && typeof config.env === "object" && !Array.isArray(config.env) ? config.env : (config.env = {});
+    if (env.PATHOS_CLI !== pathosCli) {
+      env.PATHOS_CLI = pathosCli;
+      proximoChanged = true;
+    }
+    proximoReport = { enabled: true, source: sourceDir, target: targetDir, pathosCli, applied: false };
+    if (mode === "--apply") {
+      mkdirSync(join(targetDir, ".claude-plugin"), { recursive: true, mode: 0o700 });
+      mkdirSync(join(targetDir, "hooks"), { recursive: true, mode: 0o700 });
+      cpSync(join(sourceDir, ".claude-plugin", "plugin.json"), join(targetDir, ".claude-plugin", "plugin.json"));
+      cpSync(join(sourceDir, "hooks", "hooks.json"), join(targetDir, "hooks", "hooks.json"));
+      cpSync(join(sourceDir, "hooks", "register.js"), join(targetDir, "hooks", "register.js"));
+      proximoReport.applied = true;
+    }
+  } else if (client === "codex") {
+    const wrapperScript = resolve(fileURLToPath(new URL("../../integrations/codex/pathos-proximo-editor.mjs", import.meta.url)));
+    const shimDir = join(dirname(file), "bin");
+    const isWin = process.platform === "win32";
+    const shimFile = join(shimDir, isWin ? "pathos-proximo-editor.cmd" : "pathos-proximo-editor");
+    const shimBody = isWin
+      ? `@echo off\r\nset "PATHOS_CLI=${pathosCli}"\r\n"${process.execPath}" --disable-warning=ExperimentalWarning "${wrapperScript}" %*\r\n`
+      : `#!/bin/sh\nPATHOS_CLI=${quote(pathosCli)} exec ${quote(process.execPath)} --disable-warning=ExperimentalWarning ${quote(wrapperScript)} "$@"\n`;
+    proximoReport = {
+      enabled: true,
+      target: shimFile,
+      visual: shimFile,
+      pathosCli,
+      gitSafety: 'Set git config --global core.editor before setting VISUAL, or set VISUAL only when launching Codex.',
+      applied: false,
+    };
+    if (mode === "--apply") {
+      mkdirSync(shimDir, { recursive: true, mode: 0o700 });
+      writeFileSync(shimFile, shimBody, { encoding: "utf8", mode: isWin ? 0o600 : 0o755 });
+      if (!isWin) chmodSync(shimFile, 0o755);
+      proximoReport.applied = true;
+    }
+  }
+}
+
+const changed = Object.keys(added).length > 0 || proximoChanged;
 if (mode === "--apply" && changed) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const suffix = ".pathos-" + randomUUID();
@@ -98,4 +151,11 @@ if (mode === "--apply" && changed) {
   if (current !== old) throw new Error("Configuration changed concurrently. Review and retry.");
   renameSync(next, file);
 }
-console.log(JSON.stringify({ client, file, changed, applied: changed && mode === "--apply", added }, null, 2));
+console.log(JSON.stringify({
+  client,
+  file,
+  changed,
+  applied: changed && mode === "--apply",
+  added,
+  ...(proximoReport ? { proximo: proximoReport } : {}),
+}, null, 2));
