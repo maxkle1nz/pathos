@@ -9,7 +9,7 @@
       "models": {
         "claude-opus-5-5": {
           "line": "opus",
-          "bestFor": "Short fixes, decisions and hard problems",
+          "bestFor": "Daily engine for agentic software engineering and complex work: code, long agents, short fixes, decisions and hard problems",
           "inputTokens": 4,
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 5,
@@ -21,7 +21,8 @@
           "cacheReadTokens": 0.5,
           "cacheCreationTokens": 6.25,
           "cacheCreation1hTokens": 10,
-          "outputTokens": 25
+          "outputTokens": 25,
+          "bestFor": "legacy"
         },
         "claude-opus-4-8": {
           "inputTokens": 5,
@@ -67,7 +68,7 @@
         },
         "claude-sonnet-5-5": {
           "line": "sonnet",
-          "bestFor": "Synthesis, summary, reports, short reading",
+          "bestFor": "Speed and quality at half the Opus price: writing, long document analysis, synthesis, summary, reports, everyday code, automation",
           "inputTokens": 2,
           "cacheReadTokens": 0.1,
           "cacheCreationTokens": 2.5,
@@ -79,7 +80,8 @@
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 2.5,
           "cacheCreation1hTokens": 4,
-          "outputTokens": 10
+          "outputTokens": 10,
+          "bestFor": "legacy"
         },
         "claude-sonnet-4-6": {
           "inputTokens": 3,
@@ -116,7 +118,7 @@
         },
         "claude-haiku-5-5": {
           "line": "haiku",
-          "bestFor": "Trivial mechanical work (rename, sweep, count), simple search",
+          "bestFor": "High volume at minimal cost: classification, data extraction, routing, trivial mechanical work (rename, sweep, count), simple search",
           "inputTokens": 0.1,
           "cacheReadTokens": 0.01,
           "cacheCreationTokens": 0.125,
@@ -136,7 +138,8 @@
           "cacheReadTokens": 0.1,
           "cacheCreationTokens": 1.25,
           "cacheCreation1hTokens": 2,
-          "outputTokens": 5
+          "outputTokens": 5,
+          "bestFor": "legacy"
         },
         "claude-3-5-haiku": {
           "inputTokens": 0.8,
@@ -146,7 +149,7 @@
         },
         "claude-fable-5-2": {
           "line": "fable",
-          "bestFor": "Reserved: only on explicit request",
+          "bestFor": "Frontier for extreme problems that stall other models: complex migrations, deep reasoning, long-horizon agents (reserved: only on explicit request)",
           "inputTokens": 8,
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 10,
@@ -158,7 +161,8 @@
           "cacheReadTokens": 0.25,
           "cacheCreationTokens": 12.5,
           "cacheCreation1hTokens": 20,
-          "outputTokens": 50
+          "outputTokens": 50,
+          "bestFor": "legacy"
         },
         "claude-fable-5": {
           "inputTokens": 10,
@@ -172,14 +176,16 @@
           "cacheReadTokens": 0.2,
           "cacheCreationTokens": 10,
           "cacheCreation1hTokens": 16,
-          "outputTokens": 40
+          "outputTokens": 40,
+          "bestFor": "legacy"
         },
         "claude-mythos-5-1": {
           "inputTokens": 10,
           "cacheReadTokens": 0.25,
           "cacheCreationTokens": 12.5,
           "cacheCreation1hTokens": 20,
-          "outputTokens": 50
+          "outputTokens": 50,
+          "bestFor": "legacy"
         },
         "claude-mythos-5": {
           "inputTokens": 10,
