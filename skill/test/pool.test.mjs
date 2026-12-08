@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { saveQuota } from "../bin/usage-quota.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const poolModUrl = pathToFileURL(fileURLToPath(new URL("../bin/pool.mjs", import.meta.url))).href;
@@ -195,6 +196,105 @@ test("ranking order, manual-only, models, teto, and paid-last rules", async (t) 
   // POOL_CONTA prefers a non-manual account while keeping the rest as fallback.
   const preferredOrder = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state, wantAccount: "c", env: box.env });
   assert.deepEqual(preferredOrder.order.map((x) => x.name), ["c", "b", "a", "api"]);
+});
+
+test("reserve flags keep account settings and put the automatic fallback before paid accounts", (t) => {
+  const box = createSandbox(t);
+  const add = (name, ...flags) => {
+    const result = box.runCli(["pool", "add", "claude", name, ...flags, "--json"]);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).account;
+  };
+  const reserveHome = join(box.base, "custom-claude-home");
+  const original = add("a", "--home", reserveHome, "--teto", "80");
+  const reserved = add("a", "--reserve");
+  assert.deepEqual(reserved, { ...original, reserve: true });
+  const regular = add("b");
+  const paid = add("api", "--paid");
+  for (const account of [reserved, regular, paid]) {
+    mkdirSync(account.home, { recursive: true });
+    writeFileSync(join(account.home, ".credentials.json"), "");
+  }
+
+  const status = box.runCli(["pool", "status"]);
+  assert.equal(status.status, 0, status.stderr);
+  assert.match(status.stdout, /claude\/a:.*\[reservada\]/);
+
+  // Each fake CLI attempt reports exhaustion so pool run exercises the whole fallback order.
+  const stub = installFakeCli(box.binDir, "claude", `console.error("usage limit"); process.exit(1);`);
+  const result = box.runCli(["pool", "run", "claude", "--", "-p", "hello"], {
+    env: { PATHOS_POOL_CLAUDE_BIN: stub },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual([...result.stderr.matchAll(/\[pool\] claude na conta (\S+)/g)].map((match) => match[1]), ["b", "a", "api"]);
+  assert.deepEqual(add("a", "--no-reserve"), original);
+  assert.doesNotMatch(box.runCli(["pool", "status"]).stdout, /\[reservada\]/);
+});
+
+test("Claude pool ranking and status use independent account readings and reset only the expired window", async (t) => {
+  const box = createSandbox(t);
+  const pool = await import(poolModUrl);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const nowMs = nowSec * 1000;
+  const homes = ["a", "b", "c"].map((name) => join(box.base, `Claude-${name}`));
+  for (const [index, name] of ["a", "b", "c"].entries()) {
+    const dir = homes[index];
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, ".credentials.json"), "");
+    const result = box.runCli(["pool", "add", "claude", name, "--home", dir]);
+    assert.equal(result.status, 0, result.stderr);
+  }
+
+  for (const [dir, usedPercent, resetsAt] of [[homes[0], 95, nowSec + 3600], [homes[1], 30, nowSec + 7200]]) {
+    saveQuota("claude", {
+      five_hour: { usedPercent, windowMinutes: 300, resetsAt },
+      seven_day: { usedPercent: 20, windowMinutes: 10080, resetsAt: nowSec + 86400 },
+    }, { ...box.env, CLAUDE_CONFIG_DIR: dir });
+  }
+
+  const order = (time) => pool.selectAccountOrder("claude", ["-p", "hello"], {
+    config: pool.loadPoolConfig(box.env), state: pool.loadPoolState(box.env), env: box.env, nowMs: time,
+  }).order.map((account) => account.name);
+  assert.deepEqual(order(nowMs), ["b", "c", "a"]);
+  assert.deepEqual(order(nowMs + 3600 * 1000), ["a", "b", "c"]);
+
+  const report = pool.collectPoolStatus({ env: box.env, nowMs: nowMs + 3600 * 1000 });
+  const [a, b, c] = report.accounts;
+  assert.deepEqual([a.quota.primary.usedPercent, a.quota.secondary.usedPercent, b.quota.primary.usedPercent], [0, 20, 30]);
+  assert.equal(c.quotaStatus, "sem leitura");
+  assert.match(pool.formatPoolStatus(report), /claude\/a:.*5h=0% {2}semana=20% \(vira /);
+  saveQuota("claude", { five_hour: { usedPercent: 100, windowMinutes: 300, resetsAt: nowSec + 3600 } }, { ...box.env, CLAUDE_CONFIG_DIR: homes[1] });
+  assert.deepEqual(order(nowMs), ["c", "a"]);
+});
+
+test("Codex pool uses the account-wide reset and clears the expired window in status and ranking", async (t) => {
+  const box = createSandbox(t);
+  const pool = await import(poolModUrl);
+  const nowMs = Math.floor(Date.now() / 1000) * 1000;
+  const home = join(box.base, "codex-a");
+  const filename = writeCodexRollout(home, "2026/12/08", "rollout-codex-reset.jsonl", {
+    primaryUsed: 95, secondaryUsed: 21, resetsAt: nowMs / 1000,
+  });
+  const original = JSON.parse(readFileSync(filename, "utf8").trim().split("\n").at(-1));
+  const scoped = structuredClone(original);
+  scoped.payload.rate_limits.limit_id = "codex-model";
+  scoped.payload.rate_limits.primary.resets_at += 3600;
+  writeFileSync(filename, readFileSync(filename, "utf8") + JSON.stringify(scoped) + "\n");
+  writeFileSync(join(home, "auth.json"), "");
+  const otherHome = join(box.base, "codex-b");
+  mkdirSync(otherHome);
+  writeFileSync(join(otherHome, "auth.json"), "");
+  pool.savePoolConfig({ codex: [{ name: "a", home }, { name: "b", home: otherHome }] }, box.env);
+
+  const config = pool.loadPoolConfig(box.env);
+  const order = (time) => pool.rankAccounts("codex", config, {}, { nowMs: time, env: box.env }).map((account) => account.name);
+  assert.deepEqual(order(nowMs - 1000), ["b", "a"]);
+  assert.deepEqual(order(nowMs), ["a", "b"]);
+  const report = pool.collectPoolStatus({ env: box.env, nowMs });
+  const quota = report.accounts[0].quota;
+  assert.equal(quota.primary.usedPercent, 0);
+  assert.equal(quota.secondary.usedPercent, 21);
+  assert.match(pool.formatPoolStatus(report), /codex\/a:.*5h=0% {2}semana=21% \(vira /);
 });
 
 test("POOL_CONTA works via CLI, non-quota errors do not switch, and --mission enriches resume continuation", (t) => {
@@ -570,7 +670,7 @@ test("pool import migrates pool.py config and mission handoff writes package", (
   writeFileSync(legacyFile, JSON.stringify({
     codex: [
       { name: "a", home: homeA },
-      { name: "d", home: join(box.base, "c-d"), manual: true, models: ["gpt-6-luna"], teto: 50 },
+      { name: "d", home: join(box.base, "c-d"), manual: true, reserve: true, models: ["gpt-6-luna"], teto: 50 },
     ],
     claude: [
       { name: "api", home: join(box.base, "cl-api"), paid: true, key: "anthropic-api-key" },
@@ -581,6 +681,7 @@ test("pool import migrates pool.py config and mission handoff writes package", (
   assert.equal(impRes.status, 0, impRes.stderr);
   const imp = JSON.parse(impRes.stdout);
   assert.deepEqual(imp.imported, { codex: 2, claude: 1 });
+  assert.equal(JSON.parse(readFileSync(box.configPath, "utf8")).codex[1].reserve, true);
 
   const envRes = box.runCli(["pool", "env", "codex", "--json"]);
   assert.equal(envRes.status, 0, envRes.stderr);

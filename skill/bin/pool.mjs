@@ -24,6 +24,7 @@ import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
 import { codexUsage } from "./usage-codex.mjs";
 import { codexEntries } from "./usage-native.mjs";
+import { readClaudeAccountQuota, resetSeconds } from "./usage-quota.mjs";
 import { createMissionHandoff, isPidAlive } from "./mission.mjs";
 import { readCredential } from "./credentials.mjs";
 
@@ -86,7 +87,7 @@ export const POOL_HELP = `PATHOS pool (contas Codex e Claude que se revezam)
 
 Usage:
   pathos pool status [--json]
-  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
+  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--reserve|--no-reserve] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
   pathos pool import <contas.json> [--json]
   pathos pool setup codex|claude <nome> [--json]
   pathos pool login codex|claude <nome>
@@ -104,12 +105,12 @@ const SUBCOMMAND_HELP = {
   pathos pool status [--json]
 
 Mostra conta, login (sem ler credenciais), plano, cota e bloqueio por esgotamento.
-No Codex lê o último rate_limits em CODEX_HOME/sessions; na Claude mostra "sem leitura" quando indisponível por diretório.`,
+Lê a cota do Codex em CODEX_HOME/sessions e a do Claude no cache do statusline por CLAUDE_CONFIG_DIR.`,
 
   add: `Usage:
-  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
+  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--reserve|--no-reserve] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
 
-Cadastra ou atualiza uma conta no pool.`,
+Cadastra ou atualiza uma conta no pool. Use --reserve para deixar a conta como opção automática antes das contas pagas.`,
 
   import: `Usage:
   pathos pool import <contas.json> [--json]
@@ -205,6 +206,7 @@ function normalizeAccount(raw, tool, env = process.env) {
   const entry = { name, home: homeDir };
   if (raw.manual) entry.manual = true;
   if (raw.paid) entry.paid = true;
+  if (raw.reserve === true) entry.reserve = true;
   if (Array.isArray(raw.models) && raw.models.length > 0) {
     entry.models = raw.models.map((m) => String(m).trim()).filter(Boolean);
   }
@@ -380,7 +382,7 @@ function listCodexRollouts(codexHome) {
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-function normalizeCodexRateLimits(rawRates, nowMs) {
+function normalizeAccountQuota(rawRates, nowMs) {
   if (!rawRates || typeof rawRates !== "object") return null;
   const nowSec = nowMs / 1000;
   const out = {};
@@ -389,13 +391,13 @@ function normalizeCodexRateLimits(rawRates, nowMs) {
     if (!entry) continue;
     const rawUsed = typeof entry.usedPercent === "number" ? entry.usedPercent : entry.used_percent;
     const windowMinutes = typeof entry.windowMinutes === "number" ? entry.windowMinutes : entry.window_minutes;
-    const resetsAt = typeof entry.resetsAt === "number" ? entry.resetsAt : entry.resets_at;
+    const resetsAt = resetSeconds(entry.resetsAt ?? entry.resets_at);
     if (typeof rawUsed !== "number" || !Number.isFinite(rawUsed)) continue;
-    const expired = Number.isFinite(resetsAt) && resetsAt > 0 && resetsAt <= nowSec;
+    const expired = resetsAt !== undefined && resetsAt <= nowSec;
     out[key] = {
       usedPercent: expired ? 0 : rawUsed,
       ...(Number.isFinite(windowMinutes) ? { windowMinutes } : {}),
-      ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
+      ...(resetsAt !== undefined && !expired ? { resetsAt } : {}),
     };
   }
   return Object.keys(out).length ? out : null;
@@ -420,8 +422,8 @@ export function readCodexAccountQuota(codexHome, nowMs = Date.now()) {
           }
         }
       }
-      const usage = codexUsage(entries);
-      const normalized = normalizeCodexRateLimits(usage?.quota && Object.keys(usage.quota).length ? usage.quota : lastRateLimits, nowMs);
+      const normalized = normalizeAccountQuota(lastRateLimits, nowMs)
+        ?? normalizeAccountQuota(codexUsage(entries)?.quota, nowMs);
       if (normalized) {
         return {
           plan: lastPlan,
@@ -433,6 +435,12 @@ export function readCodexAccountQuota(codexHome, nowMs = Date.now()) {
     }
   }
   return null;
+}
+
+function readAccountQuota(tool, home, nowMs, env) {
+  if (tool === "codex") return readCodexAccountQuota(home, nowMs);
+  const quota = normalizeAccountQuota(readClaudeAccountQuota(home, env), nowMs);
+  return quota ? { quota } : null;
 }
 
 function maxQuotaPercent(quota) {
@@ -447,25 +455,17 @@ export function rankAccounts(tool, config, state, { nowMs = Date.now(), env = pr
   const logged = (config[tool] ?? []).filter((acc) => isAccountLoggedIn(tool, acc, env));
 
   const scored = logged.map((acc, index) => {
-    let score = 50;
-    const blockedUntil = blocked[acc.name] ?? 0;
-    if (blockedUntil > nowSec) {
-      score = 1000;
-    } else if (acc.paid) {
-      score = 900;
-    } else if (tool === "codex") {
-      const reading = readCodexAccountQuota(acc.home, nowMs);
-      if (reading?.quota) {
-        const p = reading.quota.primary?.usedPercent ?? 0;
-        const s = reading.quota.secondary?.usedPercent ?? 0;
-        score = p >= 99 || s >= 99 ? 999 : Math.max(p, s);
-      }
-    }
-    return { acc, score, index };
+    if (blocked[acc.name] > nowSec) return { acc, tier: 3, score: 0, index };
+    if (acc.paid) return { acc, tier: 2, score: 0, index };
+    const reading = readAccountQuota(tool, acc.home, nowMs, env);
+    const used = maxQuotaPercent(reading?.quota);
+    // A reading at 100% means the account cannot serve this run: skip it outright.
+    if (used !== null && used >= 100) return { acc, tier: 4, score: used, index };
+    return { acc, tier: acc.reserve ? 1 : 0, score: used ?? 50, index };
   });
 
-  scored.sort((a, b) => a.score - b.score || a.index - b.index);
-  return scored.map((item) => item.acc);
+  scored.sort((a, b) => a.tier - b.tier || a.score - b.score || a.index - b.index);
+  return scored.filter((item) => item.tier < 4).map((item) => item.acc);
 }
 
 export function extractModelFromArgs(tool, args) {
@@ -1174,20 +1174,7 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now() } = {}
       const loggedIn = isAccountLoggedIn(tool, acc, env);
       const blockedUntil = state[tool]?.[acc.name];
       const exhaustedUntil = Number.isFinite(blockedUntil) && blockedUntil > nowSec ? blockedUntil : null;
-      let plan = null;
-      let quota = null;
-      let quotaStatus = "sem leitura";
-
-      if (tool === "codex" && loggedIn) {
-        const reading = readCodexAccountQuota(acc.home, nowMs);
-        if (reading) {
-          plan = reading.plan ?? null;
-          quota = reading.quota;
-          quotaStatus = "ok";
-        }
-      } else if (tool === "claude") {
-        quotaStatus = "sem leitura";
-      }
+      const reading = loggedIn ? readAccountQuota(tool, acc.home, nowMs, env) : null;
 
       accounts.push({
         tool,
@@ -1196,12 +1183,13 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now() } = {}
         loggedIn,
         manual: Boolean(acc.manual),
         paid: Boolean(acc.paid),
+        reserve: Boolean(acc.reserve),
         models: acc.models ?? null,
         teto: acc.teto ?? null,
         key: acc.key ?? null,
-        plan,
-        quota,
-        quotaStatus,
+        plan: reading?.plan ?? null,
+        quota: reading?.quota ?? null,
+        quotaStatus: reading ? "ok" : "sem leitura",
         exhaustedUntil,
       });
     }
@@ -1233,16 +1221,18 @@ export function formatPoolStatus(report) {
   for (const a of report.accounts) {
     const parts = [`${a.tool}/${a.name}: ${a.home}`, `login=${a.loggedIn ? "sim" : "nao"}`];
     if (a.plan) parts.push(`plano=${a.plan}`);
-    if (a.tool === "codex" && a.quota) {
+    if (a.quota) {
       for (const w of [a.quota.primary, a.quota.secondary]) {
         if (!w) continue;
         const label = w.windowMinutes <= 300 ? "5h" : w.windowMinutes >= 10080 ? "semana" : `${w.windowMinutes}min`;
-        parts.push(`${label}=${Math.round(w.usedPercent)}% (vira ${formatReset(w.resetsAt)})`);
+        const reset = Number.isFinite(w.resetsAt) ? ` (vira ${formatReset(w.resetsAt)})` : "";
+        parts.push(`${label}=${Math.round(w.usedPercent)}%${reset}`);
       }
     } else if (a.tool === "claude") {
       parts.push("cota=sem leitura");
     }
     if (a.manual) parts.push("[manual]");
+    if (a.reserve) parts.push("[reservada]");
     if (a.paid) parts.push("[paid]");
     if (a.models?.length) parts.push(`[models=${a.models.join(",")}]`);
     if (a.teto !== null) parts.push(`[teto=${a.teto}%]`);
@@ -1254,11 +1244,15 @@ export function formatPoolStatus(report) {
 
 function parseSimpleFlags(argv) {
   const out = { _: [] };
-  const boolFlags = new Set(["manual", "paid", "json", "help"]);
+  const boolFlags = new Set(["manual", "paid", "reserve", "json", "help"]);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "-h") {
       out.help = true;
+      continue;
+    }
+    if (arg === "--no-reserve") {
+      out.reserve = false;
       continue;
     }
     if (!arg.startsWith("--")) {
@@ -1355,17 +1349,21 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
     const tool = assertTool(toolRaw);
     const name = assertAccountName(nameRaw);
     const config = loadPoolConfig(env);
+    const idx = config[tool].findIndex((a) => a.name === name);
+    const previous = config[tool][idx];
+    // A reserve toggle on an existing account keeps settings that were not supplied.
+    const defaults = args.reserve === undefined ? undefined : previous;
     const entry = normalizeAccount({
       name,
-      home: args.home ? resolve(cwd, String(args.home)) : undefined,
-      manual: Boolean(args.manual),
-      paid: Boolean(args.paid),
-      models: typeof args.models === "string" ? args.models.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
-      teto: args.teto,
-      key: typeof args.key === "string" ? args.key : undefined,
+      home: args.home ? resolve(cwd, String(args.home)) : defaults?.home,
+      manual: args.manual ?? defaults?.manual,
+      paid: args.paid ?? defaults?.paid,
+      reserve: args.reserve ?? previous?.reserve,
+      models: typeof args.models === "string" ? args.models.split(",") : defaults?.models,
+      teto: args.teto ?? defaults?.teto,
+      key: typeof args.key === "string" ? args.key : defaults?.key,
     }, tool, env);
 
-    const idx = config[tool].findIndex((a) => a.name === name);
     if (idx >= 0) config[tool][idx] = entry;
     else config[tool].push(entry);
     const configPath = savePoolConfig(config, env);
