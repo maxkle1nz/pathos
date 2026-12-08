@@ -159,6 +159,13 @@ Use `memory import --file <bundle>` in the receiving project. See [memory comman
 
 ## Usage and PATHOS PANNEL
 
+`pathos usage pace [--client claude|codex|antigravity] [--json]` compares quota used with elapsed time in each five-hour or weekly window (`schema: "pathos-usage-pace-v1"`). It also covers Antigravity and prints `cota baixa: <engine> X%` when any engine has less than 15% left (also shown by `pathos usage models`). The Claude status line adds a short pace or estimated exhaustion marker only when quota use is ahead or projected to run out before renewal.
+
+```sh
+pathos usage pace
+pathos usage pace --client claude --json
+```
+
 `pathos usage sample opening` reads a client's native usage at a milestone. Codex can identify the current chat via `CODEX_THREAD_ID`. For a specific recording use `--client` and `--session`. Compare deltas within one session. Input, cache read, cache write and output are kept separately. Reasoning is part of output. Context measures current window occupancy, and quota measures the account limit reported by the client.
 
 For multi-client token and API cost reports across Claude Code, Codex and Antigravity, pass a report mode flag (`--daily`, `--weekly`, `--monthly`, `--session` or `--blocks`) with optional `--since`, `--until`, `--client` and `--json` (`schema: "pathos-usage-report-v1"`). USD estimates use the bundled [multi-client rate catalog](skill/references/usage-rates.json) and [OpenAI API rate catalog](skill/references/openai-rates.json) (overridable via `PATHOS_USAGE_RATES`), while bare `pathos usage report` still lists saved SQLite milestones. Models without an API tariff are flagged explicitly as `"sem tarifa"`. For Codex, pricing follows the request's model, service tier and length, matching separate compact events once by response ID. See the [Codex ledger](skill/bin/usage-codex.mjs), [report engine](skill/bin/usage-report.mjs) and [sample format](skill/references/continuous-memory.md).
