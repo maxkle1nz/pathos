@@ -7,15 +7,6 @@ function repoCliPath(pluginRoot) {
   return [...parts.slice(0, -3), 'bin', 'pathos.mjs'].join(sep);
 }
 
-function chunkText(text, maxChars) {
-  const value = String(text || '');
-  if (!value) return [];
-  const chunks = [];
-  for (let i = 0; i < value.length; i += maxChars) {
-    chunks.push(value.slice(i, i + maxChars));
-  }
-  return chunks;
-}
 
 function parseJsonOutput(res, label) {
   if (!res || res.exitCode !== 0) {
@@ -100,11 +91,29 @@ export function register(on, options) {
         throw new Error('preview: missing hash or payload');
       }
 
+      // Short, readable summary in the chat; the exact payload goes to a file the user can open.
       const prettyPayload = JSON.stringify(preview.payload, null, 2);
-      $.ui.log(`PATHOS /proximo prévia · sha256: ${preview.hash}`);
-      for (const piece of chunkText(prettyPayload, 1800)) {
-        $.ui.log(piece);
+      let payloadFile = '';
+      try {
+        const tmp = (await $.env.get('TEMP')) || (await $.env.get('TMPDIR')) || cwd;
+        payloadFile = `${tmp}${tmp.includes('\\') ? '\\' : '/'}pathos-proximo-${preview.hash.slice(0, 12)}.json`;
+        await $.process.run(
+          ['node', '-e', 'require("fs").writeFileSync(process.argv[1], require("fs").readFileSync(0))', payloadFile],
+          { cwd, stdin: prettyPayload, timeoutMs: 5000 },
+        );
+      } catch {
+        payloadFile = '';
       }
+      const lines = [`PATHOS /proximo · o que sai para a Cerebras · sha256 ${preview.hash}`];
+      for (const m of prepared.input?.messages || []) {
+        const text = String(m.content || '').replace(/\s+/g, ' ').trim();
+        lines.push(`  ${m.role === 'user' ? 'você' : 'agente'}: ${text.length > 90 ? text.slice(0, 90) + '…' : text}`);
+      }
+      if (Array.isArray(prepared.memoryIds) && prepared.memoryIds.length) {
+        lines.push(`  memória: ${prepared.memoryIds.join(', ')}`);
+      }
+      lines.push(payloadFile ? `  pacote completo: ${payloadFile}` : '  pacote completo: indisponível');
+      $.ui.log(lines.join('\n'));
 
       const memCount = Array.isArray(prepared.memoryIds) ? prepared.memoryIds.length : 0;
       const msgCount = Array.isArray(prepared.input?.messages) ? prepared.input.messages.length : 0;
