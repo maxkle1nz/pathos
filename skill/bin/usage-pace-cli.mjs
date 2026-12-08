@@ -29,6 +29,40 @@ export function buildPaceReport(quota, { now = Date.now(), timeZone } = {}) {
   return { schema: "pathos-usage-pace-v1", windows };
 }
 
+// Live readers already used by the PANORAMA panel. Returns { quota, reason } where reason explains a missing reading.
+export async function readQuotaLive(client, now = Date.now()) {
+  if (client === "claude") return { quota: loadQuota(client, now), reason: "sem cache do statusline" };
+  if (client === "codex") {
+    try {
+      const { readCodexSessions } = await import("./panorama-codex.mjs");
+      const quota = readCodexSessions({ now, quotaFreshMs: Infinity }).quota;
+      if (quota && Object.keys(quota).length) return { quota };
+    } catch { /* fall through to the cache */ }
+    return { quota: loadQuota(client, now), reason: "sem amostra recente nas sessões" };
+  }
+  try {
+    const { probeAntigravityQuota, parseGeminiQuotaRaw } = await import("./panorama-model.mjs");
+    const probe = await probeAntigravityQuota({});
+    const quota = probe.raw ? parseGeminiQuotaRaw(probe.raw, probe.observedAtMs) : null;
+    if (quota) return { quota };
+    const cached = loadQuota(client, now);
+    return { quota: cached, reason: probe.error ?? "resposta sem buckets" };
+  } catch (error) {
+    return { quota: loadQuota(client, now), reason: "indisponível" };
+  }
+}
+
+export async function readQuotas(now = Date.now()) {
+  const quotas = {};
+  const reasons = {};
+  await Promise.all(ENGINES.map(async (name) => {
+    const { quota, reason } = await readQuotaLive(name, now);
+    quotas[name] = quota;
+    if (!quota && reason) reasons[name] = reason;
+  }));
+  return { quotas, reasons };
+}
+
 export function readQuota(client, now = Date.now()) {
   if (client !== "codex") return loadQuota(client, now);
   try {
@@ -40,7 +74,7 @@ export function readQuota(client, now = Date.now()) {
   return loadQuota(client, now);
 }
 
-export function runUsagePaceCli(args = {}, { now = Date.now(), timeZone } = {}) {
+export async function runUsagePaceCli(args = {}, { now = Date.now(), timeZone } = {}) {
   const positional = args._?.slice(2) ?? [];
   if (positional.length) throw new Error("Unexpected argument. Usage: pathos usage pace [--client claude|codex|antigravity] [--json]");
   const unknown = Object.keys(args).filter((key) => !["_", "client", "json", "help"].includes(key));
@@ -52,17 +86,17 @@ export function runUsagePaceCli(args = {}, { now = Date.now(), timeZone } = {}) 
   }
 
   const clients = args.client ? [args.client] : ENGINES;
-  const quotas = Object.fromEntries(ENGINES.map((name) => [name, readQuota(name, now)]));
+  const { quotas, reasons } = await readQuotas(now);
   const windows = clients.flatMap((name) =>
     buildPaceReport(quotas[name], { now, timeZone }).windows.map((item) => ({ client: name, ...item })));
-  const report = { schema: "pathos-usage-pace-v1", client: args.client ?? null, windows, lowQuota: lowQuotaAlerts(quotas) };
+  const report = { schema: "pathos-usage-pace-v1", client: args.client ?? null, windows, lowQuota: lowQuotaAlerts(quotas), reasons };
   if (args.json) {
     console.log(JSON.stringify(report, null, 2));
     return report;
   }
   const lines = clients.flatMap((name) => {
     const own = windows.filter((item) => item.client === name);
-    if (!own.length) return [name + ": sem leitura de cota"];
+    if (!own.length) return [name + ": sem leitura (" + (reasons[name] ?? "sem dados") + ")"];
     return own.map((item) => {
       if (item.state === "sem leitura") return name + " " + item.label + ": sem leitura";
       const pace = (item.pace >= 0 ? "+" : "") + Math.round(item.pace) + "%";
