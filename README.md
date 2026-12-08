@@ -12,10 +12,12 @@ It is built around proof and trust. PATHOS learns how you work, holds agents to 
 
 ![Diagram: you at the center, PATHOS as a local layer around you that keeps decisions, promises, proof and cost, with Claude Code, Codex and Antigravity connected to it.](docs/images/pathos-map.svg)
 
-**Continuity across chats and clients.** Decisions, test results and checkpoints survive `/clear`, compaction and a switch from one client to another. A checkpoint names the stage, its proof and the first action, so the next chat resumes without rereading a transcript.
+**Continuity across chats and clients.** Decisions, test results and checkpoints survive `/clear`, compaction and a switch from one client to another. A checkpoint names the stage, its proof and the first action, so the next chat resumes without rereading a transcript. Keep future ideas out of active decisions with `memory idea` and list them with `memory ideas` (or move an existing decision with `--from-decision <id>`).
 
 ```sh
 pathos memory decide "Use SQLite for the catalog" --id catalog-store
+pathos memory idea "Add an offline bundle diff view" --id bundle-diff
+pathos memory ideas
 pathos memory resume --mission main --stage restart-check
 ```
 

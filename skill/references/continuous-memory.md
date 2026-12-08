@@ -8,6 +8,8 @@ working agreements. When enrollment finds this file it adds an unverified refere
 - pathos memory init lighthouse-demo --attach (link a separate local clone explicitly)
 - pathos memory decide "<text>" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>]
 - pathos memory decisions [--user | --all] [--project <slug>] [--json]
+- pathos memory idea "<text>" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]
+- pathos memory ideas [--project <slug>|--all] [--json]
 - pathos memory promise "<text>" [--id <id>] [--user] [--by user|agent] [--quote "<literal quote>"]
 - pathos memory promise --done <id> [--proof "<proof>"] [--user]
 - pathos memory promise --drop <id> [--reason "<reason>"] [--user]
@@ -41,7 +43,10 @@ to close an open `pending`/`next` item, and `--project <slug>` on `decide`,
 `decisions`, `status`, `resume`, or `rotate status|policy` when running outside
 the project folder. `decisions --all` lists active decisions for the current
 project and `--user` newest first. `SessionStart` and `PreCompact` inject active
-decisions before `resume` and pending rotation notices.
+decisions before `resume` and pending rotation notices. Use `memory idea` for
+future ideas so they stay outside `decisions` and hook summaries, `memory ideas`
+to list them (`--project <slug>` or `--all`), and `--from-decision <id>` to
+convert an existing decision into an idea while marking the decision superseded.
 
 Use `promise` for a commitment still owed and `--user` to carry it across
 projects. `promises` lists open commitments oldest first, and `SessionStart`
@@ -100,8 +105,8 @@ transcripts are rejected. `pathos memory ficha list [--project <slug>|--all]
 [--limit N] [--json]` returns newest-first records under `schema:
 "pathos-ficha-v1"` (also read by Panorama's `ethos` section).
 
-Use one line per text field. Kinds and states are decision (approved, proposed),
-test (pass, fail, pending), pending/next (open, closed), reference (unverified).
+Use one line per text field. Kinds and states are decision (approved, proposed, superseded),
+idea (open, closed), test (pass, fail, pending), pending/next (open, closed), reference (unverified).
 The scope defaults to project. For test, use the branch or an explicit fixture
 scope and give each environment its own slug. The same id, kind, scope and
 environment form the revision chain. Supply the current revision in parents

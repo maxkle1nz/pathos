@@ -67,7 +67,10 @@ in the same turn (`--user` for cross-project user preferences, `--supersedes <id
 to replace an earlier decision, `--closes <rotate:seq|id>` to dismiss a pending
 rotation request or close an open `pending`/`next` record, `--project <slug>`
 when running from another folder). List active decisions with
-`pathos memory decisions [--user | --all] [--project <slug>]`. Record scoped proof
+`pathos memory decisions [--user | --all] [--project <slug>]`. Store future
+ideas with `pathos memory idea "<text>" [--id <slug>] [--project <slug>]` (or
+`--from-decision <id>`) and list them with `pathos memory ideas [--project <slug>|--all]`
+so they stay out of active decisions and hook summaries. Record scoped proof
 results, pending work, and the next step as they happen. Before compaction or
 handoff, check the current state with `pathos memory status` (pass
 `--project <slug>` from an unenrolled folder). Use `show` to retrieve the

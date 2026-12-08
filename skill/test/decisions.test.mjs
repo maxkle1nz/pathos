@@ -639,3 +639,37 @@ test("memory flags: --json is accepted on every memory command", async () => {
   const { assertKnownFlags } = await import("../bin/memory.mjs");
   assert.doesNotThrow(() => assertKnownFlags({ _: ["memory", "status"], json: true }, ["project"], "pathos memory status"));
 });
+
+test("memory decide rejects extra positional args (inverted slug + text) and teaches the right syntax", (t) => {
+  const box = sandbox(t);
+
+  // Even before init, extra positional args fail closed and create no state.sqlite.
+  const preInit = box.raw(["memory", "decide", "minha-regra", "texto da regra"], { cwd: box.elsewhere });
+  assert.notEqual(preInit.status, 0);
+  assert.equal(preInit.stderr.trim(), 'PATHOS error: use pathos memory decide "texto da regra" --id minha-regra');
+  assert.equal(existsSync(join(box.home, "state.sqlite")), false);
+
+  box.json(["memory", "init", "pos-check"]);
+
+  // Slug first, text second -> teaches decide "<text>" --id <slug> using user's values.
+  const inverted = box.raw(["memory", "decide", "minha-regra", "texto da regra"]);
+  assert.notEqual(inverted.status, 0);
+  assert.equal(inverted.stderr.trim(), 'PATHOS error: use pathos memory decide "texto da regra" --id minha-regra');
+  assert.equal(box.json(["memory", "decisions", "--json"]).decisions.length, 0);
+
+  // Text first, slug second -> still detects which is the slug and teaches the right form.
+  const textFirst = box.raw(["memory", "decide", "texto da regra", "minha-regra"]);
+  assert.notEqual(textFirst.status, 0);
+  assert.equal(textFirst.stderr.trim(), 'PATHOS error: use pathos memory decide "texto da regra" --id minha-regra');
+  assert.equal(box.json(["memory", "decisions", "--json"]).decisions.length, 0);
+
+  // Secret in extra positional args is never echoed back.
+  const secretExtra = box.raw(["memory", "decide", "minha-regra", "token=super-secret-value-12345"]);
+  assert.notEqual(secretExtra.status, 0);
+  assert.doesNotMatch(secretExtra.stderr, /super-secret-value-12345/);
+
+  // Single positional continues working as before.
+  const ok = box.json(["memory", "decide", "texto da regra"]);
+  assert.equal(ok.kind, "decision");
+  assert.equal(ok.title, "texto da regra");
+});

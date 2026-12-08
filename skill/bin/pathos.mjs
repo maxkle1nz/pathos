@@ -564,7 +564,7 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
-  pathos memory <init|decide|decisions|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
+  pathos memory <init|decide|decisions|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
