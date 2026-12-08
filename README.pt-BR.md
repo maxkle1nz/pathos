@@ -37,14 +37,15 @@ pathos usage models --task code
 
 ![Saída de terminal do pathos statusline com dados de demonstração: modelo Sonnet, contexto 68k de 200k (34%), cota de cinco horas em 38%, cota semanal em 71% com horários de reinício.](docs/images/statusline.svg)
 
-**Sua frota de agentes.** O `pathos agent` despacha e acompanha agentes do Antigravity, com um `--yes` explícito antes de qualquer início, um registro do que rodou e a consulta de cota. No Claude Code, o [plugin `/proximo`](integrations/claude-code/pathos-proximo/), opcional, rascunha o seu próximo prompt a partir do fim da conversa e da memória do projeto.
+**Sua frota de agentes.** O `pathos agent` despacha e acompanha agentes do Antigravity, com um `--yes` explícito antes de qualquer início, um registro do que rodou e a consulta de cota. Despachos podem registrar uma missão automaticamente com `--mission <id> --report <file>` (ou apenas `--report`, derivando o slug a partir de `--title`). No Claude Code, o [plugin `/proximo`](integrations/claude-code/pathos-proximo/), opcional, rascunha o seu próximo prompt a partir do fim da conversa e da memória do projeto.
 
 ```sh
 pathos agent quota
 pathos agent ledger
+pathos agent new --yes --model flash_lite --here --mission feat-x --report REPORT.md "Implement task"
 ```
 
-**Estado real de missões em agentes externos.** O `pathos mission` acompanha execuções do Codex e do Antigravity pelo processo, pela conversa, pela worktree Git e pela linha de base do relatório (hash e mtime na partida, ou `"ausente"`), separando `RUNNING`, `DONE`, `STALE` e `DEAD` (`schema: "pathos-mission-v1"`). Use `wait` no lugar de loops manuais e `done` para arquivar missões encerradas.
+**Estado real de missões em agentes externos.** O `pathos mission` acompanha execuções do Codex e do Antigravity pelo processo, pela conversa, pela worktree Git e pela linha de base do relatório (hash e mtime na partida, ou `"ausente"`), separando `RUNNING`, `DONE`, `STALE` e `DEAD` (`schema: "pathos-mission-v1"`). Conversas terminando em `ERROR_MESSAGE` viram `DEAD` após `--error-grace-minutes` (padrão 5) sem um novo relatório, enquanto erros recentes permanecem em `RUNNING` para nova tentativa, e falhas de ferramentas (status 7) nunca encerram conversas ativas. Use `wait` no lugar de loops manuais e `done` para arquivar missões encerradas.
 
 ```sh
 pathos mission start --id feat-x --workspace . --agent codex:4242 --report REPORT.md
