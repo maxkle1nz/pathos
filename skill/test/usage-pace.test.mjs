@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { buildPaceReport } from "../bin/usage-pace-cli.mjs";
+import { computePace, lowQuotaAlerts } from "../bin/usage-pace.mjs";
+import { saveQuota } from "../bin/usage-quota.mjs";
+import { renderStatusline } from "../bin/statusline.mjs";
+
+const WINDOW = 5 * 60 * 60 * 1000;
+const START = Date.UTC(2026, 11, 8, 12, 0, 0);
+
+test("pace state thresholds distinguish slack, on pace, above pace and exhaustion", () => {
+  assert.equal(computePace({ usedPercent: 0, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 10 }).state, "folga");
+  assert.equal(computePace({ usedPercent: 50, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 2 }).state, "no ritmo");
+  assert.equal(computePace({ usedPercent: 10, windowStart: START, windowMs: WINDOW, now: START }).state, "acima do ritmo");
+  const projected = computePace({ usedPercent: 20, windowStart: START, windowMs: WINDOW, now: START + WINDOW / 10 });
+  assert.equal(projected.state, "vai estourar antes de renovar");
+  assert.equal(projected.estimatedAt, START + WINDOW / 2);
+});
+
+test("pace accepts a reset time, avoids division by zero at window start and rejects missing or expired data", () => {
+  const atStart = computePace({ usedPercent: 15, resetsAt: START + WINDOW, windowMs: WINDOW, now: START });
+  assert.equal(atStart.pace, 15);
+  assert.equal("projectionPercent" in atStart, false);
+  assert.equal(atStart.state, "acima do ritmo");
+  assert.deepEqual(computePace({ usedPercent: 20, windowMs: WINDOW, now: START }), { state: "sem leitura" });
+  assert.deepEqual(computePace({ usedPercent: 20, resetsAt: START, windowMs: WINDOW, now: START }), { state: "sem leitura" });
+  assert.deepEqual(computePace({ usedPercent: 101, windowStart: START, windowMs: WINDOW, now: START }), { state: "sem leitura" });
+});
+
+test("pace report uses quota window readers and exposes the versioned JSON schema", () => {
+  const now = START + WINDOW / 10;
+  const report = buildPaceReport({ five_hour: { usedPercent: 20, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 } }, { now });
+  assert.equal(report.schema, "pathos-usage-pace-v1");
+  assert.equal(report.windows[0].state, "vai estourar antes de renovar");
+  assert.match(report.windows[0].marker, /^estoura ~/);
+  assert.deepEqual(buildPaceReport(undefined, { now }), { schema: "pathos-usage-pace-v1", windows: [] });
+});
+
+test("status line adds markers for above-pace and projected-exhaustion windows only", () => {
+  const above = renderStatusline({}, { now: START, timeZone: "UTC", quota: {
+    five_hour: { usedPercent: 15, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
+  } });
+  assert.match(above, /ritmo \+15%/);
+  const exhausts = renderStatusline({}, { now: START + WINDOW / 10, timeZone: "UTC", quota: {
+    five_hour: { usedPercent: 20, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
+  } });
+  assert.match(exhausts, /estoura ~/);
+  const onPace = renderStatusline({}, { now: START + WINDOW / 2, quota: {
+    five_hour: { usedPercent: 50, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
+  } });
+  assert.doesNotMatch(onPace, /ritmo|estoura/);
+});
+
+test("usage pace CLI provides its own help and JSON output", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "pathos-pace-cli-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const previous = process.env.PATHOS_MEMORY_HOME;
+  process.env.PATHOS_MEMORY_HOME = folder;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PATHOS_MEMORY_HOME;
+    else process.env.PATHOS_MEMORY_HOME = previous;
+  });
+  const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
+  const env = { ...process.env, PATHOS_MEMORY_HOME: folder, NO_COLOR: "1" };
+  const help = spawnSync(process.execPath, [cli, "usage", "pace", "--help"], { env, encoding: "utf8" });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /pathos usage pace \[--client claude\|codex\|antigravity\] \[--json\]/);
+  const start = Date.now() - WINDOW / 10;
+  saveQuota("claude", { five_hour: { usedPercent: 20, windowMinutes: 300, resetsAt: (start + WINDOW) / 1000, observedAt: nowSeconds() } });
+  const result = spawnSync(process.execPath, [cli, "usage", "pace", "--client", "claude", "--json"], { env, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).schema, "pathos-usage-pace-v1");
+});
+
+test("low quota alert fires under 15% remaining, per engine, and stays silent otherwise", (t) => {
+  const alerts = lowQuotaAlerts({
+    claude: { five_hour: { usedPercent: 90 }, seven_day: { usedPercent: 10 } },
+    codex: { primary: { usedPercent: 85 } },
+    antigravity: { "5h": { usedPercent: 99.5 } },
+  });
+  assert.deepEqual(alerts.map((a) => a.line), ["cota baixa: claude 10%", "cota baixa: antigravity 1%"]);
+  assert.deepEqual(lowQuotaAlerts({ claude: undefined, codex: {} }), []);
+
+  const folder = mkdtempSync(join(tmpdir(), "pathos-pace-low-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const env = { ...process.env, PATHOS_MEMORY_HOME: folder, NO_COLOR: "1" };
+  const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
+  const previous = process.env.PATHOS_MEMORY_HOME;
+  process.env.PATHOS_MEMORY_HOME = folder;
+  t.after(() => { if (previous === undefined) delete process.env.PATHOS_MEMORY_HOME; else process.env.PATHOS_MEMORY_HOME = previous; });
+  saveQuota("antigravity", { gemini_5h: { usedPercent: 95, windowMinutes: 300, resetsAt: nowSeconds() + 3600, observedAt: nowSeconds() } });
+  for (const args of [["usage", "pace", "--client", "antigravity"], ["usage", "models"]]) {
+    const out = spawnSync(process.execPath, [cli, ...args], { env, encoding: "utf8" });
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /cota baixa: antigravity 5%/);
+  }
+});
+
+function nowSeconds() {
+  return Math.round(Date.now() / 1000);
+}
