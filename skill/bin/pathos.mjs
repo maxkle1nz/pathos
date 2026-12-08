@@ -564,7 +564,8 @@ Usage:
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
-  pathos usage <sample|mark|quota|report|dashboard>
+  pathos usage <sample|mark|quota|report|dashboard|models>
+  pathos usage models [--client claude|codex|antigravity] [--task <word>] [--all] [--json]
   pathos usage report [--daily|--weekly|--monthly|--session|--blocks] [--since AAAAMMDD] [--until AAAAMMDD] [--client claude|codex|antigravity] [--json]
   pathos next-prompt --file <json|-> [--mission <scope> --memory-ids <id,id>] [--send-reviewed <hash>]
   pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]
@@ -631,6 +632,11 @@ async function main() {
     if (command === "panorama") {
       const { runPanoramaCli } = await import("./panorama.mjs");
       await runPanoramaCli(args, subcommand, ROOT);
+      return;
+    }
+    if (command === "usage" && subcommand === "models") {
+      const { runUsageModelsCli } = await import("./usage-models.mjs");
+      runUsageModelsCli(args);
       return;
     }
     if (!command || command === "help" || args.help) return help();
