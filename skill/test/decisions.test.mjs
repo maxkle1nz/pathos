@@ -175,7 +175,7 @@ test("PATHOS USER (_user) scope: visible everywhere, init _user refused, fail cl
   // decide on a fresh store must fail closed with the exact "not enrolled" message and create no state.sqlite.
   const freshDecide = box.raw(["memory", "decide", "No fallback"], { cwd: box.elsewhere });
   assert.notEqual(freshDecide.status, 0);
-  assert.match(freshDecide.stderr, /not an enrolled project\. Pass --project <slug>/);
+  assert.match(freshDecide.stderr, /not enrolled for this folder\. Pass --project <slug>/);
   assert.match(freshDecide.stderr, /pathos memory init <slug> \(add --attach/);
   assert.equal(existsSync(join(box.home, "state.sqlite")), false);
 

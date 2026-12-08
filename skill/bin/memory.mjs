@@ -168,7 +168,7 @@ function notEnrolled(db) {
   const list = slugs.length
     ? " Enrolled projects: " + slugs.slice(0, 5).join(", ") + (slugs.length > 5 ? " (+" + (slugs.length - 5) + " more)" : "") + "."
     : " No project is enrolled yet.";
-  return "This folder is not an enrolled project. Pass --project <slug> to work on an enrolled project from anywhere." +
+  return "Project is not enrolled for this folder. Pass --project <slug> to work on an enrolled project from anywhere." +
     list + " To enroll this folder, run pathos memory init <slug> (add --attach for another clone or worktree of an enrolled project).";
 }
 
