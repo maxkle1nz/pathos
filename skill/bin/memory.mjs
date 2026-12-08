@@ -2314,10 +2314,15 @@ export function runMemory(args, cwd = process.cwd()) {
     if (command === "show") return all.filter((event) => event.id === arg).map((event) => ({
       ...event, evidence: { label: event.evidence.label, ...evidenceStatus(event, cwd) },
     }));
+    // Read-only: the rotation table exists only after the first stage-closed or rotation write.
+    const hasRotation = command === "status"
+      && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autoclear'").get());
     if (command === "status") return {
       project: slug, records: groups.map((group) => ({
         id: group[0].id, scope: group[0].scope, environment: group[0].environment,
         ...(group[0].checkpoint ? { checkpoint: true } : {}),
+        ...(hasRotation && group[0].checkpoint && group.length === 1
+          && closedFor(db, slug, { mission: group[0].scope, stage: group[0].id, revision: group[0].revision }) ? { stageClosed: true } : {}),
         conflict: group.length > 1, revisions: group.map(({ revision, state, title }) => ({ revision, state, title })),
       })),
     };
