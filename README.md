@@ -37,14 +37,15 @@ pathos usage models --task code
 
 ![Terminal output of pathos statusline with demo data: model Sonnet, context 68k of 200k (34%), five-hour quota 38%, weekly quota 71% with reset times.](docs/images/statusline.svg)
 
-**Your agent fleet.** `pathos agent` dispatches and follows Antigravity agents, with an explicit `--yes` before anything starts, a ledger of what ran and a quota check. In Claude Code, the optional [`/proximo` plugin](integrations/claude-code/pathos-proximo/) drafts your next prompt from the end of the conversation and the project memory.
+**Your agent fleet.** `pathos agent` dispatches and follows Antigravity agents, with an explicit `--yes` before anything starts, a ledger of what ran and a quota check. Dispatches can register a mission automatically with `--mission <id> --report <file>` (or `--report` alone, deriving the slug from `--title`). In Claude Code, the optional [`/proximo` plugin](integrations/claude-code/pathos-proximo/) drafts your next prompt from the end of the conversation and the project memory.
 
 ```sh
 pathos agent quota
 pathos agent ledger
+pathos agent new --yes --model flash_lite --here --mission feat-x --report REPORT.md "Implement task"
 ```
 
-**Real mission state across external agents.** `pathos mission` tracks Codex and Antigravity runs by their actual process, conversation, git worktree, and report baseline (hash and mtime at start, or `"ausente"`), distinguishing `RUNNING`, `DONE`, `STALE`, and `DEAD` (`schema: "pathos-mission-v1"`). Use `wait` instead of ad-hoc polling loops, and `done` to archive finished missions.
+**Real mission state across external agents.** `pathos mission` tracks Codex and Antigravity runs by their actual process, conversation, git worktree, and report baseline (hash and mtime at start, or `"ausente"`), distinguishing `RUNNING`, `DONE`, `STALE`, and `DEAD` (`schema: "pathos-mission-v1"`). Conversations ending in `ERROR_MESSAGE` turn `DEAD` after `--error-grace-minutes` (default 5) without a new report, while recent errors stay `RUNNING` for retry, and tool failures (status 7) never terminate active conversations. Use `wait` instead of ad-hoc polling loops, and `done` to archive finished missions.
 
 ```sh
 pathos mission start --id feat-x --workspace . --agent codex:4242 --report REPORT.md
