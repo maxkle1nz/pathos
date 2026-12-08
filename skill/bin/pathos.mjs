@@ -54,6 +54,10 @@ function parseArgs(argv) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const item = argv[i];
+    if (item === "-h") {
+      out.help = true;
+      continue;
+    }
     if (!item.startsWith("--")) {
       out._.push(item);
       continue;
@@ -581,8 +585,31 @@ Safety:
 `);
 }
 
+const AGENT_EXAMPLES = {
+  status: "pathos agent status",
+  quota: "pathos agent quota",
+  models: "pathos agent models --filter gemini",
+  new: "pathos agent new --yes --model <id> --here \"Read the repo and report\"",
+  send: "pathos agent send --yes <id> \"Continue\"",
+  show: "pathos agent show <id> --steps 5",
+  tail: "pathos agent tail <id> -n 50",
+  ledger: "pathos agent ledger --json",
+  gc: "pathos agent gc --older-than 3d",
+  doctor: "pathos agent doctor",
+};
+
+function agentSubHelp(sub) {
+  const line = AGENT_HELP.split("\n").map((item) => item.trim())
+    .find((item) => item.startsWith("pathos agent " + sub + " ") || item === "pathos agent " + sub);
+  if (!line) return null;
+  return "Usage:\n  " + line + "\n\nExample:\n  " + AGENT_EXAMPLES[sub];
+}
+
 function agentHelp() {
-  console.log(`PATHOS agent (Antigravity bridge)
+  console.log(AGENT_HELP);
+}
+
+const AGENT_HELP = `PATHOS agent (Antigravity bridge)
 
 Usage:
   pathos agent status
@@ -598,8 +625,7 @@ Usage:
 
 Safety:
   gc without --yes is a dry run. setup, grants, ledger adopt, and direct Gemini API commands are not exposed.
-`);
-}
+`;
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -613,6 +639,12 @@ async function main() {
         return;
       }
       const rest = raw.slice(1);
+      if (rest.includes("--help") || rest.includes("-h")) {
+        const text = agentSubHelp(agentSub);
+        if (text) console.log(text);
+        else agentHelp();
+        return;
+      }
       const { runAgy } = await import("./agy-bridge.mjs");
       const wantsJson = rest.includes("--json") || (agentSub === "quota" && rest.includes("--raw"));
       const result = await runAgy(agentSub, rest, {
@@ -626,6 +658,11 @@ async function main() {
         process.stdout.write(result.stdout);
       }
       process.exitCode = result.exitCode;
+      return;
+    }
+    if ((command === "memory" || command === "usage") && args.help) {
+      const { subcommandHelp, runMemory } = await import("./memory.mjs");
+      console.log((subcommand && subcommandHelp(command, subcommand, args._[2])) || runMemory({ _: [command] }, ROOT));
       return;
     }
     if (command === "panorama") {

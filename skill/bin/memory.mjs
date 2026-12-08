@@ -2004,6 +2004,68 @@ const MEMORY_FLAG_SPECS = {
   },
 };
 
+// Usage for commands routed outside runMemory; help reads them with the flag specs.
+const EXTRA_USAGE = {
+  memory: {
+    propose: "pathos memory propose --file <excerpt.txt> [--response <proposals.json>] [--send-reviewed <sha256>]",
+    assist: "pathos memory assist --file <notes.json> [--send-reviewed <sha256>]",
+    headlight: "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] | sweep | repair | cost | budget",
+  },
+  usage: { dashboard: "pathos usage dashboard [--out <path>]" },
+};
+
+const HELP_EXAMPLES = {
+  "memory init": "pathos memory init my-project --attach",
+  "memory decide": 'pathos memory decide "Use SQLite for the catalog" --id catalog-store --project my-project',
+  "memory decisions": "pathos memory decisions --all --project my-project",
+  "memory promise": 'pathos memory promise "Write the release notes" --id release-notes --project my-project',
+  "memory promises": "pathos memory promises --all --project my-project",
+  "memory sintonia show": "pathos memory sintonia show --user",
+  "memory ficha list": "pathos memory ficha list --project my-project",
+  "memory record": "pathos memory record --file proof.json --project my-project",
+  "memory checkpoint": "pathos memory checkpoint --file checkpoint.json --project my-project",
+  "memory resume": "pathos memory resume --mission my-mission --stage stage-1 --project my-project",
+  "memory status": "pathos memory status --project my-project",
+  "memory show": "pathos memory show stage-1 --project my-project",
+  "memory resolve": "pathos memory resolve stage-1 --keep <revision> --origin claude",
+  "memory export": "pathos memory export --project my-project",
+  "memory import": "pathos memory import --file bundle.json --project my-project",
+  "memory rotate status": "pathos memory rotate status --project my-project",
+  "memory rotate policy": "pathos memory rotate policy --threshold 0.6 --project my-project",
+  "memory rotate watch": "pathos memory rotate watch --client claude --mission my-mission --stage stage-1",
+  "memory rotate close": "pathos memory rotate close --client claude --mission my-mission --stage stage-1",
+  "memory rotate evaluate": "pathos memory rotate evaluate --client claude --session <id>",
+  "memory rotate resume": "pathos memory rotate resume --client claude --session <new> --pick 3",
+  "memory rotate dismiss": "pathos memory rotate dismiss --client claude --pick 3 --reason done",
+  "memory sintonia set": "pathos memory sintonia set --file card.md --user",
+  "memory ficha add": 'pathos memory ficha add --project my-project --title "Setup" --line "Run npm ci"',
+  "memory ficha import": "pathos memory ficha import ficha.md --project my-project",
+  "memory propose": "pathos memory propose --file excerpt.txt",
+  "memory assist": "pathos memory assist --file notes.json",
+  "memory headlight": "pathos memory headlight --transcript session.jsonl --client claude --dry-run",
+  "usage sample": "pathos usage sample stage-1 --client claude",
+  "usage mark": "pathos usage mark stage-1 --file usage.json",
+  "usage quota": "pathos usage quota antigravity --file quota.json",
+  "usage report": "pathos usage report",
+  "usage dashboard": "pathos usage dashboard --out usage.html",
+};
+
+// Help for one subcommand: its usage line plus one example. Null when the subcommand is unknown.
+export function subcommandHelp(group, command, sub) {
+  const spec = MEMORY_FLAG_SPECS[group]?.[command];
+  const extra = EXTRA_USAGE[group]?.[command];
+  if (!spec && !extra) return null;
+  let usage;
+  if (extra) usage = [extra];
+  else if (Array.isArray(spec.allowed)) usage = [spec.usage];
+  else if (spec[sub]) usage = [spec[sub].usage];
+  else usage = Object.values(spec).map((item) => item.usage);
+  const base = group + " " + command;
+  const example = HELP_EXAMPLES[base + " " + sub] ?? HELP_EXAMPLES[base] ??
+    (usage.length > 1 ? Object.entries(HELP_EXAMPLES).find(([name]) => name.startsWith(base + " "))?.[1] : undefined);
+  return "Usage:\n  " + usage.join("\n  ") + (example ? "\n\nExample:\n  " + example : "");
+}
+
 export function assertKnownFlags(args, allowed, usage) {
   // --json is accepted everywhere: memory commands already print JSON, and agents pass it by habit.
   const allowedSet = new Set(["_", "help", "json", ...allowed]);
