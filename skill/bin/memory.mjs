@@ -11,10 +11,11 @@ const VERSION = 1;
 const CHECKPOINT_BUNDLE_VERSION = 2;
 // Highest PRAGMA user_version this code understands (1 = optional sync-pilot tables beside the CLI tables).
 const SCHEMA = 1;
-const KINDS = ["decision", "test", "pending", "next", "reference"];
+const KINDS = ["decision", "test", "pending", "next", "reference", "idea"];
 const STATES = {
-  decision: ["approved", "proposed"], test: ["pass", "fail", "pending"],
+  decision: ["approved", "proposed", "superseded"], test: ["pass", "fail", "pending"],
   pending: ["open", "closed"], next: ["open", "closed"], reference: ["unverified"],
+  idea: ["open", "closed"],
 };
 const KEY = /^[a-z0-9][a-z0-9._-]{0,95}$/;
 const REV = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -672,8 +673,9 @@ function resume(groups, slug, cwd, mission, excludeRevisions, excludePromises) {
     if (group.length !== 1) return true;
     const [event] = group;
     if ((event.kind === "pending" || event.kind === "next") && event.state === "closed") return false;
+    if (event.kind === "decision" && event.state === "superseded") return false;
     if (exclude?.has(event.revision)) return false;
-    if (isCard(event) || isFicha(event)) return false;
+    if (isCard(event) || isFicha(event) || event.kind === "idea") return false;
     return true;
   });
   if (excludeRevisions !== undefined && !visible.length) return "";
@@ -1437,7 +1439,7 @@ function detectClient(env = process.env) {
   return "cli";
 }
 
-function decisionId(raw) {
+function slugId(raw, fallback) {
   const slug = raw
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -1446,8 +1448,11 @@ function decisionId(raw) {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40)
     .replace(/-+$/, "");
-  return (slug || "decision") + "-" + randomUUID().replace(/-/g, "").slice(0, 6);
+  return (slug || fallback) + "-" + randomUUID().replace(/-/g, "").slice(0, 6);
 }
+
+const decisionId = (raw) => slugId(raw, "decision");
+const ideaId = (raw) => slugId(raw, "idea");
 
 function splitDecisionText(raw) {
   const body = text(raw, "text", 770);
@@ -1589,7 +1594,34 @@ function dismissRotationRequest(db, { pick, client, project = null, reason = nul
   return { dismissed: pick, project: request.project, mission: request.mission, stage: request.stage, client: request.client };
 }
 
+function rejectExtraPositional(command, args) {
+  const positional = args._.slice(2);
+  if (positional.length <= 1) return;
+  const first = positional[0];
+  const last = positional.at(-1);
+  let textGuess;
+  let idGuess;
+  if (KEY.test(first) && !KEY.test(positional.slice(1).join(" "))) {
+    idGuess = first;
+    textGuess = positional.slice(1).join(" ");
+  } else if (!KEY.test(first) && KEY.test(last)) {
+    textGuess = positional.slice(0, -1).join(" ");
+    idGuess = last;
+  } else if (positional.length === 2 && KEY.test(first)) {
+    idGuess = first;
+    textGuess = positional[1];
+  } else {
+    textGuess = positional.join(" ");
+    idGuess = args.id !== undefined && KEY.test(String(args.id)) ? String(args.id) : "<slug>";
+  }
+  if (SECRET.test(textGuess) || SECRET.test(String(idGuess))) {
+    fail("Invalid or sensitive field: text");
+  }
+  fail("use pathos memory " + command + " " + JSON.stringify(textGuess) + " --id " + idGuess);
+}
+
 function parseDecisionArgs(arg, args) {
+  rejectExtraPositional("decide", args);
   if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
   const closesRaw = args.closes === undefined ? [] : Array.isArray(args.closes) ? args.closes : [args.closes];
   const closes = closesRaw.map((item) => {
@@ -1689,6 +1721,127 @@ function decideCommand(db, cwd, parsed, args) {
     }
     return closed.length ? { ...saved, closed } : saved;
   });
+}
+
+function parseIdeaArgs(arg, args) {
+  rejectExtraPositional("idea", args);
+  const fromDecision = args.fromDecision !== undefined ? key(args.fromDecision, "from-decision") : undefined;
+  if (fromDecision && arg !== undefined) {
+    fail("Cannot combine positional text with --from-decision.");
+  }
+  if (!fromDecision && arg === undefined) {
+    fail("Missing idea text. Usage: " + MEMORY_FLAG_SPECS.memory.idea.usage);
+  }
+  const parsedText = fromDecision ? { title: "", detail: "" } : splitDecisionText(arg);
+  const rawOrigin = args.origin ?? args.client;
+  const origin = rawOrigin !== undefined ? key(rawOrigin, "origin") : detectClient();
+  const explicitId = args.id !== undefined ? key(args.id, "id") : undefined;
+  const scope = args.scope !== undefined ? text(args.scope, "scope", 110) : "project";
+  return { ...parsedText, origin, explicitId, scope, fromDecision };
+}
+
+function ideaCommand(db, cwd, parsed, args) {
+  if (!db) {
+    if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
+    fail(notEnrolled(db));
+  }
+  return atomic(db, () => {
+    const targetSlug = resolveProject(db, cwd, args);
+    if (!targetSlug) fail(notEnrolled(db));
+    const all = events(db, targetSlug);
+    const currentHeads = heads(all);
+    if (parsed.fromDecision) {
+      const matches = currentHeads.filter((group) => group[0].kind === "decision" && group[0].id === parsed.fromDecision &&
+        (args.scope === undefined || group[0].scope === parsed.scope));
+      if (!matches.length) fail("Decision not found in target scope: " + parsed.fromDecision + ".");
+      if (matches.length > 1) fail("Decision exists in multiple scopes; specify --scope: " + parsed.fromDecision + ".");
+      const group = matches[0];
+      if (group.length > 1) fail("Decision has conflicting revisions; run pathos memory resolve first: " + parsed.fromDecision + ".");
+      const oldHead = group[0];
+      if (oldHead.state === "superseded") fail("Decision is already superseded: " + parsed.fromDecision + ".");
+      const id = parsed.explicitId ?? oldHead.id;
+      const candidate = normalize({
+        id, kind: "idea", state: "open", scope: oldHead.scope, environment: oldHead.environment,
+        origin: parsed.origin, title: oldHead.title, detail: oldHead.detail, parents: [],
+      });
+      const existingIdea = currentHeads.find((item) => bucket(item[0]) === bucket(candidate));
+      if (existingIdea && !existingIdea.some((event) => content(event) === content(candidate))) {
+        fail("Idea '" + id + "' already exists.");
+      }
+      const saved = add(db, targetSlug, candidate, all);
+      const superseded = add(db, targetSlug, normalize({
+        ...oldHead, state: "superseded", origin: parsed.origin, revision: undefined, at: undefined, parents: [oldHead.revision],
+      }), all);
+      return { ...saved, fromDecision: { id: oldHead.id, revision: superseded.revision, state: superseded.state } };
+    }
+    const id = parsed.explicitId ?? ideaId(parsed.title);
+    const candidate = normalize({
+      id, kind: "idea", state: "open", scope: parsed.scope, environment: "",
+      origin: parsed.origin, title: parsed.title, detail: parsed.detail, parents: [],
+    });
+    const existingGroup = currentHeads.find((group) => bucket(group[0]) === bucket(candidate));
+    if (existingGroup && !existingGroup.some((event) => content(event) === content(candidate))) {
+      fail("Idea '" + id + "' already exists.");
+    }
+    return add(db, targetSlug, candidate, all);
+  });
+}
+
+function activeIdeas(db, slug) {
+  const rowsWithOrder = db.prepare("SELECT rowid, payload FROM events WHERE project=? ORDER BY rowid").all(slug);
+  const all = [];
+  const rowidByRev = new Map();
+  for (const row of rowsWithOrder) {
+    const parsed = JSON.parse(row.payload);
+    all.push(parsed);
+    rowidByRev.set(parsed.revision, row.rowid);
+  }
+  const active = [];
+  for (const group of heads(all)) {
+    if (group.length !== 1) continue;
+    const [event] = group;
+    if (event.kind === "idea" && event.state === "open") {
+      active.push({ event, rowid: rowidByRev.get(event.revision) ?? 0 });
+    }
+  }
+  return active;
+}
+
+function listIdeas(db, cwd, args) {
+  if (args.all && args.project !== undefined) fail("Cannot combine --all with --project.");
+  let projectSlug = null;
+  let targets;
+  if (args.all) {
+    targets = enrolledProjects(db);
+  } else {
+    projectSlug = resolveProject(db, cwd, args);
+    if (!projectSlug) fail(notEnrolled(db));
+    targets = [projectSlug];
+  }
+  const collected = [];
+  if (db) {
+    for (const slug of targets) {
+      for (const entry of activeIdeas(db, slug)) {
+        collected.push({ ...entry, project: slug });
+      }
+    }
+  }
+  collected.sort((a, b) => b.event.at.localeCompare(a.event.at) || b.rowid - a.rowid);
+  const ideas = collected.map(({ event, project: proj }) => ({
+    id: event.id, project: proj, scope: event.scope, title: event.title, detail: event.detail,
+    origin: event.origin, state: event.state, at: event.at, revision: event.revision, parents: event.parents,
+  }));
+  if (args.json) {
+    return {
+      scope: args.all ? "all" : "project",
+      ...(projectSlug ? { project: projectSlug } : {}),
+      ideas,
+    };
+  }
+  return ideas.map((entry) => {
+    const meta = [entry.at.slice(0, 10), args.all ? entry.project : null, entry.origin].filter(Boolean).join(", ");
+    return "[" + entry.id + "] " + entry.title + " (" + meta + ")";
+  }).join("\n");
 }
 
 function sintoniaCommand(db, cwd, sub, args) {
@@ -1964,6 +2117,14 @@ const MEMORY_FLAG_SPECS = {
       allowed: ["user", "all", "project", "json"],
       usage: "pathos memory decisions [--user | --all] [--project <slug>] [--json]",
     },
+    idea: {
+      allowed: ["id", "project", "client", "origin", "scope", "fromDecision"],
+      usage: 'pathos memory idea "<text>" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]',
+    },
+    ideas: {
+      allowed: ["project", "all", "json"],
+      usage: "pathos memory ideas [--project <slug>|--all] [--json]",
+    },
     promise: {
       allowed: ["id", "user", "by", "quote", "done", "drop", "proof", "reason", "project"],
       usage: 'pathos memory promise "<text>" [--id <id>] [--user | --project <slug>] [--by user|agent] [--quote "<literal quote>"] | --done <id> [--proof "<proof>"] [--user] | --drop <id> [--reason "<reason>"] [--user]',
@@ -2064,6 +2225,8 @@ const HELP_EXAMPLES = {
   "memory init": "pathos memory init my-project --attach",
   "memory decide": 'pathos memory decide "Use SQLite for the catalog" --id catalog-store --project my-project',
   "memory decisions": "pathos memory decisions --all --project my-project",
+  "memory idea": 'pathos memory idea "Add dark mode toggle later" --id dark-mode --project my-project',
+  "memory ideas": "pathos memory ideas --project my-project",
   "memory promise": 'pathos memory promise "Write the release notes" --id release-notes --project my-project',
   "memory promises": "pathos memory promises --all --project my-project",
   "memory sintonia show": "pathos memory sintonia show --user",
@@ -2141,6 +2304,8 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
     "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]\n" +
     "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
+    "pathos memory idea \"<text>\" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]\n" +
+    "pathos memory ideas [--project <slug>|--all] [--json]\n" +
     "pathos memory promise \"<text>\" [--id <id>] [--user] [--by user|agent] [--quote \"<literal quote>\"]\n" +
     "pathos memory promise --done <id> [--proof \"<proof>\"] [--user] | --drop <id> [--reason \"<reason>\"] [--user]\n" +
     "pathos memory promises [--user | --all] [--json]\n" +
@@ -2173,6 +2338,7 @@ export function runMemory(args, cwd = process.cwd()) {
   }
   const initSlug = args._[0] === "memory" && command === "init" ? key(arg, "project") : null;
   const parsedDecision = args._[0] === "memory" && command === "decide" ? parseDecisionArgs(arg, args) : null;
+  const parsedIdea = args._[0] === "memory" && command === "idea" ? parseIdeaArgs(arg, args) : null;
   const db = open(args._[0] === "memory" && (command === "init" ||
     (Boolean(args.user) && (command === "decide" || (command === "sintonia" && arg === "set") ||
       (command === "promise" && args.done === undefined && args.drop === undefined)))));
@@ -2204,6 +2370,8 @@ export function runMemory(args, cwd = process.cwd()) {
     }
     if (args._[0] === "memory" && command === "decide") return decideCommand(db, cwd, parsedDecision, args);
     if (args._[0] === "memory" && command === "decisions") return listDecisions(db, cwd, args);
+    if (args._[0] === "memory" && command === "idea") return ideaCommand(db, cwd, parsedIdea, args);
+    if (args._[0] === "memory" && command === "ideas") return listIdeas(db, cwd, args);
     if (args._[0] === "memory" && command === "promise") return promiseCommand(db, cwd, arg, args);
     if (args._[0] === "memory" && command === "promises") return listPromises(db, cwd, args);
     if (args._[0] === "memory" && command === "sintonia") return sintoniaCommand(db, cwd, arg, args);
