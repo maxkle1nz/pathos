@@ -1733,6 +1733,119 @@ function rotateSession(db, sub, args, cwd) {
   fail("Unknown rotate command.");
 }
 
+const MEMORY_FLAG_SPECS = {
+  memory: {
+    init: { allowed: ["attach"], usage: "pathos memory init <project> [--attach]" },
+    decide: {
+      allowed: ["user", "id", "supersedes", "closes", "project", "client", "origin", "scope"],
+      usage: "pathos memory decide '<texto>' --id <slug> [--user] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]",
+    },
+    decisions: {
+      allowed: ["user", "all", "project", "json"],
+      usage: "pathos memory decisions [--user | --all] [--project <slug>] [--json]",
+    },
+    promise: {
+      allowed: ["id", "user", "by", "quote", "done", "drop", "proof", "reason"],
+      usage: 'pathos memory promise "<text>" [--id <id>] [--user] [--by user|agent] [--quote "<literal quote>"] | --done <id> [--proof "<proof>"] [--user] | --drop <id> [--reason "<reason>"] [--user]',
+    },
+    promises: {
+      allowed: ["user", "all", "json"],
+      usage: "pathos memory promises [--user | --all] [--json]",
+    },
+    sintonia: {
+      set: {
+        allowed: ["file", "source", "user", "project", "client", "origin"],
+        usage: "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>]",
+      },
+      show: {
+        allowed: ["history", "user", "project"],
+        usage: "pathos memory sintonia show [--history] [--user | --project <slug>]",
+      },
+    },
+    ficha: {
+      list: {
+        allowed: ["project", "all", "limit", "json"],
+        usage: "pathos memory ficha list [--project <slug>|--all] [--limit N] [--json]",
+      },
+      add: {
+        allowed: ["project", "mission", "stage", "title", "line", "file", "id", "origin", "client"],
+        usage: "pathos memory ficha add [--project <slug>] [--mission <m>] [--stage <id>] --title <t> --line <text>... | --file <ficha.md>",
+      },
+      import: {
+        allowed: ["project", "mission", "stage", "title", "file", "id", "origin", "client"],
+        usage: "pathos memory ficha import <file.md> [--project <slug>]",
+      },
+    },
+    record: { allowed: ["file"], usage: "pathos memory record --file <json|->" },
+    checkpoint: { allowed: ["file"], usage: "pathos memory checkpoint --file <json|->" },
+    resume: {
+      allowed: ["mission", "stage", "project", "excludeRevisions", "excludePromises"],
+      usage: "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>]",
+    },
+    status: { allowed: ["project"], usage: "pathos memory status [--project <slug>]" },
+    show: { allowed: [], usage: "pathos memory show <id>" },
+    resolve: { allowed: ["keep", "origin"], usage: "pathos memory resolve <id> --keep <revision> --origin <client>" },
+    export: { allowed: ["out", "reviewed"], usage: "pathos memory export [--out <json> --reviewed]" },
+    import: { allowed: ["file"], usage: "pathos memory import --file <json>" },
+    rotate: {
+      policy: {
+        allowed: ["threshold", "hard", "ceiling", "maxAge", "max-age", "ttl", "project"],
+        usage: "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>]",
+      },
+      status: { allowed: ["project"], usage: "pathos memory rotate status [--project <slug>]" },
+      watch: {
+        allowed: ["client", "mission", "stage", "session"],
+        usage: "pathos memory rotate watch --client <c> --mission <text> --stage <id> [--session <id>]",
+      },
+      close: {
+        allowed: ["client", "mission", "stage", "session"],
+        usage: "pathos memory rotate close --client <c> --mission <text> --stage <id> [--session <id>]",
+      },
+      evaluate: {
+        allowed: ["client", "session", "transcriptText", "context", "transcript", "busy", "automatic"],
+        usage: "pathos memory rotate evaluate --client <c> [--session <id>]",
+      },
+      resume: {
+        allowed: ["client", "session", "pick", "predecessor", "automatic"],
+        usage: "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)",
+      },
+      dismiss: {
+        allowed: ["client", "pick", "reason", "session"],
+        usage: "pathos memory rotate dismiss --client <c> --pick <n> [--reason <text>]",
+      },
+    },
+  },
+  usage: {
+    sample: {
+      allowed: ["client", "session", "transcript", "automatic"],
+      usage: "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>]",
+    },
+    mark: { allowed: ["file"], usage: "pathos usage mark <milestone> --file <json|->" },
+    quota: { allowed: ["file"], usage: "pathos usage quota antigravity --file <json|->" },
+    report: { allowed: [], usage: "pathos usage report" },
+  },
+};
+
+export function assertKnownFlags(args, allowed, usage) {
+  const allowedSet = new Set(["_", "help", ...allowed]);
+  const unknown = Object.keys(args).filter((name) => args[name] !== undefined && !allowedSet.has(name));
+  if (!unknown.length) return;
+  const formatted = unknown.map((name) => (name.startsWith("-") ? name : "--" + name.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())));
+  fail("Unknown flag" + (formatted.length > 1 ? "s" : "") + ": " + formatted.join(", ") + ". Usage: " + usage);
+}
+
+function validateMemoryFlags(args) {
+  const [group, command, sub] = args._;
+  const spec = MEMORY_FLAG_SPECS[group]?.[command];
+  if (!spec) return;
+  if (Array.isArray(spec.allowed)) {
+    assertKnownFlags(args, spec.allowed, spec.usage);
+    return;
+  }
+  const subSpec = spec[sub];
+  if (subSpec) assertKnownFlags(args, subSpec.allowed, subSpec.usage);
+}
+
 export function runMemory(args, cwd = process.cwd()) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
@@ -1759,6 +1872,7 @@ export function runMemory(args, cwd = process.cwd()) {
   if (args.project !== undefined && !supportsProject) {
     fail("--project is only supported for memory status, resume, decide, decisions, sintonia, ficha, and rotate status|policy.");
   }
+  validateMemoryFlags(args);
   if (args._[0] === "usage" && command === "quota") {
     if (arg !== "antigravity") fail("Unsupported quota client. Usage: pathos usage quota antigravity --file <json|->");
     const quota = antigravityQuota(input(args.file));

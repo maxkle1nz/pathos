@@ -640,20 +640,36 @@ async function main() {
     }
     if (command === "memory" && subcommand === "propose") {
       if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
+      const { assertKnownFlags } = await import("./memory.mjs");
+      assertKnownFlags(args, ["file", "response", "sendReviewed", "model", "inputUsdPerMillion", "outputUsdPerMillion", "maxUsd"],
+        "pathos memory propose --file <excerpt.txt> [--response <proposals.json>] [--send-reviewed <sha256> --model <m> --input-usd-per-million <r> --output-usd-per-million <r> --max-usd <limit>]");
       const { extract } = await import("./memory-extract.mjs");
       console.log(JSON.stringify(await extract(args), null, 2));
       return;
     }
     if (command === "memory" && (subcommand === "headlight" || (subcommand === "sintonia" && args._[2] === "draft"))) {
       if (args.project !== undefined) throw new Error("--project is not supported for memory headlight or sintonia draft.");
-      const hl = await import("./memory-headlight.mjs");
+      const { assertKnownFlags } = await import("./memory.mjs");
       if (subcommand === "sintonia") {
+        assertKnownFlags(args, ["user", "sinceCard", "card", "moments", "json", "client", "trigger"],
+          "pathos memory sintonia draft [--user] [--since-card] [--card <card.md>] [--moments <headlights.json>] [--json]");
+        const hl = await import("./memory-headlight.mjs");
         const result = await hl.sintoniaDraft(args);
         if (args.json) console.log(JSON.stringify(result, null, 2));
         else console.log(hl.formatDraft(result));
         return;
       }
       const action = args._[2];
+      const headlightSpecs = {
+        undefined: [["transcript", "client", "session", "dryRun", "maxTokens", "card", "out", "json", "trigger"],
+          "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] [--json]"],
+        sweep: [["dryRun", "minIdle", "json", "activeSession", "session", "activeTranscript", "trigger"],
+          "pathos memory headlight sweep [--dry-run] [--min-idle <min>] [--json]"],
+        cost: [["since", "json"], "pathos memory headlight cost [--since <date>] [--json]"],
+        budget: [["set", "at", "json"], "pathos memory headlight budget --set <USD> [--at <date>] [--json]"],
+      };
+      if (headlightSpecs[action]) assertKnownFlags(args, ...headlightSpecs[action]);
+      const hl = await import("./memory-headlight.mjs");
       let result, text;
       if (!action) {
         result = await hl.headlight(args);
@@ -676,6 +692,8 @@ async function main() {
     }
     if (command === "memory" && subcommand === "assist") {
       if (args.project !== undefined) throw new Error("--project is only supported for memory status, resume, decide, decisions, and rotate status|policy.");
+      const { assertKnownFlags } = await import("./memory.mjs");
+      assertKnownFlags(args, ["file", "sendReviewed"], "pathos memory assist --file <notes.json> [--send-reviewed <sha256>]");
       const { assist } = await import("./memory-assist.mjs");
       console.log(JSON.stringify(await assist(args, ROOT), null, 2));
       return;
