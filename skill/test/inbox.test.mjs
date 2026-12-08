@@ -220,9 +220,10 @@ test("inbox open never executes commands and dispatches OS opener only for files
   assert.equal(classifyOpenTarget("calc", cwd).openKind, "command");
 
   // OS opener command selection per platform.
-  assert.deepEqual(openTargetSpec("https://example.com", "win32"), {
-    command: "cmd.exe",
-    args: ["/d", "/c", "start", "", "https://example.com"],
+  // Windows never goes through cmd.exe: & in a URL must stay data, not a second command.
+  assert.deepEqual(openTargetSpec("https://example.com/?a=1&calc", "win32"), {
+    command: "rundll32.exe",
+    args: ["url.dll,FileProtocolHandler", "https://example.com/?a=1&calc"],
   });
   assert.deepEqual(openTargetSpec("/tmp/a.md", "darwin"), {
     command: "open",
@@ -283,6 +284,7 @@ test("invalid IDs, missing flags, secrets, and per-subcommand --help teach the r
     [["inbox", "open", "inb-999"], /Inbox item not found: inb-999.*pathos inbox list/],
     [["inbox", "done", "inb-999"], /Inbox item not found: inb-999.*pathos inbox list/],
     [["inbox", "drop", "inb-999"], /Inbox item not found: inb-999.*pathos inbox list/],
+    [["inbox", "done", "999"], /Inbox item not found: inb-999.*pathos inbox list/],
     [["inbox", "add"], /Missing --title.*Usage: pathos inbox add --title/],
     [["inbox", "add", "Positional"], /Pass it with --title: pathos inbox add --title "Positional"/],
     [["inbox", "add", "--title", "Bad kind", "--kind", "bogus"], /Use one of: test, decide, review/],

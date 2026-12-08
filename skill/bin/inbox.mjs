@@ -155,7 +155,9 @@ function validateInboxId(rawId, command) {
   if (rawId === undefined || rawId === true || String(rawId).trim() === "") {
     throw new Error(`Missing inbox <id>. Usage: ${usage}`);
   }
-  const str = String(rawId).trim();
+  const trimmed = String(rawId).trim();
+  // The list shows [inb-N]; accept the bare number too.
+  const str = /^\d+$/.test(trimmed) ? `inb-${trimmed}` : trimmed;
   try {
     return validateMemoryKey(str, "id");
   } catch {
@@ -252,7 +254,8 @@ function rowToItem(row, now = Date.now()) {
 
 export function openTargetSpec(target, platform = process.platform) {
   if (platform === "win32") {
-    return { command: "cmd.exe", args: ["/d", "/c", "start", "", target] };
+    // No cmd.exe: `start` would parse & | ^ in URLs as shell syntax.
+    return { command: "rundll32.exe", args: ["url.dll,FileProtocolHandler", target] };
   }
   if (platform === "darwin") {
     return { command: "open", args: [target] };
