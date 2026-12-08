@@ -1,0 +1,637 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
+const poolModUrl = pathToFileURL(fileURLToPath(new URL("../bin/pool.mjs", import.meta.url))).href;
+const node = process.execPath;
+const nodeArgs = ["--disable-warning=ExperimentalWarning"];
+
+function createSandbox(t, prefix = "pathos-pool-") {
+  const base = mkdtempSync(join(tmpdir(), prefix));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const memoryHome = join(base, "memory");
+  const configPath = join(base, "pool", "accounts.json");
+  const statePath = join(base, "pool", "state.json");
+  const binDir = join(base, "fake-bin");
+  const userHome = join(base, "home");
+  const workDir = join(base, "work");
+  mkdirSync(memoryHome, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  mkdirSync(userHome, { recursive: true });
+  mkdirSync(workDir, { recursive: true });
+
+  const env = {
+    ...process.env,
+    PATHOS_MEMORY_HOME: memoryHome,
+    PATHOS_POOL_CONFIG: configPath,
+    PATHOS_POOL_STATE: statePath,
+    LOCALAPPDATA: join(base, "appdata"),
+    HOME: userHome,
+    USERPROFILE: userHome,
+    PATH: `${binDir}${process.platform === "win32" ? ";" : ":"}${process.env.PATH || ""}`,
+  };
+  for (const key of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "POOL_CONTA", "PATHOS_POOL_CODEX_BIN", "PATHOS_POOL_CLAUDE_BIN"]) {
+    delete env[key];
+  }
+
+  const runCli = (args, opts = {}) =>
+    spawnSync(node, [...nodeArgs, cli, ...args], {
+      cwd: opts.cwd ?? workDir,
+      env: { ...env, ...(opts.env ?? {}) },
+      encoding: opts.encoding ?? "utf8",
+    });
+
+  return { base, memoryHome, configPath, statePath, binDir, userHome, workDir, env, runCli };
+}
+
+function writeCodexRollout(codexHome, relSubdir, filename, {
+  sessionId,
+  primaryUsed = 10,
+  secondaryUsed = 20,
+  resetsAt = Math.floor(Date.now() / 1000) + 3600,
+  planType = "plus",
+} = {}) {
+  const dir = join(codexHome, "sessions", relSubdir);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, filename);
+  const lines = [
+    JSON.stringify({ timestamp: new Date().toISOString(), type: "session_meta", payload: { id: sessionId, cwd: "." } }),
+    JSON.stringify({
+      timestamp: new Date().toISOString(),
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        info: {
+          total_token_usage: { input_tokens: 100, cached_input_tokens: 0, output_tokens: 20, reasoning_output_tokens: 0, total_tokens: 120 },
+          last_token_usage: { input_tokens: 100, cached_input_tokens: 0, output_tokens: 20, reasoning_output_tokens: 0, total_tokens: 120 },
+        },
+        rate_limits: {
+          limit_id: "codex",
+          plan_type: planType,
+          primary: { used_percent: primaryUsed, window_minutes: 300, resets_at: resetsAt },
+          secondary: { used_percent: secondaryUsed, window_minutes: 10080, resets_at: resetsAt + 86400 },
+        },
+      },
+    }),
+  ];
+  writeFileSync(file, lines.join("\n") + "\n", "utf8");
+  return file;
+}
+
+function installFakeCli(binDir, tool, scriptBody) {
+  const jsPath = join(binDir, `fake-${tool}.mjs`);
+  writeFileSync(jsPath, scriptBody, "utf8");
+  if (process.platform === "win32") {
+    // Mimic npm's exact .cmd shim format so unwrapWindowsCmd is exercised without shell.
+    const cmdPath = join(binDir, `${tool}.cmd`);
+    writeFileSync(
+      cmdPath,
+      `@ECHO off\r\n"%_prog%"  "%dp0%\\fake-${tool}.mjs" %*\r\n`,
+      "utf8",
+    );
+    return cmdPath;
+  }
+  const shPath = join(binDir, tool);
+  writeFileSync(shPath, `#!/usr/bin/env node\nimport ${JSON.stringify(pathToFileURL(jsPath).href)};\n`, { mode: 0o755 });
+  return shPath;
+}
+
+test("pool help and subcommand --help respond cleanly", (t) => {
+  const box = createSandbox(t);
+  for (const args of [
+    ["pool", "--help"],
+    ["pool", "status", "--help"],
+    ["pool", "add", "--help"],
+    ["pool", "import", "--help"],
+    ["pool", "setup", "--help"],
+    ["pool", "login", "--help"],
+    ["pool", "env", "--help"],
+    ["pool", "run", "--help"],
+    ["mission", "handoff", "--help"],
+  ]) {
+    const res = box.runCli(args);
+    assert.equal(res.status, 0, `${args.join(" ")} failed: ${res.stderr}`);
+    assert.match(res.stdout, /Usage:/);
+  }
+});
+
+test("ranking order, manual-only, models, teto, and paid-last rules", async (t) => {
+  const box = createSandbox(t);
+  const homes = {
+    a: join(box.base, "codex-a"),
+    b: join(box.base, "codex-b"),
+    c: join(box.base, "codex-c"),
+    d: join(box.base, "codex-d"),
+    api: join(box.base, "codex-api"),
+  };
+  for (const h of Object.values(homes)) {
+    mkdirSync(h, { recursive: true });
+    writeFileSync(join(h, "auth.json"), "sentinel", "utf8");
+  }
+
+  // a: 60% used, b: 15% used (should win!), c: 40% used, d: manual + models + teto 50, api: paid.
+  writeCodexRollout(homes.a, "2026/12/08", "rollout-a.jsonl", { sessionId: "11111111-1111-4111-8111-111111111111", primaryUsed: 60, secondaryUsed: 30 });
+  writeCodexRollout(homes.b, "2026/12/08", "rollout-b.jsonl", { sessionId: "22222222-2222-4222-8222-222222222222", primaryUsed: 15, secondaryUsed: 10 });
+  writeCodexRollout(homes.c, "2026/12/08", "rollout-c.jsonl", { sessionId: "33333333-3333-4333-8333-333333333333", primaryUsed: 40, secondaryUsed: 20 });
+  writeCodexRollout(homes.d, "2026/12/08", "rollout-d.jsonl", { sessionId: "44444444-4444-4444-8444-444444444444", primaryUsed: 10, secondaryUsed: 5, planType: "free" });
+
+  assert.equal(box.runCli(["pool", "add", "codex", "a", "--home", homes.a]).status, 0);
+  assert.equal(box.runCli(["pool", "add", "codex", "b", "--home", homes.b]).status, 0);
+  assert.equal(box.runCli(["pool", "add", "codex", "c", "--home", homes.c]).status, 0);
+  assert.equal(box.runCli(["pool", "add", "codex", "d", "--home", homes.d, "--manual", "--models", "gpt-6-luna", "--teto", "50"]).status, 0);
+  assert.equal(box.runCli(["pool", "add", "codex", "api", "--home", homes.api, "--paid", "--key", "openai-api-key"]).status, 0);
+
+  const pool = await import(poolModUrl);
+  const config = pool.loadPoolConfig(box.env);
+  const state = pool.loadPoolState(box.env);
+
+  // Automatic selection picks b (15%), excludes manual d, puts paid api last.
+  const auto = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state, env: box.env });
+  assert.deepEqual(auto.order.map((x) => x.name), ["b", "c", "a", "api"]);
+
+  // Requesting d without model injects gpt-6-luna and selects ONLY d.
+  const manualNoModel = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state, wantAccount: "d", env: box.env });
+  assert.deepEqual(manualNoModel.order.map((x) => x.name), ["d"]);
+  assert.deepEqual(manualNoModel.childArgs, ["exec", "-m", "gpt-6-luna", "hello"]);
+
+  // Requesting d with disallowed model returns empty order.
+  const manualBadModel = pool.selectAccountOrder("codex", ["exec", "-m", "gpt-6-sol", "hello"], { config, state, wantAccount: "d", env: box.env });
+  assert.deepEqual(manualBadModel.order, []);
+
+  // When d hits teto (50%), it is refused even when requested by name.
+  writeCodexRollout(homes.d, "2026/12/08", "rollout-d-high.jsonl", { sessionId: "44444444-4444-4444-8444-444444444445", primaryUsed: 55, secondaryUsed: 10 });
+  let errOut = "";
+  const atTeto = pool.selectAccountOrder("codex", ["exec", "hello"], {
+    config,
+    state,
+    wantAccount: "d",
+    env: box.env,
+    stderr: { write: (s) => { errOut += s; } },
+  });
+  assert.deepEqual(atTeto.order, []);
+  assert.match(errOut, /teto de 50%/);
+
+  // When all non-paid accounts are marked exhausted, paid account is still before blocked accounts.
+  const future = Math.floor(Date.now() / 1000) + 1800;
+  const blockedState = { codex: { a: future, b: future, c: future }, claude: {} };
+  const paidOrder = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state: blockedState, env: box.env });
+  assert.equal(paidOrder.order[0].name, "api");
+  assert.deepEqual(paidOrder.order.map((x) => x.name), ["api", "a", "b", "c"]);
+
+  // POOL_CONTA prefers a non-manual account while keeping the rest as fallback.
+  const preferredOrder = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state, wantAccount: "c", env: box.env });
+  assert.deepEqual(preferredOrder.order.map((x) => x.name), ["c", "b", "a", "api"]);
+});
+
+test("POOL_CONTA works via CLI, non-quota errors do not switch, and --mission enriches resume continuation", (t) => {
+  const box = createSandbox(t);
+  const repoDir = join(box.base, "repo-res");
+  mkdirSync(repoDir, { recursive: true });
+  execFileSync("git", ["init"], { cwd: repoDir, stdio: "ignore" });
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "init"], { cwd: repoDir, stdio: "ignore" });
+  box.runCli(["mission", "start", "--id", "m-resume", "--workspace", repoDir, "--agent", "codex:100", "--report", "REPORT.md"]);
+
+  const homeA = join(box.base, "codex-a");
+  const homeB = join(box.base, "codex-b");
+  mkdirSync(homeA, { recursive: true });
+  mkdirSync(homeB, { recursive: true });
+  writeFileSync(join(homeA, "auth.json"), "a", "utf8");
+  writeFileSync(join(homeB, "auth.json"), "b", "utf8");
+
+  box.runCli(["pool", "add", "codex", "a", "--home", homeA]);
+  box.runCli(["pool", "add", "codex", "b", "--home", homeB]);
+
+  const callsLog = join(box.base, "extra-calls.jsonl");
+  const sessionId = "eeeeeeee-1111-4222-8333-ffffffffffff";
+  installFakeCli(box.binDir, "codex", `
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const home = process.env.CODEX_HOME;
+const argv = process.argv.slice(2);
+appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify({ home, argv }) + "\\n");
+
+if (argv.includes("fail-non-quota")) {
+  process.stderr.write("syntax error in prompt\\n");
+  process.exit(2);
+}
+
+if (home === ${JSON.stringify(homeB)} && !argv.includes("resume")) {
+  const sessDir = join(home, "sessions", "2026", "12", "08");
+  mkdirSync(sessDir, { recursive: true });
+  writeFileSync(
+    join(sessDir, "rollout-2026-12-08T19-55-00-" + ${JSON.stringify(sessionId)} + ".jsonl"),
+    JSON.stringify({ type: "session_meta", payload: { id: ${JSON.stringify(sessionId)} } }) + "\\n",
+    "utf8",
+  );
+  process.stderr.write("ERROR: limit reached\\n");
+  process.exit(1);
+}
+process.stdout.write("done\\n");
+`);
+
+  // Non-quota failure must NOT switch accounts.
+  const nonQuota = box.runCli(["pool", "run", "codex", "--", "exec", "fail-non-quota"]);
+  assert.equal(nonQuota.status, 2);
+  let calls = readFileSync(callsLog, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(calls.length, 1);
+
+  // POOL_CONTA=b runs b first, exhausts, copies session to a, resumes with mission firstAction.
+  const res = box.runCli(
+    ["pool", "run", "codex", "--mission", "m-resume", "--", "exec", "normal task"],
+    { env: { POOL_CONTA: "b" } },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  calls = readFileSync(callsLog, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].home, homeB);
+  assert.equal(calls[2].home, homeA);
+  assert.equal(calls[2].argv[0], "exec");
+  assert.equal(calls[2].argv[1], "resume");
+  assert.equal(calls[2].argv[2], sessionId);
+  assert.match(calls[2].argv[3], /A conta anterior esgotou a cota\. Continue exatamente de onde parou\./);
+  assert.match(calls[2].argv[3], /Primeira ação \(m-resume\):/);
+});
+
+test("codex exhaustion switches account, copies rollout, preserves raw bytes, and resumes with exact id", (t) => {
+  const box = createSandbox(t);
+  const homeA = join(box.base, "codex-a");
+  const homeB = join(box.base, "codex-b");
+  mkdirSync(homeA, { recursive: true });
+  mkdirSync(homeB, { recursive: true });
+  writeFileSync(join(homeA, "auth.json"), "a-cred", "utf8");
+  writeFileSync(join(homeB, "auth.json"), "b-cred", "utf8");
+
+  // Give a lower usage so a is tried first, b second.
+  const pastReset = Math.floor(Date.now() / 1000) - 60;
+  writeCodexRollout(homeA, "2026/12/07", "rollout-old-a.jsonl", { sessionId: "00000000-0000-4000-8000-000000000001", primaryUsed: 80, resetsAt: pastReset });
+  writeCodexRollout(homeB, "2026/12/07", "rollout-old-b.jsonl", { sessionId: "00000000-0000-4000-8000-000000000002", primaryUsed: 25 });
+
+  box.runCli(["pool", "add", "codex", "a", "--home", homeA]);
+  box.runCli(["pool", "add", "codex", "b", "--home", homeB]);
+
+  const callsLog = join(box.base, "codex-calls.jsonl");
+  const sessionId = "aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb";
+  installFakeCli(box.binDir, "codex", `
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const home = process.env.CODEX_HOME;
+const argv = process.argv.slice(2);
+appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify({ home, argv, cwd: process.cwd() }) + "\\n");
+
+if (home === ${JSON.stringify(homeA)}) {
+  const sessDir = join(home, "sessions", "2026", "12", "08");
+  mkdirSync(sessDir, { recursive: true });
+  writeFileSync(
+    join(sessDir, "rollout-2026-12-08T19-50-00-" + ${JSON.stringify(sessionId)} + ".jsonl"),
+    JSON.stringify({ type: "session_meta", payload: { id: ${JSON.stringify(sessionId)}, cwd: process.cwd() } }) + "\\n",
+    "utf8",
+  );
+  process.stdout.write(Buffer.from("progresso → metade\\n", "utf8"));
+  process.stderr.write("ERROR: You've hit your usage limit. Try again later.\\n");
+  process.exit(1);
+}
+
+const expectedCopied = join(home, "sessions", "2026", "12", "08", "rollout-2026-12-08T19-50-00-" + ${JSON.stringify(sessionId)} + ".jsonl");
+if (!existsSync(expectedCopied)) {
+  process.stderr.write("missing copied rollout\\n");
+  process.exit(2);
+}
+process.stdout.write(Buffer.from("concluido → ok\\n", "utf8"));
+process.exit(0);
+`);
+
+  const res = box.runCli(
+    ["pool", "run", "codex", "--", "exec", "-m", "gpt-6", "-C", box.workDir, "-s", "workspace-write", "--skip-git-repo-check", "fazer tarefa"],
+    { encoding: null },
+  );
+  assert.equal(res.status, 0, res.stderr.toString("utf8"));
+  // Raw UTF-8 arrow bytes passed through without cp1252 corruption.
+  const stdoutBuf = res.stdout;
+  assert.ok(stdoutBuf.includes(Buffer.from("progresso → metade", "utf8")));
+  assert.ok(stdoutBuf.includes(Buffer.from("concluido → ok", "utf8")));
+
+  const calls = readFileSync(callsLog, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].home, homeA);
+  assert.equal(calls[1].home, homeB);
+  assert.deepEqual(calls[1].argv, [
+    "exec",
+    "resume",
+    "-m",
+    "gpt-6",
+    "--skip-git-repo-check",
+    sessionId,
+    "A conta anterior esgotou a cota. Continue exatamente de onde parou.",
+  ]);
+  assert.ok(existsSync(join(homeB, "sessions", "2026", "12", "08", `rollout-2026-12-08T19-50-00-${sessionId}.jsonl`)));
+});
+
+test("claude exhaustion copies project session jsonl and runs claude -p --resume <id>", (t) => {
+  const box = createSandbox(t);
+  const homeA = join(box.base, "claude-a");
+  const homeB = join(box.base, "claude-b");
+  mkdirSync(homeA, { recursive: true });
+  mkdirSync(homeB, { recursive: true });
+  writeFileSync(join(homeA, ".credentials.json"), "not-json-cred-a", "utf8");
+  writeFileSync(join(homeB, ".credentials.json"), "not-json-cred-b", "utf8");
+
+  box.runCli(["pool", "add", "claude", "a", "--home", homeA]);
+  box.runCli(["pool", "add", "claude", "b", "--home", homeB]);
+
+  const callsLog = join(box.base, "claude-calls.jsonl");
+  const sessionId = "cccccccc-2222-4333-8444-dddddddddddd";
+  installFakeCli(box.binDir, "claude", `
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const home = process.env.CLAUDE_CONFIG_DIR;
+const argv = process.argv.slice(2);
+appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify({ home, argv }) + "\\n");
+
+if (home === ${JSON.stringify(homeA)}) {
+  const projDir = join(home, "projects", "demo-proj");
+  mkdirSync(projDir, { recursive: true });
+  writeFileSync(
+    join(projDir, ${JSON.stringify(sessionId)} + ".jsonl"),
+    JSON.stringify({ type: "assistant", sessionId: ${JSON.stringify(sessionId)}, message: { model: "claude-sonnet" } }) + "\\n",
+    "utf8",
+  );
+  process.stderr.write("Error: rate_limit_exceeded\\n");
+  process.exit(1);
+}
+
+const copied = join(home, "projects", "demo-proj", ${JSON.stringify(sessionId)} + ".jsonl");
+if (!existsSync(copied)) {
+  process.stderr.write("missing claude transcript\\n");
+  process.exit(3);
+}
+process.stdout.write("ok claude resumed\\n");
+`);
+
+  const res = box.runCli(["pool", "run", "claude", "--", "-p", "fazer algo", "--model", "sonnet"]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /ok claude resumed/);
+
+  const calls = readFileSync(callsLog, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].argv, [
+    "-p",
+    "--resume",
+    sessionId,
+    "--model",
+    "sonnet",
+    "A conta anterior esgotou a cota. Continue exatamente de onde parou.",
+  ]);
+  assert.ok(existsSync(join(homeB, "projects", "demo-proj", `${sessionId}.jsonl`)));
+});
+
+test("missing session restarts from scratch with stderr warning, and --mission injects handoff", (t) => {
+  const box = createSandbox(t);
+  const repoDir = join(box.base, "repo");
+  mkdirSync(repoDir, { recursive: true });
+  execFileSync("git", ["init"], { cwd: repoDir, stdio: "ignore" });
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "init"], { cwd: repoDir, stdio: "ignore" });
+  const reportFile = join(repoDir, "REPORT.md");
+
+  assert.equal(
+    box.runCli(["mission", "start", "--id", "m-pool", "--workspace", repoDir, "--agent", "codex:99999", "--report", "REPORT.md"]).status,
+    0,
+  );
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "step one"], { cwd: repoDir, stdio: "ignore" });
+
+  const homeA = join(box.base, "codex-a");
+  const homeB = join(box.base, "codex-b");
+  mkdirSync(homeA, { recursive: true });
+  mkdirSync(homeB, { recursive: true });
+  writeFileSync(join(homeA, "auth.json"), "a", "utf8");
+  writeFileSync(join(homeB, "auth.json"), "b", "utf8");
+  // Pre-existing untouched rollout in A must NOT be falsely treated as created during this run.
+  writeCodexRollout(homeA, "2026/12/08", "rollout-old.jsonl", { sessionId: "99999999-9999-4999-8999-999999999999", primaryUsed: 10 });
+  writeCodexRollout(homeB, "2026/12/08", "rollout-b.jsonl", { sessionId: "88888888-8888-4888-8888-888888888888", primaryUsed: 20 });
+
+  box.runCli(["pool", "add", "codex", "a", "--home", homeA]);
+  box.runCli(["pool", "add", "codex", "b", "--home", homeB]);
+
+  const callsLog = join(box.base, "restart-calls.jsonl");
+  installFakeCli(box.binDir, "codex", `
+import { appendFileSync } from "node:fs";
+const home = process.env.CODEX_HOME;
+const argv = process.argv.slice(2);
+appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify({ home, argv }) + "\\n");
+if (home === ${JSON.stringify(homeA)}) {
+  process.stderr.write("quota exceeded\\n");
+  process.exit(1);
+}
+process.stdout.write("restarted ok\\n");
+`);
+
+  const res = box.runCli(["pool", "run", "codex", "--mission", "m-pool", "--", "exec", "implement feature"], { cwd: repoDir });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /sem sessão para retomar; recomeçando/);
+
+  const calls = readFileSync(callsLog, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].argv[0], "exec");
+  assert.notEqual(calls[1].argv[1], "resume");
+  assert.match(calls[1].argv[1], /Handoff de Missão: m-pool/);
+  assert.match(calls[1].argv[1], /step one/);
+  assert.ok(existsSync(join(box.memoryHome, "missions", "m-pool.handoff.md")));
+  assert.equal(existsSync(reportFile), false);
+});
+
+test("state lock serializes concurrent updates and recovers from stale lock", async (t) => {
+  const box = createSandbox(t);
+  const runMarkScript = (tool, name, until) =>
+    new Promise((resolvePromise, rejectPromise) => {
+      const child = spawn(
+        node,
+        [
+          ...nodeArgs,
+          "--input-type=module",
+          "-e",
+          `import { markAccountExhausted } from ${JSON.stringify(poolModUrl)}; await markAccountExhausted(${JSON.stringify(tool)}, ${JSON.stringify(name)}, ${until});`,
+        ],
+        { env: box.env, stdio: ["ignore", "pipe", "pipe"] },
+      );
+      let stderr = "";
+      child.stderr.on("data", (d) => { stderr += d; });
+      child.on("close", (code) => (code === 0 ? resolvePromise() : rejectPromise(new Error(stderr || `exit ${code}`))));
+    });
+
+  await Promise.all([
+    runMarkScript("codex", "a", 1111111111),
+    runMarkScript("codex", "b", 2222222222),
+  ]);
+
+  const saved = JSON.parse(readFileSync(box.statePath, "utf8"));
+  assert.equal(saved.codex.a, 1111111111);
+  assert.equal(saved.codex.b, 2222222222);
+  assert.equal(existsSync(`${box.statePath}.lock`), false);
+
+  // Stale lock recovery (even if pid is current process, old createdAt breaks the lock).
+  const pool = await import(poolModUrl);
+  writeFileSync(`${box.statePath}.lock`, JSON.stringify({ pid: process.pid, createdAt: Date.now() - 30_000, token: "stale" }), "utf8");
+  await pool.markAccountExhausted("claude", "a", 3333333333, { env: box.env, staleMs: 100 });
+  const afterStale = JSON.parse(readFileSync(box.statePath, "utf8"));
+  assert.equal(afterStale.claude.a, 3333333333);
+  assert.equal(existsSync(`${box.statePath}.lock`), false);
+});
+
+test("setup mirrors config files and links skills/plugins without copying credentials", (t) => {
+  const box = createSandbox(t);
+  const mainHome = join(box.base, "codex-main");
+  const subHome = join(box.base, "codex-b");
+  mkdirSync(join(mainHome, "skills", "demo-skill"), { recursive: true });
+  mkdirSync(join(mainHome, "plugins", "demo-plugin"), { recursive: true });
+  writeFileSync(join(mainHome, "AGENTS.md"), "# Rules\n", "utf8");
+  writeFileSync(join(mainHome, "config.toml"), "model = 'gpt-6'\n", "utf8");
+  writeFileSync(join(mainHome, "fast.config.toml"), "fast = true\n", "utf8");
+  writeFileSync(join(mainHome, "auth.json"), "SECRET_NEVER_COPY", "utf8");
+
+  box.runCli(["pool", "add", "codex", "a", "--home", mainHome]);
+  box.runCli(["pool", "add", "codex", "b", "--home", subHome]);
+
+  const res = box.runCli(["pool", "setup", "codex", "b", "--json"]);
+  assert.equal(res.status, 0, res.stderr);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(parsed.loggedIn, false);
+  assert.equal(readFileSync(join(subHome, "AGENTS.md"), "utf8"), "# Rules\n");
+  assert.equal(readFileSync(join(subHome, "config.toml"), "utf8"), "model = 'gpt-6'\n");
+  assert.equal(readFileSync(join(subHome, "fast.config.toml"), "utf8"), "fast = true\n");
+  assert.equal(existsSync(join(subHome, "auth.json")), false);
+  assert.ok(lstatSync(join(subHome, "skills")).isSymbolicLink());
+  assert.ok(lstatSync(join(subHome, "plugins")).isSymbolicLink());
+});
+
+test("status reads codex quota, shows claude 'sem leitura', and never reads credential file contents", (t) => {
+  const box = createSandbox(t);
+  const codexHome = join(box.base, "codex-a");
+  const claudeHome = join(box.base, "claude-a");
+  mkdirSync(codexHome, { recursive: true });
+  mkdirSync(claudeHome, { recursive: true });
+  // Intentionally invalid JSON + secret-like marker inside credential files; status must never parse/read them.
+  writeFileSync(join(codexHome, "auth.json"), "{{{NOT_JSON_DO_NOT_READ_SECRET_XYZ", "utf8");
+  writeFileSync(join(claudeHome, ".credentials.json"), "{{{NOT_JSON_DO_NOT_READ_CLAUDE", "utf8");
+
+  const futureReset = Math.floor(Date.now() / 1000) + 7200;
+  writeCodexRollout(codexHome, "2026/12/08", "rollout-status.jsonl", {
+    sessionId: "55555555-5555-4555-8555-555555555555",
+    primaryUsed: 34,
+    secondaryUsed: 62,
+    resetsAt: futureReset,
+    planType: "plus",
+  });
+
+  box.runCli(["pool", "add", "codex", "a", "--home", codexHome]);
+  box.runCli(["pool", "add", "claude", "a", "--home", claudeHome]);
+
+  const jsonRes = box.runCli(["pool", "status", "--json"]);
+  assert.equal(jsonRes.status, 0, jsonRes.stderr);
+  assert.doesNotMatch(jsonRes.stdout, /DO_NOT_READ/);
+  const report = JSON.parse(jsonRes.stdout);
+  const codexAcc = report.accounts.find((x) => x.tool === "codex" && x.name === "a");
+  const claudeAcc = report.accounts.find((x) => x.tool === "claude" && x.name === "a");
+
+  assert.equal(codexAcc.loggedIn, true);
+  assert.equal(codexAcc.plan, "plus");
+  assert.equal(codexAcc.quota.primary.usedPercent, 34);
+  assert.equal(codexAcc.quota.secondary.usedPercent, 62);
+  assert.equal(claudeAcc.loggedIn, true);
+  assert.equal(claudeAcc.quotaStatus, "sem leitura");
+
+  const textRes = box.runCli(["pool", "status"]);
+  assert.equal(textRes.status, 0, textRes.stderr);
+  assert.match(textRes.stdout, /codex\/a:.*login=sim.*plano=plus.*5h=34%.*semana=62%/);
+  assert.match(textRes.stdout, /claude\/a:.*login=sim.*cota=sem leitura/);
+});
+
+test("pool import migrates pool.py config and mission handoff writes package", (t) => {
+  const box = createSandbox(t);
+  const legacyFile = join(box.base, "contas-legacy.json");
+  const homeA = join(box.base, "c-a");
+  mkdirSync(homeA, { recursive: true });
+  writeFileSync(join(homeA, "auth.json"), "x", "utf8");
+  writeFileSync(legacyFile, JSON.stringify({
+    codex: [
+      { name: "a", home: homeA },
+      { name: "d", home: join(box.base, "c-d"), manual: true, models: ["gpt-6-luna"], teto: 50 },
+    ],
+    claude: [
+      { name: "api", home: join(box.base, "cl-api"), paid: true, key: "anthropic-api-key" },
+    ],
+  }), "utf8");
+
+  const impRes = box.runCli(["pool", "import", legacyFile, "--json"]);
+  assert.equal(impRes.status, 0, impRes.stderr);
+  const imp = JSON.parse(impRes.stdout);
+  assert.deepEqual(imp.imported, { codex: 2, claude: 1 });
+
+  const envRes = box.runCli(["pool", "env", "codex", "--json"]);
+  assert.equal(envRes.status, 0, envRes.stderr);
+  assert.equal(JSON.parse(envRes.stdout).account, "a");
+
+  // Mission handoff test.
+  const repoDir = join(box.base, "repo-handoff");
+  mkdirSync(repoDir, { recursive: true });
+  execFileSync("git", ["init"], { cwd: repoDir, stdio: "ignore" });
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base"], { cwd: repoDir, stdio: "ignore" });
+
+  assert.equal(
+    box.runCli(["mission", "start", "--id", "handoff-demo", "--workspace", repoDir, "--agent", "codex:12345", "--report", "REPORT.md"]).status,
+    0,
+  );
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "feat: add pool"], { cwd: repoDir, stdio: "ignore" });
+
+  const hoText = box.runCli(["mission", "handoff", "handoff-demo", "--to", "codex:b"]);
+  assert.equal(hoText.status, 0, hoText.stderr);
+  const expectedPath = join(box.memoryHome, "missions", "handoff-demo.handoff.md");
+  assert.equal(hoText.stdout.trim(), expectedPath);
+  const md = readFileSync(expectedPath, "utf8");
+  assert.match(md, /Handoff de Missão: handoff-demo/);
+  assert.match(md, /Destino:.*codex:b/);
+  assert.match(md, /feat: add pool/);
+  assert.match(md, /Primeira ação:/);
+
+  const hoJson = box.runCli(["mission", "handoff", "handoff-demo", "--json"]);
+  assert.equal(hoJson.status, 0, hoJson.stderr);
+  const parsed = JSON.parse(hoJson.stdout);
+  assert.equal(parsed.missionId, "handoff-demo");
+  assert.equal(parsed.newCommits.length, 1);
+  assert.equal(parsed.newCommits[0].subject, "feat: add pool");
+});
+
+test("old mtime sync skips overwriting newer destination file", (t) => {
+  const box = createSandbox(t);
+  const mainHome = join(box.base, "codex-main");
+  const subHome = join(box.base, "codex-sub");
+  mkdirSync(mainHome, { recursive: true });
+  mkdirSync(subHome, { recursive: true });
+  const src = join(mainHome, "AGENTS.md");
+  const dst = join(subHome, "AGENTS.md");
+  writeFileSync(src, "old main", "utf8");
+  writeFileSync(dst, "newer sub", "utf8");
+  const oldTime = new Date(Date.now() - 60_000);
+  utimesSync(src, oldTime, oldTime);
+
+  box.runCli(["pool", "add", "codex", "a", "--home", mainHome]);
+  box.runCli(["pool", "add", "codex", "b", "--home", subHome]);
+  const res = box.runCli(["pool", "setup", "codex", "b", "--json"]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(readFileSync(dst, "utf8"), "newer sub");
+});
