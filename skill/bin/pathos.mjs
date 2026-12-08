@@ -69,7 +69,7 @@ function parseArgs(argv) {
     let value;
     if (rawValue !== undefined) {
       value = rawValue;
-    } else if (!BOOLEAN_FLAGS.has(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+    } else if (!BOOLEAN_FLAGS.has(key) && argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) {
       value = argv[i + 1];
       i += 1;
     } else {
@@ -564,7 +564,7 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
-  pathos memory <init|decide|decisions|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
+  pathos memory <init|decide|decisions|checks|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
@@ -919,6 +919,11 @@ async function main() {
       const status = collectStatus();
       if (args.json) console.log(JSON.stringify(status, null, 2));
       else printStatus(status);
+      return;
+    }
+    if (command === "memory" && subcommand === "checks") {
+      const { runMemoryChecksCli } = await import("./memory-checks.mjs");
+      process.exitCode = await runMemoryChecksCli(args, ROOT);
       return;
     }
     if (command === "memory" && subcommand === "propose") {

@@ -62,6 +62,22 @@ const FICHA_HARD_MAX = 5;
 const FICHA_VERDICTS = ["right", "wrong", ""];
 const isFicha = (value) => value?.kind === "reference" && value?.ficha !== undefined;
 
+const CHECK_CMD_MAX = 500;
+
+function checkCommand(value) {
+  if (typeof value !== "string") fail("Invalid --check command: expected a non-empty command up to " + CHECK_CMD_MAX + " characters.");
+  const trimmed = value.trim();
+  if (!trimmed) fail("Invalid --check command: command cannot be empty.");
+  if (trimmed.length > CHECK_CMD_MAX) fail("Invalid --check command: exceeds " + CHECK_CMD_MAX + " characters.");
+  if (ANSI.test(trimmed) || SECRET.test(trimmed)) fail("Invalid or sensitive field: check");
+  return trimmed;
+}
+
+function formatDecisionCheck(check) {
+  if (!check) return "";
+  return check.cwd ? check.cmd + " (cwd: " + check.cwd + ")" : check.cmd;
+}
+
 function key(value, name) {
   if (typeof value !== "string" || !KEY.test(value)) fail("Invalid identifier: " + name);
   return value;
@@ -301,6 +317,15 @@ function normalize(value, imported = false) {
       }),
     };
   }
+  if (value.check !== undefined) {
+    const chk = value.check;
+    if (kind !== "decision" || !chk || typeof chk !== "object" || Array.isArray(chk)) {
+      fail("Invalid check record.");
+    }
+    const cmd = checkCommand(chk.cmd);
+    const checkCwd = chk.cwd !== undefined && chk.cwd !== "" ? text(chk.cwd, "check.cwd", 400) : "";
+    event.check = checkCwd ? { cmd, cwd: checkCwd } : { cmd };
+  }
   const date = value.at ?? new Date().toISOString();
   if (typeof date !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(date) || !Number.isFinite(Date.parse(date))) {
     fail("Invalid event timestamp.");
@@ -309,7 +334,7 @@ function normalize(value, imported = false) {
 }
 
 const bucket = (e) => JSON.stringify(e.checkpoint ? [e.id, "checkpoint", e.scope] : [e.id, e.kind, e.scope, e.environment]);
-const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents, e.by, e.quote, e.originAt, e.ficha]);
+const content = (e) => JSON.stringify([e.id, e.kind, e.state, e.scope, e.title, e.detail, e.build, e.environment, e.evidence, e.parents, e.by, e.quote, e.originAt, e.ficha, e.check]);
 const events = (db, slug) => db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((row) => JSON.parse(row.payload));
 
 function portableValue(value) {
@@ -334,6 +359,12 @@ function portable(event) {
         ...event.ficha,
         lines: event.ficha.lines.map((line) => ({ ...line, text: portableValue(line.text) })),
         ...(event.ficha.mission ? { mission: portableValue(event.ficha.mission) } : {}),
+      },
+    } : {}),
+    ...(event.check ? {
+      check: {
+        cmd: portableValue(event.check.cmd),
+        ...(event.check.cwd && !isAbsolute(event.check.cwd) ? { cwd: portableValue(event.check.cwd) } : {}),
       },
     } : {}),
   };
@@ -1511,10 +1542,44 @@ function listDecisions(db, cwd, args) {
       decisions: collected.map(({ event, label }) => ({
         id: event.id, project: label, scope: event.scope, title: event.title, detail: event.detail,
         origin: event.origin, state: event.state, at: event.at, revision: event.revision, parents: event.parents,
+        ...(event.check ? { check: event.check } : {}),
       })),
     };
   }
-  return collected.map(({ event }) => "[" + event.id + "] " + event.title + " (" + event.at.slice(0, 10) + ", " + event.origin + ")").join("\n");
+  return collected.map(({ event }) => {
+    const header = "[" + event.id + "] " + event.title + " (" + event.at.slice(0, 10) + ", " + event.origin + ")";
+    return event.check ? header + "\n  check: " + formatDecisionCheck(event.check) : header;
+  }).join("\n");
+}
+
+export function loadProjectChecksContext(cwd, args = {}) {
+  const db = open(false);
+  try {
+    const explicitProject = args.project !== undefined;
+    const slug = explicitProject ? resolveProject(db, cwd, args) : project(db, cwd);
+    if (!slug) fail(notEnrolled(db));
+    const root = projectWorkspace(db, slug, cwd);
+    if (!root) fail("Workspace directory not found for project: " + slug + ".");
+    const decisions = activeDecisions(db, slug)
+      .sort((a, b) => b.event.at.localeCompare(a.event.at) || b.rowid - a.rowid)
+      .map(({ event }) => event);
+    if (args.id !== undefined) {
+      const targetId = key(args.id, "id");
+      const found = decisions.find((event) => event.id === targetId);
+      if (!found) {
+        const otherProjects = enrolledProjects(db).filter((other) => other !== slug);
+        const owner = otherProjects.find((other) => activeDecisions(db, other).some(({ event }) => event.id === targetId));
+        if (owner) {
+          fail("Decision '" + targetId + "' belongs to project '" + owner + "', not '" + slug + "'. Pass --project " + owner + " explicitly to run it.");
+        }
+        fail("Active decision not found in project '" + slug + "': " + targetId + ".");
+      }
+      return { project: slug, root, decisions: [found] };
+    }
+    return { project: slug, root, decisions };
+  } finally {
+    db?.close();
+  }
 }
 
 function savePromise(db, slug, all, { id, title, detail, by, quote, origin, originAt, at }) {
@@ -1623,6 +1688,9 @@ function rejectExtraPositional(command, args) {
 function parseDecisionArgs(arg, args) {
   rejectExtraPositional("decide", args);
   if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
+  if (args.user && (args.check !== undefined || args.checkCwd !== undefined)) {
+    fail("Cannot combine --user with --check or --check-cwd; decision checks are project-scoped.");
+  }
   const closesRaw = args.closes === undefined ? [] : Array.isArray(args.closes) ? args.closes : [args.closes];
   const closes = closesRaw.map((item) => {
     if (typeof item !== "string" || !item.trim()) fail("Invalid --closes target.");
@@ -1640,7 +1708,12 @@ function parseDecisionArgs(arg, args) {
     fail("--supersedes updates the same decision id; omit --id or match --supersedes.");
   }
   const scope = args.scope !== undefined ? text(args.scope, "scope", 110) : "project";
-  return { closes, title, detail, origin, explicitId, supersedes, scope };
+  const checkCmd = args.check !== undefined ? checkCommand(args.check) : undefined;
+  const checkCwd = args.checkCwd !== undefined ? text(args.checkCwd, "check-cwd", 400) : undefined;
+  if (checkCwd !== undefined && checkCmd === undefined && !supersedes) {
+    fail("--check-cwd requires --check.");
+  }
+  return { closes, title, detail, origin, explicitId, supersedes, scope, checkCmd, checkCwd };
 }
 
 function decideCommand(db, cwd, parsed, args) {
@@ -1663,6 +1736,7 @@ function decideCommand(db, cwd, parsed, args) {
     let eventScope = parsed.scope;
     let environment = "";
     let parents = [];
+    let check;
     if (parsed.supersedes) {
       const matches = currentHeads.filter((group) => group[0].kind === "decision" && group[0].id === parsed.supersedes &&
         (args.scope === undefined || group[0].scope === parsed.scope));
@@ -1675,12 +1749,25 @@ function decideCommand(db, cwd, parsed, args) {
       eventScope = oldHead.scope;
       environment = oldHead.environment;
       parents = [oldHead.revision];
+      if (parsed.checkCmd !== undefined) {
+        check = parsed.checkCwd !== undefined ? { cmd: parsed.checkCmd, cwd: parsed.checkCwd } : { cmd: parsed.checkCmd };
+      } else if (oldHead.check) {
+        check = parsed.checkCwd !== undefined
+          ? { cmd: oldHead.check.cmd, cwd: parsed.checkCwd }
+          : { ...oldHead.check };
+      } else if (parsed.checkCwd !== undefined) {
+        fail("--check-cwd requires --check or a superseded decision with an existing check.");
+      }
     } else {
       id = id ?? decisionId(parsed.title);
+      if (parsed.checkCmd !== undefined) {
+        check = parsed.checkCwd !== undefined ? { cmd: parsed.checkCmd, cwd: parsed.checkCwd } : { cmd: parsed.checkCmd };
+      }
     }
     const candidate = normalize({
       id, kind: "decision", state: "approved", scope: eventScope, environment,
       origin: parsed.origin, title: parsed.title, detail: parsed.detail, parents,
+      ...(check ? { check } : {}),
     });
     if (!parsed.supersedes) {
       const existingGroup = currentHeads.find((group) => bucket(group[0]) === bucket(candidate));
@@ -2106,16 +2193,20 @@ function rotateSession(db, sub, args, cwd) {
   fail("Unknown rotate command.");
 }
 
-const MEMORY_FLAG_SPECS = {
+export const MEMORY_FLAG_SPECS = {
   memory: {
     init: { allowed: ["attach"], usage: "pathos memory init <project> [--attach]" },
     decide: {
-      allowed: ["user", "id", "supersedes", "closes", "project", "client", "origin", "scope"],
-      usage: "pathos memory decide '<texto>' --id <slug> [--user] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]",
+      allowed: ["user", "id", "supersedes", "closes", "project", "client", "origin", "scope", "check", "checkCwd"],
+      usage: "pathos memory decide '<texto>' --id <slug> [--user] [--supersedes <id>] [--closes <rotate:seq|id>] [--check '<cmd>' [--check-cwd <dir>]] [--project <slug>] [--client <c>]",
     },
     decisions: {
       allowed: ["user", "all", "project", "json"],
       usage: "pathos memory decisions [--user | --all] [--project <slug>] [--json]",
+    },
+    checks: {
+      allowed: ["project", "id", "timeout", "dryRun", "json"],
+      usage: "pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]",
     },
     idea: {
       allowed: ["id", "project", "client", "origin", "scope", "fromDecision"],
@@ -2225,6 +2316,7 @@ const HELP_EXAMPLES = {
   "memory init": "pathos memory init my-project --attach",
   "memory decide": 'pathos memory decide "Use SQLite for the catalog" --id catalog-store --project my-project',
   "memory decisions": "pathos memory decisions --all --project my-project",
+  "memory checks": "pathos memory checks --project my-project --dry-run",
   "memory idea": 'pathos memory idea "Add dark mode toggle later" --id dark-mode --project my-project',
   "memory ideas": "pathos memory ideas --project my-project",
   "memory promise": 'pathos memory promise "Write the release notes" --id release-notes --project my-project',
@@ -2302,8 +2394,9 @@ export function runMemory(args, cwd = process.cwd()) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
-    "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--project <slug>] [--client <c>]\n" +
+    "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--check \"<cmd>\" [--check-cwd <dir>]] [--project <slug>] [--client <c>]\n" +
     "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
+    "pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]\n" +
     "pathos memory idea \"<text>\" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]\n" +
     "pathos memory ideas [--project <slug>|--all] [--json]\n" +
     "pathos memory promise \"<text>\" [--id <id>] [--user] [--by user|agent] [--quote \"<literal quote>\"]\n" +

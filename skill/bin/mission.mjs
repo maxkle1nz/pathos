@@ -38,17 +38,25 @@ export function slugify(text) {
     .slice(0, 96);
 }
 
+export function redactSecrets(text) {
+  if (typeof text !== "string" || !text) return "";
+  return text
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]")
+    .replace(/\b([A-Za-z0-9_]*(?:api[-_]?key|token|secret|password|passwd|senha|cookie|rcon)|bearer)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [REDACTED]")
+    .replace(/\b(?:sk|ghp|gho|ya29)[-_]?[0-9A-Za-z._-]{16,}/g, "[REDACTED]")
+    .replace(/\b(?:csk|xox[baprs]|gh[pousr]|github_pat_|AKIA)[-_]?[0-9A-Za-z._-]{12,}/g, "[REDACTED]")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]")
+    .replace(/(https?:\/\/[^/\s:]+:)[^@\s]+(@)/gi, "$1[REDACTED]$2");
+}
+
 export function sanitizeErrorSummary(text, maxLen = 160) {
   if (typeof text !== "string" || !text.trim()) return "";
-  let clean = text
-    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]")
-    .replace(/\b(api[-_]?key|token|secret|password|bearer)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
-    .replace(/\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [REDACTED]")
-    .replace(/\b(?:sk|ghp|gho|ya29)[-_]?[0-9A-Za-z._-]{16,}/g, "[REDACTED]")
+  return redactSecrets(text)
     .replace(/\r?\n|\r/g, " ")
     .replace(/\s+/g, " ")
-    .trim();
-  return clean.slice(0, maxLen);
+    .trim()
+    .slice(0, maxLen);
 }
 
 function unwrapErrorCandidate(candidate) {
