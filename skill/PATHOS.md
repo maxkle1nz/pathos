@@ -8,6 +8,7 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 - Ask a command for its own syntax with `--help`. Guessing costs a retry.
 - Run from the project's repository, or pass `--project <slug>`. To link a new clone or worktree: `pathos memory init <slug> --attach`.
 - Pick a model with `pathos usage models --task <word>` (`code`, `summary`, `review`): the cheapest model that fits comes first.
+- Refresh local model rates from LiteLLM with `pathos usage rates update [--dry-run] [--source <url|file>]` (preserves `line` and `bestFor`).
 
 ## Decisions
 

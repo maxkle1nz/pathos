@@ -46,6 +46,8 @@ export function listModels({ client, task, all = false } = {}, catalog = loadRat
   return {
     schema: MODELS_SCHEMA,
     catalog: catalog.id,
+    pricingSource: catalog.pricingSource ?? null,
+    pricingDate: catalog.pricingDate ?? catalog.verifiedOn ?? null,
     unit: "USD per 1M tokens, standard tier",
     filters: { client: client ?? null, task: task ?? null, all: Boolean(all) },
     models,
@@ -56,12 +58,20 @@ function money(value) {
   return value === null ? "-" : "$" + value;
 }
 
+function formatPricingFooter(result) {
+  const source = result.pricingSource ?? result.catalog ?? "bundled catalog";
+  const date = result.pricingDate ?? "unknown";
+  return `Prices: ${source} (${date})`;
+}
+
 export function formatModels(result) {
-  if (!result.models.length) return "No models match.";
+  const footer = formatPricingFooter(result);
+  if (!result.models.length) return `No models match.\n\n${footer}`;
   const rows = [["Client", "Model", "Line", "In/1M", "Out/1M", "Best for"]];
   for (const m of result.models) rows.push([m.client, m.model, m.line ?? "-", money(m.inputUsd), money(m.outputUsd), m.bestFor ?? "-"]);
   const widths = rows[0].slice(0, -1).map((_, i) => Math.max(...rows.map((r) => r[i].length)));
-  return rows.map((r) => r.map((cell, i) => (i < widths.length ? cell.padEnd(widths[i]) : cell)).join("  ").trimEnd()).join("\n");
+  const table = rows.map((r) => r.map((cell, i) => (i < widths.length ? cell.padEnd(widths[i]) : cell)).join("  ").trimEnd()).join("\n");
+  return `${table}\n\n${footer}`;
 }
 
 export function runUsageModelsCli(args, out = console.log) {

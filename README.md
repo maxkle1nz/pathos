@@ -167,6 +167,8 @@ To pick a model by cost and task, run `pathos usage models [--client claude|code
 
 ![Terminal output of pathos usage models --task summary: a table of client, model, line, price per million input and output tokens and best use, from cheapest to most expensive.](docs/images/usage-models.svg)
 
+To refresh rates from LiteLLM's public catalog without overwriting `line` or `bestFor`, run `pathos usage rates update [--dry-run] [--json] [--source <url|file>]`.
+
 ```sh
 pathos usage report --daily --since 20261201
 pathos usage report --session --last 10 --json

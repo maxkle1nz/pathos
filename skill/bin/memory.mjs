@@ -2053,7 +2053,11 @@ const EXTRA_USAGE = {
     assist: "pathos memory assist --file <notes.json> [--send-reviewed <sha256>]",
     headlight: "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] | sweep | repair | cost | budget",
   },
-  usage: { dashboard: "pathos usage dashboard [--out <path>]" },
+  usage: {
+    dashboard: "pathos usage dashboard [--out <path>]",
+    models: "pathos usage models [--client claude|codex|antigravity] [--task <word>] [--all] [--json]",
+    rates: "pathos usage rates update [--dry-run] [--json] [--source <url|file>]",
+  },
 };
 
 const HELP_EXAMPLES = {
@@ -2090,6 +2094,8 @@ const HELP_EXAMPLES = {
   "usage quota": "pathos usage quota antigravity --file quota.json",
   "usage report": "pathos usage report",
   "usage dashboard": "pathos usage dashboard --out usage.html",
+  "usage models": "pathos usage models --task code",
+  "usage rates": "pathos usage rates update --dry-run",
 };
 
 // Help for one subcommand: its usage line plus one example. Null when the subcommand is unknown.
@@ -2148,7 +2154,7 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)\n" +
     "pathos memory rotate dismiss --client <c> --pick <n> [--reason <text>]\n" +
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
-    "pathos usage sample [<milestone> | --label <m>] [--client codex|claude|antigravity] [--session <id>] [--project <slug>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
+    "pathos usage sample [<milestone> | --label <m>] [--client codex|claude|antigravity] [--session <id>] [--project <slug>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard | models | rates update"
   );
   // Session-scoped commands (init, rotate watch|close|evaluate|resume|dismiss, usage quota) name no project.
   const rejectsProject = args._[0] === "memory"
