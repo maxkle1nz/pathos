@@ -945,6 +945,20 @@ export function buildResumeArgs(tool, originalArgs, sessionId, continuation) {
         flags.push(arg);
         continue;
       }
+      // resume has no -s/--sandbox: carry the sandbox through config so a resumed run keeps write access.
+      if (!afterDash && (arg === "-s" || arg === "--sandbox") && i + 1 < body.length) {
+        flags.push("-c", `sandbox_mode="${body[i + 1]}"`);
+        i += 1;
+        continue;
+      }
+      if (!afterDash && arg.startsWith("--sandbox=")) {
+        flags.push("-c", `sandbox_mode="${arg.slice("--sandbox=".length)}"`);
+        continue;
+      }
+      if (!afterDash && arg === "--full-auto") {
+        flags.push("-c", 'sandbox_mode="workspace-write"');
+        continue;
+      }
       if (!afterDash && CODEX_EXEC_ONLY_VALUE_FLAGS.has(arg) && i + 1 < body.length) {
         i += 1;
         continue;

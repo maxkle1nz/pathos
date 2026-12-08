@@ -435,6 +435,8 @@ process.exit(0);
     "resume",
     "-m",
     "gpt-6",
+    "-c",
+    'sandbox_mode="workspace-write"',
     "--skip-git-repo-check",
     sessionId,
     "A conta anterior esgotou a cota. Continue exatamente de onde parou.",
@@ -748,4 +750,17 @@ test("envForAccount injects the API key only for key accounts and only when aske
   assert.equal(envForAccount("claude", paid, base).ANTHROPIC_API_KEY, "left-in-shell"); // env/login paths never read the vault
   assert.throws(() => envForAccount("claude", { ...paid, key: "missing" }, base, { withKey: true, readKey }),
     /ausente no cofre.*pathos credentials set missing --clipboard/);
+});
+
+test("codex resume keeps the sandbox mode, since exec resume has no -s", async () => {
+  const pool = await import(poolModUrl);
+  const { args, cwdOverride } = pool.buildResumeArgs("codex",
+    ["exec", "-m", "gpt-x", "-s", "workspace-write", "-c", 'approval_policy="never"', "-C", "D:/wt", "do it"], "sid-1", "continue");
+  assert.equal(cwdOverride, "D:/wt");
+  assert.ok(args.includes('sandbox_mode="workspace-write"'), args.join(" "));
+  assert.ok(!args.includes("-s"));
+  assert.ok(args.includes('approval_policy="never"'));
+  assert.deepEqual(args.slice(-2), ["sid-1", "continue"]);
+  const auto = pool.buildResumeArgs("codex", ["exec", "--full-auto", "x"], "sid-2", "c").args;
+  assert.ok(auto.includes('sandbox_mode="workspace-write"'));
 });
