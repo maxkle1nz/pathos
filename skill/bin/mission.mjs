@@ -155,13 +155,14 @@ function isConversationIdleOrFinished(show, ledgerEntry) {
 }
 
 export const MISSION_HELP = `Usage:
-  pathos mission <start|status|wait|done> [options]
+  pathos mission <start|status|wait|done|handoff> [options]
 
 Commands:
-  start   Register an external agent mission and capture report/git baselines
-  status  Show current state (RUNNING, DONE, STALE, DEAD) and new commits
-  wait    Block until any watched mission changes state
-  done    Archive a mission
+  start    Register an external agent mission and capture report/git baselines
+  status   Show current state (RUNNING, DONE, STALE, DEAD) and new commits
+  wait     Block until any watched mission changes state
+  done     Archive a mission
+  handoff  Write a concise handoff package (<missions>/<id>.handoff.md)
 
 Example:
   pathos mission start --id feat-x --workspace . --agent codex:1234 --report REPORT.md`;
@@ -223,6 +224,17 @@ Archives an active mission so it no longer appears in default status checks.
 
 Example:
   pathos mission done feat-x`,
+
+  handoff: `Usage:
+  pathos mission handoff <id> [--to <cliente:conta>] [--json]
+
+Writes a compact handoff package (<missions>/<id>.handoff.md) with mission, workspace, branch, new commits, report, status, and first action, then prints its path.
+
+  --to <dest>         Optional target client/account (e.g. codex:b, claude:b)
+  --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
+
+Example:
+  pathos mission handoff feat-x --to codex:b`,
 };
 
 export function missionHelp(subcommand) {
@@ -1273,6 +1285,130 @@ export async function waitForMissions({
   };
 }
 
+function writeTextAtomic(targetPath, text) {
+  const dir = resolve(targetPath, "..");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = `${targetPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  writeFileSync(tmp, text, "utf8");
+  renameSync(tmp, targetPath);
+}
+
+function findMissionById(slug, env = process.env) {
+  const activePath = activeMissionPath(slug, env);
+  if (existsSync(activePath)) {
+    const data = readJsonFile(activePath);
+    if (data) return data;
+  }
+  const archDir = archiveDir(env);
+  const directArchive = join(archDir, `${slug}.json`);
+  if (existsSync(directArchive)) {
+    const data = readJsonFile(directArchive);
+    if (data) return data;
+  }
+  if (existsSync(archDir)) {
+    const matches = readdirSync(archDir)
+      .filter((n) => n.startsWith(`${slug}--`) && n.endsWith(".json"))
+      .sort();
+    if (matches.length > 0) {
+      const data = readJsonFile(join(archDir, matches.at(-1)));
+      if (data) return data;
+    }
+  }
+  return null;
+}
+
+function extractFirstActionFromReport(reportPath) {
+  if (!reportPath || !existsSync(reportPath)) return null;
+  try {
+    const raw = readFileSync(reportPath, "utf8").slice(0, 8192);
+    const match = raw.match(/^#{1,3}\s+(?:Primeira a[cç][aã]o|Pr[oó]xima a[cç][aã]o|Next action|Next)\s*\r?\n([\s\S]*?)(?=\r?\n#{1,3}\s|$)/im);
+    if (!match) return null;
+    for (const line of match[1].split(/\r?\n/)) {
+      const clean = line.replace(/^\s*[-*]\s*/, "").trim();
+      if (clean) return clean.slice(0, 240);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function createMissionHandoff(id, {
+  to = null,
+  env = process.env,
+  now = Date.now(),
+  isPidAliveFn = isPidAlive,
+  runAgyFn = runAgy,
+} = {}) {
+  const slug = assertSlug(id, "id");
+  const mission = findMissionById(slug, env);
+  if (!mission) {
+    throw new Error(`Mission '${slug}' not found.`);
+  }
+  const evaluated = await evaluateMission(mission, { now, isPidAliveFn, runAgyFn });
+  const wsExists = Boolean(mission.workspace && statSync(mission.workspace, { throwIfNoEntry: false })?.isDirectory());
+  const gitNow = wsExists ? captureGitState(mission.workspace) : { branch: null };
+  const branch = gitNow.branch ?? mission.git?.baselineBranch ?? "--";
+  const reportPath = evaluated.report?.path ?? mission.report?.path ?? "--";
+  const reportStatus = evaluated.report?.currentStatus ?? "ausente";
+  const reportChanged = Boolean(evaluated.report?.changed);
+  const newCommits = evaluated.git?.newCommits ?? [];
+
+  const firstAction = extractFirstActionFromReport(evaluated.report?.path) ?? (
+    evaluated.state === "DONE"
+      ? `Revisar ${reportPath} e arquivar com pathos mission done ${slug}.`
+      : newCommits.length > 0
+        ? `Conferir git status e os ${newCommits.length} commit(s) novo(s) em ${mission.workspace} e continuar até gravar ${reportPath}.`
+        : `Inspecionar ${mission.workspace} (${evaluated.reason}) e continuar a missão ${slug} até gravar ${reportPath}.`
+  );
+
+  const lines = [
+    `# Handoff de Missão: ${slug}`,
+    "",
+    `- **Missão:** \`${slug}\` (agente \`${mission.agent?.raw ?? "--"}\`, início \`${mission.startedAt ?? "--"}\`)`,
+  ];
+  if (to) lines.push(`- **Destino:** \`${to}\``);
+  lines.push(
+    `- **Workspace:** \`${mission.workspace}\``,
+    `- **Branch:** \`${branch}\``,
+    `- **Status:** \`${evaluated.state}\` — ${evaluated.reason}`,
+    `- **Relatório:** \`${reportPath}\` (${reportStatus}, ${reportChanged ? "alterado" : "inalterado"})`,
+  );
+  if (newCommits.length > 0) {
+    lines.push(`- **Commits novos (${newCommits.length}):**`);
+    for (const c of newCommits.slice(0, 10)) {
+      lines.push(`  - \`${c.shortSha}\` ${c.subject}`);
+    }
+  } else {
+    lines.push("- **Commits novos:** nenhum");
+  }
+  lines.push(`- **Primeira ação:** ${firstAction}`, "");
+
+  const markdown = lines.join("\n");
+  const handoffPath = join(missionsDir(env), `${slug}.handoff.md`);
+  writeTextAtomic(handoffPath, markdown);
+
+  return {
+    schema: MISSION_SCHEMA,
+    command: "handoff",
+    missionId: slug,
+    to: to ?? null,
+    handoffPath,
+    workspace: mission.workspace,
+    branch,
+    status: evaluated.state,
+    reason: evaluated.reason,
+    newCommits,
+    report: {
+      path: reportPath,
+      status: reportStatus,
+      changed: reportChanged,
+    },
+    firstAction,
+    markdown,
+  };
+}
+
 export async function archiveMission(id, {
   env = process.env,
   now = Date.now(),
@@ -1460,6 +1596,19 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
       out(JSON.stringify(result, null, 2));
     } else {
       out(`mission ${result.mission.id} archived (${result.mission.finalState ?? "archived"})`);
+    }
+    return 0;
+  }
+
+  if (subcommand === "handoff") {
+    assertKnownFlags(args, ["id", "to", "json"], SUBCOMMAND_HELP.handoff);
+    const id = args._[2] ?? args.id;
+    if (!id) throw new Error("Missing mission <id>.\n\n" + SUBCOMMAND_HELP.handoff);
+    const result = await createMissionHandoff(id, { to: typeof args.to === "string" ? args.to : null });
+    if (args.json) {
+      out(JSON.stringify(result, null, 2));
+    } else {
+      out(result.handoffPath);
     }
     return 0;
   }

@@ -1,0 +1,1476 @@
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  closeSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  fstatSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
+import { pathToFileURL } from "node:url";
+import { codexUsage } from "./usage-codex.mjs";
+import { codexEntries } from "./usage-native.mjs";
+import { createMissionHandoff, isPidAlive } from "./mission.mjs";
+
+export const POOL_SCHEMA = "pathos-pool-v1";
+export const POOL_ACCOUNTS_SCHEMA = "pathos-pool-accounts-v1";
+export const TOOLS = ["codex", "claude"];
+export const CONTINUATION_TEXT = "A conta anterior esgotou a cota. Continue exatamente de onde parou.";
+export const EXHAUSTED_DURATION_SECONDS = 3600;
+export const DEFAULT_LOCK_STALE_MS = 10_000;
+export const DEFAULT_LOCK_TIMEOUT_MS = 5_000;
+
+export const EXHAUSTED_RE =
+  /usage limit|model is not supported|usage_limit|hit your limit|limit reached|rate_limit_exceeded|quota exceeded|insufficient_quota|out of (?:extra )?usage/i;
+
+const CREDENTIAL_FILE = { codex: "auth.json", claude: ".credentials.json" };
+const ENV_VAR = { codex: "CODEX_HOME", claude: "CLAUDE_CONFIG_DIR" };
+const LINK_DIRS = ["skills", "plugins"];
+const ACCOUNT_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,47}$/;
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const SESSION_ID_HINT_RE = /(?:session[_\s-]?id|thread[_\s-]?id)["'\s:=]+([a-zA-Z0-9._-]{6,120})/gi;
+
+const CODEX_RESUME_VALUE_FLAGS = new Set([
+  "-c", "--config", "--enable", "--disable", "-i", "--image",
+  "--remote", "--remote-auth-token-env", "-m", "--model",
+  "--thread-source", "--cyber-access-program", "--output-schema",
+  "-o", "--output-last-message",
+]);
+
+const CODEX_RESUME_BOOLEAN_FLAGS = new Set([
+  "--dangerously-bypass-approvals-and-sandbox",
+  "--dangerously-bypass-hook-trust",
+  "--worktree",
+  "--skip-git-repo-check",
+  "--trust",
+  "--ephemeral",
+  "--ignore-user-config",
+  "--ignore-rules",
+  "--json",
+]);
+
+const CODEX_EXEC_ONLY_VALUE_FLAGS = new Set([
+  "-s", "--sandbox", "-C", "--cd", "-p", "--profile",
+  "--local-provider", "--add-dir", "--color",
+]);
+
+const CODEX_EXEC_ONLY_BOOLEAN_FLAGS = new Set([
+  "--full-auto", "--approve-for-me", "--oss", "--strict-config",
+]);
+
+const CLAUDE_VALUE_FLAGS = new Set([
+  "--model", "--output-format", "--input-format", "--system-prompt",
+  "--append-system-prompt", "--permission-mode", "--permission-prompt-tool",
+  "--max-turns", "--max-budget-usd", "--json-schema", "--fallback-model",
+  "--agents", "--mcp-config", "--plugin-dir", "--plugin-url",
+  "--session-id", "--add-dir", "--allowedTools", "--allowed-tools",
+  "--disallowedTools", "--disallowed-tools", "--tools",
+]);
+
+export const POOL_HELP = `PATHOS pool (contas Codex e Claude que se revezam)
+
+Usage:
+  pathos pool status [--json]
+  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
+  pathos pool import <contas.json> [--json]
+  pathos pool setup codex|claude <nome> [--json]
+  pathos pool login codex|claude <nome>
+  pathos pool env codex|claude [--account <nome>] [--json]
+  pathos pool run codex|claude [--account <nome>] [--mission <id>] -- <args...>
+
+Notas:
+  - Config padrão: <PATHOS_MEMORY_HOME>/pool/accounts.json (sobrescreva com PATHOS_POOL_CONFIG).
+  - POOL_CONTA=<nome> funciona como sinônimo de --account <nome>.
+  - Para agentes headless (codex exec, claude -p). Sessões interativas trocam via pathos mission handoff.
+`;
+
+const SUBCOMMAND_HELP = {
+  status: `Usage:
+  pathos pool status [--json]
+
+Mostra conta, login (sem ler credenciais), plano, cota e bloqueio por esgotamento.
+No Codex lê o último rate_limits em CODEX_HOME/sessions; na Claude mostra "sem leitura" quando indisponível por diretório.`,
+
+  add: `Usage:
+  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
+
+Cadastra ou atualiza uma conta no pool.`,
+
+  import: `Usage:
+  pathos pool import <contas.json> [--json]
+
+Migra o arquivo contas.json do pool.py para o catálogo do PATHOS.`,
+
+  setup: `Usage:
+  pathos pool setup codex|claude <nome> [--json]
+
+Cria o diretório da conta, espelha configs da conta principal (sem credenciais) e cria junções para skills/ e plugins/.`,
+
+  login: `Usage:
+  pathos pool login codex|claude <nome>
+
+Executa o login do próprio CLI com o ambiente isolado da conta.`,
+
+  env: `Usage:
+  pathos pool env codex|claude [--account <nome>] [--json]
+
+Mostra a variável de ambiente da conta escolhida.`,
+
+  run: `Usage:
+  pathos pool run codex|claude [--account <nome>] [--mission <id>] -- <args...>
+
+Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.`,
+};
+
+export function poolHelp(subcommand) {
+  if (subcommand && Object.hasOwn(SUBCOMMAND_HELP, subcommand)) {
+    return SUBCOMMAND_HELP[subcommand];
+  }
+  return POOL_HELP;
+}
+
+export function poolDataHome(env = process.env) {
+  return resolve(env.PATHOS_MEMORY_HOME || join(env.LOCALAPPDATA || homedir(), ".pathos", "memory"));
+}
+
+export function resolveConfigPath(env = process.env) {
+  if (env.PATHOS_POOL_CONFIG && String(env.PATHOS_POOL_CONFIG).trim()) {
+    return resolve(String(env.PATHOS_POOL_CONFIG).trim());
+  }
+  return join(poolDataHome(env), "pool", "accounts.json");
+}
+
+export function resolveStatePath(env = process.env) {
+  if (env.PATHOS_POOL_STATE && String(env.PATHOS_POOL_STATE).trim()) {
+    return resolve(String(env.PATHOS_POOL_STATE).trim());
+  }
+  return join(dirname(resolveConfigPath(env)), "state.json");
+}
+
+function assertTool(tool) {
+  if (!TOOLS.includes(tool)) {
+    throw new Error(`Ferramenta inválida "${tool ?? ""}". Use codex ou claude.`);
+  }
+  return tool;
+}
+
+function assertAccountName(name) {
+  if (typeof name !== "string" || !ACCOUNT_NAME_RE.test(name)) {
+    throw new Error(`Nome de conta inválido "${name ?? ""}". Use letras minúsculas, dígitos, '.', '_' ou '-'.`);
+  }
+  return name;
+}
+
+function writeJsonAtomic(targetPath, data) {
+  mkdirSync(dirname(targetPath), { recursive: true, mode: 0o700 });
+  const tmp = `${targetPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  try {
+    renameSync(tmp, targetPath);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+function readJsonSafe(filePath) {
+  try {
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function normalizeAccount(raw, tool, env = process.env) {
+  if (!raw || typeof raw !== "object") throw new Error("Entrada de conta inválida.");
+  const name = assertAccountName(raw.name);
+  const homeDir = raw.home
+    ? resolve(String(raw.home))
+    : defaultAccountHome(tool, name, env);
+  const entry = { name, home: homeDir };
+  if (raw.manual) entry.manual = true;
+  if (raw.paid) entry.paid = true;
+  if (Array.isArray(raw.models) && raw.models.length > 0) {
+    entry.models = raw.models.map((m) => String(m).trim()).filter(Boolean);
+  }
+  if (raw.teto !== undefined && raw.teto !== null && raw.teto !== "") {
+    const teto = Number(raw.teto);
+    if (!Number.isFinite(teto) || teto < 0 || teto > 100) {
+      throw new Error(`Teto inválido para ${tool}/${name}: ${raw.teto}`);
+    }
+    entry.teto = teto;
+  }
+  if (typeof raw.key === "string" && raw.key.trim()) {
+    entry.key = raw.key.trim();
+  }
+  return entry;
+}
+
+export function defaultAccountHome(tool, name, env = process.env) {
+  const userHome = env.USERPROFILE || env.HOME || homedir();
+  return name === "a" ? join(userHome, `.${tool}`) : join(userHome, `.${tool}-${name}`);
+}
+
+export function loadPoolConfig(env = process.env) {
+  const configPath = resolveConfigPath(env);
+  if (!existsSync(configPath)) {
+    return { schema: POOL_ACCOUNTS_SCHEMA, codex: [], claude: [] };
+  }
+  const parsed = readJsonSafe(configPath);
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error(`Arquivo de configuração do pool ilegível: ${configPath}`);
+  }
+  return {
+    schema: parsed.schema || POOL_ACCOUNTS_SCHEMA,
+    codex: Array.isArray(parsed.codex) ? parsed.codex.map((a) => normalizeAccount(a, "codex", env)) : [],
+    claude: Array.isArray(parsed.claude) ? parsed.claude.map((a) => normalizeAccount(a, "claude", env)) : [],
+  };
+}
+
+export function savePoolConfig(config, env = process.env) {
+  const configPath = resolveConfigPath(env);
+  const payload = {
+    schema: POOL_ACCOUNTS_SCHEMA,
+    codex: Array.isArray(config.codex) ? config.codex : [],
+    claude: Array.isArray(config.claude) ? config.claude : [],
+  };
+  writeJsonAtomic(configPath, payload);
+  return configPath;
+}
+
+export function loadPoolState(env = process.env) {
+  const statePath = resolveStatePath(env);
+  const parsed = readJsonSafe(statePath);
+  if (!parsed || typeof parsed !== "object") return { codex: {}, claude: {} };
+  return {
+    codex: parsed.codex && typeof parsed.codex === "object" ? parsed.codex : {},
+    claude: parsed.claude && typeof parsed.claude === "object" ? parsed.claude : {},
+  };
+}
+
+function sleepSyncOrAsync(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+export async function withStateLock(statePath, fn, {
+  staleMs = DEFAULT_LOCK_STALE_MS,
+  timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
+} = {}) {
+  const lockPath = `${statePath}.lock`;
+  mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 });
+  const token = randomUUID();
+  const deadline = Date.now() + timeoutMs;
+
+  while (true) {
+    try {
+      const payload = JSON.stringify({ pid: process.pid, createdAt: Date.now(), token });
+      writeFileSync(lockPath, payload, { flag: "wx", encoding: "utf8", mode: 0o600 });
+      break;
+    } catch (err) {
+      if (err?.code !== "EEXIST") throw err;
+      let shouldBreak = false;
+      const info = readJsonSafe(lockPath);
+      const now = Date.now();
+      if (info && Number.isFinite(info.createdAt)) {
+        const age = now - info.createdAt;
+        if (age > staleMs) {
+          shouldBreak = true;
+        } else if (age > 500 && Number.isInteger(info.pid) && !isPidAlive(info.pid)) {
+          shouldBreak = true;
+        }
+      } else {
+        const st = statSync(lockPath, { throwIfNoEntry: false });
+        if (!st || now - st.mtimeMs > staleMs) {
+          shouldBreak = true;
+        }
+      }
+
+      if (shouldBreak) {
+        rmSync(lockPath, { force: true });
+        continue;
+      }
+      if (now >= deadline) {
+        throw new Error(`Timeout aguardando lock de estado do pool: ${lockPath}`);
+      }
+      await sleepSyncOrAsync(15 + Math.floor(Math.random() * 25));
+    }
+  }
+
+  try {
+    return await fn();
+  } finally {
+    const current = readJsonSafe(lockPath);
+    if (!current || current.token === token) {
+      rmSync(lockPath, { force: true });
+    }
+  }
+}
+
+export async function markAccountExhausted(tool, name, untilSec, options = {}) {
+  const env = options.env ?? process.env;
+  const statePath = resolveStatePath(env);
+  return withStateLock(statePath, () => {
+    const current = readJsonSafe(statePath) || {};
+    const next = {
+      codex: current.codex && typeof current.codex === "object" ? { ...current.codex } : {},
+      claude: current.claude && typeof current.claude === "object" ? { ...current.claude } : {},
+    };
+    next[tool][name] = untilSec;
+    writeJsonAtomic(statePath, next);
+    return next;
+  }, options);
+}
+
+// Checks credential existence ONLY; never opens or reads credential contents.
+export function isAccountLoggedIn(tool, acc, env = process.env) {
+  if (!acc?.home) return false;
+  if (existsSync(join(acc.home, CREDENTIAL_FILE[tool]))) return true;
+  if (acc.key && process.platform === "win32" && env.LOCALAPPDATA) {
+    const dpapi = join(env.LOCALAPPDATA, ".pathos", "credentials", `${acc.key}.dpapi`);
+    if (existsSync(dpapi)) return true;
+  }
+  return false;
+}
+
+function collectMatchingFiles(root, predicate, out = [], depth = 0, maxDepth = 6) {
+  if (depth > maxDepth || !existsSync(root)) return out;
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    const full = join(root, entry.name);
+    if (entry.isFile() && predicate(entry.name, full)) {
+      out.push(full);
+    } else if (entry.isDirectory()) {
+      collectMatchingFiles(full, predicate, out, depth + 1, maxDepth);
+    }
+  }
+  return out;
+}
+
+function listCodexRollouts(codexHome) {
+  const sessionsRoot = join(codexHome, "sessions");
+  const files = collectMatchingFiles(
+    sessionsRoot,
+    (name) => /^rollout-.*\.jsonl(?:\.zst)?$/.test(name),
+    [],
+    0,
+    6,
+  );
+  return files
+    .map((path) => ({ path, mtimeMs: statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
+function normalizeCodexRateLimits(rawRates, nowMs) {
+  if (!rawRates || typeof rawRates !== "object") return null;
+  const nowSec = nowMs / 1000;
+  const out = {};
+  for (const key of ["primary", "secondary"]) {
+    const entry = rawRates[key] ?? rawRates[key === "primary" ? "five_hour" : "seven_day"];
+    if (!entry) continue;
+    const rawUsed = typeof entry.usedPercent === "number" ? entry.usedPercent : entry.used_percent;
+    const windowMinutes = typeof entry.windowMinutes === "number" ? entry.windowMinutes : entry.window_minutes;
+    const resetsAt = typeof entry.resetsAt === "number" ? entry.resetsAt : entry.resets_at;
+    if (typeof rawUsed !== "number" || !Number.isFinite(rawUsed)) continue;
+    const expired = Number.isFinite(resetsAt) && resetsAt > 0 && resetsAt <= nowSec;
+    out[key] = {
+      usedPercent: expired ? 0 : rawUsed,
+      ...(Number.isFinite(windowMinutes) ? { windowMinutes } : {}),
+      ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
+    };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+export function readCodexAccountQuota(codexHome, nowMs = Date.now()) {
+  const rollouts = listCodexRollouts(codexHome).slice(0, 5);
+  for (const { path } of rollouts) {
+    try {
+      const entries = [...codexEntries(path)];
+      if (!entries.length) continue;
+      let lastRateLimits = null;
+      let lastPlan = null;
+      for (const ev of entries) {
+        if (ev?.type === "event_msg" && ev.payload?.type === "token_count" && ev.payload.rate_limits) {
+          const rl = ev.payload.rate_limits;
+          if (!rl.limit_id || rl.limit_id === "codex" || !lastRateLimits) {
+            lastRateLimits = rl;
+            if (typeof rl.plan_type === "string" && rl.plan_type) {
+              lastPlan = rl.plan_type;
+            }
+          }
+        }
+      }
+      const usage = codexUsage(entries);
+      const normalized = normalizeCodexRateLimits(usage?.quota && Object.keys(usage.quota).length ? usage.quota : lastRateLimits, nowMs);
+      if (normalized) {
+        return {
+          plan: lastPlan,
+          quota: normalized,
+        };
+      }
+    } catch {
+      // Ignore unreadable rollout file and try next newest.
+    }
+  }
+  return null;
+}
+
+function maxQuotaPercent(quota) {
+  if (!quota) return null;
+  const vals = [quota.primary?.usedPercent, quota.secondary?.usedPercent].filter((v) => typeof v === "number" && Number.isFinite(v));
+  return vals.length ? Math.max(...vals) : null;
+}
+
+export function rankAccounts(tool, config, state, { nowMs = Date.now(), env = process.env } = {}) {
+  const nowSec = nowMs / 1000;
+  const blocked = state?.[tool] ?? {};
+  const logged = (config[tool] ?? []).filter((acc) => isAccountLoggedIn(tool, acc, env));
+
+  const scored = logged.map((acc, index) => {
+    let score = 50;
+    const blockedUntil = blocked[acc.name] ?? 0;
+    if (blockedUntil > nowSec) {
+      score = 1000;
+    } else if (acc.paid) {
+      score = 900;
+    } else if (tool === "codex") {
+      const reading = readCodexAccountQuota(acc.home, nowMs);
+      if (reading?.quota) {
+        const p = reading.quota.primary?.usedPercent ?? 0;
+        const s = reading.quota.secondary?.usedPercent ?? 0;
+        score = p >= 99 || s >= 99 ? 999 : Math.max(p, s);
+      }
+    }
+    return { acc, score, index };
+  });
+
+  scored.sort((a, b) => a.score - b.score || a.index - b.index);
+  return scored.map((item) => item.acc);
+}
+
+export function extractModelFromArgs(tool, args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if ((arg === "-m" || arg === "--model") && i + 1 < args.length) {
+      return args[i + 1];
+    }
+    if (arg.startsWith("--model=")) return arg.slice("--model=".length);
+    if (arg.startsWith("-m=") && tool === "codex") return arg.slice("-m=".length);
+  }
+  return null;
+}
+
+function injectModelArg(tool, args, model) {
+  if (tool === "codex") {
+    if (args[0] === "exec") return ["exec", "-m", model, ...args.slice(1)];
+    return ["-m", model, ...args];
+  }
+  return ["--model", model, ...args];
+}
+
+export function selectAccountOrder(tool, rawChildArgs, {
+  config,
+  state,
+  wantAccount = null,
+  nowMs = Date.now(),
+  env = process.env,
+  stderr = process.stderr,
+} = {}) {
+  let childArgs = [...rawChildArgs];
+  let model = extractModelFromArgs(tool, childArgs);
+  const allAccounts = config[tool] ?? [];
+  const wantedAccountObj = wantAccount ? allAccounts.find((a) => a.name === wantAccount) : null;
+
+  // If the caller explicitly asked for a manual account, never silently fall back to others.
+  if (wantAccount && wantedAccountObj?.manual) {
+    if (!isAccountLoggedIn(tool, wantedAccountObj, env)) {
+      return { order: [], childArgs, model };
+    }
+    if (wantedAccountObj.teto !== undefined && tool === "codex") {
+      const reading = readCodexAccountQuota(wantedAccountObj.home, nowMs);
+      const used = maxQuotaPercent(reading?.quota);
+      if (used !== null && used >= wantedAccountObj.teto) {
+        stderr?.write(`[pool] conta ${wantedAccountObj.name} no teto de ${wantedAccountObj.teto}%; nao uso\n`);
+        return { order: [], childArgs, model };
+      }
+    }
+    if (model === null && Array.isArray(wantedAccountObj.models) && wantedAccountObj.models.length > 0) {
+      model = wantedAccountObj.models[0];
+      childArgs = injectModelArg(tool, childArgs, model);
+    }
+    if (Array.isArray(wantedAccountObj.models) && wantedAccountObj.models.length > 0 && (!model || !wantedAccountObj.models.includes(model))) {
+      return { order: [], childArgs, model };
+    }
+    return { order: [wantedAccountObj], childArgs, model };
+  }
+
+  let order = rankAccounts(tool, config, state, { nowMs, env });
+  order = order.filter((acc) => {
+    if (acc.manual && acc.name !== wantAccount) return false;
+    if (acc.teto !== undefined && tool === "codex") {
+      const reading = readCodexAccountQuota(acc.home, nowMs);
+      const used = maxQuotaPercent(reading?.quota);
+      if (used !== null && used >= acc.teto) {
+        stderr?.write(`[pool] conta ${acc.name} no teto de ${acc.teto}%; nao uso\n`);
+        return false;
+      }
+    }
+    if (Array.isArray(acc.models) && acc.models.length > 0 && (!model || !acc.models.includes(model))) {
+      return false;
+    }
+    return true;
+  });
+
+  if (wantAccount) {
+    order.sort((a, b) => (a.name === wantAccount ? 0 : 1) - (b.name === wantAccount ? 0 : 1));
+  }
+  return { order, childArgs, model };
+}
+
+export function envForAccount(tool, acc, baseEnv = process.env) {
+  const env = { ...baseEnv };
+  const defHome = defaultAccountHome(tool, "a", baseEnv);
+  const norm = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+  if (norm(acc.home) === norm(defHome)) {
+    delete env[ENV_VAR[tool]];
+  } else {
+    env[ENV_VAR[tool]] = acc.home;
+  }
+  return env;
+}
+
+function findMainHome(tool, config) {
+  const list = config[tool] ?? [];
+  if (!list.length) return null;
+  const a = list.find((item) => item.name === "a");
+  return (a ?? list[0]).home;
+}
+
+function mirrorFileNames(tool, mainHome) {
+  if (!existsSync(mainHome)) return [];
+  if (tool === "claude") {
+    return ["CLAUDE.md", "settings.json"].filter((f) => existsSync(join(mainHome, f)));
+  }
+  const names = new Set();
+  for (const name of readdirSync(mainHome)) {
+    if (name === CREDENTIAL_FILE.codex || name === CREDENTIAL_FILE.claude) continue;
+    if (name === "AGENTS.md" || name === "config.toml" || name.endsWith(".config.toml")) {
+      const st = statSync(join(mainHome, name), { throwIfNoEntry: false });
+      if (st?.isFile()) names.add(name);
+    }
+  }
+  return [...names];
+}
+
+export function syncToolConfigs(tool, config) {
+  const list = config[tool] ?? [];
+  const mainHome = findMainHome(tool, config);
+  if (!mainHome || !existsSync(mainHome)) return [];
+  const files = mirrorFileNames(tool, mainHome);
+  const synced = [];
+  const norm = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+
+  for (const acc of list) {
+    if (norm(acc.home) === norm(mainHome)) continue;
+    if (!existsSync(acc.home)) continue;
+    for (const file of files) {
+      if (file === CREDENTIAL_FILE.codex || file === CREDENTIAL_FILE.claude) continue;
+      const src = join(mainHome, file);
+      const dst = join(acc.home, file);
+      const srcStat = statSync(src, { throwIfNoEntry: false });
+      if (!srcStat?.isFile()) continue;
+      const dstStat = statSync(dst, { throwIfNoEntry: false });
+      if (!dstStat || srcStat.mtimeMs > dstStat.mtimeMs) {
+        copyFileSync(src, dst);
+        utimesSync(dst, srcStat.atime, srcStat.mtime);
+        synced.push({ account: acc.name, file });
+      }
+    }
+  }
+  return synced;
+}
+
+export function setupAccount(tool, name, { env = process.env } = {}) {
+  assertTool(tool);
+  assertAccountName(name);
+  const config = loadPoolConfig(env);
+  const acc = config[tool].find((a) => a.name === name);
+  if (!acc) {
+    throw new Error(`Conta ${tool}/${name} não cadastrada. Use: pathos pool add ${tool} ${name}`);
+  }
+  mkdirSync(acc.home, { recursive: true, mode: 0o700 });
+  const synced = syncToolConfigs(tool, config);
+  const mainHome = findMainHome(tool, config);
+  const linked = [];
+  const norm = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+
+  if (mainHome && norm(mainHome) !== norm(acc.home)) {
+    for (const dirName of LINK_DIRS) {
+      const src = join(mainHome, dirName);
+      const dst = join(acc.home, dirName);
+      const srcStat = statSync(src, { throwIfNoEntry: false });
+      const dstLstat = lstatSync(dst, { throwIfNoEntry: false });
+      if (srcStat?.isDirectory() && !dstLstat) {
+        symlinkSync(src, dst, process.platform === "win32" ? "junction" : "dir");
+        linked.push(dirName);
+      }
+    }
+  }
+
+  return {
+    schema: POOL_SCHEMA,
+    command: "setup",
+    tool,
+    name: acc.name,
+    home: acc.home,
+    loggedIn: isAccountLoggedIn(tool, acc, env),
+    synced: synced.filter((s) => s.account === acc.name).map((s) => s.file),
+    linked,
+  };
+}
+
+function readSmallText(filePath, maxBytes = 8192) {
+  let fd;
+  try {
+    fd = openSync(filePath, "r");
+    const size = Math.min(fstatSync(fd).size, maxBytes);
+    const buf = Buffer.alloc(size);
+    if (size > 0) readSync(fd, buf, 0, size, 0);
+    return buf.toString("utf8");
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+}
+
+function resolveBatchVar(rawTarget, cmdDir) {
+  let out = rawTarget.replace(/%dp0%[\\/]?/gi, cmdDir + "/").replace(/%~dp0[\\/]?/gi, cmdDir + "/");
+  return resolve(out);
+}
+
+export function unwrapWindowsCmd(cmdPath) {
+  const dir = dirname(cmdPath);
+  const content = readSmallText(cmdPath);
+  const localNode = join(dir, "node.exe");
+  const nodeBin = existsSync(localNode) ? localNode : process.execPath;
+
+  const nodeScriptMatch = content.match(/(?:"%_prog%"|"%~dp0[^"]*node\.exe"|"[^"]*\\node\.exe"|node(?:\.exe)?)(?:\s+--?[A-Za-z0-9_.=-]+)*\s+"([^"]+\.(?:js|mjs|cjs))"\s+%\*/i)
+    || content.match(/(?:"%_prog%"|"%~dp0[^"]*node\.exe"|node(?:\.exe)?)(?:\s+--?[A-Za-z0-9_.=-]+)*\s+(\S+\.(?:js|mjs|cjs))\s+%\*/i);
+  if (nodeScriptMatch) {
+    const scriptPath = resolveBatchVar(nodeScriptMatch[1], dir);
+    if (existsSync(scriptPath)) {
+      return { command: nodeBin, prefixArgs: [scriptPath], kind: "node-shim" };
+    }
+  }
+
+  const exeMatch = content.match(/"([^"]+\.exe)"\s+%\*/i);
+  if (exeMatch) {
+    const exePath = resolveBatchVar(exeMatch[1], dir);
+    if (existsSync(exePath)) {
+      return { command: exePath, prefixArgs: [], kind: "exe-shim" };
+    }
+  }
+
+  throw new Error(`Não foi possível resolver ${basename(cmdPath)} sem shell; instale o binário nativo ou um shim Node.`);
+}
+
+export function resolveCliBinary(tool, env = process.env) {
+  const overrideKey = tool === "codex" ? "PATHOS_POOL_CODEX_BIN" : "PATHOS_POOL_CLAUDE_BIN";
+  const explicit = env[overrideKey];
+  if (explicit && String(explicit).trim()) {
+    const target = resolve(String(explicit).trim());
+    if (!existsSync(target)) {
+      throw new Error(`${overrideKey} aponta para arquivo inexistente: ${target}`);
+    }
+    if (/\.(?:mjs|js|cjs)$/i.test(target)) {
+      return { command: process.execPath, prefixArgs: [target], resolvedFrom: target };
+    }
+    if (process.platform === "win32" && /\.(?:cmd|bat)$/i.test(target)) {
+      const unwrapped = unwrapWindowsCmd(target);
+      return { ...unwrapped, resolvedFrom: target };
+    }
+    return { command: target, prefixArgs: [], resolvedFrom: target };
+  }
+
+  const pathValue = env.PATH || env.Path || "";
+  const dirs = pathValue.split(process.platform === "win32" ? ";" : ":").filter(Boolean);
+
+  if (process.platform === "win32") {
+    const rawExt = (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+    const exts = [...new Set(rawExt.map((e) => (e.startsWith(".") ? e.toLowerCase() : `.${e.toLowerCase()}`)))];
+    for (const dir of dirs) {
+      for (const ext of exts) {
+        const candidate = join(dir, `${tool}${ext}`);
+        const st = statSync(candidate, { throwIfNoEntry: false });
+        if (!st?.isFile()) continue;
+        if (ext === ".cmd" || ext === ".bat") {
+          const unwrapped = unwrapWindowsCmd(candidate);
+          return { ...unwrapped, resolvedFrom: candidate };
+        }
+        return { command: candidate, prefixArgs: [], resolvedFrom: candidate };
+      }
+    }
+    throw new Error(`Executável "${tool}" não encontrado no PATH.`);
+  }
+
+  for (const dir of dirs) {
+    const candidate = join(dir, tool);
+    const st = statSync(candidate, { throwIfNoEntry: false });
+    if (st?.isFile()) {
+      return { command: candidate, prefixArgs: [], resolvedFrom: candidate };
+    }
+  }
+  throw new Error(`Executável "${tool}" não encontrado no PATH.`);
+}
+
+function extractCandidateIdsFromText(text) {
+  const ids = [];
+  const seen = new Set();
+  const add = (id) => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    ids.push(id);
+  };
+  for (const match of text.matchAll(SESSION_ID_HINT_RE)) add(match[1]);
+  for (const match of text.matchAll(UUID_RE)) add(match[0]);
+  return ids;
+}
+
+function readFirstLine(filePath, maxBytes = 8192) {
+  let fd;
+  try {
+    fd = openSync(filePath, "r");
+    const size = Math.min(fstatSync(fd).size, maxBytes);
+    const buf = Buffer.alloc(size);
+    if (size > 0) readSync(fd, buf, 0, size, 0);
+    const nl = buf.indexOf(10);
+    return (nl >= 0 ? buf.subarray(0, nl) : buf).toString("utf8").trim();
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+}
+
+function extractCodexSessionIdFromFile(filePath) {
+  const base = basename(filePath).replace(/\.jsonl(?:\.zst)?$/, "");
+  const uuidMatches = base.match(UUID_RE);
+  if (uuidMatches?.length) return uuidMatches.at(-1);
+  if (!filePath.endsWith(".zst")) {
+    const first = readFirstLine(filePath);
+    if (first) {
+      const parsed = (() => { try { return JSON.parse(first); } catch { return null; } })();
+      const id = parsed?.payload?.id ?? parsed?.payload?.session_id ?? parsed?.session_id;
+      if (typeof id === "string" && id) return id;
+    }
+  }
+  const stem = base.replace(/^rollout-/, "");
+  return stem || null;
+}
+
+function listClaudeSessions(claudeDir) {
+  const projectsRoot = join(claudeDir, "projects");
+  if (!existsSync(projectsRoot)) return [];
+  const found = [];
+  for (const dir of readdirSync(projectsRoot, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const dirPath = join(projectsRoot, dir.name);
+    let entries;
+    try {
+      entries = readdirSync(dirPath, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith(".jsonl") || entry.name.startsWith("agent-")) continue;
+      const full = join(dirPath, entry.name);
+      const mtimeMs = statSync(full, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+      found.push({ path: full, id: entry.name.slice(0, -".jsonl".length), mtimeMs });
+    }
+  }
+  return found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
+function snapshotSessionFiles(tool, home) {
+  const map = new Map();
+  if (tool === "codex") {
+    for (const r of listCodexRollouts(home)) {
+      if (r.path.endsWith(".jsonl")) map.set(r.path, r.mtimeMs);
+    }
+  } else {
+    for (const s of listClaudeSessions(home)) {
+      map.set(s.path, s.mtimeMs);
+    }
+  }
+  return map;
+}
+
+export function locateSessionForCopy(tool, home, {
+  outputText = "",
+  startedAtMs = 0,
+  previousSessionId = null,
+  preRunSnapshot = null,
+} = {}) {
+  const candidateIds = extractCandidateIdsFromText(outputText);
+  if (previousSessionId && !candidateIds.includes(previousSessionId)) {
+    candidateIds.push(previousSessionId);
+  }
+  const isNewOrUpdated = (item) => {
+    if (preRunSnapshot) {
+      const prev = preRunSnapshot.get(item.path);
+      return prev === undefined || item.mtimeMs > prev;
+    }
+    return item.mtimeMs >= startedAtMs - 1000;
+  };
+
+  if (tool === "codex") {
+    const sessionsRoot = join(home, "sessions");
+    const rollouts = listCodexRollouts(home).filter((item) => item.path.endsWith(".jsonl"));
+    for (const id of candidateIds) {
+      const byName = rollouts.find((r) => {
+        const name = basename(r.path);
+        return name.endsWith(`-${id}.jsonl`) || name === `${id}.jsonl` || name === `rollout-${id}.jsonl`;
+      });
+      if (byName) {
+        return { id, sourcePath: byName.path, relPath: relative(sessionsRoot, byName.path) };
+      }
+      const byMeta = rollouts.find((r) => extractCodexSessionIdFromFile(r.path) === id);
+      if (byMeta) {
+        return { id, sourcePath: byMeta.path, relPath: relative(sessionsRoot, byMeta.path) };
+      }
+    }
+    const newest = rollouts.find(isNewOrUpdated);
+    if (newest) {
+      const id = extractCodexSessionIdFromFile(newest.path);
+      if (id) {
+        return { id, sourcePath: newest.path, relPath: relative(sessionsRoot, newest.path) };
+      }
+    }
+    return null;
+  }
+
+  const projectsRoot = join(home, "projects");
+  const sessions = listClaudeSessions(home);
+  for (const id of candidateIds) {
+    const match = sessions.find((s) => s.id === id);
+    if (match) {
+      return { id: match.id, sourcePath: match.path, relPath: relative(projectsRoot, match.path) };
+    }
+  }
+  const newest = sessions.find(isNewOrUpdated);
+  if (newest) {
+    return { id: newest.id, sourcePath: newest.path, relPath: relative(projectsRoot, newest.path) };
+  }
+  return null;
+}
+
+export function copySessionToAccount(tool, sessionInfo, targetHome) {
+  const rootDir = tool === "codex" ? join(targetHome, "sessions") : join(targetHome, "projects");
+  const dest = join(rootDir, sessionInfo.relPath);
+  mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
+  if (resolve(sessionInfo.sourcePath) !== resolve(dest)) {
+    copyFileSync(sessionInfo.sourcePath, dest);
+  }
+  return dest;
+}
+
+export function buildResumeArgs(tool, originalArgs, sessionId, continuation) {
+  if (tool === "codex") {
+    const flags = [];
+    let body = [...originalArgs];
+    if (body[0] === "exec") body = body.slice(1);
+    if (body[0] === "resume") body = body.slice(1);
+    let cwdOverride = null;
+
+    let afterDash = false;
+    for (let i = 0; i < body.length; i += 1) {
+      const arg = body[i];
+      if (!afterDash && arg === "--") {
+        afterDash = true;
+        continue;
+      }
+      if (!afterDash && (arg === "-C" || arg === "--cd") && i + 1 < body.length) {
+        cwdOverride = body[i + 1];
+        i += 1;
+        continue;
+      }
+      if (!afterDash && arg.startsWith("--cd=")) {
+        cwdOverride = arg.slice("--cd=".length);
+        continue;
+      }
+      if (!afterDash && CODEX_RESUME_VALUE_FLAGS.has(arg) && i + 1 < body.length) {
+        flags.push(arg, body[i + 1]);
+        i += 1;
+        continue;
+      }
+      if (!afterDash && [...CODEX_RESUME_VALUE_FLAGS].some((f) => f.startsWith("--") && arg.startsWith(`${f}=`))) {
+        flags.push(arg);
+        continue;
+      }
+      if (!afterDash && CODEX_RESUME_BOOLEAN_FLAGS.has(arg)) {
+        flags.push(arg);
+        continue;
+      }
+      if (!afterDash && CODEX_EXEC_ONLY_VALUE_FLAGS.has(arg) && i + 1 < body.length) {
+        i += 1;
+        continue;
+      }
+      if (!afterDash && [...CODEX_EXEC_ONLY_VALUE_FLAGS].some((f) => f.startsWith("--") && arg.startsWith(`${f}=`))) {
+        continue;
+      }
+      if (!afterDash && CODEX_EXEC_ONLY_BOOLEAN_FLAGS.has(arg)) {
+        continue;
+      }
+      // Drop positional prompt / old session id.
+    }
+    return { args: ["exec", "resume", ...flags, sessionId, continuation], cwdOverride };
+  }
+
+  // Claude: claude -p --resume <id> [other flags] "<continuação>"
+  const flags = [];
+  let afterDash = false;
+  for (let i = 0; i < originalArgs.length; i += 1) {
+    const arg = originalArgs[i];
+    if (!afterDash && arg === "--") {
+      afterDash = true;
+      continue;
+    }
+    if (!afterDash && (arg === "-p" || arg === "--print" || arg === "-c" || arg === "--continue")) {
+      continue;
+    }
+    if (!afterDash && (arg === "-r" || arg === "--resume")) {
+      if (i + 1 < originalArgs.length && !originalArgs[i + 1].startsWith("-")) i += 1;
+      continue;
+    }
+    if (!afterDash && arg.startsWith("--resume=")) {
+      continue;
+    }
+    if (!afterDash && CLAUDE_VALUE_FLAGS.has(arg) && i + 1 < originalArgs.length) {
+      flags.push(arg, originalArgs[i + 1]);
+      i += 1;
+      continue;
+    }
+    if (!afterDash && arg.startsWith("-")) {
+      flags.push(arg);
+    }
+  }
+  return { args: ["-p", "--resume", sessionId, ...flags, continuation], cwdOverride: null };
+}
+
+export function injectMissionRestartArgs(tool, originalArgs, handoffMarkdown) {
+  const block = `Retomada após esgotamento da conta anterior (sem sessão anterior para retomar).\n\n${handoffMarkdown}`;
+  const out = [...originalArgs];
+  let promptIdx = -1;
+  let afterDash = false;
+  const valueFlags = tool === "codex"
+    ? new Set([...CODEX_RESUME_VALUE_FLAGS, ...CODEX_EXEC_ONLY_VALUE_FLAGS])
+    : new Set([...CLAUDE_VALUE_FLAGS, "-r", "--resume"]);
+
+  const startIdx = tool === "codex" && out[0] === "exec" ? 1 : 0;
+  for (let i = startIdx; i < out.length; i += 1) {
+    const arg = out[i];
+    if (!afterDash && arg === "--") {
+      afterDash = true;
+      continue;
+    }
+    if (!afterDash && valueFlags.has(arg)) {
+      i += 1;
+      continue;
+    }
+    if (!afterDash && arg.startsWith("-")) continue;
+    promptIdx = i;
+  }
+
+  if (promptIdx !== -1 && out[promptIdx] !== "-") {
+    out[promptIdx] = `${out[promptIdx]}\n\n---\n${block}`;
+  } else {
+    out.push(block);
+  }
+  return out;
+}
+
+function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, stderr = process.stderr }) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    let child;
+    try {
+      child = spawn(resolvedBin.command, [...resolvedBin.prefixArgs, ...args], {
+        cwd,
+        env,
+        shell: false,
+        windowsHide: true,
+        stdio: ["inherit", "pipe", "pipe"],
+      });
+    } catch (err) {
+      rejectPromise(err);
+      return;
+    }
+
+    const tailLines = [];
+    const outDecoder = new StringDecoder("utf8");
+    const errDecoder = new StringDecoder("utf8");
+    let outPartial = "";
+    let errPartial = "";
+
+    const pushLines = (text, partialRef) => {
+      const combined = partialRef.value + text;
+      const parts = combined.split(/\r?\n/);
+      partialRef.value = parts.pop() ?? "";
+      for (const line of parts) {
+        tailLines.push(line);
+        if (tailLines.length > 60) tailLines.shift();
+      }
+    };
+    const outRef = { value: outPartial };
+    const errRef = { value: errPartial };
+
+    child.stdout?.on("data", (chunk) => {
+      stdout.write(chunk);
+      pushLines(outDecoder.write(chunk), outRef);
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr.write(chunk);
+      pushLines(errDecoder.write(chunk), errRef);
+    });
+    child.on("error", rejectPromise);
+    child.on("close", (code) => {
+      const remOut = outRef.value + outDecoder.end();
+      const remErr = errRef.value + errDecoder.end();
+      if (remOut) tailLines.push(...remOut.split(/\r?\n/));
+      if (remErr) tailLines.push(...remErr.split(/\r?\n/));
+      const finalTail = tailLines.slice(-60).join("\n");
+      resolvePromise({ exitCode: typeof code === "number" ? code : 1, tailText: finalTail });
+    });
+  });
+}
+
+export async function runPool(tool, rawChildArgs, {
+  account = null,
+  mission = null,
+  cwd = process.cwd(),
+  env = process.env,
+  stdout = process.stdout,
+  stderr = process.stderr,
+  nowFn = () => Date.now(),
+} = {}) {
+  assertTool(tool);
+  const config = loadPoolConfig(env);
+  syncToolConfigs(tool, config);
+  const state = loadPoolState(env);
+  const wantAccount = account ?? (env.POOL_CONTA ? String(env.POOL_CONTA).trim() : null);
+
+  const { order, childArgs } = selectAccountOrder(tool, rawChildArgs, {
+    config,
+    state,
+    wantAccount,
+    nowMs: nowFn(),
+    env,
+    stderr,
+  });
+
+  if (!order.length) {
+    const model = extractModelFromArgs(tool, childArgs);
+    throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual)`);
+  }
+
+  let currentArgs = childArgs;
+  let currentCwd = cwd;
+  let activeSessionId = null;
+
+  for (let i = 0; i < order.length; i += 1) {
+    const acc = order[i];
+    stderr.write(`[pool] ${tool} na conta ${acc.name}\n`);
+    const childEnv = envForAccount(tool, acc, env);
+    const resolvedBin = resolveCliBinary(tool, childEnv);
+    const attemptStartMs = nowFn();
+    const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
+    const res = await spawnAttempt(resolvedBin, currentArgs, { cwd: currentCwd, env: childEnv, stdout, stderr });
+    const isExhausted = res.exitCode !== 0 && EXHAUSTED_RE.test(res.tailText);
+
+    if (!isExhausted) {
+      return res.exitCode;
+    }
+
+    await markAccountExhausted(tool, acc.name, Math.floor(nowFn() / 1000) + EXHAUSTED_DURATION_SECONDS, { env });
+    if (i + 1 >= order.length) {
+      return res.exitCode;
+    }
+
+    const nextAcc = order[i + 1];
+    stderr.write(`[pool] conta ${acc.name} esgotou; trocando para ${nextAcc.name}\n`);
+
+    let handoff = null;
+    if (mission) {
+      handoff = await createMissionHandoff(mission, { to: `${tool}:${nextAcc.name}`, env });
+    }
+
+    const sessionInfo = locateSessionForCopy(tool, acc.home, {
+      outputText: res.tailText,
+      startedAtMs: attemptStartMs,
+      previousSessionId: activeSessionId,
+      preRunSnapshot,
+    });
+
+    if (sessionInfo) {
+      copySessionToAccount(tool, sessionInfo, nextAcc.home);
+      activeSessionId = sessionInfo.id;
+      const continuation = handoff?.firstAction
+        ? `${CONTINUATION_TEXT} Primeira ação (${mission}): ${handoff.firstAction}`
+        : CONTINUATION_TEXT;
+      const built = buildResumeArgs(tool, childArgs, sessionInfo.id, continuation);
+      currentArgs = built.args;
+      if (built.cwdOverride) currentCwd = resolve(cwd, built.cwdOverride);
+    } else {
+      stderr.write("[pool] sem sessão para retomar; recomeçando\n");
+      currentArgs = handoff?.markdown
+        ? injectMissionRestartArgs(tool, childArgs, handoff.markdown)
+        : [...childArgs];
+    }
+  }
+  return 1;
+}
+
+export function collectPoolStatus({ env = process.env, nowMs = Date.now() } = {}) {
+  const config = loadPoolConfig(env);
+  const state = loadPoolState(env);
+  const nowSec = nowMs / 1000;
+  const accounts = [];
+
+  for (const tool of TOOLS) {
+    for (const acc of config[tool]) {
+      const loggedIn = isAccountLoggedIn(tool, acc, env);
+      const blockedUntil = state[tool]?.[acc.name];
+      const exhaustedUntil = Number.isFinite(blockedUntil) && blockedUntil > nowSec ? blockedUntil : null;
+      let plan = null;
+      let quota = null;
+      let quotaStatus = "sem leitura";
+
+      if (tool === "codex" && loggedIn) {
+        const reading = readCodexAccountQuota(acc.home, nowMs);
+        if (reading) {
+          plan = reading.plan ?? null;
+          quota = reading.quota;
+          quotaStatus = "ok";
+        }
+      } else if (tool === "claude") {
+        quotaStatus = "sem leitura";
+      }
+
+      accounts.push({
+        tool,
+        name: acc.name,
+        home: acc.home,
+        loggedIn,
+        manual: Boolean(acc.manual),
+        paid: Boolean(acc.paid),
+        models: acc.models ?? null,
+        teto: acc.teto ?? null,
+        key: acc.key ?? null,
+        plan,
+        quota,
+        quotaStatus,
+        exhaustedUntil,
+      });
+    }
+  }
+
+  return {
+    schema: POOL_SCHEMA,
+    command: "status",
+    configPath: resolveConfigPath(env),
+    accounts,
+  };
+}
+
+function formatReset(resetsAt) {
+  if (!Number.isFinite(resetsAt)) return "?";
+  const d = new Date(resetsAt * 1000);
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mi = String(d.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm} ${hh}:${mi}`;
+}
+
+export function formatPoolStatus(report) {
+  if (!report.accounts.length) {
+    return `Nenhuma conta configurada em ${report.configPath}.`;
+  }
+  const lines = [];
+  for (const a of report.accounts) {
+    const parts = [`${a.tool}/${a.name}: ${a.home}`, `login=${a.loggedIn ? "sim" : "nao"}`];
+    if (a.plan) parts.push(`plano=${a.plan}`);
+    if (a.tool === "codex" && a.quota) {
+      for (const w of [a.quota.primary, a.quota.secondary]) {
+        if (!w) continue;
+        const label = w.windowMinutes <= 300 ? "5h" : w.windowMinutes >= 10080 ? "semana" : `${w.windowMinutes}min`;
+        parts.push(`${label}=${Math.round(w.usedPercent)}% (vira ${formatReset(w.resetsAt)})`);
+      }
+    } else if (a.tool === "claude") {
+      parts.push("cota=sem leitura");
+    }
+    if (a.manual) parts.push("[manual]");
+    if (a.paid) parts.push("[paid]");
+    if (a.models?.length) parts.push(`[models=${a.models.join(",")}]`);
+    if (a.teto !== null) parts.push(`[teto=${a.teto}%]`);
+    if (a.exhaustedUntil) parts.push(`[esgotada até ${formatReset(a.exhaustedUntil)}]`);
+    lines.push(parts.join("  "));
+  }
+  return lines.join("\n");
+}
+
+function parseSimpleFlags(argv) {
+  const out = { _: [] };
+  const boolFlags = new Set(["manual", "paid", "json", "help"]);
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "-h") {
+      out.help = true;
+      continue;
+    }
+    if (!arg.startsWith("--")) {
+      out._.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const key = arg.slice(2, eq === -1 ? undefined : eq).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+    if (eq !== -1) {
+      out[key] = arg.slice(eq + 1);
+    } else if (!boolFlags.has(key) && i + 1 < argv.length && !argv[i + 1].startsWith("--")) {
+      out[key] = argv[i + 1];
+      i += 1;
+    } else {
+      out[key] = true;
+    }
+  }
+  return out;
+}
+
+function parseRunInvocation(rest) {
+  let tool = null;
+  let account = null;
+  let mission = null;
+  let help = false;
+  let childArgs = [];
+
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i];
+    if (arg === "--") {
+      childArgs = rest.slice(i + 1);
+      break;
+    }
+    if (arg === "--help" || arg === "-h") {
+      help = true;
+      continue;
+    }
+    if (arg === "--account") {
+      if (i + 1 >= rest.length) throw new Error("Faltou valor para --account.");
+      account = rest[++i];
+      continue;
+    }
+    if (arg.startsWith("--account=")) {
+      account = arg.slice("--account=".length);
+      continue;
+    }
+    if (arg === "--mission") {
+      if (i + 1 >= rest.length) throw new Error("Faltou valor para --mission.");
+      mission = rest[++i];
+      continue;
+    }
+    if (arg.startsWith("--mission=")) {
+      mission = arg.slice("--mission=".length);
+      continue;
+    }
+    if (!tool && !arg.startsWith("-")) {
+      tool = arg;
+      continue;
+    }
+    childArgs = rest.slice(i);
+    break;
+  }
+
+  return { tool, account, mission, help, childArgs };
+}
+
+export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env, {
+  out = console.log,
+  stdout = process.stdout,
+  stderr = process.stderr,
+} = {}) {
+  const subcommand = rawArgv[0];
+  if (!subcommand || subcommand === "help" || subcommand === "--help" || subcommand === "-h") {
+    out(poolHelp());
+    return 0;
+  }
+
+  const rest = rawArgv.slice(1);
+  if (subcommand !== "run" && (rest.includes("--help") || rest.includes("-h"))) {
+    out(poolHelp(subcommand));
+    return 0;
+  }
+
+  if (subcommand === "status") {
+    const args = parseSimpleFlags(rest);
+    const report = collectPoolStatus({ env });
+    out(args.json ? JSON.stringify(report, null, 2) : formatPoolStatus(report));
+    return 0;
+  }
+
+  if (subcommand === "add") {
+    const args = parseSimpleFlags(rest);
+    const [toolRaw, nameRaw] = args._;
+    const tool = assertTool(toolRaw);
+    const name = assertAccountName(nameRaw);
+    const config = loadPoolConfig(env);
+    const entry = normalizeAccount({
+      name,
+      home: args.home ? resolve(cwd, String(args.home)) : undefined,
+      manual: Boolean(args.manual),
+      paid: Boolean(args.paid),
+      models: typeof args.models === "string" ? args.models.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+      teto: args.teto,
+      key: typeof args.key === "string" ? args.key : undefined,
+    }, tool, env);
+
+    const idx = config[tool].findIndex((a) => a.name === name);
+    if (idx >= 0) config[tool][idx] = entry;
+    else config[tool].push(entry);
+    const configPath = savePoolConfig(config, env);
+    const result = { schema: POOL_SCHEMA, command: "add", tool, account: entry, configPath };
+    out(args.json ? JSON.stringify(result, null, 2) : `${tool}/${name} salvo em ${configPath}`);
+    return 0;
+  }
+
+  if (subcommand === "import") {
+    const args = parseSimpleFlags(rest);
+    const srcRaw = args._[0];
+    if (!srcRaw) throw new Error("Uso: pathos pool import <contas.json>");
+    const srcPath = resolve(cwd, srcRaw);
+    const raw = readJsonSafe(srcPath);
+    if (!raw || typeof raw !== "object") {
+      throw new Error(`Arquivo inválido para importação: ${srcPath}`);
+    }
+    const config = {
+      schema: POOL_ACCOUNTS_SCHEMA,
+      codex: Array.isArray(raw.codex) ? raw.codex.map((a) => normalizeAccount(a, "codex", env)) : [],
+      claude: Array.isArray(raw.claude) ? raw.claude.map((a) => normalizeAccount(a, "claude", env)) : [],
+    };
+    const configPath = savePoolConfig(config, env);
+    const result = {
+      schema: POOL_SCHEMA,
+      command: "import",
+      configPath,
+      imported: { codex: config.codex.length, claude: config.claude.length },
+    };
+    out(args.json ? JSON.stringify(result, null, 2) : `importado: ${config.codex.length} codex, ${config.claude.length} claude -> ${configPath}`);
+    return 0;
+  }
+
+  if (subcommand === "setup") {
+    const args = parseSimpleFlags(rest);
+    const [toolRaw, nameRaw] = args._;
+    const result = setupAccount(toolRaw, nameRaw, { env });
+    if (args.json) {
+      out(JSON.stringify(result, null, 2));
+    } else {
+      const loginHint = result.loggedIn ? "sim" : `falta (pathos pool login ${result.tool} ${result.name})`;
+      out(`${result.tool}/${result.name}: ${result.home} pronto; login: ${loginHint}`);
+    }
+    return 0;
+  }
+
+  if (subcommand === "login") {
+    const args = parseSimpleFlags(rest);
+    const [toolRaw, nameRaw] = args._;
+    const tool = assertTool(toolRaw);
+    const name = assertAccountName(nameRaw);
+    const config = loadPoolConfig(env);
+    const acc = config[tool].find((a) => a.name === name);
+    if (!acc) throw new Error(`Conta ${tool}/${name} não cadastrada.`);
+    mkdirSync(acc.home, { recursive: true, mode: 0o700 });
+    const childEnv = envForAccount(tool, acc, env);
+    const resolvedBin = resolveCliBinary(tool, childEnv);
+    const loginArgs = tool === "codex" ? ["login", ...args._.slice(2)] : ["auth", "login", ...args._.slice(2)];
+    const res = spawnSync(resolvedBin.command, [...resolvedBin.prefixArgs, ...loginArgs], {
+      cwd,
+      env: childEnv,
+      shell: false,
+      stdio: "inherit",
+    });
+    return typeof res.status === "number" ? res.status : 1;
+  }
+
+  if (subcommand === "env") {
+    const args = parseSimpleFlags(rest);
+    const tool = assertTool(args._[0]);
+    const config = loadPoolConfig(env);
+    const state = loadPoolState(env);
+    const want = typeof args.account === "string" ? args.account : (env.POOL_CONTA ? String(env.POOL_CONTA).trim() : null);
+    const { order } = selectAccountOrder(tool, [], { config, state, wantAccount: want, env, stderr });
+    if (!order.length) {
+      throw new Error(`Nenhuma conta ${tool} disponível.`);
+    }
+    const acc = order[0];
+    const childEnv = envForAccount(tool, acc, env);
+    const varName = ENV_VAR[tool];
+    const value = childEnv[varName] ?? null;
+    if (args.json) {
+      out(JSON.stringify({ schema: POOL_SCHEMA, command: "env", tool, account: acc.name, var: varName, value }, null, 2));
+    } else {
+      out(value ? `${varName}=${value}` : `(conta ${acc.name}: padrao)`);
+    }
+    return 0;
+  }
+
+  if (subcommand === "run") {
+    const parsed = parseRunInvocation(rest);
+    if (parsed.help) {
+      out(poolHelp("run"));
+      return 0;
+    }
+    if (!parsed.tool) {
+      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--mission <id>] -- <args...>`);
+    }
+    return runPool(parsed.tool, parsed.childArgs, {
+      account: parsed.account,
+      mission: parsed.mission,
+      cwd,
+      env,
+      stdout,
+      stderr,
+    });
+  }
+
+  throw new Error(`Subcomando pool desconhecido '${subcommand}'.\n\n${POOL_HELP}`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  runPoolCli(process.argv.slice(2)).then(
+    (code) => { process.exitCode = code; },
+    (err) => {
+      console.error(`PATHOS error: ${err.message}`);
+      process.exitCode = 1;
+    },
+  );
+}
