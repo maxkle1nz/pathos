@@ -46,13 +46,23 @@ pathos agent ledger
 pathos agent new --yes --model flash_lite --here --mission feat-x --report REPORT.md "Implement task"
 ```
 
-**Estado real de missões em agentes externos.** O `pathos mission` acompanha execuções do Codex e do Antigravity pelo processo, pela conversa, pela worktree Git e pela linha de base do relatório (hash e mtime na partida, ou `"ausente"`), separando `RUNNING`, `DONE`, `STALE` e `DEAD` (`schema: "pathos-mission-v1"`). Conversas terminando em `ERROR_MESSAGE` viram `DEAD` após `--error-grace-minutes` (padrão 5) sem um novo relatório, enquanto erros recentes permanecem em `RUNNING` para nova tentativa, e falhas de ferramentas (status 7) nunca encerram conversas ativas. Use `wait` no lugar de loops manuais e `done` para arquivar missões encerradas.
+**Estado real de missões em agentes externos.** O `pathos mission` acompanha execuções do Codex e do Antigravity pelo processo, pela conversa, pela worktree Git e pela linha de base do relatório (hash e mtime na partida, ou `"ausente"`), separando `RUNNING`, `DONE`, `STALE` e `DEAD` (`schema: "pathos-mission-v1"`). Conversas terminando em `ERROR_MESSAGE` viram `DEAD` após `--error-grace-minutes` (padrão 5) sem um novo relatório, enquanto erros recentes permanecem em `RUNNING` para nova tentativa, e falhas de ferramentas (status 7) nunca encerram conversas ativas. Use `wait` no lugar de loops manuais, `handoff` para gravar um pacote enxuto de continuação (`<missions>/<id>.handoff.md`) e `done` para arquivar missões encerradas.
 
 ```sh
 pathos mission start --id feat-x --workspace . --agent codex:4242 --report REPORT.md
 pathos mission status
 pathos mission wait feat-x --timeout 30m
+pathos mission handoff feat-x --to codex:b
 pathos mission done feat-x
+```
+
+**Revezamento de contas para agentes headless.** O `pathos pool` (`status`, `add`, `import`, `setup`, `login`, `env`, `run`) isola contas Codex (`CODEX_HOME`) e Claude (`CLAUDE_CONFIG_DIR`), escolhe a conta com mais folga (mantendo contas `manual` só por nome e contas `paid` por último) e troca sozinho ao esgotar a cota — copiando o arquivo da sessão para a conta nova e retomando (`codex exec resume` / `claude -p --resume`), ou recomeçando com o `mission handoff` quando `--mission <id>` é passado e não há sessão. O pool serve a agentes headless (`codex exec`, `claude -p`); a sessão interativa troca de conta abrindo uma sessão nova com `pathos mission handoff`.
+
+```sh
+pathos pool add codex a
+pathos pool setup codex b
+pathos pool status
+pathos pool run codex --mission feat-x -- exec -m gpt-6 "Implement task"
 ```
 
 **Como trabalhar com você.** A ficha de sintonia, uma sua e uma por projeto, leva suas preferências de trabalho para cada sessão nova. Com uma chave do Cerebras, os hooks também propõem atualizações a partir das transcrições recentes, para você revisar.

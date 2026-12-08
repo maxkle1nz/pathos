@@ -46,13 +46,23 @@ pathos agent ledger
 pathos agent new --yes --model flash_lite --here --mission feat-x --report REPORT.md "Implement task"
 ```
 
-**Real mission state across external agents.** `pathos mission` tracks Codex and Antigravity runs by their actual process, conversation, git worktree, and report baseline (hash and mtime at start, or `"ausente"`), distinguishing `RUNNING`, `DONE`, `STALE`, and `DEAD` (`schema: "pathos-mission-v1"`). Conversations ending in `ERROR_MESSAGE` turn `DEAD` after `--error-grace-minutes` (default 5) without a new report, while recent errors stay `RUNNING` for retry, and tool failures (status 7) never terminate active conversations. Use `wait` instead of ad-hoc polling loops, and `done` to archive finished missions.
+**Real mission state across external agents.** `pathos mission` tracks Codex and Antigravity runs by their actual process, conversation, git worktree, and report baseline (hash and mtime at start, or `"ausente"`), distinguishing `RUNNING`, `DONE`, `STALE`, and `DEAD` (`schema: "pathos-mission-v1"`). Conversations ending in `ERROR_MESSAGE` turn `DEAD` after `--error-grace-minutes` (default 5) without a new report, while recent errors stay `RUNNING` for retry, and tool failures (status 7) never terminate active conversations. Use `wait` instead of ad-hoc polling loops, `handoff` to write a compact continuation package (`<missions>/<id>.handoff.md`), and `done` to archive finished missions.
 
 ```sh
 pathos mission start --id feat-x --workspace . --agent codex:4242 --report REPORT.md
 pathos mission status
 pathos mission wait feat-x --timeout 30m
+pathos mission handoff feat-x --to codex:b
 pathos mission done feat-x
+```
+
+**Account rotation for headless agents.** `pathos pool` (`status`, `add`, `import`, `setup`, `login`, `env`, `run`) isolates Codex (`CODEX_HOME`) and Claude (`CLAUDE_CONFIG_DIR`) accounts, picks the account with the most headroom (keeping `manual` accounts explicit-only and `paid` API accounts last), and switches automatically on quota exhaustion—copying the active session file to the next account and resuming it (`codex exec resume` / `claude -p --resume`), or restarting from `mission handoff` when `--mission <id>` is given and no session file exists. Pool rotation serves headless agents (`codex exec`, `claude -p`); interactive sessions switch accounts by opening a new chat with `pathos mission handoff`.
+
+```sh
+pathos pool add codex a
+pathos pool setup codex b
+pathos pool status
+pathos pool run codex --mission feat-x -- exec -m gpt-6 "Implement task"
 ```
 
 **How to work with you.** A sintonia card, one for you and one per project, carries your working preferences into every new session. With a Cerebras key, the hooks also draft updates to it from recent transcripts for you to review.
