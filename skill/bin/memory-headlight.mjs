@@ -843,7 +843,7 @@ function commitmentOrigin(quote, by, chunkTurns, sessionStartAt = "", sessionCwd
         ? turn.askedSources.find((src) => lineMatch(src?.text, quote) || ws(src?.text ?? "").includes(quote))
         : null;
       return {
-        originAt: normalizeIsoTimestamp(part?.at || turn.askedAt || turn.at) || fallbackAt,
+        originAt: normalizeIsoTimestamp(part ? part.at : turn.askedAt) || fallbackAt,
         cwd: part?.cwd || turn.cwd || sessionCwd || "",
       };
     }
@@ -852,7 +852,7 @@ function commitmentOrigin(quote, by, chunkTurns, sessionStartAt = "", sessionCwd
         ? turn.reactedSources.find((src) => lineMatch(src?.text, quote) || ws(src?.text ?? "").includes(quote))
         : null;
       return {
-        originAt: normalizeIsoTimestamp(part?.at || turn.reactedAt || turn.at) || fallbackAt,
+        originAt: normalizeIsoTimestamp(part ? part.at : turn.reactedAt) || fallbackAt,
         cwd: part?.cwd || turn.cwd || sessionCwd || "",
       };
     }
