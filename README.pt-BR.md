@@ -159,6 +159,13 @@ Use `memory import --file <bundle>` no projeto de destino. Veja os [comandos e c
 
 ## Telemetria e PATHOS PANNEL
 
+`pathos usage pace [--client claude|codex|antigravity] [--json]` compara a cota usada com o tempo decorrido em cada janela de cinco horas ou semanal (`schema: "pathos-usage-pace-v1"`) e diz se há folga, se está no ritmo ou se vai estourar antes de renovar (com a hora, e o dia quando não for hoje); com menos de 10% da janela decorridos, diz que é cedo para projetar. Cobre também o Antigravity e imprime `cota baixa: <motor> X%` quando algum motor tem menos de 15% restantes (`pathos usage models` mostra o mesmo aviso). A statusline do Claude mostra a marca `estoura ~HH:MM` apenas quando uma janela deve acabar antes da renovação.
+
+```sh
+pathos usage pace
+pathos usage pace --client claude --json
+```
+
 `pathos usage sample opening` lê a telemetria nativa do cliente em um marco. O Codex pode identificar o chat atual por `CODEX_THREAD_ID`. Para um registro específico, use `--client` e `--session`. Compare deltas dentro da mesma sessão. Entrada, cache lido, cache gravado e saída ficam separados. Raciocínio faz parte da saída. Contexto mede a ocupação da janela, e a cota vem do limite de conta informado pelo cliente.
 
 Para relatórios consolidados de tokens e custo equivalente em API entre Claude Code, Codex e Antigravity, passe um modo (`--daily`, `--weekly`, `--monthly`, `--session` ou `--blocks`) com `--since`, `--until`, `--client` e `--json` opcionais (`schema: "pathos-usage-report-v1"`). As estimativas em dólar usam o [catálogo multi-cliente de tarifas](skill/references/usage-rates.json) e o [catálogo da API OpenAI](skill/references/openai-rates.json) (sobrescrevíveis via `PATHOS_USAGE_RATES`), enquanto `pathos usage report` sem flags continua listando os marcos salvos no SQLite. Modelos sem tarifa aparecem explicitamente como `"sem tarifa"`. No Codex, o cálculo considera modelo, modalidade e faixa de contexto, associando compactações uma única vez pelo ID de resposta. Veja o [cálculo do Codex](skill/bin/usage-codex.mjs), o [motor de relatórios](skill/bin/usage-report.mjs) e o [formato da amostra](skill/references/continuous-memory.md).

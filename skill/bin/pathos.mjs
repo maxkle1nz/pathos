@@ -568,7 +568,8 @@ Usage:
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
   pathos credentials set <provider> --clipboard|--stdin
-  pathos usage <sample|mark|quota|report|dashboard|models|rates>
+  pathos usage <sample|mark|quota|report|dashboard|models|rates|pace>
+  pathos usage pace [--client claude|codex|antigravity] [--json]
   pathos usage models [--client claude|codex|antigravity] [--task <word>] [--all] [--json]
   pathos usage rates update [--dry-run] [--json] [--source <url|file>]
   pathos usage report [--daily|--weekly|--monthly|--session|--blocks] [--since AAAAMMDD] [--until AAAAMMDD] [--client claude|codex|antigravity] [--json]
@@ -664,12 +665,17 @@ async function main() {
     }
     if (command === "usage" && subcommand === "models") {
       const { runUsageModelsCli } = await import("./usage-models.mjs");
-      runUsageModelsCli(args);
+      await runUsageModelsCli(args);
       return;
     }
     if (command === "usage" && subcommand === "rates") {
       const { runUsageRatesCli } = await import("./usage-rates.mjs");
       await runUsageRatesCli(args);
+      return;
+    }
+    if (command === "usage" && subcommand === "pace") {
+      const { runUsagePaceCli } = await import("./usage-pace-cli.mjs");
+      await runUsagePaceCli(args);
       return;
     }
     if ((command === "memory" || command === "usage") && args.help) {

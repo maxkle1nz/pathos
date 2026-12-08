@@ -108,6 +108,7 @@ function dateFolder(date) {
 export function readCodexSessions({
   root = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions"),
   now = Date.now(),
+  quotaFreshMs = QUOTA_FRESH_MS,
 } = {}) {
   const today = new Date(now);
   const folders = new Set([dateFolder(today), dateFolder(new Date(now - DAY_MS))]);
@@ -145,7 +146,7 @@ export function readCodexSessions({
     }
   }
   // Never merge windows from different sessions, because the active login may differ.
-  const quota = latestQuota && now - latestQuota.at <= QUOTA_FRESH_MS
+  const quota = latestQuota && now - latestQuota.at <= quotaFreshMs
     ? Object.fromEntries(Object.entries(latestQuota.entries).filter(([, window]) =>
         !window.resetsAt || window.resetsAt * 1000 > now))
     : null;
