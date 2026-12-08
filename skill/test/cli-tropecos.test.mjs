@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -137,7 +137,7 @@ test("usage sample accepts --label/--milestone, defaults the milestone and infer
     return JSON.parse(result.stdout);
   };
   raw(["memory", "init", "alpha"]);
-  const sessions = join(env.CLAUDE_CONFIG_DIR, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+  const sessions = join(env.CLAUDE_CONFIG_DIR, "projects", realpathSync.native(cwd).replace(/[^a-zA-Z0-9]/g, "-"));
   mkdirSync(sessions, { recursive: true });
   const transcript = (id, mtime) => {
     const file = join(sessions, id + ".jsonl");

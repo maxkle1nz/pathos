@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -843,7 +843,7 @@ test("pathos agent new pre-validates missing --report, duplicate active mission,
     { env: testEnv }
   );
   assert.equal(ok.mission.id, "dup-check");
-  assert.equal(ok.mission.workspace, ws);
+  assert.equal(realpathSync.native(ok.mission.workspace), realpathSync.native(ws));
 
   const markerBeforeDup = readFileSync(markerFile, "utf8");
   assert.equal(markerBeforeDup, "called");

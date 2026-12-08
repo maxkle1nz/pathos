@@ -903,7 +903,10 @@ export function inferClaudeSession(cwd, env = process.env) {
     if (typeof env[name] === "string" && /^[a-zA-Z0-9._-]{1,120}$/.test(env[name])) return { id: env[name], via: "env:" + name };
   }
   const projects = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
-  const folders = [...new Set([cwd, location(cwd).root].filter(Boolean).map((path) => resolve(path).replace(/[^a-zA-Z0-9]/g, "-")))];
+  // Claude Code may key the project by the logical path (macOS /var -> /private/var symlink): try PWD and the real path too.
+  const real = (path) => { try { return realpathSync.native(path); } catch { return ""; } };
+  const logical = typeof env.PWD === "string" && env.PWD && real(env.PWD) === real(cwd) ? env.PWD : "";
+  const folders = [...new Set([cwd, logical, real(cwd), location(cwd).root].filter(Boolean).map((path) => resolve(path).replace(/[^a-zA-Z0-9]/g, "-")))];
   for (const folder of folders) {
     const dir = join(projects, folder);
     let newest = null;
