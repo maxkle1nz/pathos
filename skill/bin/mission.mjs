@@ -20,11 +20,82 @@ import { runAgy } from "./agy-bridge.mjs";
 
 export const MISSION_SCHEMA = "pathos-mission-v1";
 export const DEFAULT_STALE_MINUTES = 20;
+export const DEFAULT_ERROR_GRACE_MINUTES = 5;
 export const DEFAULT_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
 export const DEFAULT_WAIT_INTERVAL_MS = 2000;
 const AGY_PROBE_TIMEOUT_MS = 10_000;
-const AGY_RETRY_GRACE_MS = 2 * 60 * 1000;
 const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,95}$/;
+
+export function slugify(text) {
+  if (typeof text !== "string") return "";
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "")
+    .replace(/-+/g, "-")
+    .slice(0, 96);
+}
+
+export function sanitizeErrorSummary(text, maxLen = 160) {
+  if (typeof text !== "string" || !text.trim()) return "";
+  let clean = text
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]")
+    .replace(/(?:api[-_]?key|token|secret|password|bearer)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/sk-[0-9A-Za-z]{20,}/g, "[REDACTED]")
+    .replace(/\r?\n|\r/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean.slice(0, maxLen);
+}
+
+function extractAgyErrorText(lastTranscript, show, lastStep, lastTail) {
+  const candidates = [
+    lastTranscript?.error,
+    lastTranscript?.message,
+    lastTranscript?.detail,
+    show?.daemon_error?.detail,
+    show?.daemon_error?.message,
+    typeof show?.daemon_error === "string" ? show.daemon_error : null,
+    show?.metadata?.error,
+    show?.metadata?.errorMessage,
+    show?.metadata?.detail,
+    lastStep?.error,
+    lastStep?.detail,
+    lastTail?.error,
+    lastTail?.detail,
+  ];
+  for (const c of candidates) {
+    if (c !== null && c !== undefined) {
+      const text = typeof c === "string" ? c.trim() : JSON.stringify(c);
+      if (text && text !== "{}" && text !== '""') {
+        return text;
+      }
+    }
+  }
+  return "";
+}
+
+function isConversationIdleOrFinished(show, ledgerEntry) {
+  const meta = show?.metadata;
+  if (meta && typeof meta === "object") {
+    if (meta.idle === true || meta.finished === true || meta.closed === true) return true;
+    if (meta.running === false || meta.is_running === false) return true;
+    const st = String(meta.status ?? meta.state ?? meta.executionState ?? "").toUpperCase();
+    if (["IDLE", "STOPPED", "FINISHED", "CLOSED", "COMPLETED", "TERMINATED", "DEAD", "CANCELLED", "CANCELED", "ERROR"].includes(st)) {
+      return true;
+    }
+  }
+  if (ledgerEntry) {
+    if (ledgerEntry.deleted) return true;
+    const lst = String(ledgerEntry.status ?? "").toLowerCase();
+    if (["idle", "finished", "closed", "deleted", "stopped", "dead"].includes(lst)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export const MISSION_HELP = `Usage:
   pathos mission <start|status|wait|done> [options]
@@ -55,31 +126,33 @@ Example:
   pathos mission start --id feat-x --workspace . --agent codex:4242 --report .agent/REPORT.md`,
 
   status: `Usage:
-  pathos mission status [<id>...] [--stale-minutes <N>] [--all] [--json]
+  pathos mission status [<id>...] [--stale-minutes <N>] [--error-grace-minutes <N>] [--all] [--json]
 
 Evaluates active missions (or specific IDs):
   RUNNING  Agent active or workspace/log updated recently
   DONE     Report is newer than start and its SHA-256 hash changed
   STALE    Report, log, and worktree git have not changed for N minutes (default ${DEFAULT_STALE_MINUTES})
-  DEAD     codex PID exited or log ends in quota error; agy conversation ended without a new report
+  DEAD     codex PID exited or log ends in quota error; agy conversation ended or failed in ERROR_MESSAGE without a new report
 
-  --stale-minutes <N> Inactivity threshold in minutes (default: ${DEFAULT_STALE_MINUTES}; alias: --stale)
-  --all               Include archived missions
-  --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
+  --stale-minutes <N>       Inactivity threshold in minutes (default: ${DEFAULT_STALE_MINUTES}; alias: --stale)
+  --error-grace-minutes <N> Inactivity threshold for error retry in minutes (default: ${DEFAULT_ERROR_GRACE_MINUTES}; alias: --error-grace)
+  --all                     Include archived missions
+  --json                    Machine-readable output (schema: "${MISSION_SCHEMA}")
 
 Example:
   pathos mission status --json`,
 
   wait: `Usage:
-  pathos mission wait <id>... [--timeout 30m] [--interval 2s] [--stale-minutes <N>] [--json]
+  pathos mission wait <id>... [--timeout 30m] [--interval 2s] [--stale-minutes <N>] [--error-grace-minutes <N>] [--json]
 
 Blocks until at least one watched mission changes state (or is already DONE/DEAD), then prints the change.
 
-  --timeout <dur>     Max wait time (e.g. 30m, 90s, 1h, 500ms; default: 30m)
-  --interval <dur>    Poll interval (default: 2s; alias: --poll)
-  --stale-minutes <N> Inactivity threshold in minutes (default: ${DEFAULT_STALE_MINUTES}; alias: --stale)
-  --all               Watch all active missions when no <id> is passed
-  --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
+  --timeout <dur>           Max wait time (e.g. 30m, 90s, 1h, 500ms; default: 30m)
+  --interval <dur>          Poll interval (default: 2s; alias: --poll)
+  --stale-minutes <N>       Inactivity threshold in minutes (default: ${DEFAULT_STALE_MINUTES}; alias: --stale)
+  --error-grace-minutes <N> Inactivity threshold for error retry in minutes (default: ${DEFAULT_ERROR_GRACE_MINUTES}; alias: --error-grace)
+  --all                     Watch all active missions when no <id> is passed
+  --json                    Machine-readable output (schema: "${MISSION_SCHEMA}")
 
 Example:
   pathos mission wait feat-x --timeout 30m`,
@@ -118,7 +191,7 @@ function activeMissionPath(id, env = process.env) {
   return join(missionsDir(env), `${id}.json`);
 }
 
-function assertSlug(id, label = "id") {
+export function assertSlug(id, label = "id") {
   if (typeof id !== "string" || !SLUG_RE.test(id)) {
     throw new Error(`Invalid mission ${label}: "${id ?? ""}". Use lowercase letters, digits, '.', '_' or '-'.`);
   }
@@ -434,7 +507,11 @@ export async function inspectAgyConversation(conversationId, {
   runAgyFn = runAgy,
   now = Date.now(),
   cwd,
+  errorGraceMinutes = DEFAULT_ERROR_GRACE_MINUTES,
 } = {}) {
+  const graceMs = (Number.isFinite(errorGraceMinutes) && errorGraceMinutes > 0
+    ? errorGraceMinutes
+    : DEFAULT_ERROR_GRACE_MINUTES) * 60 * 1000;
   const [ledgerRes, showRes] = await Promise.allSettled([
     runAgyFn("ledger", ["--json"], { cwd, timeoutMs: AGY_PROBE_TIMEOUT_MS, json: true }),
     runAgyFn("show", [conversationId, "--steps", "10", "--json"], { cwd, timeoutMs: AGY_PROBE_TIMEOUT_MS, json: true }),
@@ -495,17 +572,52 @@ export async function inspectAgyConversation(conversationId, {
   const lastTranscript = transcriptEntries.at(-1) ?? null;
   const lastTail = tailLines.at(-1) ?? null;
 
-  let lastActivityMs = transcriptMtimeMs;
   const tCreatedMs = typeof lastTranscript?.created_at === "string" ? Date.parse(lastTranscript.created_at) : NaN;
-  if (Number.isFinite(tCreatedMs)) {
-    lastActivityMs = lastActivityMs ? Math.max(lastActivityMs, tCreatedMs) : tCreatedMs;
-  }
+  let lastActivityMs = Number.isFinite(tCreatedMs) ? tCreatedMs : transcriptMtimeMs;
   const finishedAtMs = typeof show?.finishedAt === "string" ? Date.parse(show.finishedAt) : NaN;
   if (Number.isFinite(finishedAtMs)) {
     lastActivityMs = lastActivityMs ? Math.max(lastActivityMs, finishedAtMs) : finishedAtMs;
   }
 
-  // Check for any in-progress step first.
+  // Check if ledger marks deleted after show confirmed no running steps.
+  if (ledgerEntry?.deleted) {
+    return {
+      available: true,
+      finished: true,
+      active: false,
+      lastActivityMs,
+      reason: "conversa removida no ledger agy",
+      ledgerStatus: ledgerEntry.status ?? "deleted",
+    };
+  }
+
+  // Check explicit error in transcript / tail first, before evaluating in-progress steps
+  if (lastTranscript?.type === "ERROR_MESSAGE" || lastTail?.type === "ERROR_MESSAGE") {
+    const ageMs = Number.isFinite(lastActivityMs) ? now - lastActivityMs : Infinity;
+    const daemonFinished = isConversationIdleOrFinished(show, ledgerEntry);
+    if (daemonFinished || ageMs >= graceMs) {
+      const rawErr = extractAgyErrorText(lastTranscript, show, lastStep, lastTail);
+      const cleanErr = sanitizeErrorSummary(rawErr, 160);
+      return {
+        available: true,
+        finished: true,
+        active: false,
+        lastActivityMs,
+        reason: cleanErr ? `conversa agy parou em erro: ${cleanErr}` : "conversa agy parou em erro: erro sem texto no daemon",
+        ledgerStatus: ledgerEntry?.status ?? null,
+      };
+    }
+    return {
+      available: true,
+      finished: false,
+      active: true,
+      lastActivityMs,
+      reason: "conversa agy em retry após ERROR_MESSAGE recente",
+      ledgerStatus: ledgerEntry?.status ?? null,
+    };
+  }
+
+  // Check for any in-progress step.
   const isInProgressStep = (st) => {
     const up = typeof st === "string" ? st.toUpperCase() : "";
     return st === 1 || st === 2 || st === 8 ||
@@ -525,24 +637,14 @@ export async function inspectAgyConversation(conversationId, {
     };
   }
 
-  // Check if ledger marks deleted after show confirmed no running steps.
-  if (ledgerEntry?.deleted) {
-    return {
-      available: true,
-      finished: true,
-      active: false,
-      lastActivityMs,
-      reason: "conversa removida no ledger agy",
-      ledgerStatus: ledgerEntry.status ?? "deleted",
-    };
-  }
-
   // Check explicit error/cancelled step status in SQLite steps.
+  // Note: status 7 is a tool execution failure (e.g. step_type 132), NOT conversation termination.
+  // Tool steps (132) also never terminate a conversation on their own.
   const isFailedStatus = (st) => {
     const up = typeof st === "string" ? st.toUpperCase() : "";
-    return st === 4 || st === 6 || st === 7 || up === "ERROR" || up === "CANCELLED" || up === "CANCELED";
+    return st === 4 || st === 6 || up === "ERROR" || up === "CANCELLED" || up === "CANCELED";
   };
-  if (lastStep && isFailedStatus(lastStep.status)) {
+  if (lastStep && lastStep.step_type !== 132 && isFailedStatus(lastStep.status)) {
     return {
       available: true,
       finished: true,
@@ -566,28 +668,6 @@ export async function inspectAgyConversation(conversationId, {
         ledgerStatus: ledgerEntry?.status ?? null,
       };
     }
-    if (lastTranscript.type === "ERROR_MESSAGE") {
-      const errText = String(lastTranscript.error ?? "");
-      const ageMs = Number.isFinite(lastActivityMs) ? now - lastActivityMs : Infinity;
-      if (ageMs >= AGY_RETRY_GRACE_MS) {
-        return {
-          available: true,
-          finished: true,
-          active: false,
-          lastActivityMs,
-          reason: errText ? `conversa agy parou em erro: ${errText.slice(0, 120)}` : "conversa agy parou em ERROR_MESSAGE",
-          ledgerStatus: ledgerEntry?.status ?? null,
-        };
-      }
-      return {
-        available: true,
-        finished: false,
-        active: true,
-        lastActivityMs,
-        reason: "conversa agy em retry após ERROR_MESSAGE recente",
-        ledgerStatus: ledgerEntry?.status ?? null,
-      };
-    }
   }
 
   // Check rendered tail fallback when transcript file was not readable directly.
@@ -607,7 +687,7 @@ export async function inspectAgyConversation(conversationId, {
   // Check SQLite step_type 15 (PLANNER_RESPONSE) DONE when no transcript/tail detail contradicts.
   if (lastStep && (lastStep.status === 3 || String(lastStep.status).toUpperCase() === "DONE") && lastStep.step_type === 15) {
     const ageMs = Number.isFinite(lastActivityMs) ? now - lastActivityMs : Infinity;
-    if (!lastTranscript && ageMs >= AGY_RETRY_GRACE_MS) {
+    if (!lastTranscript && ageMs >= graceMs) {
       return {
         available: true,
         finished: true,
@@ -633,7 +713,7 @@ export async function inspectAgyConversation(conversationId, {
   return {
     available: true,
     finished: false,
-    active: Boolean(lastActivityMs && now - lastActivityMs < AGY_RETRY_GRACE_MS),
+    active: Boolean(lastActivityMs && now - lastActivityMs < graceMs),
     lastActivityMs,
     reason: "conversa agy sem sinal de término",
     ledgerStatus: ledgerEntry?.status ?? null,
@@ -730,6 +810,7 @@ function loadArchivedMissions(env = process.env) {
 
 export async function evaluateMission(mission, {
   staleMinutes = DEFAULT_STALE_MINUTES,
+  errorGraceMinutes = DEFAULT_ERROR_GRACE_MINUTES,
   now = Date.now(),
   isPidAliveFn = isPidAlive,
   runAgyFn = runAgy,
@@ -814,6 +895,7 @@ export async function evaluateMission(mission, {
       runAgyFn,
       now,
       cwd: mission.workspace,
+      errorGraceMinutes,
     });
     if (Number.isFinite(agyInfo.lastActivityMs)) {
       agyActivityMs = agyInfo.lastActivityMs;
@@ -867,6 +949,7 @@ export async function evaluateMission(mission, {
     lastActivityAt: new Date(lastActivityMs).toISOString(),
     inactiveMinutes,
     staleMinutes,
+    errorGraceMinutes,
     archivedAt: mission.archivedAt ?? null,
     report: {
       path: mission.report?.path ?? null,
@@ -901,6 +984,7 @@ export async function evaluateMission(mission, {
 export async function getMissionStatus({
   ids = [],
   staleMinutes = DEFAULT_STALE_MINUTES,
+  errorGraceMinutes = DEFAULT_ERROR_GRACE_MINUTES,
   includeArchived = false,
   now = Date.now(),
   env = process.env,
@@ -909,6 +993,9 @@ export async function getMissionStatus({
 } = {}) {
   if (!Number.isFinite(staleMinutes) || staleMinutes <= 0) {
     throw new Error(`Invalid --stale-minutes "${staleMinutes}". Must be a positive number.`);
+  }
+  if (!Number.isFinite(errorGraceMinutes) || errorGraceMinutes <= 0) {
+    throw new Error(`Invalid --error-grace-minutes "${errorGraceMinutes}". Must be a positive number.`);
   }
   let missions = loadActiveMissions(env);
   if (includeArchived) {
@@ -926,13 +1013,14 @@ export async function getMissionStatus({
   }
 
   const evaluated = await Promise.all(
-    missions.map((m) => evaluateMission(m, { staleMinutes, now, isPidAliveFn, runAgyFn }))
+    missions.map((m) => evaluateMission(m, { staleMinutes, errorGraceMinutes, now, isPidAliveFn, runAgyFn }))
   );
   return {
     schema: MISSION_SCHEMA,
     command: "status",
     generatedAt: new Date(now).toISOString(),
     staleMinutes,
+    errorGraceMinutes,
     missions: evaluated,
   };
 }
@@ -977,6 +1065,7 @@ export async function waitForMissions({
   timeoutMs = DEFAULT_WAIT_TIMEOUT_MS,
   intervalMs = DEFAULT_WAIT_INTERVAL_MS,
   staleMinutes = DEFAULT_STALE_MINUTES,
+  errorGraceMinutes = DEFAULT_ERROR_GRACE_MINUTES,
   env = process.env,
   isPidAliveFn = isPidAlive,
   runAgyFn = runAgy,
@@ -998,6 +1087,7 @@ export async function waitForMissions({
   const initialStatus = await getMissionStatus({
     ids: targetIds,
     staleMinutes,
+    errorGraceMinutes,
     now: startMs,
     env,
     isPidAliveFn,
@@ -1040,6 +1130,7 @@ export async function waitForMissions({
     const current = await getMissionStatus({
       ids: targetIds,
       staleMinutes,
+      errorGraceMinutes,
       now: Date.now(),
       env,
       isPidAliveFn,
@@ -1211,13 +1302,20 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
   }
 
   if (subcommand === "status") {
-    assertKnownFlags(args, ["id", "staleMinutes", "stale", "all", "json"], SUBCOMMAND_HELP.status);
+    assertKnownFlags(
+      args,
+      ["id", "staleMinutes", "stale", "errorGraceMinutes", "errorGrace", "all", "json"],
+      SUBCOMMAND_HELP.status
+    );
     const ids = [...args._.slice(2), ...(typeof args.id === "string" ? [args.id] : [])];
     const staleRaw = args.staleMinutes ?? args.stale;
     const staleMinutes = staleRaw === undefined ? DEFAULT_STALE_MINUTES : Number(staleRaw);
+    const errorGraceRaw = args.errorGraceMinutes ?? args.errorGrace;
+    const errorGraceMinutes = errorGraceRaw === undefined ? DEFAULT_ERROR_GRACE_MINUTES : Number(errorGraceRaw);
     const result = await getMissionStatus({
       ids,
       staleMinutes,
+      errorGraceMinutes,
       includeArchived: Boolean(args.all),
     });
     out(args.json ? JSON.stringify(result, null, 2) : formatMissionStatus(result));
@@ -1227,7 +1325,7 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
   if (subcommand === "wait") {
     assertKnownFlags(
       args,
-      ["id", "timeout", "interval", "poll", "staleMinutes", "stale", "all", "json"],
+      ["id", "timeout", "interval", "poll", "staleMinutes", "stale", "errorGraceMinutes", "errorGrace", "all", "json"],
       SUBCOMMAND_HELP.wait
     );
     const ids = [...args._.slice(2), ...(typeof args.id === "string" ? [args.id] : [])];
@@ -1235,6 +1333,8 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
     const intervalMs = parseDurationMs(args.interval ?? args.poll, DEFAULT_WAIT_INTERVAL_MS);
     const staleRaw = args.staleMinutes ?? args.stale;
     const staleMinutes = staleRaw === undefined ? DEFAULT_STALE_MINUTES : Number(staleRaw);
+    const errorGraceRaw = args.errorGraceMinutes ?? args.errorGrace;
+    const errorGraceMinutes = errorGraceRaw === undefined ? DEFAULT_ERROR_GRACE_MINUTES : Number(errorGraceRaw);
 
     const ac = new AbortController();
     const onSig = () => ac.abort();
@@ -1247,6 +1347,7 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
         timeoutMs,
         intervalMs,
         staleMinutes,
+        errorGraceMinutes,
         signal: ac.signal,
       });
       out(args.json ? JSON.stringify(result, null, 2) : formatMissionWait(result));
