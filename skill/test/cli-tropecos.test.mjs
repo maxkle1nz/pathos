@@ -36,6 +36,8 @@ test("subcommand --help and -h print that subcommand's usage and an example", (t
   const { raw } = sandbox(t);
   for (const [command, needle] of [
     [["memory", "decide", "--help"], "pathos memory decide '<texto>'"],
+    [["memory", "idea", "--help"], 'pathos memory idea "<text>"'],
+    [["memory", "ideas", "--help"], "pathos memory ideas [--project <slug>|--all]"],
     [["memory", "checkpoint", "-h"], "pathos memory checkpoint --file"],
     [["memory", "rotate", "watch", "--help"], "pathos memory rotate watch --client"],
     [["usage", "sample", "--help"], "pathos usage sample [<milestone>"],
