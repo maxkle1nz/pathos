@@ -12,10 +12,12 @@ A base é prova e confiança. O PATHOS aprende como você trabalha, cobra dos ag
 
 ![Diagrama: você no centro, o PATHOS como camada local ao seu redor que guarda decisões, promessas, prova e custo, com Claude Code, Codex e Antigravity ligados a ela.](docs/images/pathos-map.svg)
 
-**Continuidade entre chats e clientes.** Decisões, resultados de teste e checkpoints sobrevivem ao `/clear`, à compactação e à troca de cliente. O checkpoint diz a etapa, a prova e a primeira ação, e o próximo chat retoma sem reler a transcrição.
+**Continuidade entre chats e clientes.** Decisões, resultados de teste e checkpoints sobrevivem ao `/clear`, à compactação e à troca de cliente. O checkpoint diz a etapa, a prova e a primeira ação, e o próximo chat retoma sem reler a transcrição. Guarde ideias futuras fora das decisões ativas com `memory idea` e liste com `memory ideas` (ou mova uma decisão existente com `--from-decision <id>`).
 
 ```sh
 pathos memory decide "Use SQLite for the catalog" --id catalog-store
+pathos memory idea "Add an offline bundle diff view" --id bundle-diff
+pathos memory ideas
 pathos memory resume --mission main --stage restart-check
 ```
 
