@@ -23,7 +23,9 @@ test("proposal contains an observed quote and always needs review", () => {
 });
 
 test("Windows credential CLI stores per-user ciphertext and never prints the value", {
-  skip: process.platform !== "win32",
+  skip: process.platform !== "win32" ? "Windows only"
+    : process.env.GITHUB_ACTIONS === "true" ? "DPAPI needs an interactive user profile; GitHub runners reject it"
+    : false,
 }, (t) => {
   const directory = mkdtempSync(join(tmpdir(), "pathos-credential-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
