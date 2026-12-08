@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, basename, isAbsolute, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -862,6 +862,35 @@ export function quotaDelta(history, previous, metric, tokens) {
     result[name] = entry;
   }
   return Object.keys(result).length ? result : undefined;
+}
+
+// Claude Code sessions: the env id when a client exposes one, else the newest transcript of this folder's project dir.
+export function inferClaudeSession(cwd, env = process.env) {
+  for (const name of ["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"]) {
+    if (typeof env[name] === "string" && /^[a-zA-Z0-9._-]{1,120}$/.test(env[name])) return { id: env[name], via: "env:" + name };
+  }
+  const projects = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+  const folders = [...new Set([cwd, location(cwd).root].filter(Boolean).map((path) => resolve(path).replace(/[^a-zA-Z0-9]/g, "-")))];
+  for (const folder of folders) {
+    const dir = join(projects, folder);
+    let newest = null;
+    try {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+        const mtime = statSync(join(dir, entry.name)).mtimeMs;
+        if (!newest || mtime > newest.mtime) newest = { name: entry.name, mtime };
+      }
+    } catch {
+      continue;
+    }
+    if (newest) return { id: newest.name.slice(0, -".jsonl".length), via: "latest-transcript", transcript: join(dir, newest.name) };
+  }
+  return null;
+}
+
+function defaultMilestone(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return "checkpoint-" + pad(now.getHours()) + pad(now.getMinutes());
 }
 
 function markUsage(db, slug, mark, value, live = false) {
@@ -2008,10 +2037,10 @@ const MEMORY_FLAG_SPECS = {
   },
   usage: {
     sample: {
-      allowed: ["client", "session", "transcript", "automatic", "project"],
-      usage: "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] [--project <slug>]",
+      allowed: ["client", "session", "transcript", "automatic", "project", "label", "milestone"],
+      usage: "pathos usage sample [<milestone> | --label <milestone>] [--client codex|claude|antigravity] [--session <id>] [--project <slug>]",
     },
-    mark: { allowed: ["file", "project"], usage: "pathos usage mark <milestone> --file <json|-> [--project <slug>]" },
+    mark: { allowed: ["file", "project", "label", "milestone"], usage: "pathos usage mark <milestone> --file <json|-> [--project <slug>]" },
     quota: { allowed: ["file"], usage: "pathos usage quota antigravity --file <json|->" },
     report: { allowed: ["project"], usage: "pathos usage report [--project <slug>]" },
   },
@@ -2119,7 +2148,7 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)\n" +
     "pathos memory rotate dismiss --client <c> --pick <n> [--reason <text>]\n" +
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
-    "pathos usage sample <milestone> [--client codex|claude|antigravity] [--session <id>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
+    "pathos usage sample [<milestone> | --label <m>] [--client codex|claude|antigravity] [--session <id>] [--project <slug>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard"
   );
   // Session-scoped commands (init, rotate watch|close|evaluate|resume|dismiss, usage quota) name no project.
   const rejectsProject = args._[0] === "memory"
@@ -2187,9 +2216,27 @@ export function runMemory(args, cwd = process.cwd()) {
         fail(notEnrolled(db));
     }
     if (args._[0] === "usage") {
-      if (["sample", "mark"].includes(command) && arg === undefined) fail("Missing milestone. Usage: pathos usage " + command + " <milestone>");
-      if (command === "sample") return markUsage(db, slug, key(arg, "milestone"), nativeUsage(args), true);
-      if (command === "mark") return markUsage(db, slug, key(arg, "milestone"), input(args.file));
+      // The milestone is positional; --label and --milestone are accepted synonyms.
+      const named = [arg, args.label, args.milestone].filter((value) => value !== undefined && value !== true);
+      if (new Set(named).size > 1) fail("Give the milestone once: positional, --label or --milestone.");
+      if (command === "mark" && !named.length) fail("Missing milestone. Usage: pathos usage mark <milestone> --file <json|->");
+      if (command === "sample") {
+        const milestone = named[0] ?? defaultMilestone();
+        let sampleArgs = args;
+        let inferred;
+        if ((args.client ?? "codex") === "claude" && args.session === undefined) {
+          inferred = inferClaudeSession(cwd);
+          if (!inferred) fail("No Claude Code session found for this folder. Pass --session <id> (the transcript file name without .jsonl).");
+          sampleArgs = { ...args, session: inferred.id, ...(inferred.transcript && args.transcript === undefined ? { transcript: inferred.transcript } : {}) };
+        }
+        const saved = markUsage(db, slug, key(milestone, "milestone"), nativeUsage(sampleArgs), true);
+        const notes = {
+          ...(named.length ? {} : { milestoneDefaulted: true }),
+          ...(inferred ? { sessionInferred: { id: inferred.id, via: inferred.via } } : {}),
+        };
+        return Object.keys(notes).length && saved && typeof saved === "object" ? { ...saved, ...notes } : saved;
+      }
+      if (command === "mark") return markUsage(db, slug, key(named[0], "milestone"), input(args.file));
       if (command === "report") return db.prepare("SELECT mark,payload FROM usage WHERE project=? ORDER BY seq").all(slug)
         .map(({ mark, payload }) => ({ mark, ...JSON.parse(payload) }));
       fail("Unknown usage command.");

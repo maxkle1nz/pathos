@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +22,7 @@ function sandbox(t) {
     CODEX_HOME: join(base, "codex-home"),
   };
   delete env.CLAUDE_SESSION_ID;
+  delete env.CLAUDE_CODE_SESSION_ID;
   delete env.CODEX_THREAD_ID;
   const raw = (command, options = {}) => spawnSync(node, ["--disable-warning=ExperimentalWarning", cli, ...command], {
     env, cwd, encoding: "utf8", ...options,
@@ -35,7 +36,7 @@ test("subcommand --help and -h print that subcommand's usage and an example", (t
     [["memory", "decide", "--help"], "pathos memory decide '<texto>'"],
     [["memory", "checkpoint", "-h"], "pathos memory checkpoint --file"],
     [["memory", "rotate", "watch", "--help"], "pathos memory rotate watch --client"],
-    [["usage", "sample", "--help"], "pathos usage sample <milestone>"],
+    [["usage", "sample", "--help"], "pathos usage sample [<milestone>"],
     [["memory", "headlight", "--help"], "pathos memory headlight --transcript"],
     [["agent", "tail", "--help"], "pathos agent tail <id>"],
   ]) {
@@ -120,6 +121,51 @@ test("installer --shim-dir writes pathos.cmd and a POSIX pathos that run the sam
   if (process.platform === "win32") {
     const cmd = spawnSync("cmd.exe", ["/d", "/c", join(shims, "pathos.cmd"), "usage", "sample", "--help"], { env, encoding: "utf8" });
     assert.equal(cmd.status, 0, cmd.stderr);
-    assert.match(cmd.stdout, /pathos usage sample <milestone>/);
+    assert.match(cmd.stdout, /pathos usage sample \[<milestone>/);
   }
+});
+
+test("usage sample accepts --label/--milestone, defaults the milestone and infers the Claude session", (t) => {
+  const { base, cwd, env, raw } = sandbox(t);
+  const ok = (command, options) => {
+    const result = raw(command, options);
+    assert.equal(result.status, 0, command.join(" ") + "\n" + result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  raw(["memory", "init", "alpha"]);
+  const sessions = join(env.CLAUDE_CONFIG_DIR, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(sessions, { recursive: true });
+  const transcript = (id, mtime) => {
+    const file = join(sessions, id + ".jsonl");
+    writeFileSync(file, JSON.stringify({ type: "assistant", sessionId: id, message: { id: "m-" + id, model: "claude-test",
+      usage: { input_tokens: 10, cache_read_input_tokens: 5, output_tokens: 3 } } }) + "\n");
+    utimesSync(file, mtime, mtime);
+  };
+  transcript("11111111-1111-4111-8111-111111111111", new Date(Date.now() - 60_000));
+  transcript("22222222-2222-4222-8222-222222222222", new Date());
+
+  const inferred = ok(["usage", "sample", "--label", "etapa-1", "--client", "claude"]);
+  assert.equal(inferred.mark, "etapa-1");
+  assert.deepEqual(inferred.sessionInferred, { id: "22222222-2222-4222-8222-222222222222", via: "latest-transcript" });
+
+  const fromEnv = ok(["usage", "sample", "--milestone", "etapa-2", "--client", "claude"],
+    { env: { ...env, CLAUDE_SESSION_ID: "11111111-1111-4111-8111-111111111111" } });
+  assert.deepEqual(fromEnv.sessionInferred, { id: "11111111-1111-4111-8111-111111111111", via: "env:CLAUDE_SESSION_ID" });
+
+  const defaulted = ok(["usage", "sample", "--client", "claude"]);
+  assert.match(defaulted.mark, /^checkpoint-\d{4}$/);
+  assert.equal(defaulted.milestoneDefaulted, true);
+
+  const explicit = ok(["usage", "sample", "etapa-3", "--client", "claude", "--session", "11111111-1111-4111-8111-111111111111"]);
+  assert.equal(explicit.sessionInferred, undefined);
+
+  const clash = raw(["usage", "sample", "a", "--label", "b", "--client", "claude"]);
+  assert.notEqual(clash.status, 0);
+  assert.match(clash.stderr, /Give the milestone once/);
+
+  rmSync(sessions, { recursive: true });
+  const none = raw(["usage", "sample", "etapa-4", "--client", "claude"]);
+  assert.notEqual(none.status, 0);
+  assert.match(none.stderr, /Pass --session <id>/);
+  assert.ok(base);
 });
