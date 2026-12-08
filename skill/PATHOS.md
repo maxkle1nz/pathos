@@ -16,6 +16,7 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 - `--user` for preferences that hold in every project; without it the decision belongs to the current project.
 - `--supersedes <id>` rewrites that same decision: omit `--id`, or give the same id. For a new decision that replaces an old one, record the new one and drop the old.
 - List with `pathos memory decisions` (project) or `pathos memory decisions --user`. Do not combine `--all` with `--user`.
+- Attach an executable check with `pathos memory decide "<text>" --id <slug> --check "<cmd>" [--check-cwd <dir>]` (inherited or swapped by `--supersedes`) and verify active project rules with `pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]`.
 - Keep future ideas out of `decide` and `SessionStart`: use `pathos memory idea "<text>" [--id <slug>]` (`pathos memory ideas [--project <slug>|--all]` to list, `--from-decision <id>` to convert an existing decision).
 
 ## Promises
