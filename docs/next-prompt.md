@@ -57,11 +57,10 @@ Both CLI integrations put the generated draft directly into the client's input
 box as editable text and obey the same limits:
 
 - **On-demand only**: drafts are never generated automatically after a turn.
-- **Preview before send**: the exact payload (with local paths scrubbed via
-  `portableValue` and up to three exact-scope mission records) and its SHA-256
-  hash are shown before any Cerebras request.
-- **Confirmation gate**: history leaves the machine for Cerebras only after you
-  confirm, via `--send-reviewed <hash>`. Changing the input invalidates the hash.
+- **Direct by choice**: inside the CLIs, `/proximo` and Ctrl+G send the recent
+  conversation (local paths scrubbed, private patterns rejected) to Cerebras
+  without a preview step, because invoking the command is the consent. The
+  standalone `pathos next-prompt --file` flow keeps the preview and hash gate.
 - **Never auto-sent**: the draft enters the composer editable; if the model
   abstains (`draft: null`), the composer stays unchanged.
 
@@ -80,10 +79,8 @@ using Claude Code's mods API (`$.command.register`).
 1. Reads the current session transcript via `$.session.info()` and PATHOS's
    Claude reader (`next-prompt prepare --client claude`), plus up to three
    records in the exact mission scope.
-2. Runs `pathos next-prompt --file -` to compute the preview and SHA-256 hash,
-   logs the exact payload with `$.ui.log`, and asks for confirmation via
-   `$.ui.ask`.
-3. Only after confirmation (`Enviar`), runs `--send-reviewed <hash>`.
+2. Runs `pathos next-prompt --file -` for the hash and immediately
+   `--send-reviewed <hash>`, with no dialog.
 4. Calls `$.prompt.fill` with `mode: "replace"` when `$.prompt.read` is empty,
    or `mode: "append"` when text is already in the box. On abstention, shows a
    discreet `$.ui.toast` and fills nothing.
@@ -111,11 +108,9 @@ The wrapper `integrations/codex/pathos-proximo-editor.mjs` (and
 1. If the composer already contains text, asks whether to generate a PATHOS
    draft (`1`) or delegate to `PATHOS_REAL_EDITOR` (`2`).
 2. Reads the newest Codex rollout matching the current `cwd` via PATHOS's
-   Codex reader, shows the exact preview payload and SHA-256 hash in the
-   terminal, and asks `[s/n]`.
-3. Only after `s`, runs `--send-reviewed <hash>` and writes the draft to the
-   temporary file.
-4. On abstention (`draft: null`), cancellation, or any error, keeps the original
+   Codex reader and runs `--send-reviewed <hash>` directly, with no prompt.
+3. Writes the draft to the temporary file, so it returns to the composer unsent.
+4. On abstention (`draft: null`) or any error, keeps the original
    text intact and exits `0` so `Ctrl+G` never breaks.
 
 To configure `VISUAL` on Windows for Codex without affecting Git (Git reads

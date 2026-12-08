@@ -134,7 +134,7 @@ function setupCommon($: unknown, on: Parameters<Parameters<typeof test>[1]>[1], 
   return { logs, toasts, fills, processCalls, registered, getPreviewHash: () => previewHash }
 }
 
-test('registers /proximo and fills empty composer with replace after confirmation', async ($, on) => {
+test('registers /proximo and fills empty composer directly, with no preview or confirmation', async ($, on) => {
   const state = setupCommon($, on, { composerText: '', answer: 'Enviar', draft: 'Test the edge case next.' })
 
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/repo' })
@@ -142,7 +142,7 @@ test('registers /proximo and fills empty composer with replace after confirmatio
 
   await $.command.run({ command: 'proximo', args: 'feat/proximo' })
 
-  expect(state.logs.some((line) => line.includes(state.getPreviewHash()))).toBe(true)
+  expect(state.logs).toEqual([])
   expect(state.processCalls.some((argv) => argv.includes('--send-reviewed'))).toBe(true)
   expect(state.fills).toEqual([{ text: 'Test the edge case next.', mode: 'replace' }])
   expect(state.toasts).toEqual([])
@@ -164,16 +164,6 @@ test('abstention shows discreet toast and never fills the prompt box', async ($,
   expect(state.fills).toEqual([])
   expect(state.toasts.length).toBe(1)
   expect(state.toasts[0]).toContain('sem sugestão')
-})
-
-test('cancelling confirmation prevents calling --send-reviewed and fills nothing', async ($, on) => {
-  const state = setupCommon($, on, { composerText: '', answer: 'Cancelar', draft: 'Should never arrive' })
-
-  await $.command.run({ command: 'proximo', args: '' })
-
-  expect(state.processCalls.some((argv) => argv.includes('--send-reviewed'))).toBe(false)
-  expect(state.fills).toEqual([])
-  expect(state.toasts).toContain('PATHOS: envio cancelado.')
 })
 
 test('changing the input invalidates the reviewed hash and prevents filling', async ($, on) => {

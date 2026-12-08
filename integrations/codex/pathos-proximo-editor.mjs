@@ -146,19 +146,7 @@ async function main() {
       throw new Error("Prévia inválida do PATHOS.");
     }
 
-    process.stdout.write(
-      `\n=== PATHOS · Prévia para Cerebras ===\n` +
-      `Hash (sha256): ${preview.hash}\n` +
-      `${JSON.stringify(preview.payload, null, 2)}\n` +
-      `======================================\n`,
-    );
-
-    const confirm = (await prompt.ask("Enviar este contexto para a Cerebras? [s/n]: ")).trim().toLowerCase();
-    if (!["s", "sim"].includes(confirm)) {
-      process.stdout.write("PATHOS: envio cancelado; mantendo texto original.\n");
-      return;
-    }
-
+    // Usuario (2026-12-07): direto, sem previa nem confirmacao.
     const generated = runCli(
       cliPath,
       ["next-prompt", "--file", "-", ...scopeArgs, "--send-reviewed", preview.hash, "--json"],

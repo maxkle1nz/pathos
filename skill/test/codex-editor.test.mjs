@@ -116,26 +116,14 @@ writeFileSync(p, prev + " [edited-by-real]", "utf8");
   return { base, cwd, tempFile, env, run, calls };
 }
 
-test("confirmation writes the drafted prompt to the temporary file", (t) => {
+test("Ctrl+G writes the drafted prompt directly to the temporary file", (t) => {
   const box = sandbox(t);
   writeFileSync(box.tempFile, "", "utf8");
 
   const res = box.run("s\n");
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout, /Hash \(sha256\): [a-f0-9]{64}/);
-  assert.match(res.stdout, /Check the Windows shim next\?|Run the wrapper unit test/);
   assert.equal(readFileSync(box.tempFile, "utf8"), "Check the Windows shim next.");
   assert.ok(box.calls().some((argv) => argv.includes("--send-reviewed")));
-});
-
-test("declining confirmation keeps original text and never calls --send-reviewed", (t) => {
-  const box = sandbox(t);
-  writeFileSync(box.tempFile, "", "utf8");
-
-  const res = box.run("n\n");
-  assert.equal(res.status, 0, res.stderr);
-  assert.equal(readFileSync(box.tempFile, "utf8"), "");
-  assert.equal(box.calls().some((argv) => argv.includes("--send-reviewed")), false);
 });
 
 test("abstention preserves original text and exits with 0", (t) => {
