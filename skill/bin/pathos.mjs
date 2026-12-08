@@ -12,6 +12,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { handleClosedPipes } from "./cli-stdio.mjs";
+import { isReadOnlyCatalog, READ_ONLY_CATALOG } from "./usage-pending.mjs";
+
+handleClosedPipes();
 
 const ROOT = realpathSync(process.cwd());
 const DEFAULT_BACKUP_ROOT = ".pathos/backups";
@@ -848,6 +852,10 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const [command, subcommand] = args._;
   try {
+    if (!args.help && args.project !== undefined && (command === "memory" || command === "usage")) {
+      const { assertProjectFlag } = await import("./memory.mjs");
+      assertProjectFlag(args, { cli: true });
+    }
     if (command === "agent") {
       const raw = process.argv.slice(3);
       const agentSub = raw[0];
@@ -939,7 +947,6 @@ async function main() {
       return;
     }
     if (command === "memory" && subcommand === "propose") {
-      if (args.project !== undefined) throw new Error("--project is not supported for memory propose.");
       const { assertKnownFlags } = await import("./memory.mjs");
       assertKnownFlags(args, ["file", "response", "sendReviewed", "model", "inputUsdPerMillion", "outputUsdPerMillion", "maxUsd"],
         "pathos memory propose --file <excerpt.txt> [--response <proposals.json>] [--send-reviewed <sha256> --model <m> --input-usd-per-million <r> --output-usd-per-million <r> --max-usd <limit>]");
@@ -948,7 +955,6 @@ async function main() {
       return;
     }
     if (command === "memory" && (subcommand === "headlight" || (subcommand === "sintonia" && args._[2] === "draft"))) {
-      if (args.project !== undefined) throw new Error("--project is not supported for memory headlight or sintonia draft.");
       const { assertKnownFlags } = await import("./memory.mjs");
       if (subcommand === "sintonia") {
         assertKnownFlags(args, ["user", "sinceCard", "card", "moments", "json", "client", "trigger"],
@@ -995,7 +1001,6 @@ async function main() {
       return;
     }
     if (command === "memory" && subcommand === "assist") {
-      if (args.project !== undefined) throw new Error("--project is not supported for memory assist.");
       const { assertKnownFlags } = await import("./memory.mjs");
       assertKnownFlags(args, ["file", "sendReviewed"], "pathos memory assist --file <notes.json> [--send-reviewed <sha256>]");
       const { assist } = await import("./memory-assist.mjs");
@@ -1013,19 +1018,20 @@ async function main() {
       return;
     }
     if (command === "usage" && subcommand === "dashboard") {
-      if (args.project !== undefined) throw new Error("--project is not supported for usage dashboard.");
       const { usageDashboard } = await import("./usage-dashboard.mjs");
       usageDashboard(args, ROOT);
       return;
     }
     if (command === "usage" && subcommand === "report") {
-      if (args.project !== undefined) throw new Error("--project is not supported for usage report.");
       const { runUsageReportCli } = await import("./usage-report.mjs");
       if (runUsageReportCli(args)) return;
     }
     if (command === "memory" || command === "usage") {
       const { runMemory } = await import("./memory.mjs");
       const result = runMemory(args, ROOT);
+      if (result?.milestoneDefaulted && !args.automatic) {
+        console.error(color(`PATHOS warning: No milestone supplied; using ${result.mark}.`, "gold"));
+      }
       if (result?.warning) console.error(color(`PATHOS warning: ${result.warning}`, "gold"));
       if (result) console.log(typeof result === "string" ? result : JSON.stringify(result, null, 2));
       return;
@@ -1037,7 +1043,8 @@ async function main() {
     help();
     process.exitCode = 1;
   } catch (error) {
-    console.error(color(`PATHOS error: ${error.message}`, "red"));
+    const message = isReadOnlyCatalog(error) ? READ_ONLY_CATALOG : error.message;
+    console.error(color(`PATHOS error: ${message}`, "red"));
     process.exitCode = 1;
   }
 }

@@ -10,7 +10,7 @@ export function shimBodies(cli, nodePath = process.execPath) {
   if (/["%!\r\n]/.test(cli) || /["%!\r\n]/.test(nodePath)) throw new Error("Unsupported shell character in path.");
   return {
     "pathos.cmd": '@echo off\r\n"' + nodePath + '" --disable-warning=ExperimentalWarning "' + cli + '" %*\r\n',
-    pathos: "#!/bin/sh\nexec " + sh(nodePath) + " --disable-warning=ExperimentalWarning " + sh(cli) + ' "$@"\n',
+    pathos: "#!/bin/sh\nexport MSYS2_ARG_CONV_EXCL='*'\nexec " + sh(nodePath) + " --disable-warning=ExperimentalWarning " + sh(cli) + ' "$@"\n',
   };
 }
 

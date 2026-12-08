@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { unknownSubcommand } from "./cli-diagnostics.mjs";
 
 export const DEFAULT_AGY_SCRIPT = process.env.PATHOS_AGY_SCRIPT || fileURLToPath(new URL("../agy/agy.py", import.meta.url));
 export const ALLOWED_SUBCOMMANDS = new Set([
@@ -57,7 +58,8 @@ export function assertSafeAgentCommand(subcommand, args = []) {
     throw new Error(`Refused agy subcommand '${subcommand}': not exposed by pathos agent.`);
   }
   if (!ALLOWED_SUBCOMMANDS.has(subcommand)) {
-    throw new Error(`Unsupported agy subcommand '${subcommand}'.`);
+    throw new Error(unknownSubcommand("agent", subcommand, [...ALLOWED_SUBCOMMANDS], { ls: "ledger", list: "ledger" },
+      "Unsupported agy subcommand"));
   }
   if (isApiLaneSubcommand(subcommand, args)) {
     throw new Error(`Refused agy '${subcommand} --api': the direct Gemini API lane is not exposed by pathos agent.`);

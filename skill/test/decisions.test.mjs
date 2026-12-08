@@ -176,7 +176,7 @@ test("PATHOS USER (_user) scope: visible everywhere, init _user refused, fail cl
   const freshDecide = box.raw(["memory", "decide", "No fallback"], { cwd: box.elsewhere });
   assert.notEqual(freshDecide.status, 0);
   assert.match(freshDecide.stderr, /not enrolled for this folder\. Pass --project <slug>/);
-  assert.match(freshDecide.stderr, /pathos memory init <slug> \(add --attach/);
+  assert.match(freshDecide.stderr, /Try: pathos memory init elsewhere\s*$/);
   assert.equal(existsSync(join(box.home, "state.sqlite")), false);
 
   // Fail closed when cwd is unenrolled and neither --user nor --project is given.
@@ -610,7 +610,7 @@ test("memory subcommands reject unknown flags instead of silently ignoring them 
   const badDecide = box.raw(["memory", "decide", "meu-slug", "--text", "texto"]);
   assert.notEqual(badDecide.status, 0);
   assert.match(badDecide.stderr, /--text/);
-  assert.match(badDecide.stderr, /pathos memory decide '<texto>' --id <slug>/);
+  assert.match(badDecide.stderr, /Try: pathos memory decide "<texto>"\s*$/);
   assert.equal(box.json(["memory", "decisions", "--json"]).decisions.length, 0);
 
   // Unknown kebab-case flag and other memory subcommands using the same parser must fail with usage.

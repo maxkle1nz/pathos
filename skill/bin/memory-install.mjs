@@ -4,6 +4,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { shimBodies, writeShims } from "./pathos-shims.mjs";
+import { handleClosedPipes } from "./cli-stdio.mjs";
+
+handleClosedPipes();
 
 const rawArgs = process.argv.slice(2);
 const withProximo = rawArgs.includes("--with-proximo");

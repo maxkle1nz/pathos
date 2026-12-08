@@ -6,6 +6,8 @@ import { dirname, basename, isAbsolute, join, relative, resolve } from "node:pat
 import { DatabaseSync } from "node:sqlite";
 import { nativeUsage } from "./usage-native.mjs";
 import { antigravityQuota, quotaLine, saveQuota } from "./usage-quota.mjs";
+import { unknownSubcommand } from "./cli-diagnostics.mjs";
+import { isReadOnlyCatalog, mergePendingUsage, queueUsage, QUEUED_USAGE, removeFile } from "./usage-pending.mjs";
 
 const VERSION = 1;
 const CHECKPOINT_BUNDLE_VERSION = 2;
@@ -79,7 +81,13 @@ function formatDecisionCheck(check) {
 }
 
 function key(value, name) {
-  if (typeof value !== "string" || !KEY.test(value)) fail("Invalid identifier: " + name);
+  if (typeof value !== "string" || !KEY.test(value)) {
+    const display = typeof value === "string"
+      ? JSON.stringify(SECRET.test(value) || ANSI.test(value) ? "[redacted]" : value.slice(0, 120))
+      : value === undefined ? "<missing>" : "<non-string>";
+    fail("Invalid identifier: " + name + "=" + display +
+      " (allowed: lowercase letters, digits, '.', '_', '-'; start with a letter or digit; 1-96 characters; e.g. claude-2417).");
+  }
   return value;
 }
 
@@ -98,10 +106,33 @@ function location(cwd) {
     if (relCommon) common = resolve(cwd, relCommon);
   }
   const root = git(cwd, ["rev-parse", "--show-toplevel"]) || cwd;
-  const real = realpathSync.native(common || root);
-  const format = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
-  const altReal = common && basename(real).toLowerCase() === ".git" ? dirname(real) : "";
-  return { root, locator: format(real), ...(altReal ? { fallbackLocator: format(altReal) } : {}) };
+  const rootLocator = canonicalLocator(root);
+  const locator = common ? canonicalLocator(common) : rootLocator;
+  return { root, rootLocator, locator, common };
+}
+
+function canonicalLocator(path) {
+  const real = realpathSync.native(path);
+  return process.platform === "win32" ? real.toLowerCase() : real;
+}
+
+// A repository can live in a separate Git directory. The first worktree record
+// supplies the primary checkout's path, even when that directory isn't named .git.
+function mainWorktree({ root, rootLocator, locator, common }) {
+  if (!common || locator === join(rootLocator, ".git")) return null;
+  const [first, ...fields] = git(root, ["worktree", "list", "--porcelain", "-z"]).split("\0");
+  if (!first.startsWith("worktree ") || fields[0] === "bare") return null;
+  const listed = first.slice("worktree ".length);
+  // With --separate-git-dir, Git can list the metadata directory in place of
+  // the checkout. A configured core.worktree supplies the missing location.
+  const isMetadata = statSync(listed, { throwIfNoEntry: false })?.isDirectory() && canonicalLocator(listed) === locator;
+  const configured = isMetadata
+    ? git(root, ["config", "--path", "--get", "core.worktree"]) : "";
+  const main = configured ? resolve(common, configured) : listed;
+  if (isMetadata && !configured) return null;
+  if (!statSync(main, { throwIfNoEntry: false })?.isDirectory()) return null;
+  const fallbackLocator = canonicalLocator(main);
+  return fallbackLocator === rootLocator ? null : { root: main, fallbackLocator };
 }
 
 function dataHome() {
@@ -134,14 +165,17 @@ function open(create) {
 
 function atomic(db, operation) {
   db.exec("BEGIN IMMEDIATE");
+  let result, merged;
   try {
-    const result = operation();
+    merged = mergePendingUsage(db, dataHome());
+    result = operation();
     db.exec("COMMIT");
-    return result;
   } catch (error) {
-    db.exec("ROLLBACK");
+    if (db.isTransaction) db.exec("ROLLBACK");
     throw error;
   }
+  for (const path of merged) removeFile(path);
+  return result;
 }
 
 function findProjectByLocator(db, loc) {
@@ -154,8 +188,10 @@ function findProjectByLocator(db, loc) {
 
 function project(db, cwd) {
   if (!db) return null;
-  const { locator, fallbackLocator } = location(cwd);
-  return findProjectByLocator(db, locator) ?? (fallbackLocator ? findProjectByLocator(db, fallbackLocator) : null);
+  const workspace = location(cwd);
+  return findProjectByLocator(db, workspace.locator) ??
+    findProjectByLocator(db, workspace.rootLocator) ??
+    findProjectByLocator(db, mainWorktree(workspace)?.fallbackLocator);
 }
 
 function resolveProjectByCwd(db, ...cwds) {
@@ -179,14 +215,18 @@ function enrolledProjects(db) {
   return db.prepare("SELECT slug FROM projects WHERE slug != ? ORDER BY slug").all(USER_SLUG).map((row) => row.slug);
 }
 
-// Teaches the fix instead of only naming the problem: --project, enrolled slugs, and init --attach.
-function notEnrolled(db) {
+function notEnrolled(db, cwd) {
   const slugs = enrolledProjects(db);
   const list = slugs.length
     ? " Enrolled projects: " + slugs.slice(0, 5).join(", ") + (slugs.length > 5 ? " (+" + (slugs.length - 5) + " more)" : "") + "."
     : " No project is enrolled yet.";
+  const workspace = location(cwd);
+  const main = mainWorktree(workspace);
+  const candidate = slugStem(basename(main?.root ?? workspace.root), "project");
+  let suggested = candidate;
+  for (let suffix = 2; slugs.includes(suggested); suffix++) suggested = candidate + "-" + suffix;
   return "Project is not enrolled for this folder. Pass --project <slug> to work on an enrolled project from anywhere." +
-    list + " To enroll this folder, run pathos memory init <slug> (add --attach for another clone or worktree of an enrolled project).";
+    list + " Try: pathos memory init " + suggested;
 }
 
 function ensureUserProject(db) {
@@ -926,7 +966,7 @@ export function inferClaudeSession(cwd, env = process.env) {
 
 function defaultMilestone(now = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
-  return "checkpoint-" + pad(now.getHours()) + pad(now.getMinutes());
+  return "sample-" + pad(now.getHours()) + pad(now.getMinutes());
 }
 
 function markUsage(db, slug, mark, value, live = false) {
@@ -955,7 +995,7 @@ function markUsage(db, slug, mark, value, live = false) {
       metric[field] = breakdown.reduce((sum, entry) => sum + entry[field], 0);
     }
   }
-  return atomic(db, () => {
+  function store() {
     const history = db.prepare("SELECT payload FROM usage WHERE project=? ORDER BY seq DESC").all(slug).map((row) => JSON.parse(row.payload));
     const previous = history.find((entry) => entry.session === metric.session && entry.source === metric.source);
     const lastMark = db.prepare("SELECT payload FROM usage WHERE project=? AND mark=? ORDER BY seq DESC LIMIT 1").get(slug, mark);
@@ -975,7 +1015,15 @@ function markUsage(db, slug, mark, value, live = false) {
     if (previous && !counterReset && metric.quota) delta.quota = quotaDelta(history, previous, metric, delta.totalTokens);
     if (!delta.quota) delete delta.quota;
     return { mark, metric, delta: previous && !counterReset ? delta : null, counterReset, unchanged: !!same };
-  });
+  }
+  try {
+    return atomic(db, store);
+  } catch (error) {
+    if (!live || !isReadOnlyCatalog(error)) throw error;
+    metric.measuredAt ??= new Date().toISOString();
+    if (!queueUsage(dataHome(), slug, mark, metric)) throw error;
+    return { mark, metric, delta: null, counterReset: false, unchanged: false, queued: true, warning: QUEUED_USAGE };
+  }
 }
 
 // ---- Autoclear: advisory session rotation. Local table only; never an external action. ----
@@ -1473,7 +1521,7 @@ function detectClient(env = process.env) {
   return "cli";
 }
 
-function slugId(raw, fallback) {
+function slugStem(raw, fallback) {
   const slug = raw
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -1482,7 +1530,11 @@ function slugId(raw, fallback) {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40)
     .replace(/-+$/, "");
-  return (slug || fallback) + "-" + randomUUID().replace(/-/g, "").slice(0, 6);
+  return slug || fallback;
+}
+
+function slugId(raw, fallback) {
+  return slugStem(raw, fallback) + "-" + randomUUID().replace(/-/g, "").slice(0, 6);
 }
 
 const decisionId = (raw) => slugId(raw, "decision");
@@ -1526,7 +1578,7 @@ function listDecisions(db, cwd, args) {
     targets = [USER_SLUG];
   } else {
     projectSlug = resolveProject(db, cwd, args);
-    if (!projectSlug) fail(notEnrolled(db));
+    if (!projectSlug) fail(notEnrolled(db, cwd));
     targets = args.all ? [projectSlug, USER_SLUG] : [projectSlug];
   }
   const collected = [];
@@ -1560,7 +1612,7 @@ export function loadProjectChecksContext(cwd, args = {}) {
   try {
     const explicitProject = args.project !== undefined;
     const slug = explicitProject ? resolveProject(db, cwd, args) : project(db, cwd);
-    if (!slug) fail(notEnrolled(db));
+    if (!slug) fail(notEnrolled(db, cwd));
     const root = projectWorkspace(db, slug, cwd);
     if (!root) fail("Workspace directory not found for project: " + slug + ".");
     const decisions = activeDecisions(db, slug)
@@ -1619,7 +1671,7 @@ function promiseCommand(db, cwd, title, args) {
   }
   if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
   const slug = args.user ? USER_SLUG : resolveProject(db, cwd, args);
-  if (!slug) fail(notEnrolled(db));
+  if (!slug) fail(notEnrolled(db, cwd));
   if (!db) fail("No open promise found: " + id + ".");
   return atomic(db, () => {
     if (args.user && !closing) ensureUserProject(db);
@@ -1644,7 +1696,7 @@ function listPromises(db, cwd, args) {
   if (args.user && args.all) fail("Cannot combine --user with --all.");
   if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
   const slug = args.user ? null : resolveProject(db, cwd, args);
-  if (!slug && !args.user && !args.all) fail(notEnrolled(db));
+  if (!slug && !args.user && !args.all) fail(notEnrolled(db, cwd));
   const targets = [slug, args.user || args.all ? USER_SLUG : null].filter(Boolean);
   const items = promiseRows(db, targets);
   if (args.json) return items;
@@ -1690,6 +1742,10 @@ function rejectExtraPositional(command, args) {
 
 function parseDecisionArgs(arg, args) {
   rejectExtraPositional("decide", args);
+  const supplied = [arg, args.text, args.title].filter((value) => value !== undefined);
+  if (supplied.length > 1) {
+    fail('Give the decision text once, as a positional argument, --text, or --title. Try: pathos memory decide "<texto>"');
+  }
   if (args.user && args.project !== undefined) fail("Cannot combine --user with --project.");
   if (args.user && (args.check !== undefined || args.checkCwd !== undefined)) {
     fail("Cannot combine --user with --check or --check-cwd; decision checks are project-scoped.");
@@ -1702,13 +1758,15 @@ function parseDecisionArgs(arg, args) {
   if (args.user && closes.some((item) => item.startsWith("rotate:"))) {
     fail("Cannot use --closes rotate:<seq> with --user.");
   }
-  const { title, detail } = splitDecisionText(arg);
+  const { title, detail } = splitDecisionText(supplied[0]);
   const rawOrigin = args.origin ?? args.client;
   const origin = rawOrigin !== undefined ? key(rawOrigin, "origin") : detectClient();
   const explicitId = args.id !== undefined ? key(args.id, "id") : undefined;
   const supersedes = args.supersedes !== undefined ? key(args.supersedes, "supersedes") : undefined;
   if (explicitId && supersedes && explicitId !== supersedes) {
-    fail("--supersedes updates the same decision id; omit --id or match --supersedes.");
+    const retry = { ...args, _: ["memory", "decide"] };
+    fail("--supersedes updates the same decision id; omit --id or match --supersedes. Try: " +
+      retryCommand(retry, ["id", "text", "title"], [commandArgument(supplied[0].trim(), "<texto>", true)]));
   }
   const scope = args.scope !== undefined ? text(args.scope, "scope", 110) : "project";
   const checkCmd = args.check !== undefined ? checkCommand(args.check) : undefined;
@@ -1722,7 +1780,7 @@ function parseDecisionArgs(arg, args) {
 function decideCommand(db, cwd, parsed, args) {
   if (!db) {
     if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
-    fail(notEnrolled(db));
+    fail(notEnrolled(db, cwd));
   }
   return atomic(db, () => {
     let targetSlug;
@@ -1731,7 +1789,7 @@ function decideCommand(db, cwd, parsed, args) {
       targetSlug = USER_SLUG;
     } else {
       targetSlug = resolveProject(db, cwd, args);
-      if (!targetSlug) fail(notEnrolled(db));
+      if (!targetSlug) fail(notEnrolled(db, cwd));
     }
     const all = events(db, targetSlug);
     const currentHeads = heads(all);
@@ -1833,11 +1891,11 @@ function parseIdeaArgs(arg, args) {
 function ideaCommand(db, cwd, parsed, args) {
   if (!db) {
     if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
-    fail(notEnrolled(db));
+    fail(notEnrolled(db, cwd));
   }
   return atomic(db, () => {
     const targetSlug = resolveProject(db, cwd, args);
-    if (!targetSlug) fail(notEnrolled(db));
+    if (!targetSlug) fail(notEnrolled(db, cwd));
     const all = events(db, targetSlug);
     const currentHeads = heads(all);
     if (parsed.fromDecision) {
@@ -1905,7 +1963,7 @@ function listIdeas(db, cwd, args) {
     targets = enrolledProjects(db);
   } else {
     projectSlug = resolveProject(db, cwd, args);
-    if (!projectSlug) fail(notEnrolled(db));
+    if (!projectSlug) fail(notEnrolled(db, cwd));
     targets = [projectSlug];
   }
   const collected = [];
@@ -1950,14 +2008,14 @@ function sintoniaCommand(db, cwd, sub, args) {
   if (!db) {
     if (args.project !== undefined) fail("Unknown project: " + key(args.project, "project") + ".");
     if (args.user) return "No sintonia card yet.";
-    fail(notEnrolled(db));
+    fail(notEnrolled(db, cwd));
   }
   let slug;
   if (args.user) {
     slug = USER_SLUG;
   } else {
     slug = resolveProject(db, cwd, args);
-    if (!slug) fail(notEnrolled(db));
+    if (!slug) fail(notEnrolled(db, cwd));
   }
   const label = slug === USER_SLUG ? "usuário" : slug;
   if (sub === "show") {
@@ -2030,7 +2088,7 @@ function fichaCommand(db, cwd, sub, fileArg, args) {
       targets = enrolledProjects(db);
     } else {
       projectSlug = resolveProject(db, cwd, args);
-      if (!projectSlug) fail(notEnrolled(db));
+      if (!projectSlug) fail(notEnrolled(db, cwd));
       targets = [projectSlug];
     }
     const collected = [];
@@ -2113,7 +2171,7 @@ function fichaCommand(db, cwd, sub, fileArg, args) {
   const origin = rawOrigin !== undefined ? key(rawOrigin, "origin") : detectClient();
   const explicitId = args.id !== undefined ? key(args.id, "id") : undefined;
   const slug = resolveProject(db, cwd, args);
-  if (!slug) fail(notEnrolled(db));
+  if (!slug) fail(notEnrolled(db, cwd));
   const scope = mission && SCOPE.test(mission) ? mission : "project";
   const id = explicitId ?? ("ficha-" + createHash("sha256").update(JSON.stringify([title, mission, stage, lines])).digest("hex").slice(0, 12));
   const warning = lines.length > FICHA_SOFT_MAX
@@ -2200,7 +2258,7 @@ export const MEMORY_FLAG_SPECS = {
   memory: {
     init: { allowed: ["attach"], usage: "pathos memory init <project> [--attach]" },
     decide: {
-      allowed: ["user", "id", "supersedes", "closes", "project", "client", "origin", "scope", "check", "checkCwd"],
+      allowed: ["user", "id", "supersedes", "closes", "project", "client", "origin", "scope", "check", "checkCwd", "text", "title"],
       usage: "pathos memory decide '<texto>' --id <slug> [--user] [--supersedes <id>] [--closes <rotate:seq|id>] [--check '<cmd>' [--check-cwd <dir>]] [--project <slug>] [--client <c>]",
     },
     decisions: {
@@ -2297,7 +2355,7 @@ export const MEMORY_FLAG_SPECS = {
     },
     mark: { allowed: ["file", "project", "label", "milestone"], usage: "pathos usage mark <milestone> --file <json|-> [--project <slug>]" },
     quota: { allowed: ["file"], usage: "pathos usage quota antigravity --file <json|->" },
-    report: { allowed: ["project"], usage: "pathos usage report [--project <slug>]" },
+    report: { allowed: ["project"], usage: "pathos usage report" },
   },
 };
 
@@ -2312,8 +2370,58 @@ const EXTRA_USAGE = {
     dashboard: "pathos usage dashboard [--out <path>]",
     models: "pathos usage models [--client claude|codex|antigravity] [--task <word>] [--all] [--json]",
     rates: "pathos usage rates update [--dry-run] [--json] [--source <url|file>]",
+    pace: "pathos usage pace [--client claude|codex|antigravity] [--json]",
   },
 };
+
+function commandArgument(value, placeholder = "<value>", quoted = false) {
+  if (typeof value !== "string" || SECRET.test(value)) return '"' + placeholder + '"';
+  if (!quoted && /^[a-zA-Z0-9_.:/-]+$/.test(value)) return value;
+  // These characters are literal inside double quotes in PowerShell, cmd and sh.
+  return '"' + (/^[\p{L}\p{N} .,:_?/()-]+$/u.test(value) ? value : placeholder) + '"';
+}
+
+function flagName(name) {
+  return name.startsWith("-") ? name : "--" + name.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
+}
+
+function retryCommand(args, omit, trailingPositionals = []) {
+  const flags = Object.entries(args).flatMap(([name, values]) =>
+    !/^(?:[a-z][a-z0-9-]*|-[a-z])$/i.test(name) || omit.includes(name) ? [] : [values].flat().flatMap((value) =>
+      value === true ? [flagName(name)] : [flagName(name), commandArgument(value)]));
+  return ["pathos", ...args._.map((value) => commandArgument(value)), ...trailingPositionals, ...flags].join(" ");
+}
+
+export function assertProjectFlag(args, { cli = false } = {}) {
+  if (args.project === undefined) return;
+  const [group, command, sub] = args._;
+  const spec = MEMORY_FLAG_SPECS[group]?.[command];
+  const extra = EXTRA_USAGE[group]?.[command];
+  const allowed = spec?.allowed ?? spec?.[sub]?.allowed;
+  const reportCli = cli && group === "usage" && command === "report";
+  const sintoniaDraft = group === "memory" && command === "sintonia" && sub === "draft";
+  if (!reportCli && !sintoniaDraft && (allowed?.includes("project") || (!allowed && !extra))) return;
+  const commands = Object.entries(MEMORY_FLAG_SPECS).flatMap(([section, specs]) =>
+    Object.entries(specs).flatMap(([name, entry]) => {
+      if (section === "usage" && name === "report" && cli) return [];
+      if (entry.allowed) return entry.allowed.includes("project") ? [section + " " + name] : [];
+      return Object.entries(entry).filter(([, action]) => action.allowed.includes("project"))
+        .map(([action]) => [section, name, action].join(" "));
+    }));
+  const label = args._.slice(0, spec && !spec.allowed ? 3 : 2).join(" ");
+  fail("--project is not supported for " + label + ". Commands that accept --project: " +
+    commands.join(", ") + ". Try: " + retryCommand(args, ["project"]));
+}
+
+function validateSubcommand(group, command, arg) {
+  const specs = MEMORY_FLAG_SPECS[group];
+  if (!Object.hasOwn(specs, command) && !Object.hasOwn(EXTRA_USAGE[group], command)) {
+    fail(unknownSubcommand(group, command, [...Object.keys(specs), ...Object.keys(EXTRA_USAGE[group])]));
+  }
+  if (group === "memory" && command === "rotate" && arg !== undefined && !Object.hasOwn(specs.rotate, arg)) {
+    fail(unknownSubcommand("memory rotate", arg, Object.keys(specs.rotate), { list: "status", ls: "status" }));
+  }
+}
 
 const HELP_EXAMPLES = {
   "memory init": "pathos memory init my-project --attach",
@@ -2377,7 +2485,7 @@ export function assertKnownFlags(args, allowed, usage) {
   const allowedSet = new Set(["_", "help", "json", ...allowed]);
   const unknown = Object.keys(args).filter((name) => args[name] !== undefined && !allowedSet.has(name));
   if (!unknown.length) return;
-  const formatted = unknown.map((name) => (name.startsWith("-") ? name : "--" + name.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())));
+  const formatted = unknown.map(flagName);
   fail("Unknown flag" + (formatted.length > 1 ? "s" : "") + ": " + formatted.join(", ") + ". Usage: " + usage);
 }
 
@@ -2417,13 +2525,8 @@ export function runMemory(args, cwd = process.cwd()) {
     "pathos memory resolve <id> --keep <revision> --origin <client> | export [--out <json> --reviewed] | import --file <json>\n" +
     "pathos usage sample [<milestone> | --label <m>] [--client codex|claude|antigravity] [--session <id>] [--project <slug>] | mark <milestone> --file <json|-> | quota antigravity --file <json|-> | report | dashboard | models | rates update"
   );
-  // Session-scoped commands (init, rotate watch|close|evaluate|resume|dismiss, usage quota) name no project.
-  const rejectsProject = args._[0] === "memory"
-    ? command === "init" || (command === "rotate" && !["policy", "status"].includes(arg))
-    : command === "quota";
-  if (args.project !== undefined && rejectsProject) {
-    fail("--project is not supported for " + args._.slice(0, command === "rotate" ? 3 : 2).join(" ") + ".");
-  }
+  validateSubcommand(args._[0], command, arg);
+  assertProjectFlag(args);
   validateMemoryFlags(args);
   if (args._[0] === "usage" && command === "quota") {
     if (arg !== "antigravity") fail("Unsupported quota client. Usage: pathos usage quota antigravity --file <json|->");
@@ -2473,7 +2576,7 @@ export function runMemory(args, cwd = process.cwd()) {
     if (args._[0] === "memory" && command === "sintonia") return sintoniaCommand(db, cwd, arg, args);
     if (args._[0] === "memory" && command === "ficha") return fichaCommand(db, cwd, arg, args._[3], args);
     if (args._[0] === "memory" && command === "rotate" && ["status", "evaluate", "resume", "dismiss"].includes(arg)) {
-      if (arg !== "status" && !db) return args.automatic ? "" : fail(notEnrolled(db));
+      if (arg !== "status" && !db) return args.automatic ? "" : fail(notEnrolled(db, cwd));
       return rotateSession(db, arg, args, cwd);
     }
     const projectScoped = args._[0] === "memory" && (["status", "resume"].includes(command) || (command === "rotate" && arg === "policy"));
@@ -2483,7 +2586,7 @@ export function runMemory(args, cwd = process.cwd()) {
         return { enrolled: false, locator: location(cwd).locator, projects: enrolledProjects(db) };
       }
       return command === "resume" || (command === "rotate" && args.automatic) || (args._[0] === "usage" && command === "sample" && args.automatic) ? "" :
-        fail(notEnrolled(db));
+        fail(notEnrolled(db, cwd));
     }
     if (args._[0] === "usage") {
       // The milestone is positional; --label and --milestone are accepted synonyms.
