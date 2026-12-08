@@ -167,6 +167,8 @@ Para escolher um modelo pelo custo e pela tarefa, rode `pathos usage models [--c
 
 ![Saída de terminal do pathos usage models --task summary: tabela de cliente, modelo, linha, preço por milhão de tokens de entrada e saída e uso indicado, do mais barato ao mais caro.](docs/images/usage-models.svg)
 
+Para atualizar tarifas pelo catálogo público do LiteLLM sem sobrescrever `line` nem `bestFor`, rode `pathos usage rates update [--dry-run] [--json] [--source <url|arquivo>]`.
+
 ```sh
 pathos usage report --daily --since 20261201
 pathos usage report --session --last 10 --json
