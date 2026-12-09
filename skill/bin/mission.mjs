@@ -532,9 +532,14 @@ function readTailText(filePath, maxBytes = 16 * 1024) {
   }
 }
 
-export function detectQuotaErrorInLog(logPath) {
+// A quota error only ends a mission when the log has also gone quiet: agents
+// often quote quota text (READMEs, briefs) while they keep working.
+export const QUOTA_LOG_IDLE_MS = 120_000;
+
+export function detectQuotaErrorInLog(logPath, { now = Date.now(), idleMs = QUOTA_LOG_IDLE_MS } = {}) {
   const tail = readTailText(logPath);
   if (!tail || !tail.text) return null;
+  if (now - tail.mtimeMs < idleMs) return null;
   const lines = tail.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const tailLines = lines.slice(-10);
   for (let i = tailLines.length - 1; i >= 0; i -= 1) {
