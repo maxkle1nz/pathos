@@ -1625,9 +1625,16 @@ export async function runPool(tool, rawChildArgs, {
       const attemptStartMs = nowFn();
       const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
       let streamSessionId = null;
+      const earlyNotes = [];
       const onStdoutLine = (line) => {
         if (tool === "claude") captureClaudeQuotaLine(line, acc, env, nowFn);
-        if (!streamSessionId) streamSessionId = sniffSessionId(line);
+        if (!streamSessionId) {
+          streamSessionId = sniffSessionId(line);
+          // A mission may be closed while the child still runs: record the session as soon as it is announced.
+          if (streamSessionId && mission && !autoRecord) {
+            earlyNotes.push(noteMissionRun(mission, { ...run, sessionId: streamSessionId }, { env, stderr, nowFn }));
+          }
+        }
         stream?.line(line);
       };
       const watcher = watch ? createWatch({
@@ -1640,6 +1647,7 @@ export async function runPool(tool, rawChildArgs, {
       const res = await spawnAttempt(resolvedBin, currentArgs, {
         cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
       });
+      await Promise.allSettled(earlyNotes);
       if (mission) {
         const sessionId = watcher?.sessionId ?? streamSessionId ?? (autoRegistered ? locateSessionForCopy(tool, acc.home, {
           outputText: res.tailText, previousSessionId: activeSessionId, preRunSnapshot, exact: true,

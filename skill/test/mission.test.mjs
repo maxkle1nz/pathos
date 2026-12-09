@@ -11,6 +11,7 @@ import {
   DEFAULT_ERROR_GRACE_MINUTES,
   detectQuotaErrorInLog,
   evaluateMission,
+  fromMsysDrivePath,
   getMissionStatus,
   MISSION_SCHEMA,
   sanitizeErrorSummary,
@@ -1023,4 +1024,26 @@ test("live PID is never DEAD for quota; dead PID reports quota in the reason", a
   const dead = await evaluateMission(withPid(4242), { isPidAliveFn: () => false });
   assert.equal(dead.state, "DEAD");
   assert.match(dead.reason, /não existe mais; log termina em erro de cota/);
+});
+
+test("fromMsysDrivePath maps Git Bash drive paths on Windows only", () => {
+  assert.equal(fromMsysDrivePath("/d/Games/lab/.agent/x.jsonl", "win32"), "D:/Games/lab/.agent/x.jsonl");
+  assert.equal(fromMsysDrivePath("/cygdrive/c/Users", "win32"), "C:/Users");
+  assert.equal(fromMsysDrivePath("/d", "win32"), "D:/");
+  assert.equal(fromMsysDrivePath("/data/x", "win32"), "/data/x");
+  assert.equal(fromMsysDrivePath("D:/Games", "win32"), "D:/Games");
+  assert.equal(fromMsysDrivePath("/d/Games", "linux"), "/d/Games");
+});
+
+test("mission start resolves an MSYS agent log to the real drive on Windows", { skip: process.platform !== "win32" }, async (t) => {
+  const temp = mkdtempSync(join(tmpdir(), "pathos-mission-msys-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const workspace = join(temp, "ws");
+  mkdirSync(workspace);
+  const msys = "/" + workspace[0].toLowerCase() + workspace.slice(2).replace(/\\/g, "/");
+  const env = { ...process.env, PATHOS_MEMORY_HOME: join(temp, "memory") };
+  await startMission({ id: "msys", workspace: msys, report: "report.md", agent: "claude:" + msys + "/run.jsonl" }, { env, cwd: temp });
+  const record = JSON.parse(readFileSync(join(temp, "memory", "missions", "msys.json"), "utf8"));
+  assert.equal(record.workspace.toLowerCase(), workspace.toLowerCase());
+  assert.equal(record.agent.log.toLowerCase(), join(workspace, "run.jsonl").toLowerCase());
 });

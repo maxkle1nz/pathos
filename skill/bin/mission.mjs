@@ -492,7 +492,16 @@ function listNewCommits(workspace, baselineHead, currentHead) {
     });
 }
 
+// Git Bash passes /d/Games/x through untouched (the shim sets MSYS2_ARG_CONV_EXCL), and Node on
+// Windows would read it as \d\Games\x on the current drive. Map the MSYS drive form back to D:/Games/x.
+export function fromMsysDrivePath(rawPath, platform = process.platform) {
+  if (platform !== "win32" || typeof rawPath !== "string") return rawPath;
+  const match = rawPath.match(/^\/(?:cygdrive\/)?([a-zA-Z])(?=\/|$)(.*)$/);
+  return match ? `${match[1].toUpperCase()}:${match[2] || "/"}` : rawPath;
+}
+
 function resolveTargetPath(rawPath, workspace, cwd, preferCwd = false) {
+  rawPath = fromMsysDrivePath(rawPath);
   if (isAbsolute(rawPath)) return resolve(rawPath);
   if (preferCwd) {
     const cwdCandidate = resolve(cwd, rawPath);
@@ -929,7 +938,7 @@ function prepareMissionRecord(options, { cwd, env }) {
   if (!options.workspace || typeof options.workspace !== "string") {
     throw new Error("Missing --workspace <dir>.");
   }
-  const workspace = resolve(cwd, options.workspace);
+  const workspace = resolve(cwd, fromMsysDrivePath(options.workspace));
   const wsStat = statSync(workspace, { throwIfNoEntry: false });
   if (!wsStat || !wsStat.isDirectory()) {
     throw new Error(`Workspace directory not found: ${workspace}`);
