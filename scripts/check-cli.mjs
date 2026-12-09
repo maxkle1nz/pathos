@@ -159,7 +159,7 @@ if (!bodies["agy.cmd"].includes("py -3") || !bodies.agy.includes("python3")) thr
 const sep = process.platform === "win32" ? ";" : ":";
 if (!agyPathWarning({ env: { PATH: "" } })?.includes("--shim-dir")) throw new Error("doctor did not warn about agy off PATH");
 if (agyPathWarning({ env: { PATH: shimDir + sep } }) !== null) throw new Error("doctor warned although agy is on PATH");
-const memoryHome = join(temp, "memory");
+const memoryHome = join(temp, "pool-memory");
 const fixtureBin = join(temp, "child.mjs");
 const poolConfig = join(temp, "pool.json");
 const workspace = join(temp, "workspace");
