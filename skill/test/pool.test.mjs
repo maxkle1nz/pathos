@@ -914,3 +914,9 @@ test("agent-only accounts get the agent rules instead of the global instructions
   assert.doesNotMatch(status.stdout, /codex\/b:.*\[agentes\]/);
   assert.equal(JSON.parse(box.runCli(["pool", "status", "--json"]).stdout).agentRules.exists, true);
 });
+
+test("default lean profile warns the launching agent; an explicit profile stays quiet", async (t) => {
+  const pool = await import(poolModUrl);
+  assert.match(pool.PROFILE_DEFAULT_NOTICE, /--profile completo/);
+  assert.match(pool.PROFILE_DEFAULT_NOTICE, /sem MCP/);
+});
