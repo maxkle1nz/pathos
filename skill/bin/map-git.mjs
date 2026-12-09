@@ -91,7 +91,7 @@ function lineAt(path, repo, root, now) {
   const main = repo.mainDistances.get(commit) ?? null;
   const dirty = Boolean(run("status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty"));
   return {
-    path, folder: basename(path), insideRoot: pathKey(dirname(path)) === pathKey(root) || pathKey(path) === pathKey(root),
+    path, folder: basename(path), insideRoot: [pathKey(realPath(dirname(path))), pathKey(realPath(path))].includes(pathKey(realPath(root))),
     repo: repo.path, roots: repo.roots.get(commit), shallow: repo.shallow, branch: branch === "HEAD" ? null : branch, head: commit,
     date, subject: subject ?? "", main, dirty, origin: "git",
     state: { value: now - Date.parse(date) <= 7 * DAY_MS ? "viva" : "parada", origin: "inferido" },
@@ -117,14 +117,14 @@ export function discoverGit(root, now, cwd) {
   const nonGit = [];
   const top = [root, ...dirs];
   for (const path of top) {
-    const key = pathKey(path);
+    const key = pathKey(realPath(path));
     if (candidates.has(key) || blind.has(key)) continue;
     const run = mapGitRepo();
     try {
       const [topLevel, common] = run(path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
         .trimEnd().split("\n");
       // Compare real paths: temp dirs differ by symlink (/var vs /private/var) or 8.3 names (RUNNER~1).
-      if (pathKey(realPath(resolve(topLevel))) !== pathKey(realPath(path))) {
+      if (pathKey(realPath(resolve(topLevel))) !== key) {
         if (path !== root) nonGit.push({ path, folder: basename(path), origin: "inferido" });
         continue;
       }
@@ -137,7 +137,7 @@ export function discoverGit(root, now, cwd) {
           for (const tree of readWorktrees(run(path, "worktree", "list", "--porcelain", "-z"))) {
             if (tree.bare) continue;
             const worktree = resolve(tree.path);
-            const treeKey = pathKey(worktree);
+            const treeKey = pathKey(realPath(worktree));
             if (tree.prunable) blind.set(treeKey, { path: worktree, reason: "worktree marcada prunable", origin: "git" });
             else candidates.set(treeKey, { path: worktree, repo });
           }
