@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { shimBodies, writeShims } from "./pathos-shims.mjs";
+import { agyShimBodies, shimBodies, writeAgyShims, writeShims } from "./pathos-shims.mjs";
 import { handleClosedPipes } from "./cli-stdio.mjs";
 
 handleClosedPipes();
@@ -155,10 +155,12 @@ let shimReport;
 if (shimDir) {
   const cli = resolve(fileURLToPath(new URL("./pathos.mjs", import.meta.url)));
   const dir = resolve(shimDir);
-  shimReport = { dir, files: Object.keys(shimBodies(cli)).map((name) => join(dir, name)), cli,
+  const agyPy = resolve(fileURLToPath(new URL("../agy/agy.py", import.meta.url)));
+  shimReport = { dir, files: [...Object.keys(shimBodies(cli)), ...Object.keys(agyShimBodies(agyPy))].map((name) => join(dir, name)), cli, agy: agyPy,
     path: "Add " + dir + " to PATH (Windows user PATH; Git Bash inherits it).", applied: false };
   if (mode === "--apply") {
     writeShims(dir, cli);
+    writeAgyShims(dir, agyPy);
     shimReport.applied = true;
   }
 }

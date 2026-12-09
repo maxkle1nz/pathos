@@ -888,6 +888,11 @@ async function main() {
         await handleAgentNew(rest, { cwd: process.cwd() });
         return;
       }
+      if (agentSub === "doctor") {
+        const { agyPathWarning } = await import("./pathos-shims.mjs");
+        const warning = agyPathWarning();
+        if (warning) process.stderr.write("warning: " + warning + "\n");
+      }
       const wantsJson = rest.includes("--json") || (agentSub === "quota" && rest.includes("--raw"));
       const result = await runAgy(agentSub, rest, {
         // --here and relative --workspace resolve against the caller's directory, not the install.

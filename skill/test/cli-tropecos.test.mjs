@@ -37,13 +37,18 @@ function sandbox(t) {
 for (const stream of ["stdout", "stderr"]) {
   test(`CLI exits successfully when the ${stream} reader closes early`, async (t) => {
     const { cwd, env } = sandbox(t);
-    const write = `setInterval(() => process.${stream}.write("x".repeat(65536)), 10).unref();
-      setTimeout(() => {}, 600);`;
+    const write = `process.on("message", (message) => {
+      if (message === "start") process.${stream}.write("ready");
+      if (message === "write") process.${stream}.write("after close", (error) => { if (!error) process.exit(1); });
+    });`;
     const child = spawn(node, ["--disable-warning=ExperimentalWarning",
       "--import", "data:text/javascript," + encodeURIComponent(write), cli, "memory", "--help"],
-    { cwd, env });
-    child[stream === "stdout" ? "stderr" : "stdout"].resume();
-    child[stream].once("data", () => child[stream].destroy());
+    { cwd, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    const reader = child[stream];
+    if (stream === "stderr") child.stdout.once("data", () => child.send("start"));
+    else child.stderr.resume();
+    reader.once("data", () => reader.destroy());
+    reader.once("close", () => child.send("write"));
     assert.deepEqual(await once(child, "close"), [0, null]);
   });
 }
