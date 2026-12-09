@@ -35,6 +35,36 @@ export function expectsJsonStream(tool, args) {
   return false;
 }
 
+// Read-only children (review, scan, askgod) never write, so the no-write warning would be a false alarm.
+// Codex: -s/--sandbox read-only, or no sandbox at all (codex exec defaults to read-only); --full-auto,
+// the bypass flag, -c sandbox_mode=... or a --profile (which may set the sandbox) count as writes.
+// Claude: only --permission-mode plan is read-only. Flags after "--" belong to the prompt.
+export function childExpectsWrites(tool, args) {
+  let sandbox = null;
+  let claudeMode = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = String(args[i]);
+    if (arg === "--") break;
+    if (tool === "codex") {
+      if ((arg === "-s" || arg === "--sandbox") && i + 1 < args.length) sandbox = String(args[++i]);
+      else if (arg.startsWith("--sandbox=")) sandbox = arg.slice("--sandbox=".length);
+      else if (arg === "--full-auto" || arg === "--dangerously-bypass-approvals-and-sandbox") sandbox = "workspace-write";
+      else if ((arg === "-p" || arg === "--profile") && i + 1 < args.length) { i += 1; sandbox ??= "profile"; }
+      else if (arg.startsWith("--profile=")) sandbox ??= "profile";
+      else if ((arg === "-c" || arg === "--config") && i + 1 < args.length) {
+        const match = /^sandbox_mode\s*=\s*["']?([\w-]+)["']?\s*$/.exec(String(args[++i]));
+        if (match) sandbox = match[1];
+      }
+    } else if (tool === "claude") {
+      if (arg === "--permission-mode" && i + 1 < args.length) claudeMode = String(args[++i]);
+      else if (arg.startsWith("--permission-mode=")) claudeMode = arg.slice("--permission-mode=".length);
+    }
+  }
+  if (tool === "codex") return sandbox !== null && sandbox !== "read-only";
+  if (tool === "claude") return claudeMode !== "plan";
+  return true;
+}
+
 // Frases de erro de verdade, nao palavras soltas: um diff ou um log que so cite "sandbox" nao e bloqueio.
 export const PERMISSION_RE = /permission denied|access (to .{1,200} )?is denied|access denied|operation not permitted|read-only file system|\bEACCES\b|\bEPERM\b|blocked by (the )?sandbox|sandbox (denied|blocked)|not allowed by (the )?sandbox|requires? approval|approval (was )?(denied|required|rejected)|user (denied|rejected)|haven.t granted/i;
 const CLAUDE_WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"]);
@@ -70,6 +100,8 @@ export function createWatch({
   silenceSec = WATCH_DEFAULT_SILENCE_SEC,
   nowMs = Date.now(),
   blindLines = WATCH_BLIND_LINES,
+  // false for read-only missions: "sem-escrita" never fires; permission, loop and silence stay the same.
+  expectWrites = true,
 } = {}) {
   const silenceMs = Math.max(0, Number(silenceSec) || 0) * 1000;
   const state = {
@@ -105,7 +137,7 @@ export function createWatch({
       state.recentKeys = [];
       return;
     }
-    if (state.trackingWrites || state.toolCalls > WATCH_INITIAL_READ_LIMIT) {
+    if (expectWrites && (state.trackingWrites || state.toolCalls > WATCH_INITIAL_READ_LIMIT)) {
       state.toolsSinceWrite += 1;
       if (state.toolsSinceWrite >= WATCH_NO_WRITE_LIMIT && state.toolCalls - state.lastNoWriteWarning >= WATCH_WARN_INTERVAL) {
         state.lastNoWriteWarning = state.toolCalls;

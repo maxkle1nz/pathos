@@ -32,6 +32,7 @@ import {
 } from "./mission.mjs";
 import { createMissionStream } from "./mission-measurement.mjs";
 import {
+  childExpectsWrites,
   createWatch,
   expectsJsonStream,
   formatWatchSignal,
@@ -124,7 +125,7 @@ Usage:
   pathos pool setup codex|claude <nome> [--json]
   pathos pool login codex|claude <nome>
   pathos pool env codex|claude [--account <nome>] [--json]
-  pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--report <arquivo>] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
   pathos pool rules [path|show|init [--force]]
   pathos pool watch set --project <slug> --silence <s>
   pathos pool watch show
@@ -171,7 +172,7 @@ Executa o login do próprio CLI com o ambiente isolado da conta.`,
 Mostra a variável de ambiente da conta escolhida.`,
 
   run: `Usage:
-  pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--report <arquivo>] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
 
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
 Por padrão, registra uma missão e arquiva o uso na saída. --mission <id> vincula uma missão existente para fechamento manual. --no-mission dispensa o registro.
@@ -189,6 +190,9 @@ Vigia (ligado por padrão; --no-watch desliga). Lê o stream do filho sem chamar
                com o comando certo: -s workspace-write no Codex, --permission-mode acceptEdits no Claude)
   sem-escrita  ${WATCH_NO_WRITE_LIMIT} chamadas seguidas sem Edit, Write, MultiEdit ou apply_patch,
                contadas depois da primeira escrita ou das primeiras ${WATCH_INITIAL_READ_LIMIT} chamadas (aviso)
+               Missão de leitura não recebe este aviso: --leitura (ou --read-only) antes do --, Codex com
+               -s read-only ou sem -s/--sandbox (o padrão do codex exec é só leitura), Claude com --permission-mode plan.
+               No Codex, --full-auto, -c sandbox_mode=... e --profile contam como escrita.
   loop         a mesma chamada com o mesmo input ${WATCH_LOOP_REPEAT} vezes (aviso)
                sem-escrita e loop avisam uma vez por tipo a cada ${WATCH_WARN_INTERVAL} chamadas
   silencio     nenhuma linha pelo limite configurado; encerra o filho e retoma a sessão
@@ -1480,6 +1484,7 @@ export async function runPool(tool, rawChildArgs, {
   profile = null,
   watch = true,
   watchSilenceSec = null,
+  readOnly = false,
   report = null,
   cwd = process.cwd(),
   env = process.env,
@@ -1517,6 +1522,8 @@ export async function runPool(tool, rawChildArgs, {
 
   const childArgs = applyProfileArgs(tool, selectedArgs, activeProfile);
   const workspace = poolWorkspace(tool, childArgs, cwd);
+  // Decided once from the launch args: resume args carry the sandbox differently but keep the same intent.
+  const expectWrites = !readOnly && childExpectsWrites(tool, childArgs);
   const silenceSec = watch ? await resolveWatchSilence({ config, watchSilenceSec, mission, cwd: workspace, env }) : null;
   let autoRecord = null;
   let autoRegistered = false;
@@ -1628,6 +1635,7 @@ export async function runPool(tool, rawChildArgs, {
         nowMs: nowFn(),
         // Only a child asked for the JSON stream can leave the watcher blind; plain text is expected to be unknown.
         blindLines: expectsJsonStream(tool, currentArgs) ? WATCH_BLIND_LINES : 0,
+        expectWrites,
       }) : null;
       const res = await spawnAttempt(resolvedBin, currentArgs, {
         cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
@@ -1872,6 +1880,7 @@ function parseRunInvocation(rest) {
   let profile = null;
   let watch = true;
   let watchSilenceSec = null;
+  let readOnly = false;
   let report = null;
   let help = false;
   let childArgs = [];
@@ -1934,6 +1943,10 @@ function parseRunInvocation(rest) {
       watchSilenceSec = parseWatchSilence(arg.slice("--watch-silence=".length), "--watch-silence");
       continue;
     }
+    if (arg === "--leitura" || arg === "--read-only") {
+      readOnly = true;
+      continue;
+    }
     if (arg === "--report") {
       if (i + 1 >= rest.length) throw new Error("Faltou valor para --report.");
       report = rest[++i];
@@ -1951,7 +1964,7 @@ function parseRunInvocation(rest) {
     break;
   }
 
-  return { tool, account, mission, noMission, profile, watch, watchSilenceSec, report, help, childArgs };
+  return { tool, account, mission, noMission, profile, watch, watchSilenceSec, readOnly, report, help, childArgs };
 }
 
 export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env, {
@@ -2163,7 +2176,7 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
       return 0;
     }
     if (!parsed.tool) {
-      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--report <arquivo>] -- <args...>`);
+      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>`);
     }
     return runPool(parsed.tool, parsed.childArgs, {
       account: parsed.account,
@@ -2172,6 +2185,7 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
       profile: parsed.profile,
       watch: parsed.watch,
       watchSilenceSec: parsed.watchSilenceSec,
+      readOnly: parsed.readOnly,
       report: parsed.report,
       cwd,
       env,
