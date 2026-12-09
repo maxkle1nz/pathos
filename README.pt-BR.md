@@ -168,6 +168,12 @@ Habilite o hook pelo fluxo de confiança do cliente e confirme que o próximo ch
 
 O próximo agente precisa abrir a prova antes de se apoiar nela. Um arquivo presente pode estar desatualizado ou ter mudado no mesmo caminho. Um resultado de teste ou próximo passo vale dentro do escopo registrado. A autorização para publicar ou implantar precisa vir do responsável pela ação.
 
+### Norte do projeto
+
+`pathos memory norte [--project <slug>]` mostra o norte do projeto e o norte do usuário, com data e origem. A retomada geral com `pathos memory resume` abre com o norte do projeto e orienta o agente a pedir a frase ao usuário quando ela estiver ausente.
+
+`pathos memory norte set "<frase literal do usuário>" [--project <slug>]` registra a frase escrita ou confirmada pelo usuário. Use `--vision "<texto>"`, `--proven "<texto>"` ou repita `--non-claim "<texto>"` para registrar a visão, os resultados comprovados e as afirmações a evitar. Cada edição preserva a revisão anterior em `pathos memory show norte`. O Panorama lê a mesma decisão ativa.
+
 ## O que o PATHOS registra
 
 ```mermaid
