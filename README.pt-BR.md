@@ -153,7 +153,7 @@ node ~/.codex/skills/pathos/bin/memory-install.mjs claude --preview
 node ~/.codex/skills/pathos/bin/memory-install.mjs claude --apply
 ```
 
-Para chamar `pathos` direto no cmd, no PowerShell, no Git Bash e nos shells de agentes, acrescente `--shim-dir <pasta>` a uma execução com `--apply`. O instalador grava nessa pasta o `pathos.cmd` e um script POSIX `pathos` sem extensão, os dois apontando para o `pathos.mjs` instalado. Coloque essa pasta no `PATH` do usuário (o Git Bash e os subagentes herdam); sem isso, o shell responde `command not found` e a saída é `node <caminho>/bin/pathos.mjs`.
+Para chamar `pathos` direto no cmd, no PowerShell, no Git Bash e nos shells de agentes, acrescente `--shim-dir <pasta>` a uma execução com `--apply`. O instalador grava nessa pasta o `pathos.cmd` e um script POSIX `pathos` sem extensão, os dois apontando para o `pathos.mjs` instalado. Coloque essa pasta no `PATH` do usuário (o Git Bash e os subagentes herdam); sem isso, o shell responde `command not found` e a saída é `node <caminho>/bin/pathos.mjs`. A mesma execução grava também os atalhos `agy` e `agy.cmd`, que chamam o `agy.py` vendorizado com o Python encontrado (`py -3`, `python3` ou `python`); o `pathos agent doctor` avisa quando o `agy` não está no `PATH` e mostra este comando como conserto.
 
 O script do Git Bash preserva argumentos entre aspas e repassa caminhos POSIX tal como foram digitados.
 

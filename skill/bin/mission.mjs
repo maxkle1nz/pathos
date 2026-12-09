@@ -592,14 +592,29 @@ export function detectQuotaErrorInLog(logPath, { now = Date.now(), idleMs = QUOT
   const lines = tail.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const tailLines = lines.slice(-10);
   for (let i = tailLines.length - 1; i >= 0; i -= 1) {
-    const line = tailLines[i];
-    for (const pattern of QUOTA_ERROR_PATTERNS) {
-      if (pattern.test(line)) {
-        return line.slice(0, 200);
-      }
-    }
+    const message = structuredErrorMessage(tailLines[i]);
+    if (message && QUOTA_ERROR_PATTERNS.some((pattern) => pattern.test(message))) return message.slice(0, 200);
   }
   return null;
+}
+
+// Only structured error signals count: a JSON stream error event, or a line the CLI itself prints
+// as "error:" / "fatal:". Free text that merely mentions quota (READMEs, briefs, tool output) does not.
+function structuredErrorMessage(line) {
+  if (line.startsWith("{")) {
+    try {
+      const event = JSON.parse(line);
+      const type = String(event?.type ?? event?.event ?? "");
+      if (!/(^|[._-])(error|failed|failure)$/i.test(type) && !event?.error) return null;
+      const detail = event.error;
+      const text = typeof detail === "string" ? detail : detail?.message ?? detail?.code ?? event.message ?? "";
+      return String(text);
+    } catch {
+      return null;
+    }
+  }
+  const m = line.match(/^\[?(?:error|fatal)\]?\s*[:\]-]\s*(.+)$/i);
+  return m ? m[1] : null;
 }
 
 function readTranscriptTailEntries(transcriptPath) {
@@ -1169,9 +1184,10 @@ export async function evaluateMission(mission, {
     const { client } = mission.agent;
     const pid = mission.agent.pid ?? null;
     const pidAlive = pid !== null ? isPidAliveFn(pid) : null;
-    const quotaError = logPath ? detectQuotaErrorInLog(logPath) : null;
+    // Never call a live process dead for quota: the error only counts once the PID is gone or unknown.
+    const quotaError = logPath && pidAlive !== true ? detectQuotaErrorInLog(logPath) : null;
     if (pid !== null && !pidAlive) {
-      deadReason = `PID ${client} ${pid} não existe mais`;
+      deadReason = `PID ${client} ${pid} não existe mais` + (quotaError ? `; log termina em erro de cota: ${quotaError}` : "");
     } else if (quotaError) {
       deadReason = `log termina em erro de cota: ${quotaError}`;
     }
