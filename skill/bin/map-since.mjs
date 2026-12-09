@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { mapGitRepo, pathKey } from "./map-git.mjs";
+import { mapGitRepo, pathKey, realPath } from "./map-git.mjs";
 import { findMapUnit, locateMapFile } from "./map-model.mjs";
 import { mapView } from "./map-view.mjs";
 
@@ -119,8 +119,8 @@ function datedCatalog(projectId, project, catalog, inRange) {
   const missions = catalog.missions?.flatMap((mission) => {
     const date = [mission.archivedAt, mission.completedAt].find(inRange);
     if (!date) return [];
-    const workspace = typeof mission.workspace === "string" && mission.workspace ? resolve(mission.workspace) : null;
-    const line = workspace && lines.find((candidate) => pathKey(workspace) === pathKey(candidate.path));
+    const workspace = typeof mission.workspace === "string" && mission.workspace ? realPath(resolve(mission.workspace)) : null;
+    const line = workspace && lines.find((candidate) => pathKey(workspace) === pathKey(realPath(candidate.path)));
     if (!mission.project && !line && workspace && !workspaceProjects.has(workspace)) {
       workspaceProjects.set(workspace, catalog.projectForWorkspace(workspace));
     }
