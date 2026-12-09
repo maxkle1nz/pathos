@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, realpathSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 const REPO_TIMEOUT_MS = 30_000;
 const GIT_MAX_BYTES = 32 * 1024 * 1024;
@@ -104,8 +104,13 @@ export function divergence(run, base, head) {
   return { ahead, behind };
 }
 
-function realPath(path) {
-  try { return realpathSync.native(path); } catch { return path; }
+// Git reports real paths; resolve ours the same way (symlinked /var, 8.3 RUNNER~1, junctions).
+// A missing tail keeps its spelling under the nearest existing real ancestor.
+export function realPath(path) {
+  try { return realpathSync.native(path); } catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realPath(parent), basename(path));
+  }
 }
 
 export function discoverGit(root, now, cwd) {
@@ -136,7 +141,7 @@ export function discoverGit(root, now, cwd) {
         try {
           for (const tree of readWorktrees(run(path, "worktree", "list", "--porcelain", "-z"))) {
             if (tree.bare) continue;
-            const worktree = resolve(tree.path);
+            const worktree = realPath(resolve(tree.path));
             const treeKey = pathKey(realPath(worktree));
             if (tree.prunable) blind.set(treeKey, { path: worktree, reason: "worktree marcada prunable", origin: "git" });
             else candidates.set(treeKey, { path: worktree, repo });
@@ -145,7 +150,7 @@ export function discoverGit(root, now, cwd) {
           blind.set(key, { path, reason: `worktrees: ${error.message}`, origin: "git" });
         }
       }
-      candidates.set(key, { path, repo });
+      candidates.set(key, { path: realPath(path), repo });
     } catch (error) {
       if (error.reason === "sem repositório Git") {
         if (path !== root) nonGit.push({ path, folder: basename(path), origin: "inferido" });

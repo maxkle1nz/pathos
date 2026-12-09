@@ -1,6 +1,6 @@
 import { basename, resolve, win32, posix } from "node:path";
 import { createHash } from "node:crypto";
-import { discoverGit, divergence, pathKey, unitInputs } from "./map-git.mjs";
+import { discoverGit, divergence, pathKey, realPath, unitInputs } from "./map-git.mjs";
 
 function prefix(path, dir) {
   return path === dir || path.startsWith(`${dir}/`);
@@ -77,7 +77,7 @@ export function locateMapFile(raw, lines, trunk) {
   let line = trunk;
   if (absolute) {
     const pathApi = /^(?:[a-z]:|\/\/)/i.test(file) ? win32 : posix;
-    file = pathApi.normalize(file).replaceAll("\\", "/");
+    file = pathApi.normalize(realPath(file)).replaceAll("\\", "/");
     const normalized = pathKey(file);
     line = [...lines].sort((a, b) => b.path.length - a.path.length)
       .find(({ path }) => prefix(normalized, pathKey(path)));
@@ -253,7 +253,11 @@ function setupProject(project, scan, options, manifest) {
 }
 
 export function buildMap(options) {
-  const { root, cwd, projectId, manifest, manifestProblems, now } = options;
+  const { projectId, manifest, manifestProblems, now } = options;
+  // Git reports real paths; start from real ones so symlinked or 8.3 temp roots compare equal.
+  const root = realPath(options.root);
+  const cwd = options.cwd && realPath(options.cwd);
+  options = { ...options, root, cwd };
   const scan = discoverGit(root, now, cwd);
   const groups = new Map();
   for (const line of scan.lines) {
