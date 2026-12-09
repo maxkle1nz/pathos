@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { runAgy } from "./agy-bridge.mjs";
 import { listInbox } from "./inbox.mjs";
 import { promisesNotice, runMemory } from "./memory.mjs";
+import { northText, projectNorth, userNorth } from "./memory-north.mjs";
 import { headlightErrorNotice } from "./memory-headlight.mjs";
 import { readClaudeSessions } from "./panorama-claude.mjs";
 import { readCodexSessions } from "./panorama-codex.mjs";
@@ -376,15 +377,6 @@ export async function probeAntigravityQuota({
       error: isTimeoutError(err) ? "timeout" : "indisponível",
     };
   }
-}
-
-function extractLiteralQuote(title = "", detail = "") {
-  const combined = `${title} ${detail}`.replace(/\s+/g, " ").trim();
-  const singleMatch = combined.match(/'([^']{8,})'/);
-  if (singleMatch) return sanitizeText(singleMatch[1]);
-  const doubleMatch = combined.match(/"([^"]{8,})"/);
-  if (doubleMatch) return sanitizeText(doubleMatch[1]);
-  return sanitizeText(combined);
 }
 
 function parseSintoniaText(rawText) {
@@ -783,28 +775,20 @@ export function buildModel(raw, options = {}) {
   const promises = Array.isArray(raw?.promises) ? raw.promises : [];
 
   // 1. North (user + project)
-  const userNorthDecision =
-    allDecisions.find((d) => d.project === "user" && d.id === "norte-confianca") ??
-    allDecisions.find((d) => d.project === "user" && String(d.id).startsWith("norte-")) ??
-    null;
-  const projectNorthDecision =
-    allDecisions.find(
-      (d) =>
-        d.project !== "user" &&
-        (d.id === "norte" || String(d.id).startsWith("norte-") || d.scope === "norte")
-    ) ?? null;
+  const userNorthDecision = userNorth(allDecisions.filter((d) => d.project === "user"));
+  const projectNorthDecision = projectNorth(allDecisions.filter((d) => d.project === project && d.project !== "user"));
 
   const userSintonia = parseSintoniaText(raw?.userSintoniaText);
   const projectSintonia = parseSintoniaText(raw?.projectSintoniaText);
 
   const north = {
     userQuote: userNorthDecision
-      ? extractLiteralQuote(userNorthDecision.title, userNorthDecision.detail)
+      ? sanitizeText(northText(userNorthDecision))
       : null,
     userConfirmedAt: userNorthDecision ? formatShortDate(userNorthDecision.at, timeZone) : null,
     userDecisionId: userNorthDecision?.id ?? null,
     projectNorth: projectNorthDecision
-      ? extractLiteralQuote(projectNorthDecision.title, projectNorthDecision.detail)
+      ? sanitizeText(northText(projectNorthDecision))
       : null,
     projectConfirmedAt: projectNorthDecision ? formatShortDate(projectNorthDecision.at, timeZone) : null,
   };

@@ -389,7 +389,7 @@ test("Codex and Antigravity: notice on Stop, legacy checkpoint on start, lean re
   assert.equal(codexSecond, "");
   const startup = JSON.parse(box.send("codex", { hook_event_name: "SessionStart", session_id: "th-2", source: "startup",
     cwd: box.cwd })).hookSpecificOutput.additionalContext;
-  assert.match(startup, /^# PATHOS · rot-test/);
+  assert.match(startup, /^# PATHOS · Norte\n[^\n]+\n\n# PATHOS · rot-test/u);
   assert.doesNotMatch(startup, /retomada pós-rotação/);
   const [request] = box.mem(["rotate", "status"]).pending;
   assert.equal(request.client, "codex");
@@ -397,7 +397,7 @@ test("Codex and Antigravity: notice on Stop, legacy checkpoint on start, lean re
   assert.match(startup, /confirme com o usuário/);
   const cleared = JSON.parse(box.send("codex", { hook_event_name: "SessionStart", session_id: "th-3", source: "clear",
     cwd: box.cwd })).hookSpecificOutput.additionalContext;
-  assert.doesNotMatch(cleared, /^# PATHOS · rot-test/);
+  assert.doesNotMatch(cleared, /^# PATHOS · Norte/u);
   assert.ok(cleared.includes("--session th-3 --pick " + request.seq));
   assert.equal(box.mem(["rotate", "status"]).pending.length, 1, "the notice never consumes the request");
   const picked = box.memIn(box.elsewhere)(["rotate", "resume"], { client: "codex", session: "th-2", pick: String(request.seq) });

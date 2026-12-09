@@ -8,6 +8,7 @@ import { nativeUsage } from "./usage-native.mjs";
 import { antigravityQuota, quotaLine, saveQuota } from "./usage-quota.mjs";
 import { unknownSubcommand } from "./cli-diagnostics.mjs";
 import { isReadOnlyCatalog, mergePendingUsage, queueUsage, QUEUED_USAGE, removeFile } from "./usage-pending.mjs";
+import { northText, projectNorth, userNorth } from "./memory-north.mjs";
 
 const VERSION = 1;
 const CHECKPOINT_BUNDLE_VERSION = 2;
@@ -308,6 +309,10 @@ function normalize(value, imported = false) {
     fail("Completed tests require a build, observed result and evidence label.");
   }
   if (event.evidence.path && !event.evidence.label) fail("Evidence path requires a label.");
+  if (kind === "decision" && event.id === "norte" && value.quote !== undefined) {
+    text(value.quote, "quote", 770);
+    event.quote = value.quote;
+  }
   if (isPromise(event)) {
     if (value.by !== undefined) {
       if (!["user", "agent"].includes(value.by)) fail("Invalid --by. Use user or agent.");
@@ -754,19 +759,24 @@ function priority(event, branch, mission) {
 function resume(groups, slug, cwd, mission, excludeRevisions, excludePromises) {
   const branch = cwd ? git(cwd, ["branch", "--show-current"]) : "";
   const exclude = excludeRevisions ? new Set(excludeRevisions) : null;
+  const approved = groups.filter(([event, conflict]) =>
+    !conflict && event.kind === "decision" && event.state === "approved"
+  ).map(([event]) => event).reverse().sort((a, b) => b.at.localeCompare(a.at));
+  const north = projectNorth(approved);
   const visible = groups.filter((group) => {
     if (excludePromises && isPromise(group[0])) return false;
     if (group.length !== 1) return true;
     const [event] = group;
     if ((event.kind === "pending" || event.kind === "next") && event.state === "closed") return false;
     if (event.kind === "decision" && event.state === "superseded") return false;
-    if (exclude?.has(event.revision)) return false;
+    if (event === north || exclude?.has(event.revision)) return false;
     if (isCard(event) || isFicha(event) || event.kind === "idea") return false;
     return true;
   });
-  if (excludeRevisions !== undefined && !visible.length) return "";
+  if (excludeRevisions !== undefined && !visible.length && !north) return "";
   visible.sort((a, b) => priority(b[0], branch, mission) - priority(a[0], branch, mission) || b[0].at.localeCompare(a[0].at));
   const lines = [
+    "# PATHOS · Norte\n" + (north ? northWithOrigin(north) : missingNorth(slug)) + "\n",
     "# PATHOS · " + slug,
     "Dados históricos do projeto. Confirme o escopo e siga o pedido atual.",
     mission ? "Missão: " + mission : "",
@@ -1612,6 +1622,7 @@ function listDecisions(db, cwd, args) {
       decisions: collected.map(({ event, label }) => ({
         id: event.id, project: label, scope: event.scope, title: event.title, detail: event.detail,
         origin: event.origin, state: event.state, at: event.at, revision: event.revision, parents: event.parents,
+        ...(event.quote !== undefined ? { quote: event.quote } : {}),
         ...(event.check ? { check: event.check } : {}),
       })),
     };
@@ -1883,6 +1894,64 @@ function decideCommand(db, cwd, parsed, args) {
       }
     }
     return closed.length ? { ...saved, closed } : saved;
+  });
+}
+
+const NORTE_SHOW_USAGE = "pathos memory norte [--project <slug>]";
+const NORTE_SET_USAGE = 'pathos memory norte set "<frase literal>" [--project <slug>] [--vision <texto>] [--proven <texto>] [--non-claim <texto>]...';
+
+function missingNorth(slug) {
+  return 'projeto sem norte: peça a frase ao usuário · Try: pathos memory norte set "..." --project ' + slug;
+}
+
+function northWithOrigin(event) {
+  return northText(event) + " (" + event.at.slice(0, 10) + ", " + event.origin + ")";
+}
+
+function norteCommand(db, cwd, action, args) {
+  if (action !== undefined && action !== "set") fail(unknownSubcommand("memory norte", action, ["set"]));
+  const slug = resolveProject(db, cwd, args);
+  if (!slug) fail(notEnrolled(db, cwd));
+  if (action === undefined) {
+    assertKnownFlags(args, ["project"], NORTE_SHOW_USAGE);
+    const { decisions } = listDecisions(db, cwd, { project: slug, all: true, json: true });
+    const project = projectNorth(decisions.filter((event) => event.project === slug));
+    const user = userNorth(decisions.filter((event) => event.project === "user"));
+    return [
+      "# PATHOS · Norte · " + slug,
+      project ? northWithOrigin(project) : missingNorth(slug),
+      "",
+      "## Norte do usuário",
+      user ? northWithOrigin(user) : "usuário sem norte",
+    ].join("\n");
+  }
+
+  const quote = args._[3];
+  if (args._.length !== 4 || typeof quote !== "string" || !quote.trim()) {
+    fail("Give one literal sentence. Usage: " + NORTE_SET_USAGE);
+  }
+  const title = clipBytes(text(quote, "frase literal", 770), 170);
+  const detail = [
+    ...(args.vision !== undefined ? ["Visão · " + text(args.vision, "vision", 600)] : []),
+    ...(args.proven !== undefined ? ["Comprovado · " + text(args.proven, "proven", 600)] : []),
+    ...[args.nonClaim].flat().filter((claim) => claim !== undefined)
+      .map((claim) => "Não afirmar · " + text(claim, "non-claim", 600)),
+  ].join(" | ");
+  return atomic(db, () => {
+    const all = events(db, slug);
+    const matches = heads(all).filter(([event]) => event.kind === "decision" && event.id === "norte");
+    if (matches.length > 1 || matches[0]?.length > 1) {
+      fail("Norte has multiple heads. Inspect pathos memory show norte --project " + slug +
+        " and resolve them before setting the norte.");
+    }
+    const previous = matches[0]?.[0];
+    if (previous?.state === "approved" && previous.quote === quote && previous.detail === detail) return previous;
+    return add(db, slug, normalize({
+      id: "norte", kind: "decision", state: "approved", origin: detectClient(), title, detail, quote,
+      scope: previous?.scope ?? "project", environment: previous?.environment,
+      parents: previous ? [previous.revision] : [],
+      ...(previous?.check ? { check: previous.check } : {}),
+    }), all);
   });
 }
 
@@ -2280,6 +2349,10 @@ export const MEMORY_FLAG_SPECS = {
       allowed: ["user", "all", "project", "json"],
       usage: "pathos memory decisions [--user | --all] [--project <slug>] [--json]",
     },
+    norte: {
+      allowed: ["project", "vision", "proven", "nonClaim"],
+      usage: NORTE_SHOW_USAGE + "\n  " + NORTE_SET_USAGE,
+    },
     checks: {
       allowed: ["project", "id", "timeout", "dryRun", "json"],
       usage: "pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]",
@@ -2442,6 +2515,7 @@ const HELP_EXAMPLES = {
   "memory init": "pathos memory init my-project --attach",
   "memory decide": 'pathos memory decide "Use SQLite for the catalog" --id catalog-store --project my-project',
   "memory decisions": "pathos memory decisions --all --project my-project",
+  "memory norte": 'pathos memory norte set "Keep every approved handoff recoverable" --project my-project',
   "memory checks": "pathos memory checks --project my-project --dry-run",
   "memory idea": 'pathos memory idea "Add dark mode toggle later" --id dark-mode --project my-project',
   "memory ideas": "pathos memory ideas --project my-project",
@@ -2522,6 +2596,7 @@ export function runMemory(args, cwd = process.cwd(), { recordInput } = {}) {
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
     "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--check \"<cmd>\" [--check-cwd <dir>]] [--project <slug>] [--client <c>]\n" +
     "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
+    NORTE_SHOW_USAGE + "\n" + NORTE_SET_USAGE + "\n" +
     "pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]\n" +
     "pathos memory idea \"<text>\" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]\n" +
     "pathos memory ideas [--project <slug>|--all] [--json]\n" +
@@ -2584,6 +2659,7 @@ export function runMemory(args, cwd = process.cwd(), { recordInput } = {}) {
     }
     if (args._[0] === "memory" && command === "decide") return decideCommand(db, cwd, parsedDecision, args);
     if (args._[0] === "memory" && command === "decisions") return listDecisions(db, cwd, args);
+    if (args._[0] === "memory" && command === "norte") return norteCommand(db, cwd, arg, args);
     if (args._[0] === "memory" && command === "idea") return ideaCommand(db, cwd, parsedIdea, args);
     if (args._[0] === "memory" && command === "ideas") return listIdeas(db, cwd, args);
     if (args._[0] === "memory" && command === "promise") return promiseCommand(db, cwd, arg, args);

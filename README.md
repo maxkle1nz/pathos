@@ -168,6 +168,12 @@ Enable the hook through your client's trust flow and confirm the next session re
 
 The new reader should open the evidence before relying on it. A file marked present may still be stale or may have changed at the same path. A test result or a proposed next action carries its original scope and gives no authority to publish or deploy.
 
+### Project north star
+
+`pathos memory norte [--project <slug>]` shows the project's north star and the user's north star, with their dates and origins. The general `pathos memory resume` opens with the project's statement and prompts the agent to ask the user for it if it is missing.
+
+`pathos memory norte set "<user's exact words>" [--project <slug>]` records a statement written or confirmed by the user. Add `--vision "<text>"`, `--proven "<text>"`, or repeat `--non-claim "<text>"` to document the vision, verified results, and claims to avoid. Each edit preserves the previous revision in `pathos memory show norte`. Panorama reads the same active decision.
+
 ### Close a session
 
 ```sh
