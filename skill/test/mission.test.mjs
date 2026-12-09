@@ -246,6 +246,11 @@ test("dead PID or codex quota error log marks mission DEAD", async (t) => {
     "Working on task...\nERROR: You've hit your usage limit for Codex. Please try again later.\n",
     "utf8"
   );
+  // Fresh log: the agent may only be quoting quota text, so it is not DEAD yet.
+  assert.equal(detectQuotaErrorInLog(quotaLog), null);
+  const quiet = new Date(Date.now() - 5 * 60_000);
+  utimesSync(quotaLog, quiet, quiet);
+  assert.match(detectQuotaErrorInLog(quotaLog), /usage limit/);
   const quotaMission = startMission(
     {
       id: "quota-dead",
