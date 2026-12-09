@@ -56,6 +56,8 @@ pathos mission handoff feat-x --to codex:b
 pathos mission done feat-x
 ```
 
+**Arquivar missão viva.** O `mission done` recusa uma missão ainda `RUNNING` (saída 1; `--json` devolve `{ archived: false, state, reason }`). Espere com `pathos mission wait` ou use `--force` para arquivar mesmo assim; o arquivo da missão passa a registrar `forcedWhileAlive: true`. Uma missão `STALE` é arquivada com um aviso de uma linha.
+
 **Commits e arquivos da missão.** `mission start` grava o `startCommit` e a `branch` do workspace. O primeiro `mission wait` que detecta `DONE`, ou `mission done` ao arquivar, grava o `endCommit` e reúne as diferenças entre os dois commits com os caminhos em stage, modificados ou não rastreados presentes no encerramento. `mission status --json` expõe a lista `filesTouched` de caminhos relativos ao repositório (até 500, em ordem) e o total `filesTouchedTotal` sem duplicatas. Campos indisponíveis ficam nulos. Em missões novas, `gitReason` explica a ausência de dados do Git.
 
 **Planejamento e calibração de missões.** Rode `pathos mission plan ./BRIEF.md --task code --json` para comparar contas de assinatura pela folga de cota, renovação e estimativa em tokens e US$. Contas esgotadas ficam fora, contas reserva vêm depois das outras assinaturas e opções de API exigem aprovação do dono. Passe o ID retornado em `--plan <id>` e o modelo escolhido em `--model <id>` no `mission start` ou no `agent new`. Use `mission start --account <nome> --session <id>` quando a conta ou a sessão exata de telemetria precisar ser informada. `mission done` arquiva o consumo da sessão e a variação de cota entre leituras da mesma janela. `pathos mission plan --history` mostra os erros de previsão e a cobertura das faixas.

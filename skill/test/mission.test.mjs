@@ -1047,3 +1047,60 @@ test("mission start resolves an MSYS agent log to the real drive on Windows", { 
   assert.equal(record.workspace.toLowerCase(), workspace.toLowerCase());
   assert.equal(record.agent.log.toLowerCase(), join(workspace, "run.jsonl").toLowerCase());
 });
+
+test("mission done refuses a RUNNING mission, with text and JSON, and leaves it active", async (t) => {
+  const { base, ws, env, runCli } = sandbox(t);
+  startMission({ id: "alive", workspace: ws, agent: `codex:${process.pid}`, report: join(base, "REPORT.md") }, { env });
+
+  const text = runCli(["mission", "done", "alive"]);
+  assert.equal(text.status, 1);
+  assert.match(text.stderr, /mission alive is still RUNNING \(.+\)\. Wait with `pathos mission wait --id alive`, or archive anyway with `--force`\./);
+
+  const json = runCli(["mission", "done", "alive", "--json"]);
+  assert.equal(json.status, 1);
+  const body = JSON.parse(json.stdout);
+  assert.equal(body.archived, false);
+  assert.equal(body.state, "RUNNING");
+  assert.equal(typeof body.reason, "string");
+
+  const active = await getMissionStatus({ env });
+  assert.equal(active.missions.length, 1);
+  assert.equal(active.missions[0].state, "RUNNING");
+});
+
+test("mission done --force archives a RUNNING mission and records forcedWhileAlive", async (t) => {
+  const { base, ws, env, runJson } = sandbox(t);
+  startMission({ id: "forced", workspace: ws, agent: `codex:${process.pid}`, report: join(base, "REPORT.md") }, { env });
+  const done = runJson(["mission", "done", "forced", "--force", "--json"]);
+  assert.equal(done.archived, true);
+  assert.equal(done.mission.forcedWhileAlive, true);
+  assert.equal(done.mission.forcedState, "RUNNING");
+  assert.equal((await getMissionStatus({ env })).missions.length, 0);
+});
+
+test("mission done archives a STALE mission with a one-line warning", async (t) => {
+  const { base, ws, env } = sandbox(t);
+  startMission({ id: "idle", workspace: ws, agent: `codex:${process.pid}`, report: join(base, "REPORT.md") }, { env });
+  let warning = "";
+  const result = await archiveMission("idle", {
+    env, now: Date.now() + 60 * 60_000, isPidAliveFn: () => true, stderr: { write: (s) => { warning += s; } },
+  });
+  assert.equal(result.archived, true);
+  assert.equal(result.mission.finalState, "STALE");
+  assert.equal(result.mission.forcedWhileAlive, undefined);
+  assert.match(warning, /^PATHOS warning: mission idle estava parada há \d+ min \(STALE\)[^\n]*\n/);
+  assert.equal(warning.split("\n").filter((line) => line.includes("parada")).length, 1);
+});
+
+test("mission done leaves DONE unchanged: no refusal, no warning, no mark", async (t) => {
+  const { base, ws, env } = sandbox(t);
+  const report = join(base, "REPORT.md");
+  startMission({ id: "finished", workspace: ws, agent: `codex:${process.pid}`, report }, { env });
+  writeFileSync(report, "done\n");
+  let warning = "";
+  const result = await archiveMission("finished", { env, stderr: { write: (s) => { warning += s; } } });
+  assert.equal(result.archived, true);
+  assert.equal(result.mission.finalState, "DONE");
+  assert.equal(result.mission.forcedWhileAlive, undefined);
+  assert.doesNotMatch(warning, /parada/);
+});

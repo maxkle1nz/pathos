@@ -232,10 +232,13 @@ Example:
   pathos mission wait feat-x --timeout 30m`,
 
   done: `Usage:
-  pathos mission done <id> [--session <id>] [--failures <n>] [--json]
+  pathos mission done <id> [--session <id>] [--failures <n>] [--force] [--json]
 
 Archives an active mission so it no longer appears in default status checks.
+Refuses (exit 1) while the mission is RUNNING: wait with 'pathos mission wait', or use --force.
+A STALE mission is archived with a one-line warning.
 
+  --force            Archive even if RUNNING; records forcedWhileAlive in the mission file
   --session <id>     Exact telemetry session ID, if not known at start
   --failures <n>     Number of agent/model drops, including recovered failures
   --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
@@ -1656,6 +1659,7 @@ export async function archiveMission(id, {
   failures,
   exitCode,
   stream,
+  force = false,
   stderr = process.stderr,
 } = {}) {
   const slug = assertSlug(id, "id");
@@ -1680,10 +1684,25 @@ export async function archiveMission(id, {
   const explicitSession = missionSession(mission.agent, session ?? mission.sessionId ?? undefined);
   if (mission.sessionId && mission.sessionId !== explicitSession) throw new Error("--session differs from the registered session ID.");
   const scopedAgy = (command, args, options) => runAgyFn(command, args, { ...options, env });
-  const [evaluated, quotaEnd] = await Promise.all([
-    evaluateMission(mission, { now, isPidAliveFn, runAgyFn: scopedAgy }).catch(() => null),
-    captureMissionQuota(client, account, { env, cwd: mission.workspace, now, runAgyFn }),
-  ]);
+  // Same classification as `mission status`. Evaluate first: a refusal must not touch quota or state.
+  const evaluated = await evaluateMission(mission, { now, isPidAliveFn, runAgyFn: scopedAgy }).catch(() => null);
+  // Only the manual `mission done` is gated; the pool archives with an exit code, so its process is gone.
+  const gated = exitCode === undefined;
+  if (gated && evaluated?.state === "RUNNING" && !force) {
+    return {
+      schema: MISSION_SCHEMA,
+      command: "done",
+      archived: false,
+      id: slug,
+      state: evaluated.state,
+      reason: evaluated.reason,
+    };
+  }
+  const forcedWhileAlive = gated && force && evaluated?.state === "RUNNING";
+  if (gated && evaluated?.state === "STALE") {
+    stderr?.write?.(`PATHOS warning: mission ${slug} estava parada há ${Math.round(evaluated.inactiveMinutes)} min (STALE); arquivada mesmo assim.\n`);
+  }
+  const quotaEnd = await captureMissionQuota(client, account, { env, cwd: mission.workspace, now, runAgyFn });
   let usage = null;
   let sessionId = explicitSession ?? mission.poolRun?.sessionId ?? null;
   let usageStatus = sessionId ? "unavailable" : "missing-session";
@@ -1706,6 +1725,7 @@ export async function archiveMission(id, {
     finalReason: exitCode === undefined ? evaluated?.reason ?? null : `pool encerrou com código ${exitCode}`,
     ...(exitCode === undefined ? {} : { exitCode }),
     ...(mission.automaticPool && usage?.model ? { model: usage.model } : {}),
+    ...(forcedWhileAlive ? { forcedWhileAlive: true, forcedState: evaluated.state, forcedReason: evaluated.reason } : {}),
     newCommitsCount: evaluated?.git?.newCommitsCount ?? 0,
     account, sessionId, quotaStart: mission.quotaStart ?? null, quotaEnd, quotaDelta, usage, usageStatus,
     failures: failures === undefined ? evaluated?.agentState?.failures ?? null : Number(failures),
@@ -1895,10 +1915,20 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
   }
 
   if (subcommand === "done") {
-    assertKnownFlags(args, ["id", "session", "failures", "json"], SUBCOMMAND_HELP.done);
+    assertKnownFlags(args, ["id", "session", "failures", "force", "json"], SUBCOMMAND_HELP.done);
     const id = args._[2] ?? args.id;
     if (!id) throw new Error("Missing mission <id>.\n\n" + SUBCOMMAND_HELP.done);
-    const result = await archiveMission(id, { session: args.session, failures: args.failures });
+    const result = await archiveMission(id, { session: args.session, failures: args.failures, force: Boolean(args.force) });
+    if (!result.archived) {
+      if (args.json) {
+        out(JSON.stringify({ archived: false, state: result.state, reason: result.reason }, null, 2));
+      } else {
+        process.stderr.write(
+          `mission ${result.id} is still ${result.state} (${result.reason}). Wait with \`pathos mission wait --id ${result.id}\`, or archive anyway with \`--force\`.\n`
+        );
+      }
+      return 1;
+    }
     let findings = null;
     try {
       const { missionFindings } = await import("./found.mjs");

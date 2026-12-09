@@ -56,6 +56,8 @@ pathos mission handoff feat-x --to codex:b
 pathos mission done feat-x
 ```
 
+**Archiving a live mission.** `mission done` refuses a mission that is still `RUNNING` (exit 1; `--json` returns `{ archived: false, state, reason }`). Wait with `pathos mission wait`, or pass `--force` to archive anyway; the mission file then records `forcedWhileAlive: true`. A `STALE` mission is archived with a one-line warning.
+
 **Mission commits and files.** `mission start` records the workspace's `startCommit` and `branch`. The first `mission wait` that sees `DONE`, or `mission done` when archiving, records `endCommit` and combines Git's endpoint diff with staged, unstaged and untracked paths present at completion. `mission status --json` exposes the repo-relative `filesTouched` list (up to 500 sorted paths) and the full deduplicated `filesTouchedTotal`. Unavailable fields are null. For new missions, `gitReason` explains missing Git data.
 
 **Mission planning and calibration.** Run `pathos mission plan ./BRIEF.md --task code --json` to compare subscription accounts by quota headroom, reset time, and estimated tokens and USD. Exhausted accounts are excluded, reserve accounts follow the other subscriptions, and API options require the owner's approval. Pass the returned ID as `--plan <id>` and the chosen `--model <id>` to `mission start` or `agent new`. Use `mission start --account <name> --session <id>` when the account or exact telemetry session cannot be inferred. `mission done` archives session usage and quota changes from matching windows. `pathos mission plan --history` shows forecast errors and range coverage.
