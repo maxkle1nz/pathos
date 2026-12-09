@@ -386,12 +386,25 @@ test("mission wait blocks until state change, handles timeout, and mission done 
   assert.equal(parsedWait.changed[0].id, "wait-target");
   assert.equal(parsedWait.changed[0].from, "RUNNING");
   assert.equal(parsedWait.changed[0].to, "DONE");
+  const completed = parsedWait.changed[0].mission;
+  assert.equal(completed.endCommit, completed.startCommit);
+  assert.deepEqual(completed.filesTouched, ["REPORT.md"]);
+  assert.equal(completed.filesTouchedTotal, 1);
+  assert.deepEqual(runJson(["mission", "status", "wait-target", "--json"]).missions[0].filesTouched, ["REPORT.md"]);
 
-  // Archive via mission done.
+  // Activity after wait has captured DONE should not replace the completion snapshot.
+  writeFileSync(join(ws, "later.txt"), "unrelated change\n");
+  execFileSync("git", ["add", "later.txt"], { cwd: ws, env });
+  execFileSync("git", ["commit", "-qm", "Later change"], { cwd: ws, env });
+  const waitedAgain = await waitForMissions({ ids: ["wait-target"], env });
+  assert.deepEqual(waitedAgain.changed[0].mission.filesTouched, ["REPORT.md"]);
+  assert.equal(waitedAgain.changed[0].mission.endCommit, completed.endCommit);
   const doneRes = runJson(["mission", "done", "wait-target", "--json"]);
   assert.equal(doneRes.schema, MISSION_SCHEMA);
   assert.equal(doneRes.archived, true);
   assert.equal(doneRes.mission.finalState, "DONE");
+  assert.equal(doneRes.mission.endCommit, completed.endCommit);
+  assert.deepEqual(doneRes.mission.filesTouched, ["REPORT.md"]);
 
   const activeAfter = await getMissionStatus({ env });
   assert.equal(activeAfter.missions.length, 0);
@@ -399,6 +412,113 @@ test("mission wait blocks until state change, handles timeout, and mission done 
   const allAfter = await getMissionStatus({ includeArchived: true, env });
   assert.equal(allAfter.missions.length, 1);
   assert.equal(allAfter.missions[0].state, "ARCHIVED");
+});
+
+test("mission done records the commit range and dirty files relative to the repository", (t) => {
+  const { ws, base, env, runCli, runJson } = sandbox(t);
+  const workspace = join(ws, "nested");
+  mkdirSync(workspace);
+  const git = (...args) => execFileSync("git", args, { cwd: ws, env, encoding: "utf8" }).trim();
+  const start = runJson([
+    "mission", "start", "--id", "changes", "--workspace", workspace, "--agent", `codex:${process.pid}`,
+    "--report", join(base, "REPORT.md"), "--json",
+  ]).mission;
+  assert.equal(start.startCommit, git("rev-parse", "HEAD"));
+  assert.equal(start.branch, git("branch", "--show-current"));
+  assert.equal(runJson(["mission", "status", "changes", "--json"]).missions[0].endCommit, null);
+
+  writeFileSync(join(ws, "committed.txt"), "committed\n");
+  git("add", "committed.txt");
+  git("commit", "-qm", "Commit from the mission");
+  writeFileSync(join(ws, "committed.txt"), "also dirty\n");
+  writeFileSync(join(ws, "staged.txt"), "staged\n");
+  git("add", "staged.txt");
+  writeFileSync(join(workspace, "relatório novo.txt"), "untracked\n");
+  writeFileSync(join(workspace, "second.txt"), "also untracked\n");
+  git("rm", "-q", "README.md");
+  writeFileSync(join(base, "REPORT.md"), "done\n");
+
+  const done = runJson(["mission", "done", "changes", "--json"]).mission;
+  const expected = ["README.md", "committed.txt", "nested/relatório novo.txt", "nested/second.txt", "staged.txt"];
+  assert.equal(done.startCommit, start.startCommit);
+  assert.equal(done.branch, start.branch);
+  assert.equal(done.endCommit, git("rev-parse", "HEAD"));
+  assert.notEqual(done.endCommit, start.startCommit);
+  assert.deepEqual(done.filesTouched, expected);
+  assert.equal(done.filesTouchedTotal, expected.length);
+  assert.equal(done.gitReason, null);
+  const status = runJson(["mission", "status", "changes", "--all", "--json"]).missions[0];
+  for (const field of ["startCommit", "branch", "endCommit", "filesTouched", "filesTouchedTotal", "gitReason"]) {
+    assert.deepEqual(status[field], done[field]);
+  }
+  const statusText = runCli(["mission", "status", "changes", "--all"]);
+  assert.equal(statusText.status, 0, statusText.stderr);
+  assert.match(statusText.stdout, /^\s+5 arquivos\s*$/m);
+});
+
+test("mission Git fields stay null with a reason outside a Git worktree", (t) => {
+  const { base, runJson } = sandbox(t);
+  const workspace = join(base, "no-git");
+  mkdirSync(workspace);
+  const start = runJson([
+    "mission", "start", "--id", "no-git", "--workspace", workspace, "--agent", `codex:${process.pid}`,
+    "--report", "REPORT.md", "--json",
+  ]).mission;
+  assert.equal(start.startCommit, null);
+  assert.equal(start.branch, null);
+  assert.equal(start.gitReason, "not-a-git-worktree");
+
+  writeFileSync(join(workspace, "REPORT.md"), "done\n");
+  const waited = runJson(["mission", "wait", "no-git", "--json"]).changed[0].mission;
+  const done = runJson(["mission", "done", "no-git", "--json"]).mission;
+  for (const mission of [waited, done]) {
+    for (const field of ["startCommit", "branch", "endCommit", "filesTouched", "filesTouchedTotal"]) {
+      assert.equal(mission[field], null, field);
+    }
+    assert.equal(mission.gitReason, "not-a-git-worktree");
+  }
+});
+
+test("legacy mission records expose null Git fields and can still be archived", (t) => {
+  const { ws, env, memoryHome, runJson } = sandbox(t);
+  const mission = startMission({
+    id: "legacy", workspace: ws, agent: `codex:${process.pid}`, report: "REPORT.md",
+  }, { env });
+  assert.ok(mission.git.baselineHead);
+  delete mission.startCommit;
+  delete mission.branch;
+  delete mission.gitReason;
+  writeFileSync(join(memoryHome, "missions", "legacy.json"), JSON.stringify(mission));
+  const running = runJson(["mission", "status", "legacy", "--json"]).missions[0];
+  writeFileSync(join(ws, "REPORT.md"), "done\n");
+  const waited = runJson(["mission", "wait", "legacy", "--json"]).changed[0].mission;
+  const done = runJson(["mission", "done", "legacy", "--json"]).mission;
+  const archived = runJson(["mission", "status", "legacy", "--all", "--json"]).missions[0];
+  assert.equal(archived.state, "ARCHIVED");
+  for (const record of [running, waited, done, archived]) {
+    for (const field of ["startCommit", "branch", "endCommit", "filesTouched", "filesTouchedTotal", "gitReason"]) {
+      assert.equal(record[field], null, field);
+    }
+  }
+});
+
+test("mission stores only 500 paths while retaining the full distinct count", async (t) => {
+  const { base, ws, env, runJson } = sandbox(t);
+  const report = join(base, "REPORT.md");
+  const start = startMission({
+    id: "large", workspace: ws, agent: `codex:${process.pid}`, report,
+  }, { env });
+  const paths = Array.from({ length: 503 }, (_, index) => `dirty/file-${String(index).padStart(3, "0")}.txt`);
+  mkdirSync(join(ws, "dirty"));
+  for (const path of paths) writeFileSync(join(ws, path), "");
+  writeFileSync(report, "done\n");
+  const { mission } = await archiveMission("large", { env, stderr: null });
+  assert.equal(mission.endCommit, start.startCommit);
+  assert.equal(mission.filesTouchedTotal, 503);
+  assert.deepEqual(mission.filesTouched, paths.slice(0, 500));
+  const status = runJson(["mission", "status", "large", "--all", "--json"]).missions[0];
+  assert.equal(status.filesTouched.length, 500);
+  assert.equal(status.filesTouchedTotal, 503);
 });
 
 function makeFakeAgyForDispatch(dir) {
