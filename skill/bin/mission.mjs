@@ -949,6 +949,19 @@ export async function registerMeasuredMission(record, { env = process.env, conve
   });
 }
 
+// Stores the pool profile on an active mission so mission plan --history can compare lean and full runs.
+export async function recordMissionProfile(id, profile, { env = process.env } = {}) {
+  const path = activeMissionPath(assertSlug(id, "mission"), env);
+  if (!existsSync(path)) return false;
+  const { withStateLock } = await import("./pool.mjs");
+  return withStateLock(path, () => {
+    const record = readJsonFile(path);
+    if (!record) return false;
+    writeJsonAtomic(path, { ...record, profile });
+    return true;
+  });
+}
+
 function loadActiveMissions(env = process.env) {
   const dir = missionsDir(env);
   if (!existsSync(dir)) return [];

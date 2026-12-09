@@ -183,8 +183,8 @@ export function missionCalibration(predicted, usage, quotaDelta) {
 }
 
 export function missionPlanHistory(history) {
-  const rows = history.filter((mission) => mission.calibration).map(({ id, archivedAt, finalState, calibration }) =>
-    ({ id, archivedAt, finalState, ...calibration }));
+  const rows = history.filter((mission) => mission.calibration).map(({ id, archivedAt, finalState, profile, calibration }) =>
+    ({ id, archivedAt, finalState, profile: profile ?? null, ...calibration }));
   const absoluteMedian = (values) => median(values.filter(Number.isFinite).map(Math.abs));
   const coverage = (key) => {
     const checked = rows.map((row) => row.withinRange?.[key]).filter((value) => typeof value === "boolean");
