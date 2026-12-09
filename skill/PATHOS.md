@@ -25,6 +25,13 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 - Close with `pathos memory promise --done <id> --proof "<what proves it>"`. The id comes right after `--done`; there is no `--id` flag.
 - A closed promise cannot be reopened. If you closed the wrong one, record it again and say so.
 
+## Propose memory entries
+
+- Run `pathos memory propose --file excerpt.txt` to check the excerpt and get its SHA-256 locally. Review the displayed text before approving a send.
+- For an authorized Cerebras request, run `pathos memory propose --file excerpt.txt --send-reviewed <sha256> --model <model> --input-usd-per-million <rate> --output-usd-per-million <rate> --max-usd <limit> [--max-output <tokens>]`. Use the model's current rates and a configured Cerebras credential. The output limit is a positive integer and defaults to 8,000. It is included in the cost estimate. For empty content with `finish_reason="length"`, retry with a higher `--max-output` that fits the approved budget.
+- For an offline test, add `--response proposals.json`. The file can contain a `{"proposals":[...]}` object or a Cerebras-style response with `choices[0].message.content` and `finish_reason`.
+- Each proposal contains `kind` (`decision`, `test`, `pending`, `next` or `idea`), `title` and a literal one-line `quote`. The CLI checks the first 32 candidates, drops invalid entries and reports `discarded` and `truncated` counts. Valid proposals stay pending human review.
+
 ## Test proof (`memory record`)
 
 - Always `--file <path>`, or `--file -` for stdin.

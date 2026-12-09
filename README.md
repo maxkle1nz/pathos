@@ -170,6 +170,12 @@ Enable the hook through your client's trust flow and confirm the next session re
 
 The new reader should open the evidence before relying on it. A file marked present may still be stale or may have changed at the same path. A test result or a proposed next action carries its original scope and gives no authority to publish or deploy.
 
+### Propose memory entries
+
+Run `pathos memory propose --file excerpt.txt` to review a checked excerpt and its hash locally. Add `--response proposals.json` to test with an offline fixture. For Cerebras, pass the reviewed hash with `--send-reviewed`, a `--model`, both rates per million tokens and a `--max-usd` budget. The output limit defaults to 8,000 tokens. Use `--max-output` to adjust it, including when the provider reports empty content after reaching the limit.
+
+The command returns pending proposals of kind `decision`, `test`, `pending`, `next` or `idea`, each backed by a literal quote. It checks the first 32 candidates and reports the counts of invalid and excess entries. See the [field manual](skill/PATHOS.md#propose-memory-entries) for the flags and fixture format.
+
 ### Project north star
 
 `pathos memory norte [--project <slug>]` shows the project's north star and the user's north star, with their dates and origins. The general `pathos memory resume` opens with the project's statement and prompts the agent to ask the user for it if it is missing.
