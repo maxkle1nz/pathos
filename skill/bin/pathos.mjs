@@ -581,6 +581,7 @@ Usage:
   pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]
   pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor>
   pathos mission <start|status|wait|done|handoff>
+  pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
   pathos pool <status|add|import|setup|login|env|run>
   pathos inbox <add|list|open|done|drop>
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
@@ -625,7 +626,7 @@ Usage:
   pathos agent status
   pathos agent quota [--raw]
   pathos agent models [--filter <text>] [--all] [--json]
-  pathos agent new --yes --model <id> [--workspace <path>|--here] [--keep] [--max-invocations <n>] [--title <text>] [--mission <id>] [--report <arquivo>] [--json] <prompt>
+  pathos agent new --yes --model <id> [--workspace <path>|--here] [--keep] [--max-invocations <n>] [--title <text>] [--mission <id>] [--report <arquivo>] [--plan <id>] [--json] <prompt>
   pathos agent send --yes <id> <content>
   pathos agent show <id> [--steps <n>] [--json]
   pathos agent tail <id> [-n <lines>] [-f] [--full]
@@ -653,6 +654,8 @@ function extractConversationId(output) {
 function parseAgentNewArgs(argv) {
   let mission = null;
   let report = null;
+  let plan;
+  let model;
   let workspace = null;
   let project = null;
   let here = false;
@@ -660,7 +663,7 @@ function parseAgentNewArgs(argv) {
   let json = false;
   let prompt = null;
   const restForAgy = [];
-  const agyValueFlags = new Set(["--model", "--verify-timeout", "--max-invocations"]);
+  const agyValueFlags = new Set(["--verify-timeout", "--max-invocations"]);
   let afterDoubleDash = false;
 
   const takeValue = (idx, flagName) => {
@@ -693,6 +696,18 @@ function parseAgentNewArgs(argv) {
       i += 1;
     } else if (arg.startsWith("--report=")) {
       report = arg.slice("--report=".length);
+    } else if (arg === "--plan") {
+      plan = takeValue(i, "--plan");
+      i += 1;
+    } else if (arg.startsWith("--plan=")) {
+      plan = arg.slice("--plan=".length);
+    } else if (arg === "--model") {
+      model = takeValue(i, "--model");
+      restForAgy.push(arg, model);
+      i += 1;
+    } else if (arg.startsWith("--model=")) {
+      model = arg.slice("--model=".length);
+      restForAgy.push(arg);
     } else if (arg === "--workspace") {
       workspace = takeValue(i, "--workspace");
       restForAgy.push(arg, workspace);
@@ -732,10 +747,12 @@ function parseAgentNewArgs(argv) {
     }
   }
 
-  const hasMission = Boolean(mission !== null || report !== null);
+  const hasMission = mission !== null || report !== null || plan !== undefined;
   return {
     mission,
     report,
+    plan,
+    model,
     workspace,
     project,
     here,
@@ -751,16 +768,15 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd(), env = process.env 
   const parsed = parseAgentNewArgs(rawArgs);
   const wantsJson = parsed.json;
 
-  let missionId = null;
-  let dispatchWorkspace = null;
+  let pendingMission = null;
 
   if (parsed.hasMission) {
     let effectiveTitle = parsed.title;
     if (!effectiveTitle && parsed.prompt) {
       effectiveTitle = parsed.prompt.split("\n")[0].slice(0, 60);
     }
-    const { assertSlug, isMissionActive, slugify } = await import("./mission.mjs");
-    missionId = parsed.mission !== null ? parsed.mission : slugify(effectiveTitle || "");
+    const { assertSlug, isMissionActive, prepareMeasuredMission, slugify } = await import("./mission.mjs");
+    const missionId = parsed.mission !== null ? parsed.mission : slugify(effectiveTitle || "");
     if (!missionId) {
       throw new Error("Missing --title or --mission to derive mission id.");
     }
@@ -769,24 +785,24 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd(), env = process.env 
     if (!parsed.report) {
       throw new Error("Missing --report <file>.");
     }
+    if (parsed.plan !== undefined && !parsed.model) throw new Error("Use --model <id> with --plan.");
 
     if (isMissionActive(missionId, env)) {
       throw new Error(`Mission '${missionId}' is already active. Archive it with 'pathos mission done ${missionId}' or choose another --mission id.`);
     }
 
     const { homedir } = await import("node:os");
-    const { statSync } = await import("node:fs");
     const effectiveProject = parsed.project || env.ANTIGRAVITY_PROJECT_ID;
-    dispatchWorkspace = parsed.workspace
+    const workspace = parsed.workspace
       ? resolve(cwd, parsed.workspace)
       : (parsed.here || effectiveProject)
         ? cwd
         : resolve(env.AGY_SANDBOX_WORKSPACE || join(homedir(), "agy-sandbox"));
 
-    const stat = statSync(dispatchWorkspace, { throwIfNoEntry: false });
-    if (!stat || !stat.isDirectory()) {
-      throw new Error(`Workspace directory not found: ${dispatchWorkspace}`);
-    }
+    pendingMission = await prepareMeasuredMission({
+      id: missionId, workspace, agent: "agy:pending-dispatch", report: parsed.report,
+      plan: parsed.plan, model: parsed.model,
+    }, { cwd, env });
   }
 
   const { runAgy } = await import("./agy-bridge.mjs");
@@ -820,16 +836,8 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd(), env = process.env 
     throw new Error("Could not extract conversationId from agy dispatch output.");
   }
 
-  const { startMission } = await import("./mission.mjs");
-  const missionRecord = startMission(
-    {
-      id: missionId,
-      workspace: dispatchWorkspace,
-      agent: `agy:${convId}`,
-      report: parsed.report,
-    },
-    { cwd, env }
-  );
+  const { registerMeasuredMission } = await import("./mission.mjs");
+  const missionRecord = await registerMeasuredMission(pendingMission, { env, conversationId: convId });
 
   if (wantsJson) {
     let out = result.json;

@@ -382,7 +382,7 @@ function listCodexRollouts(codexHome) {
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-function normalizeAccountQuota(rawRates, nowMs) {
+function normalizeAccountQuota(rawRates, nowMs, { ignoreExpired = false } = {}) {
   if (!rawRates || typeof rawRates !== "object") return null;
   const nowSec = nowMs / 1000;
   const out = {};
@@ -394,6 +394,7 @@ function normalizeAccountQuota(rawRates, nowMs) {
     const resetsAt = resetSeconds(entry.resetsAt ?? entry.resets_at);
     if (typeof rawUsed !== "number" || !Number.isFinite(rawUsed)) continue;
     const expired = resetsAt !== undefined && resetsAt <= nowSec;
+    if (ignoreExpired && expired) continue;
     out[key] = {
       usedPercent: expired ? 0 : rawUsed,
       ...(Number.isFinite(windowMinutes) ? { windowMinutes } : {}),
@@ -403,7 +404,7 @@ function normalizeAccountQuota(rawRates, nowMs) {
   return Object.keys(out).length ? out : null;
 }
 
-export function readCodexAccountQuota(codexHome, nowMs = Date.now()) {
+export function readCodexAccountQuota(codexHome, nowMs = Date.now(), options) {
   const rollouts = listCodexRollouts(codexHome).slice(0, 5);
   for (const { path } of rollouts) {
     try {
@@ -422,14 +423,15 @@ export function readCodexAccountQuota(codexHome, nowMs = Date.now()) {
           }
         }
       }
-      const normalized = normalizeAccountQuota(lastRateLimits, nowMs)
-        ?? normalizeAccountQuota(codexUsage(entries)?.quota, nowMs);
+      const rawQuota = normalizeAccountQuota(lastRateLimits, nowMs) ? lastRateLimits : codexUsage(entries)?.quota;
+      const normalized = normalizeAccountQuota(rawQuota, nowMs, options);
       if (normalized) {
         return {
           plan: lastPlan,
           quota: normalized,
         };
       }
+      if (options?.ignoreExpired && normalizeAccountQuota(rawQuota, nowMs)) return null;
     } catch {
       // Ignore unreadable rollout file and try next newest.
     }
@@ -437,9 +439,9 @@ export function readCodexAccountQuota(codexHome, nowMs = Date.now()) {
   return null;
 }
 
-function readAccountQuota(tool, home, nowMs, env) {
-  if (tool === "codex") return readCodexAccountQuota(home, nowMs);
-  const quota = normalizeAccountQuota(readClaudeAccountQuota(home, env), nowMs);
+export function readAccountQuota(tool, home, nowMs, env, options) {
+  if (tool === "codex") return readCodexAccountQuota(home, nowMs, options);
+  const quota = normalizeAccountQuota(readClaudeAccountQuota(home, env), nowMs, options);
   return quota ? { quota } : null;
 }
 
@@ -1177,7 +1179,7 @@ export async function runPool(tool, rawChildArgs, {
   return 1;
 }
 
-export function collectPoolStatus({ env = process.env, nowMs = Date.now() } = {}) {
+export function collectPoolStatus({ env = process.env, nowMs = Date.now(), quotaOptions } = {}) {
   const config = loadPoolConfig(env);
   const state = loadPoolState(env);
   const nowSec = nowMs / 1000;
@@ -1188,7 +1190,7 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now() } = {}
       const loggedIn = isAccountLoggedIn(tool, acc, env);
       const blockedUntil = state[tool]?.[acc.name];
       const exhaustedUntil = Number.isFinite(blockedUntil) && blockedUntil > nowSec ? blockedUntil : null;
-      const reading = loggedIn ? readAccountQuota(tool, acc.home, nowMs, env) : null;
+      const reading = loggedIn ? readAccountQuota(tool, acc.home, nowMs, env, quotaOptions) : null;
 
       accounts.push({
         tool,
