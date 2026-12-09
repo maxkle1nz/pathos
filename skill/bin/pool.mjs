@@ -107,27 +107,8 @@ const PROFILE_ALIASES = { completo: "completo", full: "completo", enxuto: "enxut
 export const LEAN_CLAUDE_TOOLS = "Bash,Read,Edit,Write,Grep,Glob";
 const AGENT_RULES_FILE = { claude: "CLAUDE.md", codex: "AGENTS.md" };
 
-export const AGENT_RULES_TEMPLATE = `# Regras para agentes do pool
-
-Você é um agente headless despachado por uma missão. Não há pessoa lendo em tempo real.
-
-## Segurança
-- Nunca leia, copie nem imprima credenciais, tokens ou arquivos de autenticação.
-- Trabalhe só no diretório e nos arquivos que o brief indicar.
-- Não instale software global nem mude configurações fora do projeto.
-- Ação externa (push, PR, publicação, pagamento) só quando o brief mandar.
-
-## Trabalho
-- Faça commit apenas quando o brief pedir, com mensagem curta e objetiva.
-- Prove antes de afirmar: rode o teste ou o comando e cite o resultado real.
-- Se algo falhar ou ficar sem teste, diga isso com clareza.
-- Mantenha a missão no escopo; anote o que ficou de fora.
-
-## Entrega
-- Termine gravando o relatório no arquivo que o brief indicar.
-- O relatório traz arquivos mudados, provas, pendências e a primeira ação seguinte.
-- Responda em texto simples, sem bloco de fechamento de chat nem emojis de status.
-`;
+// The agent rules live in skill/references so docs and `pool rules init` share one text.
+export const AGENT_RULES_TEMPLATE = readFileSync(new URL("../references/agent-rules.md", import.meta.url), "utf8");
 
 export const POOL_HELP = `PATHOS pool (contas Codex e Claude que se revezam)
 
@@ -1494,7 +1475,8 @@ export async function runPool(tool, rawChildArgs, {
   while (i < order.length) {
     const acc = order[i];
     stderr.write(`[pool] ${tool} na conta ${acc.name}${activeProfile === "enxuto" ? " (perfil enxuto)" : ""}\n`);
-    const childEnv = envForAccount(tool, acc, env, { withKey: true });
+    // The mission id reaches the child so `pathos found` counts findings against it without a flag.
+    const childEnv = { ...envForAccount(tool, acc, env, { withKey: true }), ...(mission ? { PATHOS_MISSION: mission } : {}) };
     const resolvedBin = resolveCliBinary(tool, childEnv);
     if (mission) await noteMissionRun(mission, tool, acc, null, { env, stderr, nowFn });
     const attemptStartMs = nowFn();

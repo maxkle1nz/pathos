@@ -254,6 +254,17 @@ pathos inbox open inb-1
 pathos inbox done inb-1 --note "Verified locally"
 ```
 
+### Papel de delegador e achados
+
+`pathos role set delegador [--project <slug>] [--session <id>] [--client claude|codex|agy]` grava no catálogo quem delega em cada projeto agora; `role list` e `role clear` leem e removem. O papel expira 24 h depois da última renovação, e o SessionStart da mesma sessão (ou do mesmo cliente, quando não houve sessão) num projeto cadastrado renova o papel. `pathos found "<texto>" --severity baixa|media|alta` registra algo que um agente achou fora da missão (`--project` vem do projeto da pasta atual e pode apontar outro; `--file <caminho[:linha]>`, `--mission <id>`, `--from <agente>`). Texto e arquivo são só dados: nada é aberto nem executado, e arquivo inexistente vira texto. Cada missão aceita no máximo 5 achados e um texto aberto não se repete; o `pool run --mission` passa a missão como `PATHOS_MISSION`. Severidade `alta` também abre um item `review` no inbox do projeto destino, sem alvo para abrir. `found list [--project] [--mission] [--open]` lista, `found triage <id> missao|issue|descartar` fecha (com o item do inbox ligado), o `mission done` mostra `achados: N` com os altos, e o `memory resume` e o SessionStart mostram os achados abertos do projeto, mais altos primeiro, em no máximo 5 linhas. As regras de agente (`pathos pool rules init`, texto em `skill/references/agent-rules.md`) mandam registrar e voltar à missão.
+
+```sh
+pathos role set delegador --project demo --client claude
+pathos found "build breaks without VITE_BASE" --severity alta --project demo --file vite.config.ts:12
+pathos found list --project demo --open
+pathos found triage fnd-1 issue
+```
+
 ## Limites conhecidos
 
 | Cliente | Integração verificada |

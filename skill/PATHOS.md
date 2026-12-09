@@ -73,6 +73,7 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 - Agy conversations ending in `ERROR_MESSAGE` turn `DEAD` after `--error-grace-minutes <N>` (default 5) without a new report; recent errors stay `RUNNING` for model recovery. Tool execution errors (`status: 7`, `step_type: 132`) are intermediate step outcomes, never conversation termination.
 - `pathos next-prompt prepare --client claude|codex --transcript <path>` runs after a complete answer, not mid-turn. The reviewed payload must stay under 12 KB and carry no private paths.
 - Human review queue: `pathos inbox add --title "<t>" [--project <slug>] [--open <file|url|cmd>] [--kind test|decide|review] [--from <agent>]`, `pathos inbox [list] [--project <slug>] [--all] [--json]`, `pathos inbox open <id>` (never executes command targets), `pathos inbox done <id> [--note "<t>"]`, and `pathos inbox drop <id>`.
+- Out-of-scope findings: `pathos found "<t>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>]` (data only, never opened; 5 per mission; `alta` also goes to the inbox), `pathos found list [--open]`, `pathos found triage <id> missao|issue|descartar`; `pathos role set delegador [--project <slug>]` marks who delegates (24 h, renewed by SessionStart), `pathos role list` and `pathos role clear` read and remove it.
 
 ## Running `status`
 

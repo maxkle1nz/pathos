@@ -254,6 +254,17 @@ pathos inbox open inb-1
 pathos inbox done inb-1 --note "Verified locally"
 ```
 
+### Delegator role and findings
+
+`pathos role set delegador [--project <slug>] [--session <id>] [--client claude|codex|agy]` records in the catalog who delegates in each project now; `role list` and `role clear` read and remove it. A role expires 24 h after its last renewal, and SessionStart of the same session (or the same client, when no session was given) in an enrolled project renews it. `pathos found "<text>" --severity baixa|media|alta` records something an agent found outside its mission (`--project` defaults to the current folder's project and may point to another; `--file <path[:line]>`, `--mission <id>`, `--from <agent>`). Text and file are data only: nothing is opened or run, and a missing file stays plain text. A mission takes at most 5 findings and an open text is not repeated; `pool run --mission` passes the mission as `PATHOS_MISSION`. Severity `alta` also opens a `review` item in the target project's inbox, with no open target. `found list [--project] [--mission] [--open]` lists them, `found triage <id> missao|issue|descartar` closes them (and the linked inbox item), `mission done` prints `achados: N` with the high ones, and `memory resume` and SessionStart show the project's open findings, highest first, in at most 5 lines. The agent rules (`pathos pool rules init`, text in `skill/references/agent-rules.md`) tell the agent to record and return to the mission.
+
+```sh
+pathos role set delegador --project demo --client claude
+pathos found "build breaks without VITE_BASE" --severity alta --project demo --file vite.config.ts:12
+pathos found list --project demo --open
+pathos found triage fnd-1 issue
+```
+
 ## Known Limits
 
 | Client | Verified integration |

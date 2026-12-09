@@ -1772,10 +1772,21 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
     const id = args._[2] ?? args.id;
     if (!id) throw new Error("Missing mission <id>.\n\n" + SUBCOMMAND_HELP.done);
     const result = await archiveMission(id, { session: args.session, failures: args.failures });
+    let findings = null;
+    try {
+      const { missionFindings } = await import("./found.mjs");
+      findings = missionFindings(result.mission.id);
+    } catch {
+      findings = null;
+    }
     if (args.json) {
-      out(JSON.stringify(result, null, 2));
+      out(JSON.stringify(findings ? { ...result, findings: { count: findings.count, high: findings.high } } : result, null, 2));
     } else {
       out(`mission ${result.mission.id} archived (${result.mission.finalState ?? "archived"})`);
+      if (findings) {
+        const { formatMissionFindings } = await import("./found.mjs");
+        out(formatMissionFindings(findings));
+      }
     }
     return 0;
   }

@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import { handleClosedPipes } from "./cli-stdio.mjs";
 import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
+import { foundNoticeForCwd, renewRoleForSession } from "./found.mjs";
 import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight, spawnSweep } from "./memory-headlight.mjs";
 
 handleClosedPipes();
@@ -139,6 +140,18 @@ try {
       // Headlight errors are advisory and must never break SessionStart.
     }
   }
+  // The delegator role follows its session: each start of that session in an enrolled project renews it.
+  try {
+    renewRoleForSession({ cwd, client, session: typeof session === "string" ? session : "" });
+  } catch {
+    // Roles are advisory and never block SessionStart.
+  }
+  let foundText = "";
+  try {
+    foundText = foundNoticeForCwd(cwd);
+  } catch {
+    foundText = "";
+  }
   const { text: decisionsText, shownRevisions } = decisions();
   // A /clear without a matching request starts clean: no general checkpoint that could belong to another agent.
   const resumeText = payload.source === "clear" ? "" : checkpoint(shownRevisions);
@@ -149,7 +162,7 @@ try {
   } catch {
     sintoniaText = "";
   }
-  const context = [sintoniaText, decisionsText, promisesText, resumeText, pending].filter(Boolean).join("\n\n");
+  const context = [sintoniaText, decisionsText, promisesText, resumeText, foundText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
