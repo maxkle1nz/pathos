@@ -2,7 +2,9 @@
 // Formatos: Claude `-p --output-format stream-json` e Codex `exec --json`.
 
 export const WATCH_DEFAULT_SILENCE_SEC = 600;
+export const WATCH_INITIAL_READ_LIMIT = 40;
 export const WATCH_NO_WRITE_LIMIT = 15;
+export const WATCH_WARN_INTERVAL = 30;
 export const WATCH_LOOP_REPEAT = 3;
 export const WATCH_LOOP_WINDOW = 12;
 export const WATCH_PERMISSION_STOP = 3;
@@ -33,8 +35,9 @@ export function expectsJsonStream(tool, args) {
   return false;
 }
 
-export const PERMISSION_RE = /permission|denied|read-only|readonly|sandbox|approval/i;
-const CLAUDE_WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+// Frases de erro de verdade, nao palavras soltas: um diff ou um log que so cite "sandbox" nao e bloqueio.
+export const PERMISSION_RE = /permission denied|access (to .{1,200} )?is denied|access denied|operation not permitted|read-only file system|\bEACCES\b|\bEPERM\b|blocked by (the )?sandbox|sandbox (denied|blocked)|not allowed by (the )?sandbox|requires? approval|approval (was )?(denied|required|rejected)|user (denied|rejected)|haven.t granted/i;
+const CLAUDE_WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"]);
 const CODEX_TOOL_ITEMS = new Set(["command_execution", "file_change", "mcp_tool_call", "web_search"]);
 
 function snippet(text, max = 140) {
@@ -73,10 +76,12 @@ export function createWatch({
     lastActivityMs: nowMs,
     sessionId: null,
     permissionStreak: 0,
+    toolCalls: 0,
+    trackingWrites: false,
     toolsSinceWrite: 0,
-    noWriteWarned: false,
+    lastNoWriteWarning: -Infinity,
     recentKeys: [],
-    loopWarned: new Set(),
+    lastLoopWarning: -Infinity,
     seenItems: new Set(),
     silenceFired: false,
     linesSinceKnown: 0,
@@ -93,23 +98,25 @@ export function createWatch({
   };
 
   const onToolUse = (key, isWrite, label) => {
+    state.toolCalls += 1;
     if (isWrite) {
+      state.trackingWrites = true;
       state.toolsSinceWrite = 0;
-      state.noWriteWarned = false;
       state.recentKeys = [];
-      state.loopWarned.clear();
       return;
     }
-    state.toolsSinceWrite += 1;
-    if (state.toolsSinceWrite >= WATCH_NO_WRITE_LIMIT && !state.noWriteWarned) {
-      state.noWriteWarned = true;
-      emit("warn", "sem-escrita", `${state.toolsSinceWrite} chamadas de ferramenta seguidas sem Edit, Write ou apply_patch`);
+    if (state.trackingWrites || state.toolCalls > WATCH_INITIAL_READ_LIMIT) {
+      state.toolsSinceWrite += 1;
+      if (state.toolsSinceWrite >= WATCH_NO_WRITE_LIMIT && state.toolCalls - state.lastNoWriteWarning >= WATCH_WARN_INTERVAL) {
+        state.lastNoWriteWarning = state.toolCalls;
+        emit("warn", "sem-escrita", `${state.toolsSinceWrite} chamadas de ferramenta seguidas sem Edit, Write ou apply_patch`);
+      }
     }
     state.recentKeys.push(key);
     if (state.recentKeys.length > WATCH_LOOP_WINDOW) state.recentKeys.shift();
     const repeats = state.recentKeys.filter((k) => k === key).length;
-    if (repeats >= WATCH_LOOP_REPEAT && !state.loopWarned.has(key)) {
-      state.loopWarned.add(key);
+    if (repeats >= WATCH_LOOP_REPEAT && state.toolCalls - state.lastLoopWarning >= WATCH_WARN_INTERVAL) {
+      state.lastLoopWarning = state.toolCalls;
       emit("warn", "loop", `mesma chamada repetida ${repeats} vezes: ${snippet(label, 100)}`);
     }
   };
