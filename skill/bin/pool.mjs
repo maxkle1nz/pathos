@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -25,7 +25,15 @@ import { pathToFileURL } from "node:url";
 import { codexUsage } from "./usage-codex.mjs";
 import { codexEntries } from "./usage-native.mjs";
 import { claudeQuotaFromRateLimitEvent, readClaudeAccountQuota, resetSeconds, saveClaudeAccountQuota } from "./usage-quota.mjs";
-import { createMissionHandoff, isPidAlive, recordMissionProfile } from "./mission.mjs";
+import { assertSlug, createMissionHandoff, isPidAlive, missionDataHome, recordMissionProfile } from "./mission.mjs";
+import {
+  createWatch,
+  formatWatchSignal,
+  permissionHint,
+  WATCH_DEFAULT_SILENCE_SEC,
+  WATCH_LOOP_REPEAT,
+  WATCH_NO_WRITE_LIMIT,
+} from "./pool-watch.mjs";
 import { readCredential } from "./credentials.mjs";
 
 export const POOL_SCHEMA = "pathos-pool-v1";
@@ -33,6 +41,11 @@ export const POOL_ACCOUNTS_SCHEMA = "pathos-pool-accounts-v1";
 export const TOOLS = ["codex", "claude"];
 export const CONTINUATION_TEXT = "A conta anterior esgotou a cota. Continue exatamente de onde parou.";
 export const EXHAUSTED_DURATION_SECONDS = 3600;
+export const SILENCE_CONTINUATION_TEXT = "A execução ficou parada; continue de onde parou.";
+export const MAX_SILENCE_RESUMES = 2;
+// 77 = EX_NOPERM (sysexits): o agente ficou sem permissão; 124 = timeout, como no coreutils.
+export const POOL_EXIT_PERMISSION = 77;
+export const POOL_EXIT_SILENCE = 124;
 export const DEFAULT_LOCK_STALE_MS = 10_000;
 export const DEFAULT_LOCK_TIMEOUT_MS = 5_000;
 
@@ -120,7 +133,7 @@ Usage:
   pathos pool setup codex|claude <nome> [--json]
   pathos pool login codex|claude <nome>
   pathos pool env codex|claude [--account <nome>] [--json]
-  pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--report <arquivo>] -- <args...>
   pathos pool rules [path|show|init [--force]]
 
 Notas:
@@ -164,7 +177,7 @@ Executa o login do próprio CLI com o ambiente isolado da conta.`,
 Mostra a variável de ambiente da conta escolhida.`,
 
   run: `Usage:
-  pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--report <arquivo>] -- <args...>
 
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
 
@@ -173,7 +186,18 @@ Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar,
   e --output-format stream-json --verbose quando você não escolheu formato. A saída fica em JSON (uma linha por evento)
   e a cota da conta é gravada pelo rate_limit_event.
 No Codex, enxuto não muda flags: o ganho vem da conta --agent-only, que troca o AGENTS.md global pelas regras de agente.
-O padrão vem de defaultProfile no config do pool, ou completo. A retomada mantém o perfil; com --mission o perfil fica gravado na missão.`,
+O padrão vem de defaultProfile no config do pool, ou completo. A retomada mantém o perfil; com --mission o perfil fica gravado na missão.
+
+Vigia (ligado por padrão; --no-watch desliga). Lê o stream do filho sem chamar modelo e escreve avisos [vigia] no stderr
+(com --mission, também no pathos inbox, sem repetir):
+  permissao    erro de permissão/sandbox numa ferramenta; avisa na 1a vez e para na 3a seguida (saída ${POOL_EXIT_PERMISSION},
+               com o comando certo: -s workspace-write no Codex, --permission-mode acceptEdits no Claude)
+  sem-escrita  ${WATCH_NO_WRITE_LIMIT} chamadas seguidas sem Edit, Write, MultiEdit ou apply_patch (aviso)
+  loop         a mesma chamada com o mesmo input ${WATCH_LOOP_REPEAT} vezes (aviso)
+  silencio     nenhuma linha por --watch-silence segundos (padrão ${WATCH_DEFAULT_SILENCE_SEC}); encerra o filho e retoma a sessão
+               ("${SILENCE_CONTINUATION_TEXT}"), até ${MAX_SILENCE_RESUMES} vezes; depois sai com ${POOL_EXIT_SILENCE}
+Relatório: com --report <arquivo> (ou o relatório da --mission), se o filho sair com 0 e o arquivo não existir ou não mudar,
+o pool faz uma retomada curta, uma vez só, pedindo para gravar o relatório.`,
 
   rules: `Usage:
   pathos pool rules [path|show|init [--force]]
@@ -1168,7 +1192,10 @@ export function injectMissionRestartArgs(tool, originalArgs, handoffMarkdown) {
   return out;
 }
 
-function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, stderr = process.stderr, onStdoutLine = null }) {
+function spawnAttempt(resolvedBin, args, {
+  cwd, env, stdout = process.stdout, stderr = process.stderr, onStdoutLine = null,
+  watch = null, onWatchSignal = null, nowFn = () => Date.now(),
+}) {
   return new Promise((resolvePromise, rejectPromise) => {
     let child;
     try {
@@ -1184,6 +1211,25 @@ function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, st
       return;
     }
 
+    let watchStop = null;
+    let timer = null;
+    const handleSignals = (signals) => {
+      for (const signal of signals) {
+        onWatchSignal?.(signal);
+        if (signal.level === "stop" && !watchStop) {
+          watchStop = signal;
+          if (timer) clearInterval(timer);
+          // Encerra só o processo que o pool abriu.
+          try { child.kill(); } catch { /* já saiu */ }
+        }
+      }
+    };
+    if (watch) {
+      const period = Math.min(5000, Math.max(50, Math.floor((watch.silenceMs ?? 600_000) / 4)));
+      timer = setInterval(() => handleSignals(watch.tick(nowFn())), period);
+      timer.unref?.();
+    }
+
     const tailLines = [];
     const outDecoder = new StringDecoder("utf8");
     const errDecoder = new StringDecoder("utf8");
@@ -1196,6 +1242,7 @@ function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, st
       partialRef.value = parts.pop() ?? "";
       for (const line of parts) {
         if (partialRef === outRef && onStdoutLine) onStdoutLine(line);
+        if (partialRef === outRef && watch) handleSignals(watch.line(line, nowFn()));
         tailLines.push(line);
         if (tailLines.length > 60) tailLines.shift();
       }
@@ -1208,25 +1255,73 @@ function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, st
       pushLines(outDecoder.write(chunk), outRef);
     });
     child.stderr?.on("data", (chunk) => {
+      watch?.activity(nowFn());
       stderr.write(chunk);
       pushLines(errDecoder.write(chunk), errRef);
     });
-    child.on("error", rejectPromise);
+    child.on("error", (err) => {
+      if (timer) clearInterval(timer);
+      rejectPromise(err);
+    });
     child.on("close", (code) => {
+      if (timer) clearInterval(timer);
       const remOut = outRef.value + outDecoder.end();
       const remErr = errRef.value + errDecoder.end();
       if (remOut) tailLines.push(...remOut.split(/\r?\n/));
       if (remErr) tailLines.push(...remErr.split(/\r?\n/));
       const finalTail = tailLines.slice(-60).join("\n");
-      resolvePromise({ exitCode: typeof code === "number" ? code : 1, tailText: finalTail });
+      resolvePromise({ exitCode: typeof code === "number" ? code : 1, tailText: finalTail, watchStop });
     });
   });
+}
+
+function fileFingerprint(path) {
+  try {
+    const st = statSync(path, { throwIfNoEntry: false });
+    if (!st?.isFile()) return null;
+    return { mtimeMs: st.mtimeMs, sha256: createHash("sha256").update(readFileSync(path)).digest("hex") };
+  } catch {
+    return null;
+  }
+}
+
+export function missionReportPath(mission, env = process.env) {
+  try {
+    const record = readJsonSafe(join(missionDataHome(env), "missions", `${assertSlug(mission, "mission")}.json`));
+    return typeof record?.report?.path === "string" ? record.report.path : null;
+  } catch {
+    return null;
+  }
+}
+
+// Leva o aviso do vigia ao inbox do PATHOS, sem repetir um item aberto com o mesmo título.
+export async function sendWatchToInbox(mission, signal, { env = process.env, cwd = process.cwd() } = {}) {
+  const title = `[vigia] ${mission}: ${signal.reason}${signal.level === "stop" ? " (parada)" : ""}`;
+  const prevHome = process.env.PATHOS_MEMORY_HOME;
+  const swap = env !== process.env && env.PATHOS_MEMORY_HOME;
+  try {
+    const { addInboxItem, listInbox } = await import("./inbox.mjs");
+    if (swap) process.env.PATHOS_MEMORY_HOME = env.PATHOS_MEMORY_HOME;
+    if (listInbox({}).items.some((item) => item.title === title)) return false;
+    addInboxItem({ title, kind: signal.reason === "permissao" ? "decide" : "review", from: "pool-vigia", cwd });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (swap) {
+      if (prevHome === undefined) delete process.env.PATHOS_MEMORY_HOME;
+      else process.env.PATHOS_MEMORY_HOME = prevHome;
+    }
+  }
 }
 
 export async function runPool(tool, rawChildArgs, {
   account = null,
   mission = null,
   profile = null,
+  watch = true,
+  watchSilenceSec = WATCH_DEFAULT_SILENCE_SEC,
+  report = null,
   cwd = process.cwd(),
   env = process.env,
   stdout = process.stdout,
@@ -1254,7 +1349,7 @@ export async function runPool(tool, rawChildArgs, {
   });
 
   if (!order.length) {
-    const model = extractModelFromArgs(tool, childArgs);
+    const model = extractModelFromArgs(tool, rawChildArgs);
     throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual)`);
   }
 
@@ -1267,11 +1362,47 @@ export async function runPool(tool, rawChildArgs, {
     }
   }
 
+  const reportPath = watch
+    ? (report ? resolve(cwd, report) : (mission ? missionReportPath(mission, env) : null))
+    : null;
+  const reportBefore = reportPath ? fileFingerprint(reportPath) : null;
+  let reportRetried = false;
+  let silenceResumes = 0;
+
   let currentArgs = childArgs;
   let currentCwd = cwd;
   let activeSessionId = null;
 
-  for (let i = 0; i < order.length; i += 1) {
+  const inboxWrites = [];
+  const onWatchSignal = (signal) => {
+    stderr.write(`${formatWatchSignal(signal)}\n`);
+    if (mission) inboxWrites.push(sendWatchToInbox(mission, signal, { env, cwd }));
+  };
+  const finish = async (code) => {
+    await Promise.allSettled(inboxWrites);
+    return code;
+  };
+
+  const resumeSameAccount = (acc, res, watcher, startedAtMs, preRunSnapshot, continuation) => {
+    let sessionId = watcher?.sessionId ?? null;
+    if (!sessionId) {
+      sessionId = locateSessionForCopy(tool, acc.home, {
+        outputText: res.tailText,
+        startedAtMs,
+        previousSessionId: activeSessionId,
+        preRunSnapshot,
+      })?.id ?? null;
+    }
+    if (!sessionId) return false;
+    activeSessionId = sessionId;
+    const built = buildResumeArgs(tool, childArgs, sessionId, continuation);
+    currentArgs = built.args;
+    if (built.cwdOverride) currentCwd = resolve(cwd, built.cwdOverride);
+    return true;
+  };
+
+  let i = 0;
+  while (i < order.length) {
     const acc = order[i];
     stderr.write(`[pool] ${tool} na conta ${acc.name}${activeProfile === "enxuto" ? " (perfil enxuto)" : ""}\n`);
     const childEnv = envForAccount(tool, acc, env, { withKey: true });
@@ -1279,16 +1410,56 @@ export async function runPool(tool, rawChildArgs, {
     const attemptStartMs = nowFn();
     const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
     const onStdoutLine = tool === "claude" ? (line) => captureClaudeQuotaLine(line, acc, env, nowFn) : null;
-    const res = await spawnAttempt(resolvedBin, currentArgs, { cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine });
+    const watcher = watch ? createWatch({ silenceSec: watchSilenceSec, nowMs: nowFn() }) : null;
+    const res = await spawnAttempt(resolvedBin, currentArgs, {
+      cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, watch: watcher, onWatchSignal, nowFn,
+    });
+
+    if (res.watchStop?.reason === "permissao") {
+      stderr.write(permissionHint(tool, childArgs, { mission, account: wantAccount }));
+      return finish(POOL_EXIT_PERMISSION);
+    }
+
+    if (res.watchStop?.reason === "silencio") {
+      if (silenceResumes >= MAX_SILENCE_RESUMES) {
+        stderr.write(`[vigia] parada por silêncio ${silenceResumes + 1} vezes; desisto da retomada\n`);
+        return finish(POOL_EXIT_SILENCE);
+      }
+      silenceResumes += 1;
+      if (!resumeSameAccount(acc, res, watcher, attemptStartMs, preRunSnapshot, SILENCE_CONTINUATION_TEXT)) {
+        stderr.write("[vigia] sem sessão para retomar após o silêncio\n");
+        return finish(POOL_EXIT_SILENCE);
+      }
+      stderr.write(`[vigia] retomando a sessão ${activeSessionId} (${silenceResumes}/${MAX_SILENCE_RESUMES})\n`);
+      continue;
+    }
+
     const isExhausted = res.exitCode !== 0 && EXHAUSTED_RE.test(res.tailText);
 
     if (!isExhausted) {
-      return res.exitCode;
+      if (res.exitCode === 0 && reportPath && !reportRetried) {
+        const after = fileFingerprint(reportPath);
+        const missing = !after || (reportBefore && after.sha256 === reportBefore.sha256);
+        if (missing) {
+          reportRetried = true;
+          const continuation = `Grave agora o relatório em ${reportPath} com o que foi feito, os números e o que falta.`;
+          stderr.write(`[vigia] aviso relatorio: ${reportPath} ${after ? "não mudou" : "não existe"}; retomada curta para gravar\n`);
+          if (resumeSameAccount(acc, res, watcher, attemptStartMs, preRunSnapshot, continuation)) continue;
+          stderr.write("[vigia] sem sessão para retomar; relatório continua ausente\n");
+        }
+      }
+      if (reportRetried && reportPath && res.exitCode === 0) {
+        const after = fileFingerprint(reportPath);
+        if (!after || (reportBefore && after.sha256 === reportBefore.sha256)) {
+          stderr.write(`[vigia] relatório ainda ${after ? "inalterado" : "ausente"} em ${reportPath}\n`);
+        }
+      }
+      return finish(res.exitCode);
     }
 
     await markAccountExhausted(tool, acc.name, Math.floor(nowFn() / 1000) + EXHAUSTED_DURATION_SECONDS, { env });
     if (i + 1 >= order.length) {
-      return res.exitCode;
+      return finish(res.exitCode);
     }
 
     const nextAcc = order[i + 1];
@@ -1321,8 +1492,9 @@ export async function runPool(tool, rawChildArgs, {
         ? injectMissionRestartArgs(tool, childArgs, handoff.markdown)
         : [...childArgs];
     }
+    i += 1;
   }
-  return 1;
+  return finish(1);
 }
 
 export function collectPoolStatus({ env = process.env, nowMs = Date.now(), quotaOptions } = {}) {
@@ -1448,8 +1620,16 @@ function parseRunInvocation(rest) {
   let account = null;
   let mission = null;
   let profile = null;
+  let watch = true;
+  let watchSilenceSec = WATCH_DEFAULT_SILENCE_SEC;
+  let report = null;
   let help = false;
   let childArgs = [];
+  const parseSilence = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`--watch-silence espera segundos > 0, recebeu '${value}'.`);
+    return n;
+  };
 
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
@@ -1488,6 +1668,32 @@ function parseRunInvocation(rest) {
       profile = normalizeProfile(arg.slice("--profile=".length));
       continue;
     }
+    if (arg === "--no-watch") {
+      watch = false;
+      continue;
+    }
+    if (arg === "--watch") {
+      watch = true;
+      continue;
+    }
+    if (arg === "--watch-silence") {
+      if (i + 1 >= rest.length) throw new Error("Faltou valor para --watch-silence.");
+      watchSilenceSec = parseSilence(rest[++i]);
+      continue;
+    }
+    if (arg.startsWith("--watch-silence=")) {
+      watchSilenceSec = parseSilence(arg.slice("--watch-silence=".length));
+      continue;
+    }
+    if (arg === "--report") {
+      if (i + 1 >= rest.length) throw new Error("Faltou valor para --report.");
+      report = rest[++i];
+      continue;
+    }
+    if (arg.startsWith("--report=")) {
+      report = arg.slice("--report=".length);
+      continue;
+    }
     if (!tool && !arg.startsWith("-")) {
       tool = arg;
       continue;
@@ -1496,7 +1702,7 @@ function parseRunInvocation(rest) {
     break;
   }
 
-  return { tool, account, mission, profile, help, childArgs };
+  return { tool, account, mission, profile, watch, watchSilenceSec, report, help, childArgs };
 }
 
 export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env, {
@@ -1663,12 +1869,15 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
       return 0;
     }
     if (!parsed.tool) {
-      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] -- <args...>`);
+      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--report <arquivo>] -- <args...>`);
     }
     return runPool(parsed.tool, parsed.childArgs, {
       account: parsed.account,
       mission: parsed.mission,
       profile: parsed.profile,
+      watch: parsed.watch,
+      watchSilenceSec: parsed.watchSilenceSec,
+      report: parsed.report,
       cwd,
       env,
       stdout,
