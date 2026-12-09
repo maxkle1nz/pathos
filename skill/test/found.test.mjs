@@ -260,7 +260,7 @@ test("mission done shows the mission's findings and lists the high ones", (t) =>
   box.ok(["found", "bug de build", "--severity", "alta", "--mission", "m-done", "--file", "README.md:1"]);
   box.ok(["found", "doc velha", "--severity", "baixa", "--mission", "m-done"]);
   box.ok(["found", "fora", "--severity", "alta", "--mission", "outra"]);
-  const res = box.run(["mission", "done", "m-done"]);
+  const res = box.run(["mission", "done", "m-done", "--force"]);
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /^mission m-done archived/m);
   assert.match(res.stdout, /^achados: 2$/m);
@@ -268,7 +268,7 @@ test("mission done shows the mission's findings and lists the high ones", (t) =>
   assert.doesNotMatch(res.stdout, /doc velha|fora/);
 
   box.ok(["mission", "start", "--id", "m-json", "--workspace", box.cwd, "--agent", `codex:${process.pid}`, "--report", "REPORT.md"]);
-  const done = box.json(["mission", "done", "m-json"]);
+  const done = box.json(["mission", "done", "m-json", "--force"]);
   assert.deepEqual(done.findings, { count: 0, high: [] });
 });
 
