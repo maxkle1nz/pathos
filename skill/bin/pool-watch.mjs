@@ -6,6 +6,32 @@ export const WATCH_NO_WRITE_LIMIT = 15;
 export const WATCH_LOOP_REPEAT = 3;
 export const WATCH_LOOP_WINDOW = 12;
 export const WATCH_PERMISSION_STOP = 3;
+export const WATCH_BLIND_LINES = 50;
+export const BLIND_MESSAGE = "vigia cego; o CLI pode ter mudado o formato";
+
+// Event types the watcher knows. A stream with none of them means the CLI changed its format.
+const KNOWN_CLAUDE_EVENTS = new Set([
+  "system", "assistant", "user", "result", "rate_limit_event", "stream_event", "control_request", "control_response",
+]);
+const KNOWN_CODEX_EVENTS = new Set(["thread.started", "turn.started", "turn.completed", "turn.failed", "error"]);
+
+export function isKnownStreamEvent(event) {
+  const type = event?.type;
+  if (typeof type !== "string") return false;
+  return KNOWN_CLAUDE_EVENTS.has(type) || KNOWN_CODEX_EVENTS.has(type) || type.startsWith("item.");
+}
+
+// True when the child was asked for the JSON stream the watcher reads.
+export function expectsJsonStream(tool, args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "--") return false;
+    if (tool === "codex" && (arg === "--json" || arg === "--experimental-json")) return true;
+    if (tool === "claude" && arg === "--output-format") return args[i + 1] === "stream-json";
+    if (tool === "claude" && arg.startsWith("--output-format=")) return arg.endsWith("=stream-json");
+  }
+  return false;
+}
 
 export const PERMISSION_RE = /permission|denied|read-only|readonly|sandbox|approval/i;
 const CLAUDE_WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -37,7 +63,11 @@ function stableJson(value) {
  * Cria um vigia. `line(text, nowMs)` e `tick(nowMs)` devolvem listas de sinais
  * `{ level: "warn"|"stop", reason: "permissao"|"sem-escrita"|"loop"|"silencio", message }`.
  */
-export function createWatch({ silenceSec = WATCH_DEFAULT_SILENCE_SEC, nowMs = Date.now() } = {}) {
+export function createWatch({
+  silenceSec = WATCH_DEFAULT_SILENCE_SEC,
+  nowMs = Date.now(),
+  blindLines = WATCH_BLIND_LINES,
+} = {}) {
   const silenceMs = Math.max(0, Number(silenceSec) || 0) * 1000;
   const state = {
     lastActivityMs: nowMs,
@@ -49,6 +79,8 @@ export function createWatch({ silenceSec = WATCH_DEFAULT_SILENCE_SEC, nowMs = Da
     loopWarned: new Set(),
     seenItems: new Set(),
     silenceFired: false,
+    linesSinceKnown: 0,
+    blindWarned: false,
     stopped: null,
   };
 
@@ -152,14 +184,22 @@ export function createWatch({ silenceSec = WATCH_DEFAULT_SILENCE_SEC, nowMs = Da
       state.lastActivityMs = now;
       signals.length = 0;
       const raw = String(text ?? "").trim();
-      if (!raw.startsWith("{")) return [];
-      let event;
-      try {
-        event = JSON.parse(raw);
-      } catch {
-        return [];
+      if (!raw) return [];
+      let event = null;
+      if (raw.startsWith("{")) {
+        try {
+          event = JSON.parse(raw);
+        } catch {
+          event = null;
+        }
       }
-      if (!event || typeof event !== "object") return [];
+      if (event && typeof event === "object" && isKnownStreamEvent(event)) {
+        state.linesSinceKnown = 0;
+      } else if (blindLines > 0 && !state.blindWarned && ++state.linesSinceKnown >= blindLines) {
+        state.blindWarned = true;
+        emit("warn", "formato-desconhecido", BLIND_MESSAGE);
+      }
+      if (!event || typeof event !== "object") return [...signals];
       if (!state.sessionId) {
         const sid = event.session_id ?? (event.type === "thread.started" ? event.thread_id : null);
         if (typeof sid === "string" && sid) state.sessionId = sid;

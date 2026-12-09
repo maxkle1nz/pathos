@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { runAgy } from "./agy-bridge.mjs";
 import { defaultAccountHome, loadPoolConfig, readAccountQuota } from "./pool.mjs";
@@ -85,23 +86,141 @@ export function missionQuotaDelta(start, end) {
   return deltas;
 }
 
-export function missionUsage(mission, sessionId, { now, env = process.env } = {}) {
-  if (!sessionId) return null;
-  const client = missionClient(mission.agent);
-  const home = mission.account?.home;
-  const paths = client === "antigravity" || !home ? sessionRoots(client, env)
-    : client === "codex" ? [join(home, "sessions"), join(home, "archived_sessions")] : [join(home, "projects")];
-  const report = buildUsageReport({
-    mode: "session", clients: [client], id: sessionId, exactSession: true, roots: { [client]: paths }, now,
-  });
-  const row = report.rows.find((item) => item.sessionId === sessionId);
-  if (!row) return null;
-  const models = [...new Set(Object.keys(row.models).sort((a, b) => row.models[b].totalTokens - row.models[a].totalTokens)
-    .map((name) => missionModel(client, name)))];
-  return {
-    sessionId, model: models[0] ?? null, models, totalTokens: row.totalTokens,
-    inputTokens: row.inputTokens, cacheReadTokens: row.cacheReadTokens, cacheCreationTokens: row.cacheCreationTokens,
-    outputTokens: row.outputTokens, reasoningOutputTokens: row.reasoningOutputTokens,
-    costUsd: row.costUsd, coveredUsd: row.coveredUsd, costStatus: row.costStatus,
+const STREAM_LOG_MAX_BYTES = 64 * 1024 * 1024;
+
+// Reads the headless stream a pool run wrote (Claude stream-json or Codex exec --json).
+// Returns the session ID it announced and the usage its closing events reported.
+export function readStreamLog(path) {
+  if (!path || !existsSync(path)) return null;
+  let text;
+  try {
+    const st = statSync(path);
+    if (!st.isFile() || st.size > STREAM_LOG_MAX_BYTES) return null;
+    text = readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+  const out = { format: null, sessionId: null, results: 0, models: {}, usage: null, costUsd: null };
+  const add = (fields) => {
+    out.usage ??= { inputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, outputTokens: 0 };
+    for (const [key, value] of Object.entries(fields)) if (Number.isFinite(value)) out.usage[key] += value;
   };
+  for (const line of text.split(/\r?\n/)) {
+    const raw = line.trim();
+    if (!raw.startsWith("{")) continue;
+    let event;
+    try { event = JSON.parse(raw); } catch { continue; }
+    if (!event || typeof event !== "object") continue;
+    const sid = event.session_id ?? (event.type === "thread.started" ? event.thread_id : null);
+    if (!out.sessionId && typeof sid === "string" && SESSION_ID.test(sid)) out.sessionId = sid;
+    if (event.type === "assistant" && typeof event.message?.model === "string") {
+      out.format = "claude-stream-json";
+      out.models[event.message.model] = (out.models[event.message.model] ?? 0) + 1;
+    } else if (event.type === "result" && event.usage && typeof event.usage === "object") {
+      out.format = "claude-stream-json";
+      out.results += 1;
+      add({
+        inputTokens: event.usage.input_tokens, cacheReadTokens: event.usage.cache_read_input_tokens,
+        cacheCreationTokens: event.usage.cache_creation_input_tokens, outputTokens: event.usage.output_tokens,
+      });
+      if (Number.isFinite(event.total_cost_usd)) out.costUsd = (out.costUsd ?? 0) + event.total_cost_usd;
+      for (const name of Object.keys(event.modelUsage ?? {})) out.models[name] = (out.models[name] ?? 0) + 1;
+    } else if (event.type === "turn.completed" && event.usage && typeof event.usage === "object") {
+      out.format = "codex-json";
+      out.results += 1;
+      add({ inputTokens: event.usage.input_tokens, cacheReadTokens: event.usage.cached_input_tokens, outputTokens: event.usage.output_tokens });
+    } else if (event.type === "thread.started") {
+      out.format ??= "codex-json";
+    }
+  }
+  return out.format || out.sessionId ? out : null;
+}
+
+function streamUsage(client, stream, sessionId) {
+  if (!stream?.usage || stream.results === 0) return null;
+  const models = Object.keys(stream.models).sort((a, b) => stream.models[b] - stream.models[a]).map((name) => missionModel(client, name));
+  const unique = [...new Set(models)];
+  const u = stream.usage;
+  // Claude reports fresh input apart from the cache; Codex counts the cache inside input_tokens.
+  const totalTokens = client === "codex"
+    ? u.inputTokens + u.outputTokens
+    : u.inputTokens + u.cacheReadTokens + u.cacheCreationTokens + u.outputTokens;
+  const priced = Number.isFinite(stream.costUsd);
+  return {
+    sessionId: sessionId ?? stream.sessionId, model: unique[0] ?? null, models: unique, totalTokens,
+    inputTokens: u.inputTokens, cacheReadTokens: u.cacheReadTokens, cacheCreationTokens: u.cacheCreationTokens,
+    outputTokens: u.outputTokens, reasoningOutputTokens: 0,
+    costUsd: priced ? Math.round(stream.costUsd * 1e6) / 1e6 : null, coveredUsd: priced ? Math.round(stream.costUsd * 1e6) / 1e6 : 0,
+    costStatus: priced ? "reported" : "unpriced", source: "stream-json",
+  };
+}
+
+function homeRoots(client, home) {
+  return client === "codex" ? [join(home, "sessions"), join(home, "archived_sessions")] : [join(home, "projects")];
+}
+
+// Resolves the account that actually ran the mission: the pool run record wins, then the registered
+// name looked up in the current pool config, then the registered home.
+export function missionRunAccount(client, mission, env = process.env) {
+  if (client === "antigravity") return mission.account ?? { name: "agy" };
+  const ran = mission.poolRun?.client === client ? mission.poolRun.account : null;
+  const registered = ran ?? mission.account ?? null;
+  if (!registered) return null;
+  let accounts = [];
+  try { accounts = loadPoolConfig(env)[client] ?? []; } catch { /* unreadable config: keep the stored home */ }
+  const byName = registered.name ? accounts.find((item) => item.name === registered.name) : null;
+  return byName
+    ? { name: byName.name, home: byName.home, paid: Boolean(byName.paid) }
+    : registered;
+}
+
+// Every place a session of this client may live: the account's own home first, then the other pool homes.
+export function missionUsageRoots(client, home, env = process.env) {
+  if (client === "antigravity") return [sessionRoots(client, env)];
+  const homes = [];
+  const push = (value) => {
+    if (value && !homes.some((item) => pathKey(item) === pathKey(value))) homes.push(value);
+  };
+  push(home);
+  try { for (const item of loadPoolConfig(env)[client] ?? []) push(item.home); } catch { /* ignore */ }
+  push(defaultAccountHome(client, "a", env));
+  return homes.map((item) => homeRoots(client, item));
+}
+
+export function missionUsage(mission, sessionId, { now, env = process.env } = {}) {
+  const client = missionClient(mission.agent);
+  const stream = client === "antigravity" ? null : readStreamLog(mission.agent?.log);
+  const id = sessionId ?? stream?.sessionId ?? mission.poolRun?.sessionId ?? null;
+  // Claude's stream-json result already carries the run's usage and cost: it is the source when present.
+  if (client === "claude") {
+    const fromStream = streamUsage(client, stream, id);
+    if (fromStream) return fromStream;
+  }
+  if (!id) return streamUsage(client, stream, id);
+  const home = mission.account?.home;
+  for (const paths of missionUsageRoots(client, home, env)) {
+    const report = buildUsageReport({
+      mode: "session", clients: [client], id, exactSession: true, roots: { [client]: paths }, now,
+    });
+    const row = report.rows.find((item) => item.sessionId === id);
+    if (!row) continue;
+    const models = [...new Set(Object.keys(row.models).sort((a, b) => row.models[b].totalTokens - row.models[a].totalTokens)
+      .map((name) => missionModel(client, name)))];
+    return {
+      sessionId: id, model: models[0] ?? null, models, totalTokens: row.totalTokens,
+      inputTokens: row.inputTokens, cacheReadTokens: row.cacheReadTokens, cacheCreationTokens: row.cacheCreationTokens,
+      outputTokens: row.outputTokens, reasoningOutputTokens: row.reasoningOutputTokens,
+      costUsd: row.costUsd, coveredUsd: row.coveredUsd, costStatus: row.costStatus,
+      source: "telemetry", root: paths[0],
+    };
+  }
+  return streamUsage(client, stream, id);
+}
+
+// Names the measurement fields a finished mission left empty. Paid accounts have no quota to read.
+export function incompleteMeasurement({ usage, quotaDelta, account }) {
+  const missing = [];
+  if (!usage) missing.push("usage");
+  if (!account?.paid && (!quotaDelta || Object.keys(quotaDelta).length === 0)) missing.push("quotaDelta");
+  return missing;
 }

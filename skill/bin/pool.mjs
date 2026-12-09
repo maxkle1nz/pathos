@@ -25,11 +25,15 @@ import { pathToFileURL } from "node:url";
 import { codexUsage } from "./usage-codex.mjs";
 import { codexEntries } from "./usage-native.mjs";
 import { claudeQuotaFromRateLimitEvent, readClaudeAccountQuota, resetSeconds, saveClaudeAccountQuota } from "./usage-quota.mjs";
-import { assertSlug, createMissionHandoff, isPidAlive, missionDataHome, recordMissionProfile } from "./mission.mjs";
+import {
+  assertSlug, createMissionHandoff, isPidAlive, missionDataHome, recordMissionProfile, recordMissionRun,
+} from "./mission.mjs";
 import {
   createWatch,
+  expectsJsonStream,
   formatWatchSignal,
   permissionHint,
+  WATCH_BLIND_LINES,
   WATCH_DEFAULT_SILENCE_SEC,
   WATCH_LOOP_REPEAT,
   WATCH_NO_WRITE_LIMIT,
@@ -46,6 +50,7 @@ export const MAX_SILENCE_RESUMES = 2;
 // 77 = EX_NOPERM (sysexits): o agente ficou sem permissão; 124 = timeout, como no coreutils.
 export const POOL_EXIT_PERMISSION = 77;
 export const POOL_EXIT_SILENCE = 124;
+export const DOCTOR_LIVE_HINT = "rode pathos pool doctor --live";
 export const DEFAULT_LOCK_STALE_MS = 10_000;
 export const DEFAULT_LOCK_TIMEOUT_MS = 5_000;
 
@@ -135,6 +140,7 @@ Usage:
   pathos pool env codex|claude [--account <nome>] [--json]
   pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--report <arquivo>] -- <args...>
   pathos pool rules [path|show|init [--force]]
+  pathos pool doctor [--live] [--include-paid] [--json]
 
 Notas:
   - Config padrão: <PATHOS_MEMORY_HOME>/pool/accounts.json (sobrescreva com PATHOS_POOL_CONFIG).
@@ -196,8 +202,22 @@ Vigia (ligado por padrão; --no-watch desliga). Lê o stream do filho sem chamar
   loop         a mesma chamada com o mesmo input ${WATCH_LOOP_REPEAT} vezes (aviso)
   silencio     nenhuma linha por --watch-silence segundos (padrão ${WATCH_DEFAULT_SILENCE_SEC}); encerra o filho e retoma a sessão
                ("${SILENCE_CONTINUATION_TEXT}"), até ${MAX_SILENCE_RESUMES} vezes; depois sai com ${POOL_EXIT_SILENCE}
+  formato-desconhecido  ${WATCH_BLIND_LINES} linhas do stream JSON sem nenhum evento conhecido: o vigia está cego (aviso, uma vez)
+Com --mission, o pool grava na missão a conta que rodou e o ID da sessão; o mission done lê os tokens na pasta dessa conta.
+Se o doctor gravou a versão do CLI e ela mudou, o run avisa no stderr: ${DOCTOR_LIVE_HINT}.
 Relatório: com --report <arquivo> (ou o relatório da --mission), se o filho sair com 0 e o arquivo não existir ou não mudar,
 o pool faz uma retomada curta, uma vez só, pedindo para gravar o relatório.`,
+
+  doctor: `Usage:
+  pathos pool doctor [--live] [--include-paid] [--json]
+
+Confere o pool, uma linha por item (ok ou falha com o motivo):
+  config do pool, login de cada conta (só se o arquivo existe, sem ler), regras de agente e versão dos CLIs
+  (claude --version, codex --version). A versão vista fica gravada; se mudar, o próximo pool run avisa.
+--live roda a menor tarefa em cada conta Claude e Codex logada e não esgotada, e confere se o stream ainda traz
+  o que o PATHOS lê (Claude: rate_limit_event e result com usage; Codex: turn.completed com usage) e se a cota foi gravada.
+  Contas manual ficam sempre de fora; contas paid só entram com --include-paid.
+Toda falha vai para o pathos inbox (kind review, sem repetir). Sai com 1 se houver falha.`,
 
   rules: `Usage:
   pathos pool rules [path|show|init [--force]]
@@ -498,7 +518,7 @@ function collectMatchingFiles(root, predicate, out = [], depth = 0, maxDepth = 6
   return out;
 }
 
-function listCodexRollouts(codexHome) {
+export function listCodexRollouts(codexHome) {
   const sessionsRoot = join(codexHome, "sessions");
   const files = collectMatchingFiles(
     sessionsRoot,
@@ -1294,16 +1314,16 @@ export function missionReportPath(mission, env = process.env) {
   }
 }
 
-// Leva o aviso do vigia ao inbox do PATHOS, sem repetir um item aberto com o mesmo título.
-export async function sendWatchToInbox(mission, signal, { env = process.env, cwd = process.cwd() } = {}) {
-  const title = `[vigia] ${mission}: ${signal.reason}${signal.level === "stop" ? " (parada)" : ""}`;
+// Abre um item no inbox do PATHOS do catálogo de `env`, sem repetir um item aberto com o mesmo título.
+export async function sendPoolInbox(title, kind, { env = process.env, cwd = process.cwd(), from = "pool" } = {}) {
   const prevHome = process.env.PATHOS_MEMORY_HOME;
-  const swap = env !== process.env && env.PATHOS_MEMORY_HOME;
+  // Always point the inbox at the catalog of the env we were given, never at the parent's.
+  const swap = env !== process.env;
   try {
     const { addInboxItem, listInbox } = await import("./inbox.mjs");
-    if (swap) process.env.PATHOS_MEMORY_HOME = env.PATHOS_MEMORY_HOME;
+    if (swap) process.env.PATHOS_MEMORY_HOME = missionDataHome(env);
     if (listInbox({}).items.some((item) => item.title === title)) return false;
-    addInboxItem({ title, kind: signal.reason === "permissao" ? "decide" : "review", from: "pool-vigia", cwd });
+    addInboxItem({ title, kind, from, cwd });
     return true;
   } catch {
     return false;
@@ -1312,6 +1332,74 @@ export async function sendWatchToInbox(mission, signal, { env = process.env, cwd
       if (prevHome === undefined) delete process.env.PATHOS_MEMORY_HOME;
       else process.env.PATHOS_MEMORY_HOME = prevHome;
     }
+  }
+}
+
+// Leva o aviso do vigia ao inbox do PATHOS, sem repetir um item aberto com o mesmo título.
+export async function sendWatchToInbox(mission, signal, { env = process.env, cwd = process.cwd() } = {}) {
+  const title = `[vigia] ${mission}: ${signal.reason}${signal.level === "stop" ? " (parada)" : ""}`;
+  return sendPoolInbox(title, signal.reason === "permissao" ? "decide" : "review", { env, cwd, from: "pool-vigia" });
+}
+
+export function cliVersionsPath(env = process.env) {
+  return join(dirname(resolveStatePath(env)), "cli-versions.json");
+}
+
+export function readCliVersions(env = process.env) {
+  const parsed = readJsonSafe(cliVersionsPath(env));
+  return parsed && typeof parsed === "object" ? parsed : {};
+}
+
+export function saveCliVersion(tool, version, env = process.env, nowMs = Date.now()) {
+  const next = { ...readCliVersions(env), [tool]: { version, seenAt: new Date(nowMs).toISOString() } };
+  writeJsonAtomic(cliVersionsPath(env), next);
+  return next;
+}
+
+// Runs `<tool> --version` without a shell and returns the first line, or null when the CLI is missing.
+export function probeCliVersion(tool, env = process.env, { timeoutMs = 15_000 } = {}) {
+  let bin;
+  try {
+    bin = resolveCliBinary(tool, env);
+  } catch {
+    return null;
+  }
+  const res = spawnSync(bin.command, [...bin.prefixArgs, "--version"], {
+    env, encoding: "utf8", shell: false, windowsHide: true, timeout: timeoutMs,
+  });
+  if (res.error || res.status !== 0) return null;
+  const line = String(res.stdout ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+  return line ? line.slice(0, 120) : null;
+}
+
+// Only checks once the doctor recorded a version: a changed CLI may stream a format the pool no longer reads.
+export function warnIfCliVersionChanged(tool, { env = process.env, stderr = process.stderr } = {}) {
+  const seen = readCliVersions(env)[tool]?.version;
+  if (!seen) return null;
+  const now = probeCliVersion(tool, env);
+  if (!now || now === seen) return null;
+  stderr.write(`[pool] versão do ${tool} mudou (${seen} -> ${now}); ${DOCTOR_LIVE_HINT}
+`);
+  return { tool, previous: seen, current: now };
+}
+
+function sniffSessionId(line) {
+  if (!line.includes("session_id") && !line.includes("thread.started")) return null;
+  try {
+    const event = JSON.parse(line);
+    const sid = event?.session_id ?? (event?.type === "thread.started" ? event.thread_id : null);
+    return typeof sid === "string" && sid ? sid : null;
+  } catch {
+    return null;
+  }
+}
+
+async function noteMissionRun(mission, tool, acc, sessionId, { env, stderr, nowFn }) {
+  try {
+    await recordMissionRun(mission, { client: tool, account: acc, sessionId }, { env, now: nowFn() });
+  } catch (err) {
+    stderr.write(`[pool] conta não gravada na missão ${mission}: ${err.message}
+`);
   }
 }
 
@@ -1336,6 +1424,7 @@ export async function runPool(tool, rawChildArgs, {
     stderr.write(PROFILE_DEFAULT_NOTICE);
   }
   syncToolConfigs(tool, config, { env, stderr });
+  warnIfCliVersionChanged(tool, { env, stderr });
   const state = loadPoolState(env);
   const wantAccount = account ?? (env.POOL_CONTA ? String(env.POOL_CONTA).trim() : null);
 
@@ -1407,13 +1496,26 @@ export async function runPool(tool, rawChildArgs, {
     stderr.write(`[pool] ${tool} na conta ${acc.name}${activeProfile === "enxuto" ? " (perfil enxuto)" : ""}\n`);
     const childEnv = envForAccount(tool, acc, env, { withKey: true });
     const resolvedBin = resolveCliBinary(tool, childEnv);
+    if (mission) await noteMissionRun(mission, tool, acc, null, { env, stderr, nowFn });
     const attemptStartMs = nowFn();
     const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
-    const onStdoutLine = tool === "claude" ? (line) => captureClaudeQuotaLine(line, acc, env, nowFn) : null;
-    const watcher = watch ? createWatch({ silenceSec: watchSilenceSec, nowMs: nowFn() }) : null;
+    let streamSessionId = null;
+    const onStdoutLine = (line) => {
+      if (tool === "claude") captureClaudeQuotaLine(line, acc, env, nowFn);
+      if (!streamSessionId) streamSessionId = sniffSessionId(line);
+    };
+    const watcher = watch ? createWatch({
+      silenceSec: watchSilenceSec,
+      nowMs: nowFn(),
+      // Only a child asked for the JSON stream can leave the watcher blind; plain text is expected to be unknown.
+      blindLines: expectsJsonStream(tool, currentArgs) ? WATCH_BLIND_LINES : 0,
+    }) : null;
     const res = await spawnAttempt(resolvedBin, currentArgs, {
       cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, watch: watcher, onWatchSignal, nowFn,
     });
+    if (mission && (watcher?.sessionId ?? streamSessionId)) {
+      await noteMissionRun(mission, tool, acc, watcher?.sessionId ?? streamSessionId, { env, stderr, nowFn });
+    }
 
     if (res.watchStop?.reason === "permissao") {
       stderr.write(permissionHint(tool, childArgs, { mission, account: wantAccount }));
@@ -1582,7 +1684,7 @@ export function formatPoolStatus(report) {
 
 function parseSimpleFlags(argv) {
   const out = { _: [] };
-  const boolFlags = new Set(["manual", "paid", "reserve", "agentOnly", "force", "json", "help"]);
+  const boolFlags = new Set(["manual", "paid", "reserve", "agentOnly", "force", "json", "help", "live", "includePaid"]);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "-h") {
@@ -1720,6 +1822,14 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
   if (subcommand !== "run" && (rest.includes("--help") || rest.includes("-h"))) {
     out(poolHelp(subcommand));
     return 0;
+  }
+
+  if (subcommand === "doctor") {
+    const args = parseSimpleFlags(rest);
+    const { runPoolDoctor, formatPoolDoctor } = await import("./pool-doctor.mjs");
+    const report = await runPoolDoctor({ env, cwd, live: Boolean(args.live), includePaid: Boolean(args.includePaid) });
+    out(args.json ? JSON.stringify(report, null, 2) : formatPoolDoctor(report));
+    return report.ok ? 0 : 1;
   }
 
   if (subcommand === "status") {
