@@ -84,6 +84,7 @@ const CLAUDE_VALUE_FLAGS = new Set([
 ]);
 
 export const PROFILES = ["completo", "enxuto"];
+export const PROFILE_DEFAULT_NOTICE = "[pool] perfil enxuto (padrao): o agente roda sem MCP, sem skills e com 6 ferramentas (Bash, Read, Edit, Write, Grep, Glob), saida em stream-json. Se a missao precisar de navegador, MCP, skill ou busca web, relance com --profile completo.\n";
 const PROFILE_ALIASES = { completo: "completo", full: "completo", enxuto: "enxuto", lean: "enxuto" };
 export const LEAN_CLAUDE_TOOLS = "Bash,Read,Edit,Write,Grep,Glob";
 const AGENT_RULES_FILE = { claude: "CLAUDE.md", codex: "AGENTS.md" };
@@ -1235,6 +1236,10 @@ export async function runPool(tool, rawChildArgs, {
   assertTool(tool);
   const config = loadPoolConfig(env);
   const activeProfile = normalizeProfile(profile ?? config.defaultProfile ?? "completo");
+  if (profile == null && activeProfile === "enxuto" && tool === "claude") {
+    // The launching agent decides: lean is the default, but it must know what the child will lack.
+    stderr.write(PROFILE_DEFAULT_NOTICE);
+  }
   syncToolConfigs(tool, config, { env, stderr });
   const state = loadPoolState(env);
   const wantAccount = account ?? (env.POOL_CONTA ? String(env.POOL_CONTA).trim() : null);
