@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { saveQuota } from "../bin/usage-quota.mjs";
+import { readClaudeAccountQuota, saveQuota } from "../bin/usage-quota.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const poolModUrl = pathToFileURL(fileURLToPath(new URL("../bin/pool.mjs", import.meta.url))).href;
@@ -763,4 +763,18 @@ test("codex resume keeps the sandbox mode, since exec resume has no -s", async (
   assert.deepEqual(args.slice(-2), ["sid-1", "continue"]);
   const auto = pool.buildResumeArgs("codex", ["exec", "--full-auto", "x"], "sid-2", "c").args;
   assert.ok(auto.includes('sandbox_mode="workspace-write"'));
+});
+
+test("headless claude stream-json rate_limit_event becomes the account's quota reading", async (t) => {
+  const box = createSandbox(t);
+  const pool = await import(poolModUrl);
+  const home = join(box.base, "claude-b");
+  const line = JSON.stringify({ type: "rate_limit_event", rate_limit_info: { unifiedWindows: {
+    five_hour: { utilization: 0.08, resetsAt: 1796793600 }, seven_day: { utilization: 0.13, resetsAt: 1797350400 } } } });
+  assert.equal(pool.captureClaudeQuotaLine('{"type":"assistant"}', { home }, box.env), false);
+  assert.equal(pool.captureClaudeQuotaLine(line, { home }, box.env, () => 1796790000000), true);
+  const reading = readClaudeAccountQuota(home, box.env);
+  assert.equal(reading.five_hour.usedPercent, 8);
+  assert.equal(reading.seven_day.usedPercent, 13);
+  assert.equal(reading.five_hour.resetsAt, 1796793600);
 });

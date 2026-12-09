@@ -60,7 +60,7 @@ pathos mission done feat-x
 
 **Revezamento de contas para agentes headless.** O `pathos pool` (`status`, `add`, `import`, `setup`, `login`, `env`, `run`) isola contas Codex (`CODEX_HOME`) e Claude (`CLAUDE_CONFIG_DIR`), escolhe a conta com mais folga (mantendo contas `manual` só por nome e contas `paid` por último) e troca sozinho ao esgotar a cota — copiando o arquivo da sessão para a conta nova e retomando (`codex exec resume` / `claude -p --resume`), ou recomeçando com o `mission handoff` quando `--mission <id>` é passado e não há sessão. O pool serve a agentes headless (`codex exec`, `claude -p`); a sessão interativa troca de conta abrindo uma sessão nova com `pathos mission handoff`.
 
-Use `pathos pool add claude a --reserve` para deixar a conta A como reserva automática antes das contas pagas e `--no-reserve` para restaurar sua prioridade. A linha de status do Claude guarda a cota por diretório da conta para `pool status` e `pool run`.
+Use `pathos pool add claude a --reserve` para deixar a conta A como reserva automática antes das contas pagas e `--no-reserve` para restaurar sua prioridade. A linha de status do Claude guarda a cota por diretório da conta para `pool status` e `pool run`. Execuções headless com `--output-format stream-json` também gravam a cota da conta a partir da linha `rate_limit_event`.
 
 ```sh
 pathos pool add codex a
