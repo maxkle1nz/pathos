@@ -104,7 +104,7 @@ Com os hooks instalados, você não precisa lembrar de nenhum desses comandos pa
 
 Os hooks rodam no Claude Code, no Codex e no Antigravity, com os eventos que cada cliente oferece. O PATHOS não tem agendador próprio.
 
-A ligação automática é opcional por projeto: `pathos memory rotate policy --auto-bind on` liga uma sessão principal Claude sem ligação no Stop à etapa `<projeto>/session` / `session-close` no seu worktree. Use `--auto-bind off` para desligar e `pathos memory rotate status` para consultar a política. Codex, Antigravity e subagentes não são ligados automaticamente. Um handoff solicitado usa `pathos session close` antes da rotação.
+A ligação automática é opcional por projeto: `pathos memory rotate policy --auto-bind on` liga uma sessão principal Claude sem ligação no Stop à etapa `<projeto>/session` / `session-close` no seu worktree. Use `--auto-bind off` para desligar e `pathos memory rotate status` para consultar a política. Uma sessão principal Claude aberta fora da pasta de qualquer projeto também é ligada quando tem um papel de delegador ativo (`pathos role set delegador --project <slug> --session <id> --client claude`) em exatamente um projeto com a opção ligada; ela passa a usar a raiz registrada desse projeto, e `pathos session close --client claude --session <id>` segue a ligação a partir dessa pasta externa. Papéis em dois projetos deixam a sessão sem ligação (`ambiguous-role`). Codex, Antigravity e subagentes não são ligados automaticamente. Um handoff solicitado usa `pathos session close` antes da rotação.
 
 ## Primeiros passos
 

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runSessionCli } from "../bin/session-close.mjs";
+import { setRole } from "../bin/found.mjs";
 import { clearPredecessor, leanResume, rotationDecision, rotationEvent, rotationHook, rotationHookOutput, runMemory }
   from "../bin/memory.mjs";
 
@@ -122,6 +123,85 @@ test("Stop with automatic binding fits the hook budget", (t) => {
   t.diagnostic(`Stop com auto-bind: ${elapsed.toFixed(1)} ms`);
   assert.ok(elapsed < 8000);
   assert.equal(box.mem(["rotate", "status"]).bindings.length, 1);
+});
+
+function useClaudeHome(t, box) {
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = box.env.CLAUDE_CONFIG_DIR;
+  t.after(() => { if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = previous; });
+}
+
+const sameDir = (a, b) => realpathSync.native(a).toLowerCase() === realpathSync.native(b).toLowerCase();
+
+function activeBindings() {
+  const db = new DatabaseSync(join(process.env.PATHOS_MEMORY_HOME, "state.sqlite"), { readOnly: true });
+  try {
+    return db.prepare("SELECT payload FROM autoclear WHERE kind='binding' ORDER BY seq").all()
+      .map((row) => JSON.parse(row.payload)).filter((row) => row.active !== false);
+  } finally {
+    db.close();
+  }
+}
+
+test("delegator role binds a session opened outside the project and its /clear successor resumes", (t) => {
+  const box = sandbox(t);
+  useClaudeHome(t, box);
+  execFileSync("git", ["init", "-q"], { cwd: box.cwd });
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "initial"], { cwd: box.cwd });
+  box.mem(["init", "rot-test"], { attach: true });
+  box.mem(["rotate", "policy"], { autoBind: "on" });
+  const transcript = box.transcript("dono", { inputTokens: 125000 });
+  const payload = { hook_event_name: "Stop", cwd: box.elsewhere, session_id: "dono", transcript_path: transcript, background_tasks: [] };
+  assert.equal(rotationHook("claude", "Stop", payload).reason, "unbound");
+  setRole({ project: "rot-test", session: "dono", client: "claude" });
+  // A subagent of the delegator is never bound through the role.
+  assert.equal(rotationHook("claude", "SubagentStop", { ...payload, agent_id: "child" }).reason, "unbound");
+  assert.equal(rotationHook("claude", "Stop", payload).action, "handoff");
+  rotationHook("claude", "Stop", payload);
+  const bindings = box.mem(["rotate", "status"]).bindings;
+  assert.equal(bindings.length, 1);
+  assert.equal(bindings[0].mission, "rot-test/session");
+  assert.equal(bindings[0].via, "delegador");
+  assert.ok(sameDir(activeBindings()[0].worktree, box.cwd), activeBindings()[0].worktree);
+  // Another session of the same client holds no role and stays unbound.
+  assert.equal(rotationHook("claude", "Stop", { ...payload, session_id: "outra" }).reason, "unbound");
+  assert.equal(runSessionCli({ _: ["session", "close"], client: "claude", session: "dono", next: "Continue" }, box.elsewhere, () => {}), 0);
+  const resumed = box.mem(["resume"], { mission: "rot-test/session", stage: "session-close" });
+  assert.equal(resumed.status, "ready");
+  box.transcript("dono", { inputTokens: 125000, text: [resumed.revision] });
+  assert.equal(rotationHook("claude", "Stop", payload).action, "rotate");
+  box.transcript("sucessor", { predecessor: "dono" });
+  const output = box.start("sucessor");
+  const context = output.hookSpecificOutput.additionalContext;
+  assert.match(context, /rot-test\/session/);
+  assert.match(context, /Próximo passo: Continue/);
+  const moved = box.mem(["rotate", "status"]).bindings;
+  assert.equal(moved.length, 1);
+  assert.ok(sameDir(activeBindings()[0].worktree, box.cwd));
+});
+
+test("delegator role: expired, two projects or auto-bind off never bind", (t) => {
+  const box = sandbox(t);
+  const payload = (session) => ({ hook_event_name: "Stop", cwd: box.elsewhere, session_id: session,
+    transcript_path: box.transcript(session, { inputTokens: 1000 }), background_tasks: [] });
+  // Role set but the project did not opt in.
+  setRole({ project: "rot-test", session: "s-off", client: "claude" });
+  assert.equal(rotationHook("claude", "Stop", payload("s-off")).reason, "role-auto-bind-off");
+  box.mem(["rotate", "policy"], { autoBind: "on" });
+  setRole({ project: "rot-test", session: "s-old", client: "claude", now: Date.now() - 25 * 3600e3 });
+  assert.equal(rotationHook("claude", "Stop", payload("s-old")).reason, "unbound");
+  // A role of another client does not bind a Claude session.
+  setRole({ project: "rot-test", session: "s-codex", client: "codex" });
+  assert.equal(rotationHook("claude", "Stop", payload("s-codex")).reason, "unbound");
+  const other = join(box.base, "other");
+  mkdirSync(other);
+  box.memIn(other)(["init", "rot-two"]);
+  box.memIn(other)(["rotate", "policy"], { autoBind: "on" });
+  setRole({ project: "rot-test", session: "s-two", client: "claude" });
+  setRole({ project: "rot-two", session: "s-two", client: "claude" });
+  assert.equal(rotationHook("claude", "Stop", payload("s-two")).reason, "ambiguous-role");
+  assert.equal(rotationHook("claude", "Stop", payload("s-two")).reason, "ambiguous-role");
+  assert.equal(box.mem(["rotate", "status"]).bindings.length, 0);
 });
 
 test("policy: stage closed or context over threshold; handoff complete and recent; nothing in progress", () => {

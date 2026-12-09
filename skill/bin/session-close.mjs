@@ -5,7 +5,7 @@ import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writ
 import { join } from "node:path";
 import { unknownSubcommand } from "./cli-diagnostics.mjs";
 import { formatFinding, listFindings } from "./found.mjs";
-import { assertKnownFlags, detectClient, isSensitive, projectForCwd, runMemory } from "./memory.mjs";
+import { assertKnownFlags, boundSession, detectClient, isSensitive, projectForCwd, runMemory } from "./memory.mjs";
 import { loadCompletedMissions, missionDataHome } from "./mission.mjs";
 import { isReadOnlyCatalog, READ_ONLY_CATALOG } from "./usage-pending.mjs";
 
@@ -134,8 +134,16 @@ export function runSessionCli(args, cwd = process.cwd(), out = console.log) {
     throw new Error(`Unexpected arguments. Try: ${SESSION_CLOSE_USAGE}`);
   }
 
-  const project = args.project === undefined ? projectForCwd(cwd) : argument(args.project, "project", 96);
-  const defaults = defaultSessionStage(project);
+  let project = args.project === undefined ? projectForCwd(cwd) : argument(args.project, "project", 96);
+  // Outside any project (the delegator's chat at C:\), the session's rotation binding names project, stage and worktree.
+  const bound = project || args.session === undefined || !["codex", "claude", "antigravity"].includes(args.client)
+    ? null : boundSession(args.client, argument(args.session, "session", 240));
+  if (bound) {
+    project = bound.project;
+    cwd = bound.worktree;
+  }
+  const defaults = bound && args.mission === undefined && args.stage === undefined
+    ? { mission: bound.mission, stage: bound.stage } : defaultSessionStage(project);
   const mission = argument(args.mission ?? defaults.mission, "mission", 110);
   const stage = argument(args.stage ?? defaults.stage, "stage", 96);
   if ((project && !/^[a-z0-9][a-z0-9._-]*$/.test(project)) || !/^[a-z0-9][a-z0-9._-]*$/.test(stage) ||

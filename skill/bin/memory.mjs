@@ -570,6 +570,22 @@ export function projectForCwd(...cwds) {
   }
 }
 
+// The live rotation binding of one session, read-only. Lets `pathos session close` work from a folder outside the
+// project (the delegator's chat at C:\): the handoff goes to the bound project, stage and worktree.
+export function boundSession(client, rawSession) {
+  const session = sessionHash(client, rawSession);
+  const db = session ? open(false) : null;
+  if (!db) return null;
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autoclear'").get()) return null;
+    const row = allRows(db, "binding").filter((r) => r.client === client && r.active !== false && r.session === session).at(-1);
+    return row && worktreeOk(row.worktree)
+      ? { project: row.project, mission: row.mission, stage: row.stage, worktree: row.worktree } : null;
+  } finally {
+    db.close();
+  }
+}
+
 // Read-only snapshot of open promises across all projects and headlight events, for headlight repair.
 export function promiseRepairSnapshot() {
   const db = open(false);
@@ -1438,6 +1454,32 @@ function probe(entry) {
   }
 }
 
+// Same lifetime as `pathos role set` (found.mjs re-exports it): a role not renewed within a day is expired.
+export const ROLE_TTL_MS = 24 * 60 * 60 * 1000;
+
+// Projects where this raw session holds a live delegator role. A role without a session never auto-binds:
+// it would bind every main window of that client.
+function delegatorProjects(db, client, rawSession, now = Date.now()) {
+  if (!rawSession || !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='roles'").get()) return [];
+  return db.prepare("SELECT project, client, at FROM roles WHERE role='delegador' AND session=?").all(String(rawSession))
+    .filter((row) => (!row.client || row.client === client) && now < Date.parse(row.at) + ROLE_TTL_MS)
+    .map((row) => row.project);
+}
+
+// Where an unbound main session auto-binds: the project of its folder when that project opted in; otherwise the one
+// project where this session is the live delegator (the owner's chat opened outside any project, such as C:\).
+// The worktree is the project's registered root, never the outside folder.
+function autoBindTarget(db, client, rawSession, cwd) {
+  const own = project(db, cwd);
+  if (own && policyFor(db, own).autoBind) return { slug: own, worktree: location(cwd).root };
+  const roles = [...new Set(delegatorProjects(db, client, rawSession))];
+  if (!roles.length) return {};
+  if (roles.length > 1) return { reason: "ambiguous-role" };
+  const [slug] = roles;
+  if (!policyFor(db, slug).autoBind) return { reason: "role-auto-bind-off" };
+  return { slug, worktree: projectWorkspace(db, slug, cwd) || location(cwd).root, via: "delegador" };
+}
+
 // Hook entry point, independent of the cwd: bindings and requests are found by session across all projects.
 export function rotationHook(client, event, payload = {}) {
   rotationClient(client);
@@ -1461,16 +1503,17 @@ export function rotationHook(client, event, payload = {}) {
       const transcriptText = transcript ? readTranscript(transcript) : undefined;
       return atomic(db, () => {
         let bound = sessionBinding(db, client, session, transcriptText, subagent ? "subagent" : "main");
+        let unbound = "unbound";
         if (!bound && client === "claude" && !subagent && typeof payload.cwd === "string" && isAbsolute(payload.cwd)) {
-          const slug = project(db, payload.cwd);
-          if (slug && policyFor(db, slug).autoBind) {
-            const row = { client, session, role: "main", ...defaultSessionStage(slug),
-              worktree: location(payload.cwd).root, at: new Date().toISOString() };
-            insertRow(db, slug, "binding", row);
-            bound = { ...row, project: slug };
-          }
+          const auto = autoBindTarget(db, client, rawSession, payload.cwd);
+          if (auto.slug) {
+            const row = { client, session, role: "main", ...defaultSessionStage(auto.slug),
+              worktree: auto.worktree, ...(auto.via ? { via: auto.via } : {}), at: new Date().toISOString() };
+            insertRow(db, auto.slug, "binding", row);
+            bound = { ...row, project: auto.slug };
+          } else if (auto.reason) unbound = auto.reason;
         }
-        if (!bound) return { action: "none", reason: "unbound" };
+        if (!bound) return { action: "none", reason: unbound };
         return evaluateBinding(db, bound, { client, session, rawSession: subagent ? payload.agent_id : rawSession,
           transcript, transcriptText, busy: activityBusy(client, payload), role: subagent ? "subagent" : "main" });
       });
@@ -1565,7 +1608,7 @@ function rotate(db, slug, cwd, sub, args) {
   if (sub === "status") return {
     project: slug, policy,
     bindings: rows(db, slug, "binding").filter((row) => row.active !== false)
-      .map(({ client, mission, stage, session, role }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session) })),
+      .map(({ client, mission, stage, session, role, via }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session), via: via ?? null })),
     pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, slug, client)),
   };
   const client = rotationClient(args.client);
@@ -2353,7 +2396,7 @@ function rotateSession(db, sub, args, cwd) {
       return {
         project: slug, policy: policyFor(db, slug),
         bindings: rows(db, slug, "binding").filter((row) => row.active !== false)
-          .map(({ client, mission, stage, session, role }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session) })),
+          .map(({ client, mission, stage, session, role, via }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session), via: via ?? null })),
         pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, slug, client)),
       };
     }
@@ -2363,11 +2406,11 @@ function rotateSession(db, sub, args, cwd) {
       projects: slugs.map((s) => ({
         project: s, policy: policyFor(db, s),
         bindings: rows(db, s, "binding").filter((row) => row.active !== false)
-          .map(({ client, mission, stage, session, role }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session) })),
+          .map(({ client, mission, stage, session, role, via }) => ({ client, mission, stage, role: role ?? null, claimed: Boolean(session), via: via ?? null })),
         pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, s, client)),
       })),
       bindings: allRows(db, "binding").filter((row) => row.active !== false)
-        .map(({ project: proj, client, mission, stage, session, role }) => ({ project: proj, client, mission, stage, role: role ?? null, claimed: Boolean(session) })),
+        .map(({ project: proj, client, mission, stage, session, role, via }) => ({ project: proj, client, mission, stage, role: role ?? null, claimed: Boolean(session), via: via ?? null })),
       pending: ROTATION_CLIENTS.flatMap((client) => pendingRequests(db, null, client)),
     };
   }
