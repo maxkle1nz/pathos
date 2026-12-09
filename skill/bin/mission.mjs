@@ -25,6 +25,7 @@ export const DEFAULT_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
 export const DEFAULT_WAIT_INTERVAL_MS = 2000;
 const AGY_PROBE_TIMEOUT_MS = 10_000;
 const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,95}$/;
+const MAX_FILES_TOUCHED = 500;
 
 export function slugify(text) {
   if (typeof text !== "string") return "";
@@ -347,12 +348,13 @@ function inspectStatSnapshot(filePath) {
   };
 }
 
-function gitCmd(cwd, args) {
+function gitCmd(cwd, args, maxBuffer = 1024 * 1024) {
   try {
     return execFileSync("git", args, {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer,
     });
   } catch {
     return null;
@@ -385,7 +387,7 @@ function captureGitState(workspace) {
   const headCommitAtMs = headCtRaw && /^\d+$/.test(headCtRaw) ? Number(headCtRaw) * 1000 : null;
   const branch = gitCmd(workspace, ["branch", "--show-current"])?.trim() || "detached";
 
-  const statusZ = gitCmd(workspace, ["--no-optional-locks", "status", "--porcelain=v1", "-z"]) ?? "";
+  const statusZ = gitCmd(workspace, ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z"]) ?? "";
   const statusHash = sha256Buffer(Buffer.from(statusZ, "utf8"));
   let dirtyMaxMtimeMs = 0;
   if (statusZ) {
@@ -419,6 +421,53 @@ function captureGitState(workspace) {
     dirtyMaxMtimeMs,
     headLogMtimeMs,
     headRefMtimeMs,
+  };
+}
+
+function missionGitFields(mission) {
+  return {
+    startCommit: mission.startCommit ?? null,
+    branch: mission.branch ?? null,
+    endCommit: mission.endCommit ?? null,
+    filesTouched: mission.filesTouched ?? null,
+    filesTouchedTotal: mission.filesTouchedTotal ?? null,
+    gitReason: mission.gitReason ?? null,
+  };
+}
+
+function completedMissionGit(mission) {
+  const fields = missionGitFields(mission);
+  if (Object.hasOwn(mission, "endCommit") || !Object.hasOwn(mission, "startCommit")) return fields;
+
+  const workspace = mission.workspace;
+  const endCommit = gitCmd(workspace, ["rev-parse", "--verify", "HEAD"])?.trim() || null;
+  if (!fields.startCommit) return { ...fields, endCommit };
+  if (!endCommit) return { ...fields, gitReason: "end-commit-unavailable" };
+
+  const maxBuffer = 64 * 1024 * 1024;
+  // NUL delimiters preserve whitespace in paths.
+  const committed = gitCmd(workspace, [
+    "diff", "--name-only", "-z", "--no-relative", "--no-ext-diff", "--no-textconv",
+    `${fields.startCommit}..${endCommit}`, "--",
+  ], maxBuffer);
+  // Treat dirty renames as a deletion and an addition so both paths can be counted.
+  const dirty = gitCmd(workspace, [
+    "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z",
+    "--no-renames", "--untracked-files=all",
+  ], maxBuffer);
+  if (committed === null || dirty === null) {
+    return { ...fields, endCommit, gitReason: "changed-paths-unavailable" };
+  }
+
+  const paths = new Set(committed.split("\0").filter(Boolean));
+  for (const entry of dirty.split("\0")) {
+    if (entry) paths.add(entry.slice(3));
+  }
+  return {
+    ...fields,
+    endCommit,
+    filesTouched: [...paths].sort().slice(0, MAX_FILES_TOUCHED),
+    filesTouchedTotal: paths.size,
   };
 }
 
@@ -891,6 +940,9 @@ function prepareMissionRecord(options, { cwd, env }) {
     id,
     registrationId: randomUUID(),
     workspace,
+    startCommit: gitState.head,
+    branch: gitState.branch,
+    gitReason: !gitState.inside ? "not-a-git-worktree" : gitState.head ? null : "no-start-commit",
     agent,
     report: {
       path: reportPath,
@@ -1169,6 +1221,7 @@ export async function evaluateMission(mission, {
     id: mission.id,
     state,
     reason,
+    ...missionGitFields(mission),
     agent: mission.agent,
     workspace: mission.workspace,
     startedAt: mission.startedAt,
@@ -1207,11 +1260,29 @@ export async function evaluateMission(mission, {
   };
 }
 
+async function persistCompletedMissionGit(mission, env) {
+  if (!Object.hasOwn(mission, "startCommit") || Object.hasOwn(mission, "endCommit")) {
+    return missionGitFields(mission);
+  }
+  const path = activeMissionPath(mission.id, env);
+  const { withStateLock } = await import("./pool.mjs");
+  return withStateLock(path, () => {
+    const current = readJsonFile(path);
+    if (current?.registrationId !== mission.registrationId || current?.startedAtMs !== mission.startedAtMs) {
+      return missionGitFields(mission);
+    }
+    const fields = completedMissionGit(current);
+    if (!Object.hasOwn(current, "endCommit")) writeJsonAtomic(path, { ...current, ...fields });
+    return fields;
+  });
+}
+
 export async function getMissionStatus({
   ids = [],
   staleMinutes = DEFAULT_STALE_MINUTES,
   errorGraceMinutes = DEFAULT_ERROR_GRACE_MINUTES,
   includeArchived = false,
+  captureDone = false,
   now = Date.now(),
   env = process.env,
   isPidAliveFn = isPidAlive,
@@ -1239,7 +1310,13 @@ export async function getMissionStatus({
   }
 
   const evaluated = await Promise.all(
-    missions.map((m) => evaluateMission(m, { staleMinutes, errorGraceMinutes, now, isPidAliveFn, runAgyFn }))
+    missions.map(async (mission) => {
+      const result = await evaluateMission(mission, { staleMinutes, errorGraceMinutes, now, isPidAliveFn, runAgyFn });
+      if (captureDone && result.state === "DONE") {
+        return { ...result, ...(await persistCompletedMissionGit(mission, env)) };
+      }
+      return result;
+    })
   );
   return {
     schema: MISSION_SCHEMA,
@@ -1312,6 +1389,7 @@ export async function waitForMissions({
   const startMs = Date.now();
   const initialStatus = await getMissionStatus({
     ids: targetIds,
+    captureDone: true,
     staleMinutes,
     errorGraceMinutes,
     now: startMs,
@@ -1355,6 +1433,7 @@ export async function waitForMissions({
 
     const current = await getMissionStatus({
       ids: targetIds,
+      captureDone: true,
       staleMinutes,
       errorGraceMinutes,
       now: Date.now(),
@@ -1390,6 +1469,7 @@ export async function waitForMissions({
 
   const finalStatus = await getMissionStatus({
     ids: targetIds,
+    captureDone: true,
     staleMinutes,
     errorGraceMinutes,
     now: Date.now(),
@@ -1598,6 +1678,7 @@ export async function archiveMission(id, {
     if (!current || current.registrationId !== mission.registrationId || current.startedAtMs !== mission.startedAtMs) {
       throw new Error(`Mission '${slug}' changed while it was being archived.`);
     }
+    Object.assign(archivedRecord, completedMissionGit(current));
     const dir = archiveDir(env);
     let path = join(dir, `${slug}.json`);
     const previous = readJsonFile(path);
@@ -1654,6 +1735,7 @@ function formatMissionStatus(report) {
       : "0 new commits";
     lines.push(`${m.state.padEnd(7)} ${m.id}  [${m.agent.raw}]  ${commits}  (inactive ${m.inactiveMinutes}m)`);
     lines.push(`        reason: ${m.reason}`);
+    if (m.filesTouchedTotal !== null) lines.push(`        ${m.filesTouchedTotal} arquivos`);
     if (m.git.newCommits.length > 0) {
       for (const c of m.git.newCommits.slice(0, 5)) {
         lines.push(`        + ${c.shortSha} ${c.subject}`);
