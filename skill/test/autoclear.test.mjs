@@ -389,6 +389,11 @@ test("Claude from C:\\: token binds the window, /clear successor gets its own st
   const stop = box.stop("sess-1");
   assert.match(stop.systemMessage, /pode ser rotacionada \(context-threshold, contexto 65%\)/);
   assert.match(stop.hookSpecificOutput.additionalContext, /Não comece trabalho novo/);
+  // The ready notice repeats for the user only, up to three Stops in all, then goes quiet.
+  const again = box.stop("sess-1");
+  assert.match(again.systemMessage, /pode ser rotacionada/);
+  assert.equal(again.hookSpecificOutput, undefined);
+  assert.match(box.stop("sess-1").systemMessage, /pode ser rotacionada/);
   assert.equal(box.stop("sess-1"), null);
   // Once claimed, the token is spent: copying it into another transcript gives nothing.
   box.transcript("other", { inputTokens: 130000, text: [watch.bind, impl.revision] });
@@ -511,9 +516,13 @@ test("Codex and Antigravity: notice on Stop, legacy checkpoint on start, lean re
   assert.equal(codex.decision, "block");
   assert.match(codex.reason, /avise o usuário/);
   assert.match(codex.systemMessage, /stage-closed/);
-  const codexSecond = box.send("codex", { hook_event_name: "Stop", session_id: "th-1" }).trim();
-  assert.equal(codexSecond ? JSON.parse(codexSecond).decision : undefined, undefined);
-  assert.equal(codexSecond, "");
+  // Repeats reach the user, but never block again: a repeated block would make Codex continue in a loop.
+  for (let i = 0; i < 2; i += 1) {
+    const repeat = JSON.parse(box.send("codex", { hook_event_name: "Stop", session_id: "th-1" }));
+    assert.deepEqual(Object.keys(repeat), ["systemMessage"]);
+    assert.match(repeat.systemMessage, /pode ser rotacionada/);
+  }
+  assert.equal(box.send("codex", { hook_event_name: "Stop", session_id: "th-1" }).trim(), "");
   const startup = JSON.parse(box.send("codex", { hook_event_name: "SessionStart", session_id: "th-2", source: "startup",
     cwd: box.cwd })).hookSpecificOutput.additionalContext;
   assert.match(startup, /^# PATHOS · Norte\n[^\n]+\n\n# PATHOS · rot-test/u);
@@ -586,13 +595,15 @@ test("escalation from context-threshold to context-ceiling warns again once and 
   const firstWarn = box.stop("sess-esc");
   assert.match(firstWarn.systemMessage, /context-threshold/);
   assert.match(firstWarn.hookSpecificOutput.additionalContext, /Não comece trabalho novo/);
-  assert.equal(box.stop("sess-esc"), null);
+  assert.match(box.stop("sess-esc").systemMessage, /context-threshold/);
 
-  // Escalating to context-ceiling changes noticeKey, so it warns once more, then goes quiet again.
+  // Escalating to context-ceiling changes noticeKey, so it warns again in full, repeats, then goes quiet.
   box.transcript("sess-esc", { inputTokens: 180000, text: [watch.bind, "checkpoint " + impl.revision] });
   const ceilingWarn = box.stop("sess-esc");
   assert.match(ceilingWarn.systemMessage, /context-ceiling/);
   assert.match(ceilingWarn.hookSpecificOutput.additionalContext, /Não comece trabalho novo/);
+  assert.match(box.stop("sess-esc").systemMessage, /context-ceiling/);
+  assert.match(box.stop("sess-esc").systemMessage, /context-ceiling/);
   assert.equal(box.stop("sess-esc"), null);
 
   // When cwd is enrolled and usage line is active, a silent 2nd Stop still prints the usage line alone.
@@ -715,6 +726,40 @@ test("a handoff notice repeats while the same problems persist, up to three Stop
   // A different problem set is a new notice.
   box.checkpoint("impl", { origin: "codex" });
   assert.match(ask(), /Problemas: handoff-not-seen, handoff-other-agent/);
+});
+
+// Live proof 2, 09/12: the request was born in a Stop the hook itself continued (stop_hook_active), whose output is
+// quiet, and every later Stop saw an existing request, so "pode ser rotacionada" never reached the user.
+test("a ready-to-rotate request born in a continued Stop still reaches the user, up to three Stops", (t) => {
+  const box = sandbox(t);
+  const impl = box.checkpoint("impl");
+  const watch = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "impl" });
+  box.transcript("ready", { inputTokens: 130000, text: [watch.bind, "checkpoint " + impl.revision] });
+  assert.equal(box.stop("ready", { stop_hook_active: true }), null);
+  assert.equal(box.pending().length, 1, "the request exists before any notice was shown");
+  const first = box.stop("ready");
+  assert.match(first.systemMessage, /pode ser rotacionada/);
+  assert.match(first.hookSpecificOutput.additionalContext, /avise o usuário/);
+  assert.equal(first.decision, undefined, "Claude's Stop never blocks for a ready rotation");
+  // A continued Stop neither shows nor spends a repeat; the repeats carry only the user line.
+  assert.equal(box.stop("ready", { stop_hook_active: true }), null);
+  for (let i = 0; i < 2; i += 1) {
+    const repeat = box.stop("ready");
+    assert.deepEqual(Object.keys(repeat), ["systemMessage"]);
+    assert.match(repeat.systemMessage, /pode ser rotacionada/);
+  }
+  assert.equal(box.stop("ready"), null, "three notices, then quiet");
+  assert.equal(box.pending().length, 1, "one request, never duplicated");
+});
+
+test("a repeated ready-to-rotate notice never blocks or continues any client", () => {
+  const repeat = { action: "rotate", mission: MISSION, stage: "s", reason: "context-threshold", revision: "r-1",
+    context: { ratio: 0.7 }, first: false, repeat: true };
+  assert.deepEqual(Object.keys(rotationHookOutput("claude", "Stop", repeat)), ["systemMessage"]);
+  assert.deepEqual(Object.keys(rotationHookOutput("codex", "Stop", repeat)), ["systemMessage"]);
+  assert.equal(rotationHookOutput("claude", "SubagentStop", repeat), null);
+  assert.deepEqual(rotationHookOutput("antigravity", "Stop", repeat), { decision: "stop" });
+  assert.equal(rotationHookOutput("codex", "Stop", repeat, { stop_hook_active: true }), null);
 });
 
 // Live proof 09/12: the successor's base context was already above the threshold, so its first Stop asked to rotate

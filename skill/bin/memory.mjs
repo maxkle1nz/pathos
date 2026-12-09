@@ -1330,7 +1330,8 @@ export function leanResume({ slug, stage, request, client, pending = 1, requests
 
 const NOTICE_REPEATS = 3;
 
-function evaluateBinding(db, bound, { client, session, rawSession, context, transcript, transcriptText, busy, role, quiet = false }) {
+function evaluateBinding(db, bound, { client, session, rawSession, context, transcript, transcriptText, busy, role, quiet = false,
+  notices = true }) {
   const slug = bound.project;
   const worktree = worktreeOk(bound.worktree);
   const cwd = worktree ? bound.worktree : process.cwd();
@@ -1373,7 +1374,20 @@ function evaluateBinding(db, bound, { client, session, rawSession, context, tran
   }
   const existing = activeRequests(db, slug, client, { includeSubagent: true }).find((row) =>
     row.session === session && row.revision === decision.revision && row.reason === decision.reason);
-  const first = !existing;
+  // The "ready to rotate" notice can be lost too: the request is often born in a Stop the hook itself continued
+  // (stop_hook_active), whose output stays quiet. Count only the Stops that really show it: the first one carries the
+  // instructions (additionalContext, Codex block), up to NOTICE_REPEATS - 1 more repeat only the user line, never a block.
+  // The CLI (notices: false) keeps "first" as "new request" and writes no notice.
+  let first = !existing;
+  let repeat = false;
+  if (notices) {
+    const noticeKey = [session, "rotate", decision.revision, decision.reason].join("|");
+    const shown = rows(db, slug, "notice").filter((row) => row.key === noticeKey).length;
+    const show = !quiet && shown < NOTICE_REPEATS;
+    first = show && shown === 0;
+    repeat = show && shown > 0;
+    if (show) insertRow(db, slug, "notice", { key: noticeKey, at: new Date().toISOString() });
+  }
   const event = existing ?? rotationEvent("rotate-requested", { project: slug, client, session, role: role ?? "main",
     worktree: bound.worktree, mission: decision.mission, stage: decision.stage, revision: decision.revision,
     reason: decision.reason, context: decision.context });
@@ -1385,7 +1399,7 @@ function evaluateBinding(db, bound, { client, session, rawSession, context, tran
     insertRow(db, slug, "rotate-requested", event);
   }
   const { seq, ...shown } = event;
-  return { ...decision, first, event: shown };
+  return { ...decision, first, ...(repeat ? { repeat } : {}), event: shown };
 }
 
 // Delivers the lean resume to exactly one successor session. Idempotent per successor; never consumes on doubt.
@@ -2444,7 +2458,7 @@ function rotateSession(db, sub, args, cwd) {
     const bound = sessionBinding(db, client, session, args.transcriptText, "main");
     if (!bound) return { action: "none", reason: "unbound" };
     return evaluateBinding(db, bound, { client, session, rawSession: args.session, context: args.context,
-      transcript: args.transcript, busy: args.busy });
+      transcript: args.transcript, busy: args.busy, notices: false });
   });
   if (sub === "resume") {
     if (!session) fail("Resume requires --session for the new session.");
@@ -2975,6 +2989,11 @@ export function rotationHookOutput(client, event, decision, payload = {}) {
         " --mission " + decision.mission + " --stage " + decision.stage +
         ' --next "<próxima ação>" e encerre o turno. Problemas: ' +
         decision.problems.join(", ") + ".");
+  if (decision.repeat === true && decision.first === false) {
+    // A repeated "ready to rotate" notice is for the user only: no block, no continuation, nothing for a subagent.
+    if (payload.stop_hook_active === true || subagent) return client === "antigravity" ? idle : null;
+    return ["claude", "codex"].includes(client) ? { systemMessage: user } : idle;
+  }
   const nudge = decision.first !== false && payload.stop_hook_active !== true;
   if (client === "claude") {
     if (subagent) return nudge ? { decision: "block", reason: agent } : null;
