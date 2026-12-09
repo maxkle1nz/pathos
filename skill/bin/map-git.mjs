@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 const REPO_TIMEOUT_MS = 30_000;
 const GIT_MAX_BYTES = 32 * 1024 * 1024;
@@ -107,6 +107,8 @@ export function divergence(run, base, head) {
 // Git reports real paths; resolve ours the same way (symlinked /var, 8.3 RUNNER~1, junctions).
 // A missing tail keeps its spelling under the nearest existing real ancestor.
 export function realPath(path) {
+  // A path foreign to this platform (D:/... on POSIX) is data, not a place to resolve.
+  if (!isAbsolute(path)) return path;
   try { return realpathSync.native(path); } catch {
     const parent = dirname(path);
     return parent === path ? path : join(realPath(parent), basename(path));
