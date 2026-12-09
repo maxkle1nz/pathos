@@ -64,6 +64,29 @@ test("closed checkpoint without proof is neutral", (t) => {
   assert.equal(box.proofOf(), "neutral");
 });
 
+test("checkpoint identifies a path in proof and explains both supported forms", (t) => {
+  const box = sandbox(t);
+  assert.throws(() => box.checkpoint({ proof: "D:/work/.agent/FECHAMENTO-20261209.md" }), {
+    message: /checkpoint field 'proof'.*revision UUID.*\nTry: pathos memory record.*evidence\.path/,
+  });
+  assert.equal(box.mem(["resume"], { mission: MISSION, stage: "impl" }).status, "missing");
+});
+
+test("checkpoint resumes from local evidence and falls back when the file is missing", (t) => {
+  const box = sandbox(t);
+  const recovery = "Recupere o handoff";
+  const record = box.checkpoint({ evidence: { label: "Handoff", path: "prova.txt" }, ifUnavailable: recovery });
+  const resume = () => box.mem(["resume"], { mission: MISSION, stage: "impl" });
+  assert.equal(resume().next, "Rodar a suíte");
+  assert.deepEqual(resume().proof, { label: "Handoff", status: "present", path: record.evidence.path });
+  const bundle = box.mem(["export"]);
+  assert.equal(bundle.events[0].evidence.path, "");
+  assert.equal(bundle.events[0].checkpoint.ifUnavailable, recovery);
+  rmSync(record.evidence.path);
+  assert.equal(resume().status, "check-proof");
+  assert.equal(resume().next, recovery);
+});
+
 test("open checkpoint with a valid proof stays open", (t) => {
   const box = sandbox(t);
   const proof = box.suite();

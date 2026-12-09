@@ -168,6 +168,18 @@ Habilite o hook pelo fluxo de confiança do cliente e confirme que o próximo ch
 
 O próximo agente precisa abrir a prova antes de se apoiar nela. Um arquivo presente pode estar desatualizado ou ter mudado no mesmo caminho. Um resultado de teste ou próximo passo vale dentro do escopo registrado. A autorização para publicar ou implantar precisa vir do responsável pela ação.
 
+### Feche uma sessão
+
+```sh
+pathos session close --project lighthouse --mission lighthouse/release --stage smoke \
+  --summary "Checked the release build" --next "Open the test log" --next "Review open findings" \
+  --ficha-line "Correct. The smoke test passed on the release build." --client codex
+```
+
+O comando grava `.agent/FECHAMENTO-<AAAAMMDD>.md` com o resumo, os próximos passos, os achados abertos do projeto e o HEAD do Git. Em seguida, registra o checkpoint com o handoff, grava a ficha se houver `--ficha-line` e coleta uma amostra de uso nativo. Repita `--next` e `--ficha-line` para incluir mais entradas. Omita `--project` para usar o cadastro do projeto atual, use `--session` para selecionar uma sessão nativa ou adicione `--dry-run` para pré-visualizar as etapas. Um novo handoff no mesmo dia ganha um sufixo numérico. Cada etapa informa o resultado. Se alguma falhar, o comando ainda tenta as demais e termina com código diferente de zero.
+
+Rode `pathos memory resume --mission lighthouse/release --stage smoke` para localizar o handoff e a primeira ação. No JSON do checkpoint, `proof` recebe o UUID da revisão de teste retornado por `memory record`. Para usar um arquivo local como handoff, preencha `evidence.label`, `evidence.path` e `ifUnavailable` para que `resume` localize o arquivo ou mostre a ação de recuperação.
+
 ## O que o PATHOS registra
 
 ```mermaid
