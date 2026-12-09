@@ -179,14 +179,15 @@ O próximo agente precisa abrir a prova antes de se apoiar nela. Um arquivo pres
 ### Feche uma sessão
 
 ```sh
-pathos session close --project lighthouse --mission lighthouse/release --stage smoke \
-  --summary "Checked the release build" --next "Open the test log" --next "Review open findings" \
-  --ficha-line "Correct. The smoke test passed on the release build." --client codex
+pathos session close --next "Open the test log"
+pathos session close --next "Open the test log" --dry-run
 ```
 
-O comando grava `.agent/FECHAMENTO-<AAAAMMDD>.md` com o resumo, os próximos passos, os achados abertos do projeto e o HEAD do Git. Em seguida, registra o checkpoint com o handoff, grava a ficha se houver `--ficha-line` e coleta uma amostra de uso nativo. Repita `--next` e `--ficha-line` para incluir mais entradas. Omita `--project` para usar o cadastro do projeto atual, use `--session` para selecionar uma sessão nativa ou adicione `--dry-run` para pré-visualizar as etapas. Um novo handoff no mesmo dia ganha um sufixo numérico. Cada etapa informa o resultado. Se alguma falhar, o comando ainda tenta as demais e termina com código diferente de zero.
+O comando grava `.agent/FECHAMENTO-<AAAAMMDD>.md` na raiz do worktree. O arquivo reúne o estado do Git, as decisões ativas de hoje, os achados abertos, as missões registradas, o histórico local de commits do dia (incluindo PRs mesclados) e os próximos passos. O checkpoint guarda a primeira ação. Use `--summary`, `--mission` e `--stage` para descrever um handoff específico e repita `--next` para incluir mais ações.
 
-Rode `pathos memory resume --mission lighthouse/release --stage smoke` para localizar o handoff e a primeira ação. No JSON do checkpoint, `proof` recebe o UUID da revisão de teste retornado por `memory record`. Para usar um arquivo local como handoff, preencha `evidence.label`, `evidence.path` e `ifUnavailable` para que `resume` localize o arquivo ou mostre a ação de recuperação.
+Use `--project` para escolher um projeto cadastrado e `--client` ou `--session` para selecionar a fonte da amostra de uso nativo. Informe observações verificadas com uma ou mais opções `--ficha-line`, ou use o comando de ficha mostrado no fechamento. Repetir o mesmo fechamento reaproveita o handoff, o checkpoint, a ficha idêntica e a amostra para aquela sessão nativa. Um handoff que mudou no mesmo dia recebe um sufixo numérico. O `--dry-run` mostra as etapas e o Markdown sem gravar. Se uma etapa falhar, o comando tenta as demais e termina com código diferente de zero. Com o catálogo em modo somente leitura, a amostra fica na fila até a próxima gravação.
+
+Rode `pathos memory resume --mission lighthouse/session --stage session-close` para localizar a etapa padrão do projeto `lighthouse`. No JSON do checkpoint, `proof` recebe o UUID da revisão de teste retornado por `memory record`. Para usar um arquivo local como handoff, preencha `evidence.label`, `evidence.path` e `ifUnavailable`.
 
 ## O que o PATHOS registra
 

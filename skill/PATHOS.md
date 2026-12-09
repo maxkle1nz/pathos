@@ -28,7 +28,8 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 ## Test proof (`memory record`)
 
 - Always `--file <path>`, or `--file -` for stdin.
-- A finished test needs flat fields: `id`, `kind: "test"`, `state` (`pass`/`fail`), `scope`, `environment`, `origin`, `title`, `build`, `detail`, and `evidence: { "label", "path" }`.
+- Every record needs `id`, `kind`, `state`, `origin` and `title`. Tests also need `scope` and `environment`. A finished test (`pass` or `fail`) also needs `build`, `detail` and `evidence.label`. Set `evidence.path` when a local artifact is available.
+- Validation lists all missing required fields before writing any record from the input.
 - Keep the `revision` UUID it returns; that is what a checkpoint's `proof` expects.
 
 ```json
@@ -45,6 +46,12 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 ```json
 {"id":"etapa-1","scope":"demo/manual","origin":"claude","title":"Done","detail":"Checked.","build":"abc1234","environment":"win-local","run":"run-01","next":"Write the manual","proof":"<record revision>","ifUnavailable":"Rerun the check"}
 ```
+
+## Session close (`session close`)
+
+- In a registered Git worktree, run `pathos session close --next "Open the test log"`. The command writes the dated handoff in `.agent/`, checkpoints it, prompts for a ficha or records the supplied `--ficha-line` entries, and samples native usage.
+- Add `--dry-run` to see the steps and Markdown without writing. The same snapshot reuses its file and checkpoint. An identical ficha and the same native-session sample are each stored once. If the snapshot changes on the same day, the new handoff gets a numbered suffix.
+- Resume the default stage with `pathos memory resume --mission <project>/session --stage session-close`. Use `--mission` and `--stage` at close to update a specific stage. Use `--client` and `--session` to target the native telemetry source.
 
 ## Building JSON
 
