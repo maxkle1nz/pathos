@@ -584,6 +584,9 @@ Usage:
   pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
   pathos pool <status|add|import|setup|login|env|run>
   pathos inbox <add|list|open|done|drop>
+  pathos role <set|list|clear> [delegador] [--project <slug>] [--session <id>] [--client claude|codex|agy]
+  pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]
+  pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]
@@ -927,6 +930,16 @@ async function main() {
       process.exitCode = await runPoolCli(process.argv.slice(3), process.cwd(), process.env);
       return;
     }
+    if (command === "role") {
+      const { runRoleCli } = await import("./found.mjs");
+      process.exitCode = await runRoleCli(args, subcommand, process.cwd());
+      return;
+    }
+    if (command === "found") {
+      const { runFoundCli } = await import("./found.mjs");
+      process.exitCode = await runFoundCli(args, process.cwd());
+      return;
+    }
     if (command === "inbox") {
       const { runInboxCli } = await import("./inbox.mjs");
       process.exitCode = runInboxCli(args, subcommand, process.cwd());
@@ -1041,7 +1054,18 @@ async function main() {
         console.error(color(`PATHOS warning: No milestone supplied; using ${result.mark}.`, "gold"));
       }
       if (result?.warning) console.error(color(`PATHOS warning: ${result.warning}`, "gold"));
-      if (result) console.log(typeof result === "string" ? result : JSON.stringify(result, null, 2));
+      let found = "";
+      if (command === "memory" && subcommand === "resume" && args.stage === undefined && typeof result === "string") {
+        // Open findings of the project ride along with the resume, highest first, at most 5 lines.
+        try {
+          const { foundNotice, foundNoticeForCwd } = await import("./found.mjs");
+          found = typeof args.project === "string" ? foundNotice(args.project) : foundNoticeForCwd(ROOT);
+        } catch {
+          found = "";
+        }
+      }
+      const shown = typeof result === "string" ? [result, found].filter(Boolean).join("\n\n") : result;
+      if (shown) console.log(typeof shown === "string" ? shown : JSON.stringify(shown, null, 2));
       return;
     }
     if (command === "handoff") return writeHandoff(args);
