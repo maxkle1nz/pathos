@@ -1574,7 +1574,7 @@ function splitDecisionText(raw) {
   return { title: body.slice(0, splitAt).trim(), detail: body.slice(splitAt).trim() };
 }
 
-function activeDecisions(db, slug) {
+export function activeDecisions(db, slug) {
   const rowsWithOrder = db.prepare("SELECT rowid, payload FROM events WHERE project=? ORDER BY rowid").all(slug);
   const all = [];
   const rowidByRev = new Map();

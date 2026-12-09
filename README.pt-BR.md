@@ -287,6 +287,18 @@ pathos found list --project demo --open
 pathos found triage fnd-1 issue
 ```
 
+### System Map
+
+Gere um mapa local dos repositórios Git de uma pasta e de suas worktrees registradas. O mapa agrupa linhas de trabalho pelos commits raiz e mostra os arquivos rastreados no tronco, as linhas alteradas em 30 dias e as co-mudanças em commits que não são merges. O `.pathos/map.yml` opcional declara papéis de projeto e unidade, ramos de destino e o ref upstream usado para identificar arquivos herdados e novos. As consultas Git têm um limite de tempo por repositório e registram pontos cegos. O mapa fica no catálogo local do PATHOS.
+
+```sh
+pathos map build --root . --manifest .pathos/map.yml --project demo
+pathos map show --project demo
+pathos map context --files src/main.c,tools/build.sh --budget 800 --project demo
+```
+
+`build --json` expõe o mapa completo. `show` resume o mapa salvo. `context` cruza co-mudanças, achados e decisões por caminho de arquivo e consulta os HEADs correspondentes para checar defasagem. Com `privacidade: privado`, as saídas omitem caminhos absolutos.
+
 ## Limites conhecidos
 
 | Cliente | Integração verificada |
