@@ -18,14 +18,14 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
 import { codexUsage } from "./usage-codex.mjs";
 import { codexEntries } from "./usage-native.mjs";
 import { claudeQuotaFromRateLimitEvent, readClaudeAccountQuota, resetSeconds, saveClaudeAccountQuota } from "./usage-quota.mjs";
-import { createMissionHandoff, isPidAlive } from "./mission.mjs";
+import { createMissionHandoff, isPidAlive, recordMissionProfile } from "./mission.mjs";
 import { readCredential } from "./credentials.mjs";
 
 export const POOL_SCHEMA = "pathos-pool-v1";
@@ -83,16 +83,44 @@ const CLAUDE_VALUE_FLAGS = new Set([
   "--disallowedTools", "--disallowed-tools", "--tools",
 ]);
 
+export const PROFILES = ["completo", "enxuto"];
+const PROFILE_ALIASES = { completo: "completo", full: "completo", enxuto: "enxuto", lean: "enxuto" };
+export const LEAN_CLAUDE_TOOLS = "Bash,Read,Edit,Write,Grep,Glob";
+const AGENT_RULES_FILE = { claude: "CLAUDE.md", codex: "AGENTS.md" };
+
+export const AGENT_RULES_TEMPLATE = `# Regras para agentes do pool
+
+Você é um agente headless despachado por uma missão. Não há pessoa lendo em tempo real.
+
+## Segurança
+- Nunca leia, copie nem imprima credenciais, tokens ou arquivos de autenticação.
+- Trabalhe só no diretório e nos arquivos que o brief indicar.
+- Não instale software global nem mude configurações fora do projeto.
+- Ação externa (push, PR, publicação, pagamento) só quando o brief mandar.
+
+## Trabalho
+- Faça commit apenas quando o brief pedir, com mensagem curta e objetiva.
+- Prove antes de afirmar: rode o teste ou o comando e cite o resultado real.
+- Se algo falhar ou ficar sem teste, diga isso com clareza.
+- Mantenha a missão no escopo; anote o que ficou de fora.
+
+## Entrega
+- Termine gravando o relatório no arquivo que o brief indicar.
+- O relatório traz arquivos mudados, provas, pendências e a primeira ação seguinte.
+- Responda em texto simples, sem bloco de fechamento de chat nem emojis de status.
+`;
+
 export const POOL_HELP = `PATHOS pool (contas Codex e Claude que se revezam)
 
 Usage:
   pathos pool status [--json]
-  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--reserve|--no-reserve] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
+  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--reserve|--no-reserve] [--agent-only|--no-agent-only] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
   pathos pool import <contas.json> [--json]
   pathos pool setup codex|claude <nome> [--json]
   pathos pool login codex|claude <nome>
   pathos pool env codex|claude [--account <nome>] [--json]
-  pathos pool run codex|claude [--account <nome>] [--mission <id>] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] -- <args...>
+  pathos pool rules [path|show|init [--force]]
 
 Notas:
   - Config padrão: <PATHOS_MEMORY_HOME>/pool/accounts.json (sobrescreva com PATHOS_POOL_CONFIG).
@@ -108,9 +136,11 @@ Mostra conta, login (sem ler credenciais), plano, cota e bloqueio por esgotament
 Lê a cota do Codex em CODEX_HOME/sessions e a do Claude no cache do statusline por CLAUDE_CONFIG_DIR.`,
 
   add: `Usage:
-  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--reserve|--no-reserve] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
+  pathos pool add codex|claude <nome> [--home <dir>] [--manual] [--reserve|--no-reserve] [--agent-only|--no-agent-only] [--models a,b] [--teto N] [--paid] [--key <nome>] [--json]
 
-Cadastra ou atualiza uma conta no pool. Use --reserve para deixar a conta como opção automática antes das contas pagas.`,
+Cadastra ou atualiza uma conta no pool. Use --reserve para deixar a conta como opção automática antes das contas pagas.
+Use --agent-only numa conta só de agentes: ela recebe as regras de agente (pathos pool rules) como CLAUDE.md ou AGENTS.md
+em vez da cópia das instruções globais da conta principal.`,
 
   import: `Usage:
   pathos pool import <contas.json> [--json]
@@ -133,9 +163,24 @@ Executa o login do próprio CLI com o ambiente isolado da conta.`,
 Mostra a variável de ambiente da conta escolhida.`,
 
   run: `Usage:
-  pathos pool run codex|claude [--account <nome>] [--mission <id>] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] -- <args...>
 
-Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.`,
+Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
+
+--profile enxuto (ou lean) no Claude acrescenta, sem repetir o que você já passou:
+  --strict-mcp-config --mcp-config <json vazio>, --disable-slash-commands, --tools ${LEAN_CLAUDE_TOOLS}
+  e --output-format stream-json --verbose quando você não escolheu formato. A saída fica em JSON (uma linha por evento)
+  e a cota da conta é gravada pelo rate_limit_event.
+No Codex, enxuto não muda flags: o ganho vem da conta --agent-only, que troca o AGENTS.md global pelas regras de agente.
+O padrão vem de defaultProfile no config do pool, ou completo. A retomada mantém o perfil; com --mission o perfil fica gravado na missão.`,
+
+  rules: `Usage:
+  pathos pool rules [path|show|init [--force]]
+
+Regras das contas --agent-only, em <PATHOS_MEMORY_HOME>/pool/agent-rules.md (fora do repositório).
+  path   mostra o caminho do arquivo
+  show   imprime o conteúdo
+  init   cria um modelo genérico (use --force para sobrescrever)`,
 };
 
 export function poolHelp(subcommand) {
@@ -207,6 +252,7 @@ function normalizeAccount(raw, tool, env = process.env) {
   if (raw.manual) entry.manual = true;
   if (raw.paid) entry.paid = true;
   if (raw.reserve === true) entry.reserve = true;
+  if (raw.agentOnly === true) entry.agentOnly = true;
   if (Array.isArray(raw.models) && raw.models.length > 0) {
     entry.models = raw.models.map((m) => String(m).trim()).filter(Boolean);
   }
@@ -223,6 +269,62 @@ function normalizeAccount(raw, tool, env = process.env) {
   return entry;
 }
 
+export function normalizeProfile(value) {
+  const key = String(value ?? "").trim().toLowerCase();
+  if (!Object.hasOwn(PROFILE_ALIASES, key)) {
+    throw new Error(`Perfil inválido "${value ?? ""}". Use enxuto (lean) ou completo (full).`);
+  }
+  return PROFILE_ALIASES[key];
+}
+
+export function agentRulesPath(env = process.env) {
+  return join(poolDataHome(env), "pool", "agent-rules.md");
+}
+
+export function initAgentRules({ env = process.env, force = false } = {}) {
+  const path = agentRulesPath(env);
+  if (existsSync(path) && !force) {
+    return { path, created: false };
+  }
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, AGENT_RULES_TEMPLATE, { encoding: "utf8", mode: 0o600 });
+  return { path, created: true };
+}
+
+function emptyMcpConfigPath() {
+  const path = join(tmpdir(), "pathos-pool-empty-mcp.json");
+  if (!existsSync(path)) writeFileSync(path, '{"mcpServers":{}}\n', "utf8");
+  return path;
+}
+
+function hasCliFlag(args, ...names) {
+  for (const arg of args) {
+    if (arg === "--") return false;
+    if (names.some((name) => arg === name || arg.startsWith(`${name}=`))) return true;
+  }
+  return false;
+}
+
+// Lean profile: trims the Claude startup context; Codex keeps its flags because its MCPs already load on demand.
+export function applyProfileArgs(tool, args, profile) {
+  if (profile !== "enxuto" || tool !== "claude") return [...args];
+  const extra = [];
+  if (!hasCliFlag(args, "--strict-mcp-config")) extra.push("--strict-mcp-config");
+  if (!hasCliFlag(args, "--mcp-config")) extra.push("--mcp-config", emptyMcpConfigPath());
+  if (!hasCliFlag(args, "--disable-slash-commands")) extra.push("--disable-slash-commands");
+  if (!hasCliFlag(args, "--tools")) extra.push("--tools", LEAN_CLAUDE_TOOLS);
+  if (!hasCliFlag(args, "--output-format")) {
+    extra.push("--output-format", "stream-json");
+    if (!hasCliFlag(args, "--verbose")) extra.push("--verbose");
+  }
+  // Injected first and ending on a boolean flag, so the variadic --tools/--mcp-config never swallow the prompt.
+  if (extra.length && !extra.at(-1).startsWith("--")) {
+    const boolIdx = extra.findIndex((flag) => flag === "--strict-mcp-config" || flag === "--disable-slash-commands" || flag === "--verbose");
+    if (boolIdx >= 0) extra.push(...extra.splice(boolIdx, 1));
+  }
+  return [...extra, ...args];
+}
+
 export function defaultAccountHome(tool, name, env = process.env) {
   const userHome = env.USERPROFILE || env.HOME || homedir();
   return name === "a" ? join(userHome, `.${tool}`) : join(userHome, `.${tool}-${name}`);
@@ -237,8 +339,10 @@ export function loadPoolConfig(env = process.env) {
   if (!parsed || typeof parsed !== "object") {
     throw new Error(`Arquivo de configuração do pool ilegível: ${configPath}`);
   }
+  const defaultProfile = parsed.defaultProfile === undefined ? undefined : normalizeProfile(parsed.defaultProfile);
   return {
     schema: parsed.schema || POOL_ACCOUNTS_SCHEMA,
+    ...(defaultProfile ? { defaultProfile } : {}),
     codex: Array.isArray(parsed.codex) ? parsed.codex.map((a) => normalizeAccount(a, "codex", env)) : [],
     claude: Array.isArray(parsed.claude) ? parsed.claude.map((a) => normalizeAccount(a, "claude", env)) : [],
   };
@@ -248,6 +352,7 @@ export function savePoolConfig(config, env = process.env) {
   const configPath = resolveConfigPath(env);
   const payload = {
     schema: POOL_ACCOUNTS_SCHEMA,
+    ...(config.defaultProfile ? { defaultProfile: normalizeProfile(config.defaultProfile) } : {}),
     codex: Array.isArray(config.codex) ? config.codex : [],
     claude: Array.isArray(config.claude) ? config.claude : [],
   };
@@ -595,18 +700,41 @@ function mirrorFileNames(tool, mainHome) {
   return [...names];
 }
 
-export function syncToolConfigs(tool, config) {
+export function syncToolConfigs(tool, config, { env = process.env, stderr = process.stderr } = {}) {
   const list = config[tool] ?? [];
   const mainHome = findMainHome(tool, config);
   if (!mainHome || !existsSync(mainHome)) return [];
   const files = mirrorFileNames(tool, mainHome);
   const synced = [];
   const norm = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+  const rulesFile = AGENT_RULES_FILE[tool];
+  let rulesText = null;
+  let warned = false;
 
   for (const acc of list) {
     if (norm(acc.home) === norm(mainHome)) continue;
     if (!existsSync(acc.home)) continue;
-    for (const file of files) {
+    let accFiles = files;
+    if (acc.agentOnly) {
+      if (rulesText === null) {
+        rulesText = existsSync(agentRulesPath(env)) ? readFileSync(agentRulesPath(env), "utf8") : false;
+      }
+      if (rulesText === false) {
+        if (!warned) {
+          stderr.write(`[pool] regras de agente ausentes em ${agentRulesPath(env)}; conta só de agentes recebe a cópia global (crie com: pathos pool rules init)\n`);
+          warned = true;
+        }
+      } else {
+        accFiles = files.filter((file) => file !== rulesFile);
+        const dst = join(acc.home, rulesFile);
+        const current = existsSync(dst) ? readFileSync(dst, "utf8") : null;
+        if (current !== rulesText) {
+          writeFileSync(dst, rulesText, "utf8");
+          synced.push({ account: acc.name, file: rulesFile, source: "agent-rules" });
+        }
+      }
+    }
+    for (const file of accFiles) {
       if (file === CREDENTIAL_FILE.codex || file === CREDENTIAL_FILE.claude) continue;
       const src = join(mainHome, file);
       const dst = join(acc.home, file);
@@ -632,7 +760,7 @@ export function setupAccount(tool, name, { env = process.env } = {}) {
     throw new Error(`Conta ${tool}/${name} não cadastrada. Use: pathos pool add ${tool} ${name}`);
   }
   mkdirSync(acc.home, { recursive: true, mode: 0o700 });
-  const synced = syncToolConfigs(tool, config);
+  const synced = syncToolConfigs(tool, config, { env });
   const mainHome = findMainHome(tool, config);
   const linked = [];
   const norm = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
@@ -1097,6 +1225,7 @@ function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, st
 export async function runPool(tool, rawChildArgs, {
   account = null,
   mission = null,
+  profile = null,
   cwd = process.cwd(),
   env = process.env,
   stdout = process.stdout,
@@ -1105,11 +1234,12 @@ export async function runPool(tool, rawChildArgs, {
 } = {}) {
   assertTool(tool);
   const config = loadPoolConfig(env);
-  syncToolConfigs(tool, config);
+  const activeProfile = normalizeProfile(profile ?? config.defaultProfile ?? "completo");
+  syncToolConfigs(tool, config, { env, stderr });
   const state = loadPoolState(env);
   const wantAccount = account ?? (env.POOL_CONTA ? String(env.POOL_CONTA).trim() : null);
 
-  const { order, childArgs } = selectAccountOrder(tool, rawChildArgs, {
+  const { order, childArgs: selectedArgs } = selectAccountOrder(tool, rawChildArgs, {
     config,
     state,
     wantAccount,
@@ -1123,13 +1253,22 @@ export async function runPool(tool, rawChildArgs, {
     throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual)`);
   }
 
+  const childArgs = applyProfileArgs(tool, selectedArgs, activeProfile);
+  if (mission) {
+    try {
+      await recordMissionProfile(mission, activeProfile, { env });
+    } catch (err) {
+      stderr.write(`[pool] perfil não gravado na missão ${mission}: ${err.message}\n`);
+    }
+  }
+
   let currentArgs = childArgs;
   let currentCwd = cwd;
   let activeSessionId = null;
 
   for (let i = 0; i < order.length; i += 1) {
     const acc = order[i];
-    stderr.write(`[pool] ${tool} na conta ${acc.name}\n`);
+    stderr.write(`[pool] ${tool} na conta ${acc.name}${activeProfile === "enxuto" ? " (perfil enxuto)" : ""}\n`);
     const childEnv = envForAccount(tool, acc, env, { withKey: true });
     const resolvedBin = resolveCliBinary(tool, childEnv);
     const attemptStartMs = nowFn();
@@ -1202,6 +1341,7 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now(), quota
         manual: Boolean(acc.manual),
         paid: Boolean(acc.paid),
         reserve: Boolean(acc.reserve),
+        agentOnly: Boolean(acc.agentOnly),
         models: acc.models ?? null,
         teto: acc.teto ?? null,
         key: acc.key ?? null,
@@ -1217,6 +1357,8 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now(), quota
     schema: POOL_SCHEMA,
     command: "status",
     configPath: resolveConfigPath(env),
+    defaultProfile: config.defaultProfile ?? "completo",
+    agentRules: { path: agentRulesPath(env), exists: existsSync(agentRulesPath(env)) },
     accounts,
   };
 }
@@ -1251,6 +1393,7 @@ export function formatPoolStatus(report) {
     }
     if (a.manual) parts.push("[manual]");
     if (a.reserve) parts.push("[reservada]");
+    if (a.agentOnly) parts.push("[agentes]");
     if (a.paid) parts.push("[paid]");
     if (a.models?.length) parts.push(`[models=${a.models.join(",")}]`);
     if (a.teto !== null) parts.push(`[teto=${a.teto}%]`);
@@ -1262,7 +1405,7 @@ export function formatPoolStatus(report) {
 
 function parseSimpleFlags(argv) {
   const out = { _: [] };
-  const boolFlags = new Set(["manual", "paid", "reserve", "json", "help"]);
+  const boolFlags = new Set(["manual", "paid", "reserve", "agentOnly", "force", "json", "help"]);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "-h") {
@@ -1271,6 +1414,10 @@ function parseSimpleFlags(argv) {
     }
     if (arg === "--no-reserve") {
       out.reserve = false;
+      continue;
+    }
+    if (arg === "--no-agent-only") {
+      out.agentOnly = false;
       continue;
     }
     if (!arg.startsWith("--")) {
@@ -1295,6 +1442,7 @@ function parseRunInvocation(rest) {
   let tool = null;
   let account = null;
   let mission = null;
+  let profile = null;
   let help = false;
   let childArgs = [];
 
@@ -1326,6 +1474,15 @@ function parseRunInvocation(rest) {
       mission = arg.slice("--mission=".length);
       continue;
     }
+    if (arg === "--profile") {
+      if (i + 1 >= rest.length) throw new Error("Faltou valor para --profile.");
+      profile = normalizeProfile(rest[++i]);
+      continue;
+    }
+    if (arg.startsWith("--profile=")) {
+      profile = normalizeProfile(arg.slice("--profile=".length));
+      continue;
+    }
     if (!tool && !arg.startsWith("-")) {
       tool = arg;
       continue;
@@ -1334,7 +1491,7 @@ function parseRunInvocation(rest) {
     break;
   }
 
-  return { tool, account, mission, help, childArgs };
+  return { tool, account, mission, profile, help, childArgs };
 }
 
 export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env, {
@@ -1370,13 +1527,14 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
     const idx = config[tool].findIndex((a) => a.name === name);
     const previous = config[tool][idx];
     // A reserve toggle on an existing account keeps settings that were not supplied.
-    const defaults = args.reserve === undefined ? undefined : previous;
+    const defaults = args.reserve === undefined && args.agentOnly === undefined ? undefined : previous;
     const entry = normalizeAccount({
       name,
       home: args.home ? resolve(cwd, String(args.home)) : defaults?.home,
       manual: args.manual ?? defaults?.manual,
       paid: args.paid ?? defaults?.paid,
       reserve: args.reserve ?? previous?.reserve,
+      agentOnly: args.agentOnly ?? previous?.agentOnly,
       models: typeof args.models === "string" ? args.models.split(",") : defaults?.models,
       teto: args.teto ?? defaults?.teto,
       key: typeof args.key === "string" ? args.key : defaults?.key,
@@ -1471,6 +1629,28 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
     return 0;
   }
 
+  if (subcommand === "rules") {
+    const args = parseSimpleFlags(rest);
+    const action = args._[0] ?? "path";
+    const path = agentRulesPath(env);
+    if (action === "path") {
+      out(path);
+      return 0;
+    }
+    if (action === "show") {
+      if (!existsSync(path)) throw new Error(`Regras de agente ausentes em ${path}. Crie com: pathos pool rules init`);
+      out(readFileSync(path, "utf8").trimEnd());
+      return 0;
+    }
+    if (action === "init") {
+      const result = initAgentRules({ env, force: Boolean(args.force) });
+      if (args.json) out(JSON.stringify({ schema: POOL_SCHEMA, command: "rules", ...result }, null, 2));
+      else out(result.created ? `regras de agente criadas em ${result.path}` : `já existe: ${result.path} (use --force para sobrescrever)`);
+      return 0;
+    }
+    throw new Error(`Ação desconhecida '${action}'. Use: pathos pool rules [path|show|init [--force]]`);
+  }
+
   if (subcommand === "run") {
     const parsed = parseRunInvocation(rest);
     if (parsed.help) {
@@ -1478,11 +1658,12 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
       return 0;
     }
     if (!parsed.tool) {
-      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--mission <id>] -- <args...>`);
+      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] -- <args...>`);
     }
     return runPool(parsed.tool, parsed.childArgs, {
       account: parsed.account,
       mission: parsed.mission,
+      profile: parsed.profile,
       cwd,
       env,
       stdout,

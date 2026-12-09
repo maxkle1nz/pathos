@@ -122,6 +122,7 @@ test("pool help and subcommand --help respond cleanly", (t) => {
     ["pool", "login", "--help"],
     ["pool", "env", "--help"],
     ["pool", "run", "--help"],
+    ["pool", "rules", "--help"],
     ["mission", "handoff", "--help"],
   ]) {
     const res = box.runCli(args);
@@ -777,4 +778,139 @@ test("headless claude stream-json rate_limit_event becomes the account's quota r
   assert.equal(reading.five_hour.usedPercent, 8);
   assert.equal(reading.seven_day.usedPercent, 13);
   assert.equal(reading.five_hour.resetsAt, 1796793600);
+});
+
+test("lean profile injects Claude flags once, keeps caller choices, and leaves Codex untouched", async () => {
+  const { applyProfileArgs, LEAN_CLAUDE_TOOLS } = await import(poolModUrl);
+  const lean = applyProfileArgs("claude", ["-p", "ok"], "enxuto");
+  for (const flag of ["--strict-mcp-config", "--mcp-config", "--disable-slash-commands", "--tools", "--output-format", "--verbose"]) {
+    assert.equal(lean.filter((a) => a === flag).length, 1, flag);
+  }
+  assert.equal(lean[lean.indexOf("--tools") + 1], LEAN_CLAUDE_TOOLS);
+  assert.equal(lean[lean.indexOf("--output-format") + 1], "stream-json");
+  assert.deepEqual(JSON.parse(readFileSync(lean[lean.indexOf("--mcp-config") + 1], "utf8")), { mcpServers: {} });
+  assert.deepEqual(lean.slice(-2), ["-p", "ok"]);
+  assert.ok(lean[lean.length - 3].startsWith("--"), "injected block ends on a flag, not on a variadic value");
+
+  const caller = ["-p", "ok", "--tools", "Read", "--output-format=json", "--mcp-config", "x.json", "--strict-mcp-config"];
+  const kept = applyProfileArgs("claude", caller, "enxuto");
+  assert.deepEqual(kept, ["--disable-slash-commands", ...caller]);
+  assert.equal(kept.includes("--verbose"), false);
+  assert.deepEqual(applyProfileArgs("claude", ["-p", "ok"], "completo"), ["-p", "ok"]);
+  assert.deepEqual(applyProfileArgs("codex", ["exec", "ok"], "enxuto"), ["exec", "ok"]);
+});
+
+test("pool run --profile lean reaches the CLI, survives resume, uses defaultProfile, and lands on the mission", async (t) => {
+  const box = createSandbox(t);
+  const homeA = join(box.base, "claude-a");
+  const homeB = join(box.base, "claude-b");
+  for (const h of [homeA, homeB]) {
+    mkdirSync(h, { recursive: true });
+    writeFileSync(join(h, ".credentials.json"), "x", "utf8");
+  }
+  box.runCli(["pool", "add", "claude", "a", "--home", homeA]);
+  box.runCli(["pool", "add", "claude", "b", "--home", homeB]);
+  const callsLog = join(box.base, "calls.jsonl");
+  const sessionId = "eeeeeeee-2222-4333-8444-ffffffffffff";
+  installFakeCli(box.binDir, "claude", `
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const home = process.env.CLAUDE_CONFIG_DIR;
+appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify({ home, argv: process.argv.slice(2) }) + "\\n");
+if (home === ${JSON.stringify(homeA)} && !process.env.NO_EXHAUST) {
+  const dir = join(home, "projects", "p");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ${JSON.stringify(sessionId)} + ".jsonl"), JSON.stringify({ type: "assistant", sessionId: ${JSON.stringify(sessionId)} }) + "\\n");
+  process.stderr.write("Error: rate_limit_exceeded\\n");
+  process.exit(1);
+}
+process.stdout.write("ok\\n");
+`);
+  const { startMission } = await import(new URL("../bin/mission.mjs", import.meta.url).href);
+  startMission({ id: "lean-run", workspace: box.workDir, agent: `codex:${process.pid}`, report: "r.md" }, { cwd: box.workDir, env: box.env });
+  const missionPath = join(box.memoryHome, "missions", "lean-run.json");
+
+  const res = box.runCli(["pool", "run", "claude", "--profile", "lean", "--mission", "lean-run", "--", "-p", "ok"]);
+  const calls = readFileSync(callsLog, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.ok(calls.length >= 1, res.stderr);
+  assert.ok(calls[0].argv.includes("--disable-slash-commands"));
+  assert.match(res.stderr, /perfil enxuto/);
+  assert.equal(JSON.parse(readFileSync(missionPath, "utf8")).profile, "enxuto");
+  assert.equal(calls.length, 2, `account a exhausts and the run resumes on b: ${res.stderr}`);
+  assert.equal(calls[1].argv[1], "--resume");
+  for (const flag of ["--strict-mcp-config", "--disable-slash-commands", "--tools", "--output-format", "--verbose", "--mcp-config"]) {
+    assert.equal(calls[1].argv.filter((a) => a === flag).length, 1, `resume keeps ${flag}`);
+  }
+
+  const cfg = JSON.parse(readFileSync(box.configPath, "utf8"));
+  writeFileSync(box.configPath, JSON.stringify({ ...cfg, defaultProfile: "lean" }), "utf8");
+  rmSync(callsLog);
+  rmSync(box.statePath, { force: true });
+  const viaDefault = box.runCli(["pool", "run", "claude", "--account", "b", "--", "-p", "ok"], { env: { NO_EXHAUST: "1" } });
+  assert.equal(viaDefault.status, 0, viaDefault.stderr);
+  assert.ok(JSON.parse(readFileSync(callsLog, "utf8").trim()).argv.includes("--strict-mcp-config"));
+  box.runCli(["pool", "add", "claude", "c", "--home", join(box.base, "claude-c")]);
+  assert.equal(JSON.parse(readFileSync(box.configPath, "utf8")).defaultProfile, "enxuto", "add keeps defaultProfile");
+
+  rmSync(callsLog);
+  const full = box.runCli(["pool", "run", "claude", "--profile", "full", "--account", "b", "--", "-p", "ok"], { env: { NO_EXHAUST: "1" } });
+  assert.equal(full.status, 0, full.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(callsLog, "utf8").trim()).argv, ["-p", "ok"]);
+  assert.notEqual(box.runCli(["pool", "run", "claude", "--profile", "turbo", "--", "-p", "ok"]).status, 0);
+});
+
+test("agent-only accounts get the agent rules instead of the global instructions, with a warned fallback", (t) => {
+  const box = createSandbox(t);
+  const main = join(box.base, "codex-main");
+  const sub = join(box.base, "codex-b");
+  const cMain = join(box.base, "claude-main");
+  const cSub = join(box.base, "claude-b");
+  for (const h of [main, sub, cMain, cSub]) mkdirSync(h, { recursive: true });
+  writeFileSync(join(main, "AGENTS.md"), "# GLOBAL do dono\n", "utf8");
+  writeFileSync(join(main, "config.toml"), "model = 'x'\n", "utf8");
+  writeFileSync(join(cMain, "CLAUDE.md"), "# GLOBAL claude\n", "utf8");
+  box.runCli(["pool", "add", "codex", "a", "--home", main]);
+  box.runCli(["pool", "add", "codex", "b", "--home", sub, "--agent-only"]);
+  box.runCli(["pool", "add", "claude", "a", "--home", cMain]);
+  box.runCli(["pool", "add", "claude", "b", "--home", cSub]);
+  const flagged = box.runCli(["pool", "add", "claude", "b", "--agent-only"]);
+  assert.equal(flagged.status, 0, flagged.stderr);
+  const saved = JSON.parse(readFileSync(box.configPath, "utf8"));
+  assert.equal(saved.claude.find((a) => a.name === "b").home, cSub, "toggle keeps the home");
+  assert.equal(saved.claude.find((a) => a.name === "b").agentOnly, true);
+
+  const fallback = box.runCli(["pool", "setup", "codex", "b"]);
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.match(fallback.stderr, /regras de agente ausentes/);
+  assert.equal(readFileSync(join(sub, "AGENTS.md"), "utf8"), "# GLOBAL do dono\n");
+
+  const init = box.runCli(["pool", "rules", "init"]);
+  assert.equal(init.status, 0, init.stderr);
+  const rulesPath = join(box.memoryHome, "pool", "agent-rules.md");
+  assert.equal(box.runCli(["pool", "rules", "path"]).stdout.trim(), rulesPath);
+  const rules = readFileSync(rulesPath, "utf8");
+  const lines = rules.trim().split(/\r?\n/).length;
+  assert.ok(lines >= 15 && lines <= 25, `template has ${lines} lines`);
+  assert.doesNotMatch(rules, /rassa|maxkle|gmail|D:\//i);
+  assert.match(box.runCli(["pool", "rules", "init"]).stdout, /já existe/);
+  assert.match(box.runCli(["pool", "rules", "show"]).stdout, /Regras para agentes/);
+
+  writeFileSync(rulesPath, "# regras teste\n", "utf8");
+  const synced = box.runCli(["pool", "setup", "codex", "b"]);
+  assert.doesNotMatch(synced.stderr, /ausentes/);
+  assert.equal(readFileSync(join(sub, "AGENTS.md"), "utf8"), "# regras teste\n");
+  assert.equal(readFileSync(join(sub, "config.toml"), "utf8"), "model = 'x'\n");
+  box.runCli(["pool", "setup", "claude", "b"]);
+  assert.equal(readFileSync(join(cSub, "CLAUDE.md"), "utf8"), "# regras teste\n");
+  assert.equal(readFileSync(join(main, "AGENTS.md"), "utf8"), "# GLOBAL do dono\n", "main home untouched");
+
+  box.runCli(["pool", "add", "codex", "b", "--no-agent-only"]);
+  writeFileSync(join(main, "AGENTS.md"), "# GLOBAL novo\n", "utf8");
+  box.runCli(["pool", "setup", "codex", "b"]);
+  assert.equal(readFileSync(join(sub, "AGENTS.md"), "utf8"), "# GLOBAL novo\n");
+
+  const status = box.runCli(["pool", "status"]);
+  assert.match(status.stdout, /claude\/b:.*\[agentes\]/);
+  assert.doesNotMatch(status.stdout, /codex\/b:.*\[agentes\]/);
+  assert.equal(JSON.parse(box.runCli(["pool", "status", "--json"]).stdout).agentRules.exists, true);
 });
