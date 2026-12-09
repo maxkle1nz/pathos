@@ -282,11 +282,12 @@ export function suggestPermissionArgs(tool, args) {
   return { args: out, already: current === "acceptEdits" || current === "bypassPermissions" };
 }
 
-export function permissionHint(tool, args, { mission = null, account = null } = {}) {
+export function permissionHint(tool, args, { mission = null, noMission = false, account = null } = {}) {
   const { args: fixed, already } = suggestPermissionArgs(tool, args);
   const head = ["pathos", "pool", "run", tool];
   if (account) head.push("--account", account);
   if (mission) head.push("--mission", mission);
+  if (noMission) head.push("--no-mission");
   const command = [...head, "--", ...fixed].map(quoteArg).join(" ");
   const flag = tool === "codex" ? "-s workspace-write" : "--permission-mode acceptEdits";
   const note = already

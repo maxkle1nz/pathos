@@ -185,13 +185,18 @@ export function missionCalibration(predicted, usage, quotaDelta) {
 export function missionPlanHistory(history) {
   const rows = history.filter((mission) => mission.calibration).map(({ id, archivedAt, finalState, profile, calibration }) =>
     ({ id, archivedAt, finalState, profile: profile ?? null, ...calibration }));
+  const observed = history.filter((mission) => mission.automaticPool).map((mission) => ({
+    id: mission.id, archivedAt: mission.archivedAt, finalState: mission.finalState, profile: mission.profile,
+    client: mission.poolRun?.client, account: mission.account?.name, model: mission.model,
+    tokens: mission.usage?.totalTokens ?? null, usd: mission.usage?.costUsd ?? null, quota: mission.quotaDelta ?? {},
+  }));
   const absoluteMedian = (values) => median(values.filter(Number.isFinite).map(Math.abs));
   const coverage = (key) => {
     const checked = rows.map((row) => row.withinRange?.[key]).filter((value) => typeof value === "boolean");
     return { inside: checked.filter(Boolean).length, measured: checked.length };
   };
   return {
-    schema: MISSION_PLAN_SCHEMA, command: "history", rows,
+    schema: MISSION_PLAN_SCHEMA, command: "history", rows, observed,
     medianAbsoluteError: {
       tokens: absoluteMedian(rows.map((row) => row.error.tokens)),
       usd: absoluteMedian(rows.map((row) => row.error.usd)),
@@ -227,6 +232,7 @@ export function formatMissionPlanHistory(history) {
   const { tokens, usd } = history.rangeCoverage;
   return [
     `${history.rows.length} missão(ões) com plano vinculado`,
+    ...(history.observed?.length ? [`${history.observed.length} missão(ões) registradas pelo pool · medições em --json`] : []),
     `Mediana do erro absoluto · ${error.tokens ?? "—"} tokens · US$ ${error.usd?.toFixed(4) ?? "—"} · ${error.quotaPoints ?? "—"} pp de cota`,
     ...(tokens.measured || usd.measured ? [`Dentro da faixa · tokens ${tokens.inside}/${tokens.measured} · US$ ${usd.inside}/${usd.measured}`] : []),
     "Previsto e real por missão em --json.",
