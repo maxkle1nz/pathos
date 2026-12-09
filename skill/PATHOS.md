@@ -77,6 +77,8 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 
 ## System Map
 
+- Before answering what we did or what changed since a date or ref, or drafting release notes, run `pathos map since <ref|AAAA-MM-DD> [--project <slug>] [--until <ref|data>] [--budget <tokens>] [--json]` and use its local evidence.
+
 - `pathos map build [--root <dir>] [--manifest <yml>] [--project <slug>] [--json]` saves a snapshot in the local catalog. The default manifest is `.pathos/map.yml` under the scan root. Fix any validation problems shown in the result and build again.
 - `pathos map show [--project <slug>]` reads the saved map. `pathos map context --files "a,b" [--budget 800] [--project <slug>]` checks file context and current HEADs. Rebuild if it reports drift. `privacidade: privado` hides absolute paths in both views and in `build --json`.
 

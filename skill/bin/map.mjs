@@ -4,17 +4,21 @@ import { listFindings } from "./found.mjs";
 import { activeDecisions, assertKnownFlags, detectMemoryProject, openMemoryDb, validateMemoryKey } from "./memory.mjs";
 import { parseManifest, validateManifest } from "./map-manifest.mjs";
 import { buildMap } from "./map-model.mjs";
+import { formatMapSince, mapSince, sinceBound } from "./map-since.mjs";
 import { mapContext, mapView, showMap } from "./map-view.mjs";
+import { loadCompletedMissions } from "./mission.mjs";
 
 const USAGE = {
   build: "pathos map build [--root <dir>] [--manifest <yml>] [--project <slug>] [--json]",
   show: "pathos map show [--project <slug>]",
   context: "pathos map context --files a,b [--budget 800] [--project <slug>]",
+  since: "pathos map since <ref|AAAA-MM-DD> [--project <slug>] [--until <ref|data>] [--budget <tokens>] [--json]",
 };
 const FLAGS = {
   build: ["root", "manifest", "project", "json"],
   show: ["project"],
   context: ["files", "budget", "project"],
+  since: ["project", "until", "budget", "json"],
 };
 
 function tableExists(db, table) {
@@ -41,15 +45,61 @@ function save(snapshot) {
   }
 }
 
-function load(project) {
+export function loadMap(project, latest = false) {
   const db = openMemoryDb(false);
   try {
     if (!tableExists(db, "system_maps")) return null;
-    const row = project ? db.prepare("SELECT payload FROM system_maps WHERE id=?").get(project) ??
-      db.prepare("SELECT payload FROM system_maps WHERE EXISTS " +
-        "(SELECT 1 FROM json_each(payload, '$.projects') WHERE value ->> '$.id' = ?) ORDER BY built_at DESC LIMIT 1").get(project)
-      : db.prepare("SELECT payload FROM system_maps ORDER BY built_at DESC, id LIMIT 1").get();
+    const matching = "SELECT payload FROM system_maps WHERE id=? OR EXISTS " +
+      "(SELECT 1 FROM json_each(payload, '$.projects') WHERE value ->> '$.id' = ?) ORDER BY built_at DESC, id LIMIT 1";
+    const row = project ? (latest ? null : db.prepare("SELECT payload FROM system_maps WHERE id=?").get(project)) ??
+        db.prepare(matching).get(project, project) : db.prepare("SELECT payload FROM system_maps ORDER BY built_at DESC, id LIMIT 1").get();
     return row ? JSON.parse(row.payload) : null;
+  } finally {
+    db?.close();
+  }
+}
+
+function sinceCatalog(db, project, cwd, mapped) {
+  const known = project && tableExists(db, "projects") && db.prepare("SELECT 1 FROM projects WHERE slug=?").get(project);
+  const decisions = known && tableExists(db, "events") ? db.prepare(
+    "SELECT payload FROM events WHERE project=? AND json_extract(payload, '$.kind')='decision' ORDER BY rowid",
+  ).all(project).map(({ payload }) => JSON.parse(payload)) : null;
+  const findings = project && tableExists(db, "findings") ? listFindings({ project, cwd }).findings : null;
+  let missions = null;
+  let missionWarning = null;
+  if (mapped || known) {
+    try {
+      missions = loadCompletedMissions();
+    } catch (error) {
+      missionWarning = `Missões do catálogo: leitura indisponível (${error.code ?? "erro"}).`;
+    }
+  }
+  return {
+    missions, missionWarning,
+    projectForWorkspace: (workspace) => known ? detectMemoryProject(db, workspace) : null,
+    decisions,
+    findings: known || findings?.length ? findings ?? [] : null,
+  };
+}
+
+function since(args, cwd, projectId) {
+  const start = sinceBound(args._[2], "o início");
+  const until = args.until === undefined ? null : sinceBound(args.until, "--until");
+  if (start.time !== null && until?.time != null && start.time > until.time) {
+    throw new Error("A data de --until é anterior ao início.");
+  }
+  const budget = args.budget === undefined ? Infinity : Number(args.budget);
+  if (args.budget !== undefined && (budget < 1 || !Number.isInteger(budget) || !Number.isSafeInteger(budget * 4))) {
+    throw new Error("Informe um --budget inteiro positivo.");
+  }
+  const db = openMemoryDb(false);
+  try {
+    const project = projectId ?? detectMemoryProject(db, cwd);
+    const snapshot = loadMap(project, true);
+    const target = project ?? snapshot?.selected ?? null;
+    const catalog = sinceCatalog(db, target, cwd, snapshot?.projects.some(({ id }) => id === target));
+    const report = mapSince(snapshot, target, start, until, catalog);
+    return args.json ? JSON.stringify(report, null, 2) : formatMapSince(report, budget);
   } finally {
     db?.close();
   }
@@ -95,8 +145,8 @@ export function runMapCli(args, cwd, out = console.log) {
       `Usage:\n  ${Object.values(USAGE).join("\n  ")}`);
     return 0;
   }
-  if (!Object.hasOwn(USAGE, subcommand) || args._.length > 2) {
-    throw new Error("Use pathos map build, show ou context. Consulte pathos map --help.");
+  if (!Object.hasOwn(USAGE, subcommand) || args._.length > (subcommand === "since" ? 3 : 2)) {
+    throw new Error("Use pathos map build, show, context ou since. Consulte pathos map --help.");
   }
   const usage = USAGE[subcommand];
   assertKnownFlags(args, FLAGS[subcommand], usage);
@@ -106,6 +156,10 @@ export function runMapCli(args, cwd, out = console.log) {
     }
   }
   const project = args.project === undefined ? null : validateMemoryKey(args.project, "project");
+  if (subcommand === "since") {
+    out(since(args, cwd, project));
+    return 0;
+  }
   if (subcommand === "build") {
     const snapshot = build(args, cwd, project);
     out(args.json ? JSON.stringify(mapView(snapshot, snapshot.private), null, 2) : showMap(snapshot));
@@ -116,7 +170,7 @@ export function runMapCli(args, cwd, out = console.log) {
   if (subcommand === "context" && (!files?.length || !Number.isSafeInteger(budget * 4) || budget < 2 || !Number.isInteger(budget))) {
     throw new Error(`Informe --files e um --budget inteiro de pelo menos 2. ${usage}`);
   }
-  const snapshot = load(project);
+  const snapshot = loadMap(project);
   if (!snapshot) throw new Error("Sem mapa no catálogo local. Rode pathos map build.");
   out(subcommand === "show" ? showMap(snapshot, project) : mapContext(snapshot, project, files, budget));
   return 0;

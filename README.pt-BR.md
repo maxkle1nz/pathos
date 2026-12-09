@@ -295,9 +295,12 @@ Gere um mapa local dos repositórios Git de uma pasta e de suas worktrees regist
 pathos map build --root . --manifest .pathos/map.yml --project demo
 pathos map show --project demo
 pathos map context --files src/main.c,tools/build.sh --budget 800 --project demo
+pathos map since v1.0 --until 2026-12-09 --budget 800 --project demo
 ```
 
 `build --json` expõe o mapa completo. `show` resume o mapa salvo. `context` cruza co-mudanças, achados e decisões por caminho de arquivo e consulta os HEADs correspondentes para checar defasagem. Com `privacidade: privado`, as saídas omitem caminhos absolutos.
+
+`since` lê commits sem merges nas linhas vivas do último mapa, conta SHAs compartilhados uma vez e agrupa as mudanças por unidade. Use refs Git ou datas em UTC para delimitar o intervalo. O relatório inclui fechamentos de missão, decisões e achados datados do catálogo local. Refs ausentes e defasagem aparecem como avisos. `--budget` limita os detalhes em texto e preserva os totais, e `--json` retorna o relatório completo. Com um mapa disponível, o SessionStart pode exibir uma contagem curta desde o último fechamento registrado.
 
 ## Limites conhecidos
 
