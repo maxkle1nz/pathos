@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
 const REPO_TIMEOUT_MS = 30_000;
@@ -104,6 +104,10 @@ export function divergence(run, base, head) {
   return { ahead, behind };
 }
 
+function realPath(path) {
+  try { return realpathSync.native(path); } catch { return path; }
+}
+
 export function discoverGit(root, now, cwd) {
   const dirs = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== ".git")
     .map((entry) => resolve(root, entry.name)).sort();
@@ -119,7 +123,8 @@ export function discoverGit(root, now, cwd) {
     try {
       const [topLevel, common] = run(path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
         .trimEnd().split("\n");
-      if (pathKey(resolve(topLevel)) !== key) {
+      // Compare real paths: temp dirs differ by symlink (/var vs /private/var) or 8.3 names (RUNNER~1).
+      if (pathKey(realPath(resolve(topLevel))) !== pathKey(realPath(path))) {
         if (path !== root) nonGit.push({ path, folder: basename(path), origin: "inferido" });
         continue;
       }
