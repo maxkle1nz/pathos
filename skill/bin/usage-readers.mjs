@@ -117,7 +117,7 @@ function parseProtoTimestampMs(buf) {
   return seconds * 1000 + Math.floor(nanos / 1e6);
 }
 
-function parseClaudeEvents({ roots, sinceMs, untilMs, catalog, warnings }) {
+function parseClaudeEvents({ roots, sinceMs, untilMs, catalog, sessionId, warnings }) {
   const events = [];
   const messages = new Map(); // Cross-file deduplication for message.id (streaming chunks / subagents).
   const rootList = roots ?? sessionRoots("claude");
@@ -140,6 +140,7 @@ function parseClaudeEvents({ roots, sinceMs, untilMs, catalog, warnings }) {
           if (!line.includes("usage") && !line.includes("input_tokens")) continue;
           const item = parseJson(line);
           if (!item || item.type !== "assistant") continue;
+          if (sessionId && (item.sessionId ?? pathSessionId) !== sessionId) continue;
           const message = item.message;
           const usage = message?.usage;
           const model = message?.model;
@@ -232,7 +233,7 @@ function codexSessionMeta(file, entries) {
   return { sessionId, cwd };
 }
 
-function parseCodexEvents({ roots, sinceMs, untilMs, catalog, warnings }) {
+function parseCodexEvents({ roots, sinceMs, untilMs, catalog, sessionId: expectedSession, warnings }) {
   const events = [];
   const seenFiles = new Set();
   const rootList = roots ?? defaultCodexRoots();
@@ -249,6 +250,7 @@ function parseCodexEvents({ roots, sinceMs, untilMs, catalog, warnings }) {
         const entries = [...codexEntries(file)];
         if (!entries.length) continue;
         const { sessionId, cwd } = codexSessionMeta(file, entries);
+        if (expectedSession && sessionId !== expectedSession) continue;
         const parsed = codexUsage(entries, { collectEvents: true, catalog });
         if (!parsed?.events?.length) continue;
 
@@ -321,7 +323,7 @@ function resolveAntigravityRoots(roots) {
   return resolved;
 }
 
-function parseAntigravityEvents({ roots, sinceMs, untilMs, catalog, warnings }) {
+function parseAntigravityEvents({ roots, sinceMs, untilMs, catalog, sessionId: expectedSession, warnings }) {
   const events = [];
   const seenSessions = new Set();
   const rootGroups = resolveAntigravityRoots(roots);
@@ -330,7 +332,8 @@ function parseAntigravityEvents({ roots, sinceMs, untilMs, catalog, warnings }) 
     if (existsSync(convDir)) {
       let dbFiles = [];
       try {
-        dbFiles = readdirSync(convDir).filter((name) => name.endsWith(".db"));
+        dbFiles = expectedSession ? [`${expectedSession}.db`].filter((name) => existsSync(join(convDir, name)))
+          : readdirSync(convDir).filter((name) => name.endsWith(".db"));
       } catch {
         dbFiles = [];
       }
@@ -520,7 +523,7 @@ function parseAntigravityEvents({ roots, sinceMs, untilMs, catalog, warnings }) 
     // Fallback for transcript.jsonl-only fixtures or sessions without a .db file.
     if (existsSync(brainDir)) {
       const transcripts = walkFiles(
-        brainDir,
+        expectedSession ? join(brainDir, expectedSession) : brainDir,
         (name) => name === "transcript.jsonl" || name === "transcript_full.jsonl",
         [],
         0,
@@ -586,32 +589,18 @@ export function readAllUsageEvents(options = {}) {
   const clients = options.clients?.length ? options.clients : ALL_CLIENTS;
   const warnings = [];
   const all = [];
+  const filters = { sinceMs: options.sinceMs, untilMs: options.untilMs, sessionId: options.sessionId, catalog, warnings };
+  if (filters.sessionId && !/^[a-z0-9][a-z0-9._-]{0,119}$/i.test(filters.sessionId)) {
+    throw new Error("Invalid exact telemetry session ID.");
+  }
 
   for (const client of clients) {
     if (client === "claude") {
-      all.push(...parseClaudeEvents({
-        roots: options.roots?.claude,
-        sinceMs: options.sinceMs,
-        untilMs: options.untilMs,
-        catalog,
-        warnings,
-      }));
+      all.push(...parseClaudeEvents({ ...filters, roots: options.roots?.claude }));
     } else if (client === "codex") {
-      all.push(...parseCodexEvents({
-        roots: options.roots?.codex,
-        sinceMs: options.sinceMs,
-        untilMs: options.untilMs,
-        catalog,
-        warnings,
-      }));
+      all.push(...parseCodexEvents({ ...filters, roots: options.roots?.codex }));
     } else if (client === "antigravity") {
-      all.push(...parseAntigravityEvents({
-        roots: options.roots?.antigravity,
-        sinceMs: options.sinceMs,
-        untilMs: options.untilMs,
-        catalog,
-        warnings,
-      }));
+      all.push(...parseAntigravityEvents({ ...filters, roots: options.roots?.antigravity }));
     } else {
       throw new Error(`Cliente PATHOS desconhecido: ${client}`);
     }

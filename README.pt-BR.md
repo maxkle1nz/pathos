@@ -56,6 +56,8 @@ pathos mission handoff feat-x --to codex:b
 pathos mission done feat-x
 ```
 
+**Planejamento e calibração de missões.** Rode `pathos mission plan ./BRIEF.md --task code --json` para comparar contas de assinatura pela folga de cota, renovação e estimativa em tokens e US$. Contas esgotadas ficam fora, contas reserva vêm depois das outras assinaturas e opções de API exigem aprovação do dono. Passe o ID retornado em `--plan <id>` e o modelo escolhido em `--model <id>` no `mission start` ou no `agent new`. Use `mission start --account <nome> --session <id>` quando a conta ou a sessão exata de telemetria precisar ser informada. `mission done` arquiva o consumo da sessão e a variação de cota entre leituras da mesma janela. `pathos mission plan --history` mostra os erros de previsão e a cobertura das faixas.
+
 **Revezamento de contas para agentes headless.** O `pathos pool` (`status`, `add`, `import`, `setup`, `login`, `env`, `run`) isola contas Codex (`CODEX_HOME`) e Claude (`CLAUDE_CONFIG_DIR`), escolhe a conta com mais folga (mantendo contas `manual` só por nome e contas `paid` por último) e troca sozinho ao esgotar a cota — copiando o arquivo da sessão para a conta nova e retomando (`codex exec resume` / `claude -p --resume`), ou recomeçando com o `mission handoff` quando `--mission <id>` é passado e não há sessão. O pool serve a agentes headless (`codex exec`, `claude -p`); a sessão interativa troca de conta abrindo uma sessão nova com `pathos mission handoff`.
 
 Use `pathos pool add claude a --reserve` para deixar a conta A como reserva automática antes das contas pagas e `--no-reserve` para restaurar sua prioridade. A linha de status do Claude guarda a cota por diretório da conta para `pool status` e `pool run`.

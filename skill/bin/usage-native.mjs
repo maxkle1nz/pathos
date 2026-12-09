@@ -17,10 +17,11 @@ const COUNTERS = {
 const ID = /^[a-zA-Z0-9._-]{1,120}$/;
 const number = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 
-export function sessionRoots(client) {
-  if (client === "codex") return [join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions")];
-  if (client === "claude") return [join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects")];
-  return ["antigravity-cli", "antigravity", "antigravity-ide"].map((name) => join(homedir(), ".gemini", name, "brain"));
+export function sessionRoots(client, env = process.env) {
+  const home = (process.platform === "win32" ? env.USERPROFILE : env.HOME) || homedir();
+  if (client === "codex") return [join(env.CODEX_HOME || join(home, ".codex"), "sessions")];
+  if (client === "claude") return [join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects")];
+  return ["antigravity-cli", "antigravity", "antigravity-ide"].map((name) => join(home, ".gemini", name, "brain"));
 }
 
 const roots = sessionRoots;

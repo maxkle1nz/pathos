@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -156,6 +156,7 @@ function isConversationIdleOrFinished(show, ledgerEntry) {
 
 export const MISSION_HELP = `Usage:
   pathos mission <start|status|wait|done|handoff> [options]
+  pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
 
 Commands:
   start    Register an external agent mission and capture report/git baselines
@@ -163,21 +164,35 @@ Commands:
   wait     Block until any watched mission changes state
   done     Archive a mission
   handoff  Write a concise handoff package (<missions>/<id>.handoff.md)
+  plan     Compare account headroom, projected cost, and prior forecast accuracy
 
 Example:
   pathos mission start --id feat-x --workspace . --agent codex:1234 --report REPORT.md`;
 
 const SUBCOMMAND_HELP = {
+  plan: `Usage:
+  pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
+  pathos mission plan --history [--json]
+
+Saves a plan ID for mission start or agent new --plan <id>. Paid accounts require owner approval.
+JSON schema: pathos-mission-plan-v1
+
+Example:
+  pathos mission plan ./BRIEF.md --task review --json`,
   start: `Usage:
-  pathos mission start --id <slug> --workspace <dir> --agent <codex:<pid|log>|agy:<conversationId>> --report <file> [--log <file>] [--json]
+  pathos mission start --id <slug> --workspace <dir> --agent <codex:<pid|log>|claude:<pid|log>|agy:<conversationId>> --report <file> [--log <file>] [--account <name>] [--session <id>] [--model <id>] [--plan <id>] [--json]
 
 Registers an external agent mission and records the initial report hash/mtime (or "ausente"), git HEAD, and agent target.
 
   --id <slug>         Mission identifier (lowercase letters, digits, ., _, -)
   --workspace <dir>   Worktree or repository directory for the mission
-  --agent <spec>      codex:<pid|log> or agy:<conversationId>
+  --agent <spec>      codex:<pid|log>, claude:<pid|log> or agy:<conversationId>
   --report <file>     Report path (relative paths resolve from --workspace)
   --log <file>        Optional agent log file path
+  --account <name>    Pool account used by the mission (defaults to the current client home)
+  --session <id>      Exact telemetry session ID if the log name does not identify it
+  --model <id>        Model for the recorded plan option and failure history
+  --plan <id>         Link a saved plan to this mission
   --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
 
 Example:
@@ -216,10 +231,12 @@ Example:
   pathos mission wait feat-x --timeout 30m`,
 
   done: `Usage:
-  pathos mission done <id> [--json]
+  pathos mission done <id> [--session <id>] [--failures <n>] [--json]
 
 Archives an active mission so it no longer appears in default status checks.
 
+  --session <id>     Exact telemetry session ID, if not known at start
+  --failures <n>     Number of agent/model drops, including recovered failures
   --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
 
 Example:
@@ -436,12 +453,13 @@ function resolveTargetPath(rawPath, workspace, cwd, preferCwd = false) {
 }
 
 function parseAgentSpec(agentSpec, explicitLog, workspace, cwd) {
+  const supported = "codex:<pid|log>, claude:<pid|log> or agy:<conversationId>";
   if (typeof agentSpec !== "string" || !agentSpec.trim()) {
-    throw new Error("Missing --agent. Expected codex:<pid|log> or agy:<conversationId>.");
+    throw new Error(`Missing --agent. Expected ${supported}.`);
   }
   const colon = agentSpec.indexOf(":");
   if (colon <= 0) {
-    throw new Error(`Invalid --agent "${agentSpec}". Expected codex:<pid|log> or agy:<conversationId>.`);
+    throw new Error(`Invalid --agent "${agentSpec}". Expected ${supported}.`);
   }
   const client = agentSpec.slice(0, colon).trim().toLowerCase();
   const target = agentSpec.slice(colon + 1).trim();
@@ -451,19 +469,19 @@ function parseAgentSpec(agentSpec, explicitLog, workspace, cwd) {
 
   let logPath = explicitLog ? resolveTargetPath(explicitLog, workspace, cwd, true) : null;
 
-  if (client === "codex") {
+  if (client === "codex" || client === "claude") {
     if (/^\d+$/.test(target)) {
       const pid = Number(target);
       if (!Number.isSafeInteger(pid) || pid <= 0) {
-        throw new Error(`Invalid codex PID "${target}".`);
+        throw new Error(`Invalid ${client} PID "${target}".`);
       }
-      return { raw: agentSpec, client: "codex", pid, conversationId: null, log: logPath };
+      return { raw: agentSpec, client, pid, conversationId: null, log: logPath };
     }
     const agentLog = resolveTargetPath(target, workspace, cwd, true);
     if (logPath && logPath !== agentLog) {
       throw new Error(`Conflicting log paths between --agent (${agentLog}) and --log (${logPath}).`);
     }
-    return { raw: agentSpec, client: "codex", pid: null, conversationId: null, log: agentLog };
+    return { raw: agentSpec, client, pid: null, conversationId: null, log: agentLog };
   }
 
   if (client === "agy") {
@@ -473,7 +491,7 @@ function parseAgentSpec(agentSpec, explicitLog, workspace, cwd) {
     return { raw: agentSpec, client: "agy", pid: null, conversationId: target, log: logPath };
   }
 
-  throw new Error(`Unsupported agent client "${client}". Expected codex:<pid|log> or agy:<conversationId>.`);
+  throw new Error(`Unsupported agent client "${client}". Expected ${supported}.`);
 }
 
 export function isPidAlive(pid) {
@@ -640,6 +658,8 @@ export async function inspectAgyConversation(conversationId, {
   const lastStep = steps.at(-1) ?? null;
   const lastTranscript = transcriptEntries.at(-1) ?? null;
   const lastTail = tailLines.at(-1) ?? null;
+  const errorEntries = transcriptEntries.length ? transcriptEntries : tailLines;
+  const failures = errorEntries.length ? errorEntries.filter((entry) => entry.type === "ERROR_MESSAGE").length : null;
 
   const tCreatedMs = typeof lastTranscript?.created_at === "string" ? Date.parse(lastTranscript.created_at) : NaN;
   let lastActivityMs = Number.isFinite(tCreatedMs) ? tCreatedMs : transcriptMtimeMs;
@@ -655,6 +675,7 @@ export async function inspectAgyConversation(conversationId, {
       finished: true,
       active: false,
       lastActivityMs,
+      failures,
       reason: "conversa removida no ledger agy",
       ledgerStatus: ledgerEntry.status ?? "deleted",
     };
@@ -673,6 +694,7 @@ export async function inspectAgyConversation(conversationId, {
       finished: false,
       active: true,
       lastActivityMs,
+      failures,
       reason: "passo agy em andamento",
       ledgerStatus: ledgerEntry?.status ?? null,
     };
@@ -698,6 +720,7 @@ export async function inspectAgyConversation(conversationId, {
         finished: true,
         active: false,
         lastActivityMs,
+        failures,
         reason: cleanErr ? `conversa agy parou em erro: ${cleanErr}` : "conversa agy parou em erro: erro sem texto no daemon",
         ledgerStatus: ledgerEntry?.status ?? null,
       };
@@ -707,6 +730,7 @@ export async function inspectAgyConversation(conversationId, {
       finished: false,
       active: true,
       lastActivityMs,
+      failures,
       reason: "conversa agy em retry após ERROR_MESSAGE recente",
       ledgerStatus: ledgerEntry?.status ?? null,
     };
@@ -720,6 +744,7 @@ export async function inspectAgyConversation(conversationId, {
       finished: false,
       active: true,
       lastActivityMs,
+      failures,
       reason: "passo agy em andamento",
       ledgerStatus: ledgerEntry?.status ?? null,
     };
@@ -738,6 +763,7 @@ export async function inspectAgyConversation(conversationId, {
       finished: true,
       active: false,
       lastActivityMs,
+      failures: Math.max(failures ?? 0, 1),
       reason: `conversa agy terminou com status ${lastStep.status}`,
       ledgerStatus: ledgerEntry?.status ?? null,
     };
@@ -752,6 +778,7 @@ export async function inspectAgyConversation(conversationId, {
         finished: true,
         active: false,
         lastActivityMs,
+        failures,
         reason: "conversa agy terminou (PLANNER_RESPONSE sem tool_calls) sem relatório novo",
         ledgerStatus: ledgerEntry?.status ?? null,
       };
@@ -766,6 +793,7 @@ export async function inspectAgyConversation(conversationId, {
         finished: true,
         active: false,
         lastActivityMs,
+        failures,
         reason: "conversa agy terminou (tail PLANNER_RESPONSE) sem relatório novo",
         ledgerStatus: ledgerEntry?.status ?? null,
       };
@@ -781,6 +809,7 @@ export async function inspectAgyConversation(conversationId, {
         finished: true,
         active: false,
         lastActivityMs,
+        failures,
         reason: "conversa agy terminou (step 15 DONE) sem relatório novo",
         ledgerStatus: ledgerEntry?.status ?? null,
       };
@@ -804,6 +833,7 @@ export async function inspectAgyConversation(conversationId, {
       finished: true,
       active: false,
       lastActivityMs,
+      failures,
       reason: "conversa agy ociosa ou encerrada no daemon sem relatório novo",
       ledgerStatus: ledgerEntry?.status ?? null,
     };
@@ -814,6 +844,7 @@ export async function inspectAgyConversation(conversationId, {
     finished: false,
     active: Boolean(lastActivityMs && now - lastActivityMs < graceMs),
     lastActivityMs,
+    failures,
     reason: "conversa agy sem sinal de término",
     ledgerStatus: ledgerEntry?.status ?? null,
   };
@@ -824,7 +855,7 @@ export function isMissionActive(id, env = process.env) {
   return existsSync(activeMissionPath(slug, env));
 }
 
-export function startMission(options, { cwd = process.cwd(), env = process.env } = {}) {
+function prepareMissionRecord(options, { cwd, env }) {
   const id = assertSlug(options.id, "id");
   if (!options.workspace || typeof options.workspace !== "string") {
     throw new Error("Missing --workspace <dir>.");
@@ -839,8 +870,7 @@ export function startMission(options, { cwd = process.cwd(), env = process.env }
     throw new Error("Missing --report <file>.");
   }
 
-  const targetPath = activeMissionPath(id, env);
-  if (existsSync(targetPath)) {
+  if (isMissionActive(id, env)) {
     throw new Error(`Mission '${id}' is already active. Archive it with 'pathos mission done ${id}' or choose another --id.`);
   }
 
@@ -851,9 +881,10 @@ export function startMission(options, { cwd = process.cwd(), env = process.env }
   const gitState = captureGitState(workspace);
   const nowMs = Date.now();
 
-  const record = {
+  return {
     schema: MISSION_SCHEMA,
     id,
+    registrationId: randomUUID(),
     workspace,
     agent,
     report: {
@@ -880,8 +911,42 @@ export function startMission(options, { cwd = process.cwd(), env = process.env }
     archivedAt: null,
   };
 
-  writeJsonAtomic(targetPath, record);
+}
+
+export function startMission(options, { cwd = process.cwd(), env = process.env } = {}) {
+  const record = prepareMissionRecord(options, { cwd, env });
+  writeJsonAtomic(activeMissionPath(record.id, env), record);
   return record;
+}
+
+export async function prepareMeasuredMission(options, { cwd = process.cwd(), env = process.env, runAgyFn } = {}) {
+  const record = prepareMissionRecord(options, { cwd, env });
+  const { captureMissionQuota, missionAccount, missionClient, missionModel, missionSession } = await import("./mission-measurement.mjs");
+  const { missionPrediction } = await import("./mission-plan.mjs");
+  const client = missionClient(record.agent);
+  const account = missionAccount(client, options.account, env);
+  if (options.model !== undefined && (typeof options.model !== "string" || !options.model.trim())) {
+    throw new Error("Missing --model <id>.");
+  }
+  const model = options.model && missionModel(client, options.model);
+  const prediction = missionPrediction(missionDataHome(env), options.plan, client, account.name, model);
+  const sessionId = missionSession(record.agent, options.session);
+  const quotaStart = await captureMissionQuota(client, account, { env, cwd: record.workspace, runAgyFn });
+  return { ...record, account, model: model ?? prediction?.model ?? null, sessionId, quotaStart, prediction };
+}
+
+export async function registerMeasuredMission(record, { env = process.env, conversationId } = {}) {
+  const { withStateLock } = await import("./pool.mjs");
+  if (conversationId) {
+    const agent = parseAgentSpec(`agy:${conversationId}`, undefined, record.workspace, record.workspace);
+    record = { ...record, agent, sessionId: conversationId };
+  }
+  const path = activeMissionPath(record.id, env);
+  return withStateLock(path, () => {
+    if (existsSync(path)) throw new Error(`Mission '${record.id}' is already active.`);
+    writeJsonAtomic(path, record);
+    return record;
+  });
 }
 
 function loadActiveMissions(env = process.env) {
@@ -984,16 +1049,17 @@ export async function evaluateMission(mission, {
   let agentState = {};
   let agyActivityMs = null;
 
-  if (mission.agent?.client === "codex") {
+  if (["codex", "claude"].includes(mission.agent?.client)) {
+    const { client } = mission.agent;
     const pid = mission.agent.pid ?? null;
     const pidAlive = pid !== null ? isPidAliveFn(pid) : null;
     const quotaError = logPath ? detectQuotaErrorInLog(logPath) : null;
     if (pid !== null && !pidAlive) {
-      deadReason = `PID codex ${pid} não existe mais`;
+      deadReason = `PID ${client} ${pid} não existe mais`;
     } else if (quotaError) {
       deadReason = `log termina em erro de cota: ${quotaError}`;
     }
-    agentState = { client: "codex", pid, pidAlive, quotaError };
+    agentState = { client, pid, pidAlive, quotaError };
   } else if (mission.agent?.client === "agy") {
     const agyInfo = await inspectAgyConversation(mission.agent.conversationId, {
       runAgyFn,
@@ -1414,6 +1480,8 @@ export async function archiveMission(id, {
   now = Date.now(),
   isPidAliveFn = isPidAlive,
   runAgyFn = runAgy,
+  session,
+  failures,
 } = {}) {
   const slug = assertSlug(id, "id");
   const activePath = activeMissionPath(slug, env);
@@ -1424,12 +1492,30 @@ export async function archiveMission(id, {
   if (!mission) {
     throw new Error(`Failed to read mission '${slug}'.`);
   }
-  let evaluated = null;
+  const { captureMissionQuota, missionAccount, missionClient, missionQuotaDelta, missionSession, missionUsage } =
+    await import("./mission-measurement.mjs");
+  const { missionCalibration } = await import("./mission-plan.mjs");
+  const { withStateLock } = await import("./pool.mjs");
+  if (failures !== undefined && !/^\d+$/.test(String(failures))) throw new Error("--failures precisa de um inteiro não negativo.");
+  if (failures !== undefined && !Number.isSafeInteger(Number(failures))) throw new Error("--failures fora do intervalo.");
+  const client = missionClient(mission.agent);
+  const account = mission.account ?? missionAccount(client, undefined, env);
+  const sessionId = missionSession(mission.agent, session ?? mission.sessionId ?? undefined);
+  if (mission.sessionId && mission.sessionId !== sessionId) throw new Error("--session differs from the registered session ID.");
+  const scopedAgy = (command, args, options) => runAgyFn(command, args, { ...options, env });
+  const [evaluated, quotaEnd] = await Promise.all([
+    evaluateMission(mission, { now, isPidAliveFn, runAgyFn: scopedAgy }).catch(() => null),
+    captureMissionQuota(client, account, { env, cwd: mission.workspace, now, runAgyFn }),
+  ]);
+  let usage = null;
+  let usageStatus = sessionId ? "unavailable" : "missing-session";
   try {
-    evaluated = await evaluateMission(mission, { now, isPidAliveFn, runAgyFn });
+    usage = missionUsage({ ...mission, account }, sessionId, { now, env });
+    if (sessionId) usageStatus = usage ? "measured" : "no-telemetry";
   } catch {
-    evaluated = null;
+    // A missing or unreadable telemetry backend still allows archival.
   }
+  const quotaDelta = missionQuotaDelta(mission.quotaStart, quotaEnd);
 
   const archivedAt = new Date(now).toISOString();
   const archivedRecord = {
@@ -1438,17 +1524,26 @@ export async function archiveMission(id, {
     finalState: evaluated?.state ?? null,
     finalReason: evaluated?.reason ?? null,
     newCommitsCount: evaluated?.git?.newCommitsCount ?? 0,
+    account, sessionId, quotaStart: mission.quotaStart ?? null, quotaEnd, quotaDelta, usage, usageStatus,
+    failures: failures === undefined ? evaluated?.agentState?.failures ?? null : Number(failures),
+    calibration: missionCalibration(mission.prediction, usage, quotaDelta),
   };
 
-  const dir = archiveDir(env);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const stamp = archivedAt.replace(/[:.]/g, "-");
-  let dest = join(dir, `${slug}.json`);
-  if (existsSync(dest)) {
-    dest = join(dir, `${slug}--${stamp}.json`);
-  }
-  writeJsonAtomic(dest, archivedRecord);
-  rmSync(activePath, { force: true });
+  const dest = await withStateLock(activePath, () => {
+    const current = readJsonFile(activePath);
+    if (!current || current.registrationId !== mission.registrationId || current.startedAtMs !== mission.startedAtMs) {
+      throw new Error(`Mission '${slug}' changed while it was being archived.`);
+    }
+    const dir = archiveDir(env);
+    let path = join(dir, `${slug}.json`);
+    const previous = readJsonFile(path);
+    if (previous && (previous.registrationId !== mission.registrationId || previous.startedAtMs !== mission.startedAtMs)) {
+      path = join(dir, `${slug}--${mission.registrationId ?? archivedAt.replace(/[:.]/g, "-")}.json`);
+    }
+    writeJsonAtomic(path, archivedRecord);
+    rmSync(activePath, { force: true });
+    return path;
+  });
 
   return {
     schema: MISSION_SCHEMA,
@@ -1515,13 +1610,28 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
     return 0;
   }
 
+  if (subcommand === "plan") {
+    assertKnownFlags(args, ["task", "history", "json"], SUBCOMMAND_HELP.plan);
+    const { buildMissionPlan, formatMissionPlan, formatMissionPlanHistory, missionPlanHistory, saveMissionPlan } =
+      await import("./mission-plan.mjs");
+    const history = loadArchivedMissions();
+    if (args.history) {
+      if (args._.length !== 2 || args.task !== undefined) throw new Error(SUBCOMMAND_HELP.plan);
+      const result = missionPlanHistory(history);
+      out(args.json ? JSON.stringify(result, null, 2) : formatMissionPlanHistory(result));
+    } else {
+      if (args._.length !== 3) throw new Error(SUBCOMMAND_HELP.plan);
+      const result = await buildMissionPlan(args._[2], { task: args.task, cwd, env: process.env, history });
+      saveMissionPlan(missionDataHome(), result);
+      out(args.json ? JSON.stringify(result, null, 2) : formatMissionPlan(result));
+    }
+    return 0;
+  }
+
   if (subcommand === "start") {
-    assertKnownFlags(args, ["id", "workspace", "agent", "report", "log", "json"], SUBCOMMAND_HELP.start);
+    assertKnownFlags(args, ["id", "workspace", "agent", "report", "log", "account", "model", "session", "plan", "json"], SUBCOMMAND_HELP.start);
     const id = args.id ?? args._[2];
-    const record = startMission(
-      { id, workspace: args.workspace, agent: args.agent, report: args.report, log: args.log },
-      { cwd }
-    );
+    const record = await registerMeasuredMission(await prepareMeasuredMission({ ...args, id }, { cwd }));
     if (args.json) {
       out(JSON.stringify({ schema: MISSION_SCHEMA, command: "start", mission: record }, null, 2));
     } else {
@@ -1588,10 +1698,10 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
   }
 
   if (subcommand === "done") {
-    assertKnownFlags(args, ["id", "json"], SUBCOMMAND_HELP.done);
+    assertKnownFlags(args, ["id", "session", "failures", "json"], SUBCOMMAND_HELP.done);
     const id = args._[2] ?? args.id;
     if (!id) throw new Error("Missing mission <id>.\n\n" + SUBCOMMAND_HELP.done);
-    const result = await archiveMission(id);
+    const result = await archiveMission(id, { session: args.session, failures: args.failures });
     if (args.json) {
       out(JSON.stringify(result, null, 2));
     } else {

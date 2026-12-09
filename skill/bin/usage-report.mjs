@@ -392,6 +392,7 @@ export function buildUsageReport(options = {}) {
     untilMs,
     roots: options.roots,
     catalog: options.catalog,
+    sessionId: mode === "session" && options.exactSession ? options.id : undefined,
   });
 
   const totalsAcc = createAccumulator();

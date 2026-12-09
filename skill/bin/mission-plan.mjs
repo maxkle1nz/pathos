@@ -1,0 +1,234 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { collectPoolStatus } from "./pool.mjs";
+import { listModels } from "./usage-models.mjs";
+import { loadRatesCatalog, lookupRate } from "./usage-prices.mjs";
+import { captureMissionQuota, CURRENT_WINDOWS, missionModel } from "./mission-measurement.mjs";
+
+export const MISSION_PLAN_SCHEMA = "pathos-mission-plan-v1";
+const TASKS = ["code", "review", "summary"];
+const ESTIMATE_LABEL = "estimativa sem histórico";
+const PLAN_ID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/;
+const FIT = ["cabe", "aperta", "não cabe"];
+// Measured 2026-12-08: five agent missions used 5.9M–9.6M tokens, mostly cached reads.
+const ESTIMATE_TOKENS = { min: 3_000_000, max: 15_000_000 };
+// Provided Hydrogen runs. The failed run was observed to cost 85% more after two drops.
+const HYDROGEN_RUNS = [
+  { totalTokens: 8_500_000, costUsd: 2.91, failures: 2 },
+  { totalTokens: 9_600_000, costUsd: 1.57, failures: 0 },
+  { totalTokens: 7_400_000, costUsd: 1.50, failures: 0 },
+];
+
+function median(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function estimateModel(client, model, history, rates) {
+  const measured = history.filter((item) => item.finalState === "DONE" && item.usage?.totalTokens > 0);
+  const seed = client === "antigravity" && model === "gemini-4-hydrogen";
+  const source = measured.length ? "missões concluídas" : seed ? "missões Hydrogen de referência" : ESTIMATE_LABEL;
+  const data = measured.length ? measured.map((item) => item.usage) : seed ? HYDROGEN_RUNS : [];
+  const tokens = median(data.map((item) => item.totalTokens));
+  const usd = median(data.map((item) => item.costUsd));
+  const failureCounts = history.map((item) => item.failures).filter(Number.isFinite);
+  const failures = failureCounts.length ? failureCounts : seed ? HYDROGEN_RUNS.map((item) => item.failures) : [];
+  const penalty = failures.length ? 0.425 * failures.reduce((sum, count) => sum + count, 0) / failures.length : 0;
+  // Blend measured on 2026-12-08 agent missions: ~90% cached reads, ~9.5% input, ~0.5% output.
+  const cacheRate = rates?.cacheReadTokens ?? rates?.inputTokens;
+  const blended = [cacheRate, rates?.inputTokens, rates?.outputTokens].every(Number.isFinite)
+    ? 0.9 * cacheRate + 0.095 * rates.inputTokens + 0.005 * rates.outputTokens : null;
+  const usdRange = usd === null && blended !== null
+    ? { min: ESTIMATE_TOKENS.min / 1e6 * blended, max: ESTIMATE_TOKENS.max / 1e6 * blended }
+    : null;
+  return {
+    source, samples: data.length, tokens, usd, penalty, usdEstimated: usd === null,
+    tokensRange: tokens === null ? ESTIMATE_TOKENS : null, usdRange,
+  };
+}
+
+function quotaForecast(account, history) {
+  if (account.paid) return { windows: {}, headroomPercent: null, projectedPercent: null, verdict: null };
+  const windows = {};
+  for (const [name, current] of Object.entries(account.quota ?? {})) {
+    const delta = median(history.map((item) => item.quotaDelta?.[name]));
+    windows[name] = {
+      usedPercent: current.usedPercent,
+      headroomPercent: 100 - current.usedPercent,
+      resetsAt: current.resetsAt ?? null,
+      predictedDeltaPercent: delta,
+      projectedPercent: delta === null ? null : current.usedPercent + delta,
+      projectedRange: delta === null ? { min: current.usedPercent, max: current.usedPercent + 100 } : null,
+    };
+  }
+  const values = Object.values(windows);
+  const used = values.length ? Math.max(...values.map((item) => item.usedPercent)) : null;
+  const known = values.map((item) => item.projectedPercent).filter(Number.isFinite);
+  const highestKnown = known.length ? Math.max(...known) : null;
+  const projectedPercent = known.length > 0 && known.length === values.length ? highestKnown : null;
+  const verdict = highestKnown > 100 ? FIT[2] : projectedPercent === null || projectedPercent > 85 ? FIT[1] : FIT[0];
+  return { windows, headroomPercent: used === null ? null : 100 - used, projectedPercent, verdict };
+}
+
+function briefFingerprint(input, cwd) {
+  if (typeof input !== "string" || !input.trim()) throw new Error("Informe um brief ou o caminho de um arquivo.");
+  const path = resolve(cwd, input);
+  let stat;
+  if (!/[\r\n\0]/.test(input)) {
+    try {
+      stat = statSync(path, { throwIfNoEntry: false });
+    } catch (error) {
+      if (!["ENAMETOOLONG", "EINVAL", "ENOTDIR"].includes(error.code)) throw error;
+    }
+  }
+  if (stat && !stat.isFile()) throw new Error("O caminho do brief precisa apontar para um arquivo.");
+  const content = stat ? readFileSync(path) : Buffer.from(input);
+  return { kind: stat ? "file" : "text", bytes: content.length, sha256: createHash("sha256").update(content).digest("hex") };
+}
+
+export async function buildMissionPlan(input, {
+  task = "code", cwd, env, history = [], now = Date.now(), runAgyFn,
+  catalog = loadRatesCatalog(env.PATHOS_USAGE_RATES),
+}) {
+  if (!TASKS.includes(task)) throw new Error("--task aceita code, review ou summary.");
+  const brief = briefFingerprint(input, cwd);
+  const pool = collectPoolStatus({ env, nowMs: now, quotaOptions: CURRENT_WINDOWS });
+  const agy = await captureMissionQuota("antigravity", { name: "agy" }, { cwd, env, now, runAgyFn });
+  const accounts = pool.accounts.filter((account) => account.loggedIn);
+  if (Object.keys(agy.windows).length) accounts.push({ tool: "antigravity", name: "agy", quota: agy.windows });
+
+  const byModel = new Map();
+  for (const item of history) {
+    const client = item.quotaEnd?.client;
+    const model = item.usage?.model ?? item.model;
+    if (!client || !model) continue;
+    if (item.usage?.models?.length > 1) continue;
+    const key = `${client}:${missionModel(client, model, catalog)}`;
+    if (!byModel.has(key)) byModel.set(key, []);
+    byModel.get(key).push(item);
+  }
+
+  const options = [];
+  const excluded = [];
+  for (const account of accounts) {
+    const { tool: client, name } = account;
+    if (account.exhaustedUntil || Object.values(account.quota ?? {}).some((window) => window.usedPercent >= 100)) {
+      excluded.push({ client, account: name, reason: "cota esgotada", blockedUntil: account.exhaustedUntil ?? null });
+      continue;
+    }
+    const taskModels = listModels({ client, task }, catalog).models;
+    const models = account.models?.map((model) => missionModel(client, model, catalog))
+      ?? (taskModels.length ? taskModels : listModels({ client }, catalog).models).map((row) => row.model);
+    for (const model of new Set(models)) {
+      const runs = byModel.get(`${client}:${model}`) ?? [];
+      const comparable = runs.filter((run) => run.finalState === "DONE" && run.quotaEnd?.account === name);
+      options.push({
+        client, account: name, model, paid: Boolean(account.paid), reserve: Boolean(account.reserve),
+        manual: Boolean(account.manual), approval: account.paid ? "pedir OK do dono" : null,
+        estimate: estimateModel(client, model, runs, lookupRate(client, model, {}, catalog)?.rates),
+        quota: quotaForecast(account, comparable),
+      });
+    }
+  }
+  const tier = (option) => option.paid ? 3 : option.reserve ? 2 : option.manual ? 1 : 0;
+  const cost = ({ estimate }) => (estimate.usd ?? estimate.usdRange?.max ?? Infinity) * (1 + estimate.penalty);
+  options.sort((a, b) => tier(a) - tier(b)
+    || FIT.indexOf(a.quota.verdict) - FIT.indexOf(b.quota.verdict)
+    || cost(a) - cost(b)
+    || (b.quota.headroomPercent ?? -1) - (a.quota.headroomPercent ?? -1));
+  return { schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(), createdAt: new Date(now).toISOString(), task, brief, options, excluded };
+}
+
+export function saveMissionPlan(home, plan) {
+  const path = join(home, "missions", "plans", `${plan.id}.json`);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, JSON.stringify(plan, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+}
+
+export function missionPrediction(home, id, client, account, model) {
+  if (id === undefined) return null;
+  if (typeof id !== "string" || !PLAN_ID.test(id)) throw new Error("--plan precisa do ID retornado por 'pathos mission plan'.");
+  const path = join(home, "missions", "plans", `${id}.json`);
+  let plan;
+  try {
+    plan = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw new Error(`Plano '${id}' indisponível. Gere outro com 'pathos mission plan'.`);
+  }
+  const options = plan.options?.filter((option) => option.client === client && option.account === account
+    && (!model || option.model === model));
+  if (plan.schema !== MISSION_PLAN_SCHEMA || options?.length !== 1) {
+    throw new Error("O plano precisa de uma opção correspondente. Confira o motor, --account e --model no JSON do plano.");
+  }
+  const option = options[0];
+  return { planId: id, model: option.model, estimate: option.estimate, quota: option.quota };
+}
+
+export function missionCalibration(predicted, usage, quotaDelta) {
+  if (!predicted) return null;
+  const error = (expected, actual) => Number.isFinite(expected) && Number.isFinite(actual) ? actual - expected : null;
+  const quota = Object.fromEntries(Object.entries(predicted.quota.windows).map(([name, window]) =>
+    [name, error(window.predictedDeltaPercent, quotaDelta[name])]));
+  const inRange = (range, actual) => range && Number.isFinite(actual) ? actual >= range.min && actual <= range.max : null;
+  const comparable = usage?.models.length === 1 && usage.model === predicted.model;
+  return {
+    predicted, actual: { usage, quotaDelta },
+    modelMatched: usage ? comparable : null,
+    error: { tokens: error(predicted.estimate.tokens, usage?.totalTokens), usd: error(predicted.estimate.usd, usage?.costUsd), quota },
+    withinRange: { tokens: inRange(predicted.estimate.tokensRange, usage?.totalTokens), usd: inRange(predicted.estimate.usdRange, usage?.costUsd) },
+  };
+}
+
+export function missionPlanHistory(history) {
+  const rows = history.filter((mission) => mission.calibration).map(({ id, archivedAt, finalState, calibration }) =>
+    ({ id, archivedAt, finalState, ...calibration }));
+  const absoluteMedian = (values) => median(values.filter(Number.isFinite).map(Math.abs));
+  const coverage = (key) => {
+    const checked = rows.map((row) => row.withinRange?.[key]).filter((value) => typeof value === "boolean");
+    return { inside: checked.filter(Boolean).length, measured: checked.length };
+  };
+  return {
+    schema: MISSION_PLAN_SCHEMA, command: "history", rows,
+    medianAbsoluteError: {
+      tokens: absoluteMedian(rows.map((row) => row.error.tokens)),
+      usd: absoluteMedian(rows.map((row) => row.error.usd)),
+      quotaPoints: absoluteMedian(rows.flatMap((row) => Object.values(row.error.quota))),
+    },
+    rangeCoverage: { tokens: coverage("tokens"), usd: coverage("usd") },
+  };
+}
+
+export function formatMissionPlan(plan) {
+  const numbers = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 2 });
+  const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const range = (value, bounds, formatter) => value !== null ? formatter.format(value)
+    : bounds ? `${formatter.format(bounds.min)}–${formatter.format(bounds.max)}` : "?";
+  const paid = plan.options.find((option) => option.paid);
+  const shown = plan.options.filter((option) => !option.paid)
+    .filter((option, i, all) => all.findIndex((row) => row.client === option.client && row.account === option.account) === i)
+    .slice(0, 3);
+  if (paid) shown.push(paid);
+  const lines = shown.map(({ client, account, model, approval, estimate, quota }) => {
+    const tokens = range(estimate.tokens, estimate.tokensRange, numbers);
+    const usd = range(estimate.usd, estimate.usdRange, money);
+    const quotaText = quota.projectedPercent !== null ? `${numbers.format(quota.projectedPercent)}%`
+      : quota.headroomPercent !== null ? `${numbers.format(quota.headroomPercent)}% livre, projeção incerta` : "cota sem leitura";
+    const fit = approval ?? `${quota.verdict} · ${quotaText}`;
+    return `${client}/${account} ${model} · ${fit} · ${tokens} tok, US$ ${usd}${estimate.usdEstimated || estimate.source === ESTIMATE_LABEL ? ` · ${ESTIMATE_LABEL}` : ""}`;
+  });
+  return [`Plano ${plan.id} · ${plan.task} · detalhes em --json`, ...(lines.length ? lines : ["Nenhuma conta disponível."])].join("\n");
+}
+
+export function formatMissionPlanHistory(history) {
+  const error = history.medianAbsoluteError;
+  const { tokens, usd } = history.rangeCoverage;
+  return [
+    `${history.rows.length} missão(ões) com plano vinculado`,
+    `Mediana do erro absoluto · ${error.tokens ?? "—"} tokens · US$ ${error.usd?.toFixed(4) ?? "—"} · ${error.quotaPoints ?? "—"} pp de cota`,
+    ...(tokens.measured || usd.measured ? [`Dentro da faixa · tokens ${tokens.inside}/${tokens.measured} · US$ ${usd.inside}/${usd.measured}`] : []),
+    "Previsto e real por missão em --json.",
+  ].join("\n");
+}

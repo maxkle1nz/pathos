@@ -104,11 +104,11 @@ export function readClaudeAccountQuota(configDir, env = process.env) {
   return readQuotaFile(claudeAccountQuotaFile(configDir, env));
 }
 
-export function loadQuota(client, now = Date.now(), freshMs = FRESH_MS, { account = false } = {}) {
+export function loadQuota(client, now = Date.now(), freshMs = FRESH_MS, { account = false, env = process.env } = {}) {
   if (!CLIENTS.includes(client)) return undefined;
   const quota = client === "claude" && account
-    ? readClaudeAccountQuota()
-    : readQuotaFile(join(quotaHome(), client + ".json"));
+    ? readClaudeAccountQuota(undefined, env)
+    : readQuotaFile(join(quotaHome(env), client + ".json"));
   const fresh = Object.fromEntries(Object.entries(quota ?? {}).filter(([, entry]) =>
     percent(entry?.usedPercent) !== undefined && Number.isFinite(entry.observedAt) &&
     now - entry.observedAt * 1000 <= freshMs &&
