@@ -174,6 +174,12 @@ Habilite o hook pelo fluxo de confiança do cliente e confirme que o próximo ch
 
 O próximo agente precisa abrir a prova antes de se apoiar nela. Um arquivo presente pode estar desatualizado ou ter mudado no mesmo caminho. Um resultado de teste ou próximo passo vale dentro do escopo registrado. A autorização para publicar ou implantar precisa vir do responsável pela ação.
 
+### Proponha registros de memória
+
+Rode `pathos memory propose --file excerpt.txt` para revisar localmente o trecho validado e seu hash. Acrescente `--response proposals.json` para testar com um arquivo de resposta offline. Para chamar o Cerebras, passe o hash revisado com `--send-reviewed`, um `--model`, as duas tarifas por milhão de tokens e um teto em `--max-usd`. O padrão é de 8.000 tokens de saída. Use `--max-output` para ajustar esse limite, inclusive quando o provedor retornar conteúdo vazio por ter atingido o teto.
+
+O comando retorna propostas pendentes dos tipos `decision`, `test`, `pending`, `next` e `idea`, cada uma apoiada por uma citação literal. Ele verifica as primeiras 32 candidatas e informa quantas eram inválidas e quantas excederam o limite. Veja as opções e o formato do arquivo de teste no [manual de campo](skill/PATHOS.md#propose-memory-entries).
+
 ### Norte do projeto
 
 `pathos memory norte [--project <slug>]` mostra o norte do projeto e o norte do usuário, com data e origem. A retomada geral com `pathos memory resume` abre com o norte do projeto e orienta o agente a pedir a frase ao usuário quando ela estiver ausente.

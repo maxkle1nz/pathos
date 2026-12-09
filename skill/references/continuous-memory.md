@@ -191,14 +191,16 @@ unsupported, the CLI and this skill are the supported fallback.
 
 Optional excerpt extraction starts with pathos memory propose --file excerpt.txt.
 This outputs the checked excerpt and its hash for review without sending it.
-With a synthetic response fixture use --response proposals.json to test the
+With a synthetic response fixture, use `--response proposals.json` to test the
 validation pipeline offline. To perform an authorized Cerebras call, supply
---send-reviewed SHA256 --model MODEL --input-usd-per-million RATE
---output-usd-per-million RATE --max-usd LIMIT. Use current official rates for the
-model. Set CEREBRAS_API_KEY in the process environment or use the local Windows
-store described below. The limit
-is a conservative per-request estimate based on the declared rates. The CLI
-validates exact evidence quotes and returns pending proposals only.
+`--send-reviewed SHA256 --model MODEL --input-usd-per-million RATE
+--output-usd-per-million RATE --max-usd LIMIT`. Use current official rates for the
+model. Set `CEREBRAS_API_KEY` in the process environment or use the local Windows
+store described below. The conservative estimate includes the output limit set
+by `--max-output`, which defaults to 8,000 tokens. The CLI checks the first 32
+candidates and requires exact evidence quotes before returning pending proposals.
+See the [field manual](../PATHOS.md#propose-memory-entries) for fixture formats
+and retry guidance.
 
 For a checkpoint that needs interpretation, `pathos memory assist --file notes.json`
 checks the mission and stage first. A ready checkpoint, conflict or missing
