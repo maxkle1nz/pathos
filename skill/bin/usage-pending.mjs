@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,17 +20,24 @@ function pendingDirs(home) {
   return [join(home, "pending"), join(tmpdir(), "pathos-usage-" + digest)];
 }
 
-export function queueUsage(home, project, mark, metric) {
-  const filename = "usage-" + randomUUID() + ".jsonl";
+export function queueUsage(home, project, mark, metric, { once = false } = {}) {
+  const id = once
+    ? createHash("sha256").update(JSON.stringify([project, mark, metric.session, metric.source])).digest("hex").slice(0, 36)
+    : randomUUID();
+  const filename = "usage-" + id + ".jsonl";
   for (const dir of pendingDirs(home)) {
     const path = join(dir, filename);
-    const staging = path + ".tmp";
+    const staging = path + "." + randomUUID() + ".tmp";
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      writeFileSync(staging, JSON.stringify({ project, mark, metric }) + "\n", { flag: "wx", mode: 0o600 });
-      renameSync(staging, path);
+      writeFileSync(staging, JSON.stringify({ project, mark, metric, ...(once ? { once } : {}) }) + "\n",
+        { flag: "wx", mode: 0o600 });
+      if (once) linkSync(staging, path);
+      else renameSync(staging, path);
       return true;
-    } catch {
+    } catch (error) {
+      if (once && error.code === "EEXIST") return true;
+    } finally {
       removeFile(staging);
     }
   }
@@ -41,12 +48,12 @@ function readPending(dir, entry) {
   if (!entry.isFile() || !PENDING_FILE.test(entry.name)) return null;
   const path = join(dir, entry.name);
   try {
-    const { project, mark, metric } = JSON.parse(readFileSync(path, "utf8"));
+    const { project, mark, metric, once } = JSON.parse(readFileSync(path, "utf8"));
     if (typeof project !== "string" || !KEY.test(project) || typeof mark !== "string" || !KEY.test(mark) ||
         !metric || !/^[a-f0-9]{64}$/.test(metric.session) || !KEY.test(metric.client) ||
         metric.source !== "native-" + metric.client || !Number.isFinite(Date.parse(metric.measuredAt)) ||
         !Number.isSafeInteger(metric.totalTokens) || metric.totalTokens < 0) return null;
-    return { path, project, mark, metric };
+    return { path, project, mark, metric, once: once === true };
   } catch {
     return null;
   }
@@ -73,11 +80,16 @@ export function mergePendingUsage(db, home) {
   const hasProject = db.prepare("SELECT 1 FROM projects WHERE slug=?");
   const insert = db.prepare("INSERT INTO usage(project, mark, payload) SELECT ?, ?, ? " +
     "WHERE NOT EXISTS (SELECT 1 FROM usage WHERE project=? AND mark=? AND payload=?)");
+  const selectMark = db.prepare("SELECT payload FROM usage WHERE project=? AND mark=?");
   const merged = [];
-  for (const { path, project, mark, metric } of pending) {
+  for (const { path, project, mark, metric, once } of pending) {
     if (!hasProject.get(project)) continue;
     const payload = JSON.stringify(metric);
-    insert.run(project, mark, payload, project, mark, payload);
+    const alreadySampled = once && selectMark.all(project, mark).some((row) => {
+      const saved = JSON.parse(row.payload);
+      return saved.session === metric.session && saved.source === metric.source;
+    });
+    if (!alreadySampled) insert.run(project, mark, payload, project, mark, payload);
     merged.push(path);
   }
   return merged;

@@ -189,14 +189,15 @@ The command returns pending proposals of kind `decision`, `test`, `pending`, `ne
 ### Close a session
 
 ```sh
-pathos session close --project lighthouse --mission lighthouse/release --stage smoke \
-  --summary "Checked the release build" --next "Open the test log" --next "Review open findings" \
-  --ficha-line "Correct. The smoke test passed on the release build." --client codex
+pathos session close --next "Open the test log"
+pathos session close --next "Open the test log" --dry-run
 ```
 
-The command writes `.agent/FECHAMENTO-<YYYYMMDD>.md` with the summary, next actions, open project findings, and Git HEAD. It then checkpoints the handoff, adds a ficha if `--ficha-line` is present, and samples native usage. Repeat `--next` and `--ficha-line` for additional entries. Omit `--project` to use the current project's registration, use `--session` to select a native session, or add `--dry-run` to preview the steps. A second handoff on the same day gets a numbered suffix. Each step reports its result, and the command attempts the remaining steps after a failure before exiting with a nonzero status.
+The command writes `.agent/FECHAMENTO-<YYYYMMDD>.md` at the worktree root. It includes Git state, today's active project decisions, open findings, recorded missions, today's local commit history (including merged PRs), and the next actions. The checkpoint stores the first action. Use `--summary`, `--mission` and `--stage` to describe a specific handoff, and repeat `--next` for more actions.
 
-Run `pathos memory resume --mission lighthouse/release --stage smoke` to find the handoff and first action. In checkpoint JSON, `proof` accepts the revision UUID returned by `memory record` for a test. For a local handoff file, set `evidence.label`, `evidence.path`, and `ifUnavailable` so `resume` can either locate the file or show the recovery action.
+Use `--project` to select a registered project explicitly, and `--client` or `--session` to select the source of the native usage sample. Pass verified observations with repeatable `--ficha-line` flags, or follow the ficha command printed by the close. Repeating the same close reuses the handoff, checkpoint, identical ficha, and usage sample for that native session. A changed handoff on the same day gets a numbered suffix. Dry run shows the steps and Markdown without writing. If a step fails, the command still tries the other steps and exits nonzero. A read-only catalog queues the usage sample for the next writable operation.
+
+Run `pathos memory resume --mission lighthouse/session --stage session-close` to find the default stage for the `lighthouse` project. In checkpoint JSON, `proof` accepts the test revision UUID returned by `memory record`. For a local handoff file, set `evidence.label`, `evidence.path`, and `ifUnavailable`.
 
 ## What PATHOS Captures
 
