@@ -1023,12 +1023,25 @@ function defaultMilestone(now = new Date()) {
   return "sample-" + pad(now.getHours()) + pad(now.getMinutes());
 }
 
-function markUsage(db, slug, mark, value, live = false) {
+function usageSession(client, session) {
+  const id = session.split(/[\\/]/).at(-1).replace(/^rollout-.*?([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/, "$1");
+  return createHash("sha256").update(client + ":" + id).digest("hex");
+}
+
+function savedUsageSample(db, slug, mark, client, session) {
+  const hash = usageSession(client, session);
+  const metric = db.prepare("SELECT payload FROM usage WHERE project=? AND mark=? ORDER BY seq").all(slug, mark)
+    .map(({ payload }) => JSON.parse(payload))
+    .find((sample) => sample.session === hash && sample.source === "native-" + client);
+  return metric && { mark, metric, delta: null, counterReset: false, unchanged: true };
+}
+
+function markUsage(db, slug, mark, value, live = false, once = false) {
   const counts = ["totalTokens", "inputTokens", "cacheReadTokens", "cacheCreationTokens", "outputTokens", "reasoningOutputTokens"];
   const model = (entry) => Object.fromEntries(counts.filter((field) => Number.isSafeInteger(entry[field]) && entry[field] >= 0).map((field) => [field, entry[field]]));
   const client = key(value.client ?? "codex", "client");
   const session = text(value.sessionId ?? value.session, "session", 240);
-  const metric = { session: createHash("sha256").update(client + ":" + session.split(/[\\/]/).at(-1).replace(/^rollout-.*?([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/, "$1")).digest("hex"),
+  const metric = { session: usageSession(client, session),
     client, source: live ? "native-" + client : "historical-import", ...model(value) };
   if (live && value.currentModel) metric.currentModel = text(value.currentModel, "model", 160);
   if (live && value.context) metric.context = value.context;
@@ -1050,6 +1063,8 @@ function markUsage(db, slug, mark, value, live = false) {
     }
   }
   function store() {
+    const saved = once && savedUsageSample(db, slug, mark, client, session);
+    if (saved) return saved;
     const history = db.prepare("SELECT payload FROM usage WHERE project=? ORDER BY seq DESC").all(slug).map((row) => JSON.parse(row.payload));
     const previous = history.find((entry) => entry.session === metric.session && entry.source === metric.source);
     const lastMark = db.prepare("SELECT payload FROM usage WHERE project=? AND mark=? ORDER BY seq DESC LIMIT 1").get(slug, mark);
@@ -1075,7 +1090,7 @@ function markUsage(db, slug, mark, value, live = false) {
   } catch (error) {
     if (!live || !isReadOnlyCatalog(error)) throw error;
     metric.measuredAt ??= new Date().toISOString();
-    if (!queueUsage(dataHome(), slug, mark, metric)) throw error;
+    if (!queueUsage(dataHome(), slug, mark, metric, { once })) throw error;
     return { mark, metric, delta: null, counterReset: false, unchanged: false, queued: true, warning: QUEUED_USAGE };
   }
 }
@@ -2619,7 +2634,7 @@ function validateMemoryFlags(args) {
   if (subSpec) assertKnownFlags(args, subSpec.allowed, subSpec.usage);
 }
 
-export function runMemory(args, cwd = process.cwd(), { recordInput } = {}) {
+export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFromHead, sampleOnce } = {}) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
@@ -2724,7 +2739,11 @@ export function runMemory(args, cwd = process.cwd(), { recordInput } = {}) {
           if (!inferred) fail("No Claude Code session found for this folder. Pass --session <id> (the transcript file name without .jsonl).");
           sampleArgs = { ...sampleArgs, session: inferred.id, ...(inferred.transcript && args.transcript === undefined ? { transcript: inferred.transcript } : {}) };
         }
-        const saved = markUsage(db, slug, key(milestone, "milestone"), nativeUsage(sampleArgs), true);
+        const mark = key(milestone, "milestone");
+        const client = sampleArgs.client ?? "codex";
+        const session = sampleArgs.session ?? (client === "codex" ? process.env.CODEX_THREAD_ID : undefined);
+        const existing = sampleOnce && typeof session === "string" && savedUsageSample(db, slug, mark, client, session);
+        const saved = existing || markUsage(db, slug, mark, nativeUsage(sampleArgs), true, sampleOnce);
         const notes = {
           ...(named.length ? {} : { milestoneDefaulted: true }),
           ...(detected ? { clientInferred: "claude" } : {}),
@@ -2755,6 +2774,18 @@ export function runMemory(args, cwd = process.cwd(), { recordInput } = {}) {
       });
       return atomic(db, () => {
         const all = events(db, slug);
+        if (command === "checkpoint" && checkpointFromHead) {
+          const [record] = records;
+          const current = heads(all).find(([head]) => bucket(head) === bucket(record)) ?? [];
+          if (current.length > 1) fail("Checkpoint has conflicting revisions. Try: pathos memory status --project " + slug);
+          const [parent] = current;
+          if (parent) {
+            record.parents = parent.parents;
+            if (content(record) === content(parent) &&
+                JSON.stringify(record.checkpoint) === JSON.stringify(parent.checkpoint)) return parent;
+            record.parents = [parent.revision];
+          }
+        }
         const saved = records.map((record) => add(db, slug, record, all));
         if (command === "checkpoint" && value.stageClosed === true) {
           // Completed-stage signal: ties closure to this exact head revision.

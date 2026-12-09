@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { unknownSubcommand } from "./cli-diagnostics.mjs";
 import { formatFinding, listFindings } from "./found.mjs";
 import { assertKnownFlags, detectClient, isSensitive, projectForCwd, runMemory } from "./memory.mjs";
+import { loadCompletedMissions, missionDataHome } from "./mission.mjs";
 import { isReadOnlyCatalog, READ_ONLY_CATALOG } from "./usage-pending.mjs";
 
-export const SESSION_CLOSE_USAGE = 'pathos session close [--project <slug>] --mission <scope> --stage <id> --summary "<text>" --next "<action>" [--next "<action>" ...] [--ficha-line "<text>" ...] [--client codex|claude|antigravity] [--session <id>] [--dry-run]';
+export const SESSION_CLOSE_USAGE = 'pathos session close [--project <slug>] [--client codex|claude|antigravity] [--session <id>] [--next "<action>" ...] [--mission <scope>] [--stage <id>] [--summary "<text>"] [--ficha-line "<text>" ...] [--dry-run]';
 
 function oneLine(value) {
   return String(value).replace(/\s*\r?\n\s*/g, " ");
@@ -28,39 +30,101 @@ function dateStamp(date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("");
 }
 
-function handoffFile(cwd, name, { project, mission, stage, summary, next }) {
-  const [root, build] = execFileSync("git", ["rev-parse", "--show-toplevel", "--verify", "HEAD"], {
+function git(cwd, ...args) {
+  return execFileSync("git", ["--no-optional-locks", ...args], {
     cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-  }).trim().split(/\r?\n/);
-  const slug = project ?? projectForCwd(cwd);
-  const findings = slug ? listFindings({ project: slug, open: true, cwd }).findings : [];
-  const content = [
-    "# Fechamento da sessão", "", `Projeto: ${slug ?? "sem cadastro"}`, `Missão: ${mission}`, `Etapa: ${stage}`,
-    `Git HEAD: ${build}`, "", "## Resumo", "", summary, "", "## Próximos passos", "",
-    ...next.map((action, i) => `${i + 1}. ${action}`), "", "## Achados abertos", "",
-    ...(findings.length ? findings.map((finding) => "- " + formatFinding(finding)) :
-      [slug ? "Nenhum achado aberto." : "Projeto não cadastrado para consultar achados."]), "",
-  ].join("\n");
+  }).trimEnd();
+}
 
-  const directory = join(root, ".agent");
-  mkdirSync(directory, { recursive: true });
-  if (!lstatSync(directory).isDirectory()) throw new Error(".agent must be a real directory inside the worktree.");
-  for (let suffix = 1; ; suffix += 1) {
-    const filename = name + (suffix === 1 ? "" : `-${suffix}`) + ".md";
-    const path = join(directory, filename);
+function recordedMissions(slug, today) {
+  const directory = join(missionDataHome(), "missions");
+  let names;
+  try {
+    names = readdirSync(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    names = [];
+  }
+  const missions = new Map();
+  for (const entry of names) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
     try {
-      writeFileSync(path, content, { flag: "wx", mode: 0o600 });
-      return { filename, path, build };
+      const mission = JSON.parse(readFileSync(join(directory, entry.name), "utf8"));
+      if (typeof mission?.id === "string") missions.set(mission.id, mission);
     } catch (error) {
-      if (error.code !== "EEXIST") throw error;
+      if (error.code !== "ENOENT") throw error;
     }
+  }
+  for (const mission of loadCompletedMissions()) {
+    const ended = mission.completedAt ?? mission.archivedAt;
+    if (!missions.has(mission.id) && Date.parse(ended) >= today) missions.set(mission.id, mission);
+  }
+  return [...missions.values()]
+    .filter(({ workspace }) => typeof workspace === "string" && projectForCwd(workspace) === slug)
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(({ id, completedAt, lastKnownState }) => `[${id}] ${completedAt ? "DONE" : lastKnownState ?? "registrada"}`);
+}
+
+function renderHandoff(root, cwd, { project, mission, stage, summary, next, origin, date }) {
+  const since = new Date(date);
+  since.setHours(0, 0, 0, 0);
+  const build = git(root, "rev-parse", "--verify", "HEAD");
+  const branch = git(root, "rev-parse", "--abbrev-ref", "HEAD");
+  const dirty = git(root, "status", "--porcelain=v1", "--untracked-files=no");
+  const commits = git(root, "log", "--first-parent", "--since=" + since.toISOString(), "--format=%h %s", "-30");
+  const decisions = project ? runMemory({ _: ["memory", "decisions"], project, json: true }, cwd).decisions
+    .filter(({ at }) => Date.parse(at) >= since)
+    .map(({ id, title, detail }) => `[${id}] ${title}${detail ? " · " + detail : ""}`) : [];
+  const findings = project ? listFindings({ project, open: true, cwd }).findings.map(formatFinding) : [];
+  const missions = project ? recordedMissions(project, since) : [];
+  const section = (title, entries, empty) => [
+    "## " + title, "", ...(entries.length ? entries.map((text) => "- " +
+      (isSensitive(text) ? "[conteúdo sensível omitido]" : oneLine(text))) : [empty]), "",
+  ];
+  const content = [
+    "# Fechamento da sessão", "", `Projeto: ${project ?? "sem cadastro"}`, `Missão: ${mission}`, `Etapa: ${stage}`,
+    `Cliente: ${origin}`, `Git HEAD: ${build}`, `Ramo: ${branch}`,
+    `Arquivos rastreados: ${dirty ? "com mudanças locais" : "sem mudanças locais"}`, "",
+    "## Resumo", "", summary, "", "## Próximos passos", "",
+    ...next.map((action, i) => `${i + 1}. ${action}`), "",
+    ...section("Decisões do dia", decisions, "Nenhuma decisão ativa do projeto registrada hoje."),
+    ...section("Achados abertos", findings, "Nenhum achado aberto no projeto."),
+    ...section("Missões registradas", missions, "Nenhuma missão registrada para o projeto."),
+    ...section("Commits e PRs no histórico local de hoje", commits ? commits.split(/\r?\n/) : [], "Nenhum commit no histórico de hoje."),
+  ].join("\n");
+  return { build, content };
+}
+
+function handoffFile(directory, name, content, dryRun) {
+  if (!dryRun) mkdirSync(directory, { recursive: true });
+  const entry = lstatSync(directory, { throwIfNoEntry: false });
+  if (entry && !entry.isDirectory()) throw new Error(".agent must be a real directory inside the worktree.");
+  const staging = join(directory, `.session-close-${randomUUID()}.tmp`);
+  try {
+    if (!dryRun) writeFileSync(staging, content, { flag: "wx", mode: 0o600 });
+    for (let suffix = 1; ; suffix += 1) {
+      const filename = name + (suffix === 1 ? "" : `-${suffix}`) + ".md";
+      const path = join(directory, filename);
+      const existing = lstatSync(path, { throwIfNoEntry: false });
+      if (existing?.isFile() && readFileSync(path, "utf8") === content) return { filename, path, reused: true };
+      if (existing) continue;
+      try {
+        if (!dryRun) linkSync(staging, path);
+        return { filename, path, reused: false };
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        suffix -= 1; // Check the published file from the concurrent close.
+      }
+    }
+  } finally {
+    if (!dryRun) rmSync(staging, { force: true });
   }
 }
 
 export function runSessionCli(args, cwd = process.cwd(), out = console.log) {
   const [, action] = args._;
   if (!action || action === "help" || args.help) {
-    out(`Usage:\n  ${SESSION_CLOSE_USAGE}\n\nExample:\n  pathos session close --mission demo/release --stage smoke --summary "Build checked" --next "Review the test log" --dry-run`);
+    out(`Usage:\n  ${SESSION_CLOSE_USAGE}\n\nExample:\n  pathos session close --next "Review the test log" --dry-run`);
     return 0;
   }
   if (action !== "close") throw new Error(unknownSubcommand("session", action, ["close"]));
@@ -69,18 +133,39 @@ export function runSessionCli(args, cwd = process.cwd(), out = console.log) {
     throw new Error(`Unexpected arguments. Try: ${SESSION_CLOSE_USAGE}`);
   }
 
-  const mission = argument(args.mission, "mission", 110);
-  const stage = argument(args.stage, "stage", 96);
-  const summary = argument(args.summary, "summary", 600);
-  const next = values(args.next).map((value) => argument(value, "next", 400));
+  const project = args.project === undefined ? projectForCwd(cwd) : argument(args.project, "project", 96);
+  const mission = argument(args.mission ?? `${project ?? "local"}/session`, "mission", 110);
+  const stage = argument(args.stage ?? "session-close", "stage", 96);
+  if ((project && !/^[a-z0-9][a-z0-9._-]*$/.test(project)) || !/^[a-z0-9][a-z0-9._-]*$/.test(stage) ||
+      !/^[a-z0-9][a-z0-9/._-]*$/i.test(mission) || mission === "project" ||
+      mission.split("/").some((part) => ["", ".", ".."].includes(part))) {
+    throw new Error(`Invalid project, mission or stage. Try: ${SESSION_CLOSE_USAGE}`);
+  }
+  const summary = argument(args.summary ?? "Estado do projeto no fechamento da sessão.", "summary", 600);
+  const next = values(args.next ?? "Revise o handoff e confirme a próxima ação.").map((value) => argument(value, "next", 400));
   const fichaLines = args.fichaLine === undefined ? [] : values(args.fichaLine);
-  const project = args.project === undefined ? undefined : argument(args.project, "project", 96);
-  const name = "FECHAMENTO-" + dateStamp(new Date());
+  const detected = detectClient();
+  const client = args.client ?? (detected === "cli" ? "codex" : detected);
+  if (!["codex", "claude", "antigravity"].includes(client)) {
+    throw new Error(`Invalid --client. Try: ${SESSION_CLOSE_USAGE}`);
+  }
+  const session = args.session === undefined ? undefined : argument(args.session, "session", 240);
+  const origin = args.client ?? detected;
+  const date = new Date();
+  const root = git(cwd, "rev-parse", "--show-toplevel");
+  const directory = join(root, ".agent");
+  const name = "FECHAMENTO-" + dateStamp(date);
+  const { build, content } = renderHandoff(root, cwd, { project, mission, stage, summary, next, origin, date });
+  const mark = "session-close-" + createHash("sha256").update(name + "\n" + content).digest("hex").slice(0, 24);
+  const title = `Fechamento da sessão · ${stage}`;
+  const fichaReminder = `pathos memory ficha add${project ? " --project " + project : ""} --mission ${mission} --stage ${stage} --title "${title}" --line "<Certo/Errado e como foi verificado>"`;
   if (args.dryRun) {
-    out(`handoff: dry-run (.agent/${name}.md)`);
+    const { filename, reused } = handoffFile(directory, name, content, true);
+    out(`handoff: dry-run (.agent/${filename}${reused ? "; reuse" : ""})`);
     out(`checkpoint: dry-run (${mission}/${stage})`);
-    out(`ficha: dry-run (${fichaLines.length} lines)`);
-    out("usage: dry-run (session-close)");
+    out(`ficha: dry-run (${fichaLines.length ? fichaLines.length + " lines" : fichaReminder})`);
+    out(`usage: dry-run (${client}, ${mark})`);
+    out("\n" + content);
     return 0;
   }
 
@@ -96,34 +181,28 @@ export function runSessionCli(args, cwd = process.cwd(), out = console.log) {
   };
   let handoff;
   step("handoff", () => {
-    handoff = handoffFile(cwd, name, { project, mission, stage, summary, next });
-    return handoff.path;
+    handoff = handoffFile(directory, name, content, false);
+    return handoff.path + (handoff.reused ? "; reused" : "");
   });
-  const title = `Fechamento da sessão · ${stage}`;
-  const origin = detectClient();
   step("checkpoint", () => {
     if (!handoff) throw new Error("Handoff unavailable. Fix the handoff step and run session close again.");
-    const current = runMemory({ _: ["memory", "resume"], project, mission, stage }, cwd);
-    if (current?.status === "conflict") {
-      throw new Error(`Checkpoint has conflicting revisions. Try: pathos memory status${project ? " --project " + project : ""}`);
-    }
     const recordInput = {
       id: stage, scope: mission, title, detail: summary, next: next[0], origin,
-      run: handoff.filename.slice(0, -3).toLowerCase(), build: handoff.build, environment: process.platform + "-local",
+      run: handoff.filename.slice(0, -3).toLowerCase(), build, environment: process.platform + "-local",
       evidence: { label: handoff.filename, path: handoff.path },
       ifUnavailable: `Recupere .agent/${handoff.filename} antes de retomar a etapa.`,
-      ...(current?.revision ? { parents: [current.revision] } : {}),
     };
-    return runMemory({ _: ["memory", "checkpoint"], project }, cwd, { recordInput }).revision;
+    return runMemory({ _: ["memory", "checkpoint"], project: project ?? undefined }, cwd,
+      { recordInput, checkpointFromHead: true }).revision;
   });
   step("ficha", () => {
-    if (!fichaLines.length) return "skipped: no --ficha-line";
-    const result = runMemory({ _: ["memory", "ficha", "add"], project, title, mission, stage, origin, line: fichaLines }, cwd);
+    if (!fichaLines.length) return "pending; try " + fichaReminder;
+    const result = runMemory({ _: ["memory", "ficha", "add"], project: project ?? undefined, title, mission, stage, origin, line: fichaLines }, cwd);
     return [result.id, result.warning].filter(Boolean).join("; ");
   });
   step("usage", () => {
-    const result = runMemory({ _: ["usage", "sample", "session-close"], project, client: args.client, session: args.session }, cwd);
-    return result.warning ?? `${result.metric.client}, ${result.metric.totalTokens} tokens`;
+    const result = runMemory({ _: ["usage", "sample", mark], project: project ?? undefined, client, session }, cwd, { sampleOnce: true });
+    return result.warning ?? `${result.metric.client}, ${result.metric.totalTokens} tokens${result.unchanged ? "; reused" : ""}`;
   });
   return failed ? 1 : 0;
 }

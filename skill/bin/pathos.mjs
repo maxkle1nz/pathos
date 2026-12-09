@@ -568,7 +568,7 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
-  pathos session close --mission <scope> --stage <id> --summary <text> --next <action> [--dry-run]
+  pathos session close [--project <slug>] [--next <action>] [--dry-run]
   pathos map <build|show|context> [--help]
   pathos memory <init|decide|decisions|checks|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]

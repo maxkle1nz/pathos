@@ -80,3 +80,4 @@ assert.equal(checkpointResult.status, 0, checkpointResult.stderr);
 
 rmSync(temp, { recursive: true, force: true });
 console.log("PATHOS CLI ok (including memory record and checkpoint diagnostics)");
+execFileSync(process.execPath, ["--test", "skill/test/session-close.test.mjs"], { cwd: root, stdio: "inherit" });
