@@ -75,6 +75,11 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 - Human review queue: `pathos inbox add --title "<t>" [--project <slug>] [--open <file|url|cmd>] [--kind test|decide|review] [--from <agent>]`, `pathos inbox [list] [--project <slug>] [--all] [--json]`, `pathos inbox open <id>` (never executes command targets), `pathos inbox done <id> [--note "<t>"]`, and `pathos inbox drop <id>`.
 - Out-of-scope findings: `pathos found "<t>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>]` (data only, never opened; 5 per mission; `alta` also goes to the inbox), `pathos found list [--open]`, `pathos found triage <id> missao|issue|descartar`; `pathos role set delegador [--project <slug>]` marks who delegates (24 h, renewed by SessionStart), `pathos role list` and `pathos role clear` read and remove it.
 
+## System Map
+
+- `pathos map build [--root <dir>] [--manifest <yml>] [--project <slug>] [--json]` saves a snapshot in the local catalog. The default manifest is `.pathos/map.yml` under the scan root. Fix any validation problems shown in the result and build again.
+- `pathos map show [--project <slug>]` reads the saved map. `pathos map context --files "a,b" [--budget 800] [--project <slug>]` checks file context and current HEADs. Rebuild if it reports drift. `privacidade: privado` hides absolute paths in both views and in `build --json`.
+
 ## Running `status`
 
 - `pathos status --json` reads the current folder. Run it from a project repository, not from a drive root or a system folder.

@@ -287,6 +287,18 @@ pathos found list --project demo --open
 pathos found triage fnd-1 issue
 ```
 
+### System Map
+
+Build a local snapshot of the Git repositories in a directory and their registered worktrees. The map groups lines of work by their root commits and describes the trunk's tracked files, 30-day churn and co-changes from commits other than merges. An optional `.pathos/map.yml` declares project and unit roles, branch targets and an upstream ref for inherited and new files. Git queries have a time limit per repository and report blind spots. The snapshot is stored in the local PATHOS catalog.
+
+```sh
+pathos map build --root . --manifest .pathos/map.yml --project demo
+pathos map show --project demo
+pathos map context --files src/main.c,tools/build.sh --budget 800 --project demo
+```
+
+`build --json` exposes the complete map. `show` summarizes the saved snapshot. `context` looks up co-changes, findings and decisions by file path and checks the applicable HEADs for drift. When `privacidade: privado` is set, published views omit absolute paths.
+
 ## Known Limits
 
 | Client | Verified integration |

@@ -569,6 +569,7 @@ Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
   pathos session close --mission <scope> --stage <id> --summary <text> --next <action> [--dry-run]
+  pathos map <build|show|context> [--help]
   pathos memory <init|decide|decisions|checks|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
@@ -929,6 +930,11 @@ async function main() {
     if (command === "session") {
       const { runSessionCli } = await import("./session-close.mjs");
       process.exitCode = runSessionCli(args, ROOT);
+      return;
+    }
+    if (command === "map") {
+      const { runMapCli } = await import("./map.mjs");
+      process.exitCode = runMapCli(args, ROOT);
       return;
     }
     if (command === "pool") {
