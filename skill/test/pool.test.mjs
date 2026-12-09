@@ -353,7 +353,7 @@ process.stdout.write("done\\n");
 
   // POOL_CONTA=b runs b first, exhausts, copies session to a, resumes with mission firstAction.
   const res = box.runCli(
-    ["pool", "run", "codex", "--mission", "m-resume", "--", "exec", "normal task"],
+    ["pool", "run", "codex", "--mission", "m-resume", "--no-watch", "--", "exec", "normal task"],
     { env: { POOL_CONTA: "b" } },
   );
   assert.equal(res.status, 0, res.stderr);
@@ -830,7 +830,7 @@ process.stdout.write("ok\\n");
   startMission({ id: "lean-run", workspace: box.workDir, agent: `codex:${process.pid}`, report: "r.md" }, { cwd: box.workDir, env: box.env });
   const missionPath = join(box.memoryHome, "missions", "lean-run.json");
 
-  const res = box.runCli(["pool", "run", "claude", "--profile", "lean", "--mission", "lean-run", "--", "-p", "ok"]);
+  const res = box.runCli(["pool", "run", "claude", "--profile", "lean", "--mission", "lean-run", "--no-watch", "--", "-p", "ok"]);
   const calls = readFileSync(callsLog, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
   assert.ok(calls.length >= 1, res.stderr);
   assert.ok(calls[0].argv.includes("--disable-slash-commands"));
