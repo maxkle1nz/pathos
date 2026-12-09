@@ -60,7 +60,7 @@ pathos mission done feat-x
 
 **Account rotation for headless agents.** `pathos pool` (`status`, `add`, `import`, `setup`, `login`, `env`, `run`) isolates Codex (`CODEX_HOME`) and Claude (`CLAUDE_CONFIG_DIR`) accounts, picks the account with the most headroom (keeping `manual` accounts explicit-only and `paid` API accounts last), and switches automatically on quota exhaustion—copying the active session file to the next account and resuming it (`codex exec resume` / `claude -p --resume`), or restarting from `mission handoff` when `--mission <id>` is given and no session file exists. Pool rotation serves headless agents (`codex exec`, `claude -p`); interactive sessions switch accounts by opening a new chat with `pathos mission handoff`.
 
-Use `pathos pool add claude a --reserve` to keep account A as an automatic fallback before paid accounts, and `--no-reserve` to restore its priority. The Claude status line stores quota by account directory for `pool status` and `pool run`.
+Use `pathos pool add claude a --reserve` to keep account A as an automatic fallback before paid accounts, and `--no-reserve` to restore its priority. The Claude status line stores quota by account directory for `pool status` and `pool run`. Headless runs with `--output-format stream-json` also record the account quota from the `rate_limit_event` line.
 
 ```sh
 pathos pool add codex a

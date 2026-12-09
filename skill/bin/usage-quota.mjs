@@ -194,3 +194,28 @@ export function responseLine(sample, now = Date.now()) {
   parts.push(summary ? "cota " + summary : "cota indisponível");
   return "PATHOS · " + parts.join(" · ");
 }
+
+// Headless `claude -p --output-format stream-json` emits rate_limit_event lines; this turns one into a quota.
+export function claudeQuotaFromRateLimitEvent(event, now = Date.now()) {
+  const windows = event?.rate_limit_info?.unifiedWindows;
+  if (!windows || typeof windows !== "object") return undefined;
+  const quota = {};
+  for (const [name, minutes] of Object.entries(WINDOWS)) {
+    const entry = windows[name];
+    if (!entry || !Number.isFinite(entry.utilization)) continue;
+    const resetsAt = resetSeconds(entry.resetsAt);
+    quota[name] = { usedPercent: Math.round(entry.utilization * 1000) / 10, windowMinutes: minutes, ...(resetsAt ? { resetsAt } : {}), observedAt: Math.round(now / 1000) };
+  }
+  return Object.keys(quota).length ? quota : undefined;
+}
+
+// Writes only the per-account file, so a pool account never overwrites the main session's claude.json.
+export function saveClaudeAccountQuota(configDir, quota, env = process.env) {
+  if (!quota) return false;
+  mkdirSync(quotaHome(env), { recursive: true, mode: 0o700 });
+  const file = claudeAccountQuotaFile(configDir, env);
+  const temp = file + "." + process.pid + ".tmp";
+  writeFileSync(temp, JSON.stringify(quota), { mode: 0o600 });
+  renameSync(temp, file);
+  return true;
+}

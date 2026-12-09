@@ -24,7 +24,7 @@ import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
 import { codexUsage } from "./usage-codex.mjs";
 import { codexEntries } from "./usage-native.mjs";
-import { readClaudeAccountQuota, resetSeconds } from "./usage-quota.mjs";
+import { claudeQuotaFromRateLimitEvent, readClaudeAccountQuota, resetSeconds, saveClaudeAccountQuota } from "./usage-quota.mjs";
 import { createMissionHandoff, isPidAlive } from "./mission.mjs";
 import { readCredential } from "./credentials.mjs";
 
@@ -1039,7 +1039,7 @@ export function injectMissionRestartArgs(tool, originalArgs, handoffMarkdown) {
   return out;
 }
 
-function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, stderr = process.stderr }) {
+function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, stderr = process.stderr, onStdoutLine = null }) {
   return new Promise((resolvePromise, rejectPromise) => {
     let child;
     try {
@@ -1066,6 +1066,7 @@ function spawnAttempt(resolvedBin, args, { cwd, env, stdout = process.stdout, st
       const parts = combined.split(/\r?\n/);
       partialRef.value = parts.pop() ?? "";
       for (const line of parts) {
+        if (partialRef === outRef && onStdoutLine) onStdoutLine(line);
         tailLines.push(line);
         if (tailLines.length > 60) tailLines.shift();
       }
@@ -1133,7 +1134,8 @@ export async function runPool(tool, rawChildArgs, {
     const resolvedBin = resolveCliBinary(tool, childEnv);
     const attemptStartMs = nowFn();
     const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
-    const res = await spawnAttempt(resolvedBin, currentArgs, { cwd: currentCwd, env: childEnv, stdout, stderr });
+    const onStdoutLine = tool === "claude" ? (line) => captureClaudeQuotaLine(line, acc, env, nowFn) : null;
+    const res = await spawnAttempt(resolvedBin, currentArgs, { cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine });
     const isExhausted = res.exitCode !== 0 && EXHAUSTED_RE.test(res.tailText);
 
     if (!isExhausted) {
@@ -1499,4 +1501,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       process.exitCode = 1;
     },
   );
+}
+
+export function captureClaudeQuotaLine(line, acc, env = process.env, nowFn = () => Date.now()) {
+  if (!line.includes("rate_limit_event")) return false;
+  try {
+    const quota = claudeQuotaFromRateLimitEvent(JSON.parse(line), nowFn());
+    return quota ? saveClaudeAccountQuota(acc.home, quota, env) : false;
+  } catch {
+    return false;
+  }
 }
