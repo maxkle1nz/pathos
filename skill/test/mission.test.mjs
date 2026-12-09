@@ -983,3 +983,44 @@ test("pathos agent new pre-validates missing --report, duplicate active mission,
   assert.match(dup.stderr, /already active/);
   assert.throws(() => readFileSync(markerFile, "utf8"), /ENOENT/);
 });
+
+test("quota detection counts only structured errors, not free text", (t) => {
+  const { ws } = sandbox(t);
+  const quiet = new Date(Date.now() - 5 * 60_000);
+  const logWith = (name, lines) => {
+    const file = join(ws, name);
+    writeFileSync(file, lines.join("\n") + "\n", "utf8");
+    utimesSync(file, quiet, quiet);
+    return file;
+  };
+  // Free text mentioning quota (README, brief, tool output) does not count.
+  assert.equal(detectQuotaErrorInLog(logWith("free.log", ["The usage limit has been reached in this README example"])), null);
+  // JSON error events count, by string, object message or code.
+  assert.match(detectQuotaErrorInLog(logWith("j1.log", [JSON.stringify({ type: "error", error: "insufficient_quota" })])), /insufficient_quota/);
+  assert.match(detectQuotaErrorInLog(logWith("j2.log", [JSON.stringify({ type: "turn.failed", error: { message: "You've hit your usage limit" } })])), /usage limit/);
+  assert.match(detectQuotaErrorInLog(logWith("j3.log", [JSON.stringify({ event: "x", error: { code: "quota_exceeded" } })])), /quota_exceeded/);
+  // JSON that is not an error event, or is malformed, does not count.
+  assert.equal(detectQuotaErrorInLog(logWith("j4.log", [JSON.stringify({ type: "message", text: "usage_limit_reached" })])), null);
+  assert.equal(detectQuotaErrorInLog(logWith("j5.log", ['{"type":"error","error":"usage_limit_reached"'])), null);
+  // CLI-printed prefixes count; the same words without a prefix do not.
+  assert.match(detectQuotaErrorInLog(logWith("p1.log", ["error: usage_limit_reached"])), /usage_limit_reached/);
+  assert.match(detectQuotaErrorInLog(logWith("p2.log", ["[fatal] - quota exceeded"])), /quota exceeded/);
+  assert.equal(detectQuotaErrorInLog(logWith("p3.log", ["usage_limit_reached"])), null);
+});
+
+test("live PID is never DEAD for quota; dead PID reports quota in the reason", async (t) => {
+  const { ws, env } = sandbox(t);
+  const log = join(ws, "q.log");
+  writeFileSync(log, JSON.stringify({ type: "error", error: "usage_limit_reached" }) + "\n", "utf8");
+  const quiet = new Date(Date.now() - 5 * 60_000);
+  utimesSync(log, quiet, quiet);
+  const mission = startMission({ id: "quota-pid", workspace: ws, agent: `codex:${log}`, report: "REPORT.md" }, { cwd: ws, env });
+  const withPid = (pid) => ({ ...mission, agent: { ...mission.agent, pid } });
+
+  const alive = await evaluateMission(withPid(4242), { isPidAliveFn: () => true });
+  assert.notEqual(alive.state, "DEAD");
+
+  const dead = await evaluateMission(withPid(4242), { isPidAliveFn: () => false });
+  assert.equal(dead.state, "DEAD");
+  assert.match(dead.reason, /não existe mais; log termina em erro de cota/);
+});

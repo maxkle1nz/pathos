@@ -368,10 +368,10 @@ export function buildUsageReport(options = {}) {
   const untilDate = parseDateInput(options.until);
   const sinceMs = sinceDate
     ? zonedTimeToUtcMs(sinceDate.year, sinceDate.month, sinceDate.day, 0, 0, 0, 0, timeZone)
-    : undefined;
+    : options.sinceMs;
   const untilMs = untilDate
     ? zonedTimeToUtcMs(untilDate.year, untilDate.month, untilDate.day, 23, 59, 59, 999, timeZone)
-    : undefined;
+    : options.untilMs;
   if (sinceMs !== undefined && untilMs !== undefined && sinceMs > untilMs) {
     throw new Error("Intervalo inválido: --since é posterior a --until.");
   }
