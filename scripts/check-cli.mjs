@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,5 +44,39 @@ const backup = JSON.parse(run(["custodian", "backup", "--out", backupDir, "--jso
 if (backup.schema !== "pathos-custodian-backup-v0") throw new Error("backup schema mismatch");
 if (!existsSync(join(backupDir, "manifest.json"))) throw new Error("backup manifest missing");
 
+const memoryEnv = { ...process.env, PATHOS_MEMORY_HOME: join(temp, "memory") };
+function memory(args, input) {
+  return spawnSync(process.execPath, [cli, "memory", ...args], {
+    cwd: root, env: memoryEnv, encoding: "utf8", input: JSON.stringify(input),
+  });
+}
+assert.equal(memory(["init", "cli-fixture"]).status, 0);
+const testResult = {
+  id: "smoke", kind: "test", state: "pass", scope: "cli/check", origin: "cli", title: "Smoke",
+  environment: "offline", build: "abc1234", detail: "Smoke passed", evidence: { label: "smoke" },
+};
+const missing = memory(["record", "--file", "-"], [
+  testResult, {}, { kind: "test", state: "pass", evidence: { path: "proof.log" } },
+  { kind: "test", state: "pending" },
+]);
+assert.equal(missing.status, 1);
+assert.match(missing.stderr, /Event 2: id, kind, state, origin, title\./);
+assert.match(missing.stderr, /Event 3: id, origin, title, scope, environment, build, detail, evidence\.label\./);
+assert.match(missing.stderr, /Event 4: id, origin, title, scope, environment\./);
+assert.deepEqual(JSON.parse(memory(["show", "smoke"]).stdout), []);
+const recorded = memory(["record", "--file", "-"], testResult);
+assert.equal(recorded.status, 0, recorded.stderr);
+const checkpoint = {
+  id: "checkpoint", scope: testResult.scope, origin: "cli", title: "Smoke checkpoint",
+  next: "Read the evidence", run: "fixture", ifUnavailable: "Rerun the check",
+  build: testResult.build, environment: testResult.environment,
+};
+const badProof = memory(["checkpoint", "--file", "-"], { ...checkpoint, proof: "proof.log" });
+assert.equal(badProof.status, 1);
+assert.match(badProof.stderr, /field 'proof': expected the revision UUID/);
+assert.match(badProof.stderr, /Try: pathos memory record --file .*evidence\.label, evidence\.path and ifUnavailable/);
+const checkpointResult = memory(["checkpoint", "--file", "-"], { ...checkpoint, proof: JSON.parse(recorded.stdout).revision });
+assert.equal(checkpointResult.status, 0, checkpointResult.stderr);
+
 rmSync(temp, { recursive: true, force: true });
-console.log("PATHOS CLI ok");
+console.log("PATHOS CLI ok (including memory record and checkpoint diagnostics)");

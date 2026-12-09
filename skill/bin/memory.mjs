@@ -278,6 +278,33 @@ function revision(value) {
   return value;
 }
 
+function validateRecordFields(batch) {
+  const absent = (value) => value == null || (typeof value === "string" && !value.trim());
+  const errors = [];
+  for (const [index, entry] of batch.entries()) {
+    const label = "Event " + (index + 1);
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      errors.push(label + ": expected an event object.");
+      continue;
+    }
+    const required = ["id", "kind", "state", "origin", "title"];
+    if (entry.kind === "test") {
+      required.push("scope", "environment");
+      if (["pass", "fail"].includes(entry.state)) required.push("build", "detail");
+    }
+    const missing = required.filter((field) => absent(entry[field]) || (field === "scope" && entry.scope === "project"));
+    if ((entry.kind === "test" && ["pass", "fail"].includes(entry.state) || !absent(entry.evidence?.path)) &&
+        absent(entry.evidence?.label)) {
+      missing.push("evidence.label");
+    }
+    if (missing.length) errors.push(label + ": " + missing.join(", ") + ".");
+  }
+  if (errors.length) {
+    fail("Missing required fields or invalid events in memory record:\n" + errors.join("\n") +
+      "\nTry: pathos memory record --file test-result.json (see skill/PATHOS.md for a complete example).");
+  }
+}
+
 function normalize(value, imported = false) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail("Expected an event object.");
   const { kind, state } = value;
@@ -2717,6 +2744,7 @@ export function runMemory(args, cwd = process.cwd(), { recordInput } = {}) {
       }
       const batch = Array.isArray(value) ? value : [value];
       if (!batch.length || batch.length > 200) fail("Record 1 to 200 events per batch.");
+      if (command === "record") validateRecordFields(batch);
       const records = batch.map((entry) => {
         const record = normalize(command === "checkpoint" ? {
           ...entry, kind: "next", state: "open",
