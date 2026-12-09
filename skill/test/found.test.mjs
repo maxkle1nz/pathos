@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,7 @@ const NODE = process.execPath;
 const NODE_ARGS = ["--disable-warning=ExperimentalWarning"];
 
 function sandbox(t) {
-  const base = mkdtempSync(join(tmpdir(), "pathos-found-"));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "pathos-found-"))); // macOS: /var is a link to /private/var
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const cwd = join(base, "work");
   const memHome = join(base, "memory");
