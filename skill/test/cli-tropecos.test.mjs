@@ -198,7 +198,7 @@ test("unsupported --project names the supported commands and preserves the rest 
 
 for (const [command, valid, expected] of [
   [["usage", "sampl"], /sample, mark, quota, report/, "pathos usage sample"],
-  [["memory", "stats"], /init, decide, decisions, checks/, "pathos memory status"],
+  [["memory", "stats"], /init, decide, decisions, norte, checks/, "pathos memory status"],
   [["memory", "rotate", "list"], /policy, status, watch, close, evaluate, resume, dismiss/, "pathos memory rotate status"],
   [["agent", "ls"], /status, quota, models, new, send, show, tail, ledger, gc, doctor/, "pathos agent ledger"],
 ]) {

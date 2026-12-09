@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
+import { buildModel } from "../bin/panorama-model.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const hook = fileURLToPath(new URL("../bin/memory-hook.mjs", import.meta.url));
@@ -43,6 +44,65 @@ const decision = (id, title = id, rest = {}) => ({ id, title, kind: "decision", 
 const proof = (state = "pass", rest = {}) => ({
   id: "export-clip", kind: "test", state, origin: "codex", scope: "main", environment: "synthetic",
   build: "deadbeef", title: "Exportou o clipe", detail: "MP4 reproduziu", evidence: { label: "clip.log", path: "proof.log" }, ...rest,
+});
+
+test("norte shows the selected project and user decisions with dates and origins", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "demo-norte"]);
+  assert.match(box.run(["memory", "norte"]), /projeto sem norte.*--project demo-norte/u);
+  assert.match(box.run(["memory", "norte"]), /usuário sem norte/u);
+  const literal = 'Manter a expressão "provas verificáveis" no texto do norte. ' +
+    "Este trecho completa a decisão original e confirma que a leitura recupera também o final da frase que já existia no catálogo.";
+  const project = box.json(["memory", "decide", literal, "--id", "norte", "--origin", "codex"]);
+  box.json(["memory", "decide", 'Norte: "O combinado fica registrado"', "--id", "norte-confianca", "--user", "--origin", "claude"]);
+  box.json(["memory", "decide", "Decisão mais recente sobre o comando", "--id", "norte-comando"]);
+  const shown = box.run(["memory", "norte", "--project", "demo-norte"], undefined, { cwd: box.base });
+  assert.ok(shown.includes(literal + " (" + project.at.slice(0, 10) + ", codex)"));
+  assert.match(shown, /## Norte do usuário\nO combinado fica registrado \(\d{4}-\d\d-\d\d, claude\)/u);
+  assert.doesNotMatch(shown, /Decisão mais recente/u);
+});
+
+test("norte set updates a legacy decision and Panorama reads the literal quote", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "demo-norte"]);
+  const old = box.json(["memory", "decide", "Primeiro norte", "--id", "norte", "--scope", "norte"]);
+  const quote = 'Dar continuidade  às decisões com "provas verificáveis". ' + "Cada retomada começa pelo que o usuário confirmou. ".repeat(4).trim();
+  const command = [
+    "memory", "norte", "set", quote, "--project", "demo-norte",
+    "--vision", '"Uma visão diferente"', "--proven", "Prova local",
+    "--non-claim", "Cobertura total", "--non-claim", "Instalação concluída",
+  ];
+  const saved = box.json(command, undefined, { cwd: box.base });
+  assert.equal(saved.id, "norte");
+  assert.equal(saved.scope, "norte");
+  assert.equal(saved.quote, quote);
+  assert.equal(saved.detail, 'Visão · "Uma visão diferente" | Comprovado · Prova local | Não afirmar · Cobertura total | Não afirmar · Instalação concluída');
+  assert.deepEqual(saved.parents, [old.revision]);
+  assert.equal(box.json(command).revision, saved.revision, "a retry keeps the current revision");
+  const shown = box.run(["memory", "norte"]);
+  assert.ok(shown.includes(quote + " (" + saved.at.slice(0, 10) + ", " + saved.origin + ")"));
+  assert.doesNotMatch(shown, /Primeiro norte|Uma visão diferente/u);
+  const history = box.json(["memory", "show", "norte"]);
+  assert.deepEqual(history.map(({ revision }) => revision), [old.revision, saved.revision]);
+
+  const status = box.json(["memory", "status"]);
+  const decisions = box.json(["memory", "decisions", "--all", "--json"]);
+  assert.deepEqual(decisions.decisions.map(({ revision }) => revision), [saved.revision]);
+  assert.equal(buildModel({ status, decisions }).north.projectNorth, quote);
+  assert.equal(box.json(["memory", "export"]).events.find(({ revision }) => revision === saved.revision).quote, quote);
+});
+
+test("norte rejects ambiguous input and writes the first decision", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "demo-norte"]);
+  for (const supplied of [[], [""], ["várias", "palavras"]]) {
+    const result = box.raw(["memory", "norte", "set", ...supplied]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Usage: pathos memory norte set/u);
+  }
+  assert.notEqual(box.raw(["memory", "norte", "--vision", "Só para set"]).status, 0);
+  assert.deepEqual(box.json(["memory", "show", "norte"]), []);
+  assert.deepEqual(box.json(["memory", "norte", "set", "Primeiro norte"]).parents, []);
 });
 
 test("reviewed assistance stays local for a conflict or pending proof", (t) => {

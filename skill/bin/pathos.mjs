@@ -52,7 +52,7 @@ function run(command, args, options = {}) {
 const BOOLEAN_FLAGS = new Set([
   "active", "all", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "weekly", "yes",
 ]);
-const REPEATABLE_FLAGS = new Set(["closes", "line"]);
+const REPEATABLE_FLAGS = new Set(["closes", "line", "nonClaim"]);
 
 function parseArgs(argv) {
   const out = { _: [] };
