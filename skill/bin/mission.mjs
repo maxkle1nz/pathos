@@ -962,6 +962,44 @@ export async function recordMissionProfile(id, profile, { env = process.env } = 
   });
 }
 
+// Stores which pool account ran the mission and the session it announced, so mission done reads the
+// telemetry in that account's home. On the first attempt, a quota baseline taken on another account is
+// retaken on the account that runs, so the quota delta compares the same account.
+export async function recordMissionRun(id, { client, account, sessionId = null }, { env = process.env, now = Date.now() } = {}) {
+  const path = activeMissionPath(assertSlug(id, "mission"), env);
+  if (!existsSync(path) || !account?.name) return false;
+  const current = readJsonFile(path);
+  if (!current) return false;
+  const { captureMissionQuota, missionClient } = await import("./mission-measurement.mjs");
+  const sameClient = missionClient(current.agent) === client;
+  const runAccount = { name: account.name, home: account.home, paid: Boolean(account.paid) };
+  const firstAttempt = !current.poolRun;
+  const rebase = sameClient && firstAttempt && current.account?.name !== account.name;
+  const quotaStart = rebase ? await captureMissionQuota(client, runAccount, { env, now }) : null;
+  const { withStateLock } = await import("./pool.mjs");
+  return withStateLock(path, () => {
+    const record = readJsonFile(path);
+    if (!record) return false;
+    const previous = record.poolRun ?? {};
+    const accounts = [...new Set([...(previous.accounts ?? []), account.name])];
+    const next = {
+      ...record,
+      poolRun: {
+        client, account: runAccount, accounts,
+        sessionId: sessionId ?? previous.sessionId ?? null,
+        updatedAt: new Date(now).toISOString(),
+      },
+    };
+    if (rebase) {
+      next.registeredAccount = record.account ?? null;
+      next.account = runAccount;
+      next.quotaStart = quotaStart;
+    }
+    writeJsonAtomic(path, next);
+    return true;
+  });
+}
+
 function loadActiveMissions(env = process.env) {
   const dir = missionsDir(env);
   if (!existsSync(dir)) return [];
@@ -1495,6 +1533,7 @@ export async function archiveMission(id, {
   runAgyFn = runAgy,
   session,
   failures,
+  stderr = process.stderr,
 } = {}) {
   const slug = assertSlug(id, "id");
   const activePath = activeMissionPath(slug, env);
@@ -1505,30 +1544,36 @@ export async function archiveMission(id, {
   if (!mission) {
     throw new Error(`Failed to read mission '${slug}'.`);
   }
-  const { captureMissionQuota, missionAccount, missionClient, missionQuotaDelta, missionSession, missionUsage } =
-    await import("./mission-measurement.mjs");
+  const {
+    captureMissionQuota, incompleteMeasurement, missionAccount, missionClient, missionQuotaDelta, missionRunAccount,
+    missionSession, missionUsage,
+  } = await import("./mission-measurement.mjs");
   const { missionCalibration } = await import("./mission-plan.mjs");
-  const { withStateLock } = await import("./pool.mjs");
+  const { sendPoolInbox, withStateLock } = await import("./pool.mjs");
   if (failures !== undefined && !/^\d+$/.test(String(failures))) throw new Error("--failures precisa de um inteiro não negativo.");
   if (failures !== undefined && !Number.isSafeInteger(Number(failures))) throw new Error("--failures fora do intervalo.");
   const client = missionClient(mission.agent);
-  const account = mission.account ?? missionAccount(client, undefined, env);
-  const sessionId = missionSession(mission.agent, session ?? mission.sessionId ?? undefined);
-  if (mission.sessionId && mission.sessionId !== sessionId) throw new Error("--session differs from the registered session ID.");
+  const account = missionRunAccount(client, mission, env) ?? missionAccount(client, undefined, env);
+  const explicitSession = missionSession(mission.agent, session ?? mission.sessionId ?? undefined);
+  if (mission.sessionId && mission.sessionId !== explicitSession) throw new Error("--session differs from the registered session ID.");
   const scopedAgy = (command, args, options) => runAgyFn(command, args, { ...options, env });
   const [evaluated, quotaEnd] = await Promise.all([
     evaluateMission(mission, { now, isPidAliveFn, runAgyFn: scopedAgy }).catch(() => null),
     captureMissionQuota(client, account, { env, cwd: mission.workspace, now, runAgyFn }),
   ]);
   let usage = null;
+  let sessionId = explicitSession ?? mission.poolRun?.sessionId ?? null;
   let usageStatus = sessionId ? "unavailable" : "missing-session";
   try {
-    usage = missionUsage({ ...mission, account }, sessionId, { now, env });
-    if (sessionId) usageStatus = usage ? "measured" : "no-telemetry";
+    usage = missionUsage({ ...mission, account }, explicitSession, { now, env });
+    sessionId ??= usage?.sessionId ?? null;
+    if (usage) usageStatus = "measured";
+    else if (sessionId) usageStatus = "no-telemetry";
   } catch {
     // A missing or unreadable telemetry backend still allows archival.
   }
   const quotaDelta = missionQuotaDelta(mission.quotaStart, quotaEnd);
+  const incomplete = incompleteMeasurement({ usage, quotaDelta, account });
 
   const archivedAt = new Date(now).toISOString();
   const archivedRecord = {
@@ -1540,6 +1585,7 @@ export async function archiveMission(id, {
     account, sessionId, quotaStart: mission.quotaStart ?? null, quotaEnd, quotaDelta, usage, usageStatus,
     failures: failures === undefined ? evaluated?.agentState?.failures ?? null : Number(failures),
     calibration: missionCalibration(mission.prediction, usage, quotaDelta),
+    ...(incomplete.length ? { measurementIncomplete: incomplete } : {}),
   };
 
   const dest = await withStateLock(activePath, () => {
@@ -1557,6 +1603,17 @@ export async function archiveMission(id, {
     rmSync(activePath, { force: true });
     return path;
   });
+
+  if (incomplete.length) {
+    // An empty measurement must be seen: a silent null hides a reader that looked in the wrong place.
+    const fields = incomplete.join(", ");
+    stderr?.write?.(`PATHOS warning: medicao incompleta (${fields})
+`);
+    const where = account?.name ? ` conta ${client}/${account.name}` : "";
+    await sendPoolInbox(`[medicao] ${slug}: medicao incompleta (${fields})${where}`, "review", {
+      env, cwd: existsSync(mission.workspace ?? "") ? mission.workspace : process.cwd(), from: "mission-done",
+    });
+  }
 
   return {
     schema: MISSION_SCHEMA,
