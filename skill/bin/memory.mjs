@@ -338,8 +338,15 @@ function normalize(value, imported = false) {
       next: text(checkpoint.next, "next", 400),
     };
     if (checkpoint.proof !== undefined) {
+      if (typeof checkpoint.proof !== "string" || !REV.test(checkpoint.proof)) {
+        fail("Invalid checkpoint field 'proof': expected the revision UUID of a recorded test result.\n" +
+          "Try: pathos memory record --file test-result.json and put its returned revision in proof. " +
+          "For a local file, use evidence.label, evidence.path and ifUnavailable instead.");
+      }
       if (!event.environment || !event.build) fail("A checkpoint with proof requires its build and environment.");
-      event.checkpoint.proof = revision(checkpoint.proof);
+      event.checkpoint.proof = checkpoint.proof;
+    }
+    if (checkpoint.proof !== undefined || (event.evidence.label && checkpoint.ifUnavailable !== undefined)) {
       event.checkpoint.ifUnavailable = text(checkpoint.ifUnavailable, "ifUnavailable", 400);
     }
   }
@@ -395,7 +402,7 @@ function portable(event) {
       checkpoint: {
         ...event.checkpoint,
         next: portableValue(event.checkpoint.next),
-        ...(event.checkpoint.proof ? { ifUnavailable: portableValue(event.checkpoint.ifUnavailable) } : {}),
+        ...(event.checkpoint.ifUnavailable ? { ifUnavailable: portableValue(event.checkpoint.ifUnavailable) } : {}),
       },
     } : {}),
     ...(event.ficha ? {
@@ -717,6 +724,15 @@ function resumeStage(groups, all, cwd, slug, scope, stage) {
   const [event] = group;
   const { checkpoint, revision, title, detail, build, environment, origin } = event;
   const result = { ...identity, status: "ready", revision, run: checkpoint.run, origin, title, detail, build, environment };
+  if (!checkpoint.proof && checkpoint.ifUnavailable) {
+    const path = resolveEvidencePath(event.evidence.path, cwd);
+    const present = proofFile(path);
+    return {
+      ...result, status: present ? "ready" : "check-proof",
+      proof: { label: event.evidence.label, status: present ? "present" : "unavailable", ...(present ? { path } : {}) },
+      next: present ? checkpoint.next : checkpoint.ifUnavailable,
+    };
+  }
   if (!checkpoint.proof) return { ...result, next: checkpoint.next };
 
   const proof = all.find((candidate) => candidate.revision === checkpoint.proof);
@@ -1523,7 +1539,7 @@ function rotate(db, slug, cwd, sub, args) {
   fail("Unknown rotate command.");
 }
 
-function detectClient(env = process.env) {
+export function detectClient(env = process.env) {
   if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT) return "claude";
   if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return "codex";
   if (env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID) return "antigravity";
@@ -2574,7 +2590,7 @@ function validateMemoryFlags(args) {
   if (subSpec) assertKnownFlags(args, subSpec.allowed, subSpec.usage);
 }
 
-export function runMemory(args, cwd = process.cwd()) {
+export function runMemory(args, cwd = process.cwd(), { recordInput } = {}) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
@@ -2693,7 +2709,7 @@ export function runMemory(args, cwd = process.cwd()) {
       fail("Unknown usage command.");
     }
     if (command === "record" || command === "checkpoint") {
-      const value = input(args.file);
+      const value = recordInput === undefined ? input(args.file) : recordInput;
       if (command === "checkpoint" && (!value || typeof value !== "object" || Array.isArray(value))) {
         fail("Provide one checkpoint object.");
       }

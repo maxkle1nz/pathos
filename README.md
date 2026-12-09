@@ -174,6 +174,18 @@ The new reader should open the evidence before relying on it. A file marked pres
 
 `pathos memory norte set "<user's exact words>" [--project <slug>]` records a statement written or confirmed by the user. Add `--vision "<text>"`, `--proven "<text>"`, or repeat `--non-claim "<text>"` to document the vision, verified results, and claims to avoid. Each edit preserves the previous revision in `pathos memory show norte`. Panorama reads the same active decision.
 
+### Close a session
+
+```sh
+pathos session close --project lighthouse --mission lighthouse/release --stage smoke \
+  --summary "Checked the release build" --next "Open the test log" --next "Review open findings" \
+  --ficha-line "Correct. The smoke test passed on the release build." --client codex
+```
+
+The command writes `.agent/FECHAMENTO-<YYYYMMDD>.md` with the summary, next actions, open project findings, and Git HEAD. It then checkpoints the handoff, adds a ficha if `--ficha-line` is present, and samples native usage. Repeat `--next` and `--ficha-line` for additional entries. Omit `--project` to use the current project's registration, use `--session` to select a native session, or add `--dry-run` to preview the steps. A second handoff on the same day gets a numbered suffix. Each step reports its result, and the command attempts the remaining steps after a failure before exiting with a nonzero status.
+
+Run `pathos memory resume --mission lighthouse/release --stage smoke` to find the handoff and first action. In checkpoint JSON, `proof` accepts the revision UUID returned by `memory record` for a test. For a local handoff file, set `evidence.label`, `evidence.path`, and `ifUnavailable` so `resume` can either locate the file or show the recovery action.
+
 ## What PATHOS Captures
 
 ```mermaid

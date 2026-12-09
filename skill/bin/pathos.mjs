@@ -52,7 +52,7 @@ function run(command, args, options = {}) {
 const BOOLEAN_FLAGS = new Set([
   "active", "all", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "weekly", "yes",
 ]);
-const REPEATABLE_FLAGS = new Set(["closes", "line", "nonClaim"]);
+const REPEATABLE_FLAGS = new Set(["closes", "fichaLine", "line", "next", "nonClaim"]);
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -568,6 +568,7 @@ function help() {
 Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
+  pathos session close --mission <scope> --stage <id> --summary <text> --next <action> [--dry-run]
   pathos memory <init|decide|decisions|checks|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
@@ -923,6 +924,11 @@ async function main() {
     if (command === "mission") {
       const { runMissionCli } = await import("./mission.mjs");
       process.exitCode = await runMissionCli(args, subcommand, process.cwd());
+      return;
+    }
+    if (command === "session") {
+      const { runSessionCli } = await import("./session-close.mjs");
+      process.exitCode = runSessionCli(args, ROOT);
       return;
     }
     if (command === "pool") {
