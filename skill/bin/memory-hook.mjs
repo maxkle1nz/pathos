@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
 import { handleClosedPipes } from "./cli-stdio.mjs";
 import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
@@ -118,8 +120,19 @@ try {
   const lean = rotation();
   const notice = "PATHOS: retomada enxuta da etapa rotacionada carregada" + (lean?.gate === "pass" ? "." : " (gate: " + lean?.gate + ").");
   const promisesText = event === "SessionStart" ? promises() : "";
+  let sinceText = "";
+  if (event === "SessionStart" && cwd) {
+    try {
+      const script = fileURLToPath(new URL("./map-since-notice.mjs", import.meta.url));
+      sinceText = execFileSync(process.execPath, [script, cwd], {
+        timeout: 275, windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+    } catch {
+      // Skip the optional Git summary when it cannot fit in SessionStart.
+    }
+  }
   if (lean?.text) {
-    const context = [lean.text, promisesText].filter(Boolean).join("\n\n");
+    const context = [lean.text, promisesText, sinceText].filter(Boolean).join("\n\n");
     if (client === "antigravity") console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: context } }] }));
     else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context }, systemMessage: notice }));
     markDelivered(lean.delivery);
@@ -162,7 +175,7 @@ try {
   } catch {
     sintoniaText = "";
   }
-  const context = [sintoniaText, decisionsText, promisesText, resumeText, foundText, pending].filter(Boolean).join("\n\n");
+  const context = [sintoniaText, decisionsText, promisesText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));

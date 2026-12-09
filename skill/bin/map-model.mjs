@@ -145,6 +145,7 @@ function setupProject(project, scan, options, manifest) {
   const { root, now, catalog } = options;
   const { linhas = {}, unidades = {}, fora_do_git = {}, produtos = [], upstream = {} } = manifest ?? {};
   const problems = project.problems;
+  project.hasDeclaredLines = Object.keys(linhas).length > 0;
   project.lines.sort((a, b) => Number(b.insideRoot) - Number(a.insideRoot) || byPath(a, b));
   const branches = new Map();
   const localDirs = new Map(scan.dirs.map((path) => [pathKey(path), path]));

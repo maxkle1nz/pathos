@@ -113,7 +113,9 @@ function location(cwd) {
 }
 
 function canonicalLocator(path) {
-  const real = realpathSync.native(path);
+  // A stale worktree record can name a folder that no longer exists.
+  let real;
+  try { real = realpathSync.native(path); } catch { real = resolve(path); }
   return process.platform === "win32" ? real.toLowerCase() : real;
 }
 

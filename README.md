@@ -295,9 +295,12 @@ Build a local snapshot of the Git repositories in a directory and their register
 pathos map build --root . --manifest .pathos/map.yml --project demo
 pathos map show --project demo
 pathos map context --files src/main.c,tools/build.sh --budget 800 --project demo
+pathos map since v1.0 --until 2026-12-09 --budget 800 --project demo
 ```
 
 `build --json` exposes the complete map. `show` summarizes the saved snapshot. `context` looks up co-changes, findings and decisions by file path and checks the applicable HEADs for drift. When `privacidade: privado` is set, published views omit absolute paths.
+
+`since` reads non-merge commits on the live lines of the latest map, counts shared SHAs once and groups changes by unit. Use Git refs or UTC dates for the bounds. The report includes dated mission closures, decisions and findings from the local catalog. Missing refs and drift appear as warnings. `--budget` limits text details while keeping totals visible, and `--json` returns the full report. SessionStart can show a short count since the last recorded closure when a map is available.
 
 ## Known Limits
 

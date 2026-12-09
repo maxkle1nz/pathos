@@ -1085,6 +1085,10 @@ function loadArchivedMissions(env = process.env) {
   return items.sort((a, b) => (a.startedAtMs ?? 0) - (b.startedAtMs ?? 0) || a.id.localeCompare(b.id));
 }
 
+export function loadCompletedMissions(env = process.env) {
+  return [...loadArchivedMissions(env), ...loadActiveMissions(env).filter(({ completedAt }) => completedAt)];
+}
+
 export async function evaluateMission(mission, {
   staleMinutes = DEFAULT_STALE_MINUTES,
   errorGraceMinutes = DEFAULT_ERROR_GRACE_MINUTES,
@@ -1272,7 +1276,9 @@ async function persistCompletedMissionGit(mission, env) {
       return missionGitFields(mission);
     }
     const fields = completedMissionGit(current);
-    if (!Object.hasOwn(current, "endCommit")) writeJsonAtomic(path, { ...current, ...fields });
+    if (!Object.hasOwn(current, "endCommit")) {
+      writeJsonAtomic(path, { ...current, ...fields, completedAt: new Date().toISOString() });
+    }
     return fields;
   });
 }
