@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runSessionCli } from "../bin/session-close.mjs";
 import { clearPredecessor, leanResume, rotationDecision, rotationEvent, rotationHook, rotationHookOutput, runMemory }
   from "../bin/memory.mjs";
 
@@ -76,6 +77,52 @@ function sandbox(t, slug = "rot-test") {
 
 const stage = (rest = {}) => ({ mission: MISSION, stage: "impl", status: "ready", revision: "r-1", origin: "claude",
   at: new Date().toISOString(), ...rest });
+
+test("auto-bind opt-in, idempotence, handoff and clear successor", (t) => {
+  const box = sandbox(t);
+  const previousClaudeHome = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = box.env.CLAUDE_CONFIG_DIR;
+  t.after(() => { if (previousClaudeHome === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = previousClaudeHome; });
+  execFileSync("git", ["init", "-q"], { cwd: box.cwd });
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "initial"], { cwd: box.cwd });
+  // Re-enroll the Git locator after initializing the fixture repository.
+  box.mem(["init", "rot-test"], { attach: true });
+  const transcript = box.transcript("auto", { inputTokens: 125000 });
+  const payload = { hook_event_name: "Stop", cwd: box.cwd, session_id: "auto", transcript_path: transcript, background_tasks: [] };
+  assert.equal(rotationHook("claude", "Stop", payload).reason, "unbound");
+  assert.equal(box.mem(["rotate", "policy"]).policy.autoBind, false);
+  box.mem(["rotate", "policy"], { autoBind: "on" });
+  assert.equal(rotationHook("claude", "SubagentStop", { ...payload, agent_id: "child" }).reason, "unbound");
+  const first = rotationHook("claude", "Stop", payload);
+  assert.equal(first.action, "handoff", JSON.stringify(first));
+  assert.match(rotationHookOutput("claude", "Stop", first, payload).hookSpecificOutput.additionalContext, /pathos session close --client claude --session auto/);
+  rotationHook("claude", "Stop", payload);
+  assert.equal(box.mem(["rotate", "status"]).bindings.length, 1);
+  assert.equal(runSessionCli({ _: ["session", "close"], client: "claude", session: "auto", next: "Continue" }, box.cwd, () => {}), 0);
+  const resumed = box.mem(["resume"], { mission: "rot-test/session", stage: "session-close" });
+  assert.equal(resumed.status, "ready");
+  assert.equal(resumed.origin, "claude");
+  box.transcript("auto", { inputTokens: 125000, text: [resumed.revision] });
+  assert.equal(rotationHook("claude", "Stop", payload).action, "rotate");
+  const successor = box.transcript("new", { predecessor: "auto" });
+  const result = rotationHook("claude", "SessionStart", { source: "clear", session_id: "new", transcript_path: successor });
+  assert.equal(result.gate, "pass");
+  assert.match(result.text, /rot-test\/session/);
+  box.mem(["rotate", "policy"], { autoBind: "off" });
+  assert.equal(rotationHook("claude", "Stop", { ...payload, session_id: "other" }).reason, "unbound");
+});
+
+test("Stop with automatic binding fits the hook budget", (t) => {
+  const box = sandbox(t);
+  box.mem(["rotate", "policy"], { autoBind: "on" });
+  box.transcript("timed", { inputTokens: 1000 });
+  const start = performance.now();
+  box.stop("timed", { cwd: box.cwd });
+  const elapsed = performance.now() - start;
+  t.diagnostic(`Stop com auto-bind: ${elapsed.toFixed(1)} ms`);
+  assert.ok(elapsed < 8000);
+  assert.equal(box.mem(["rotate", "status"]).bindings.length, 1);
+});
 
 test("policy: stage closed or context over threshold; handoff complete and recent; nothing in progress", () => {
   const base = { policy: {}, stage: stage(), client: "claude", closed: false, busy: false, newerInScope: false };
@@ -333,7 +380,7 @@ test("stage switch before Stop, unseen handoff, busy window and two consecutive 
   box.transcript("A", { text: [t1, s1.revision, t2] });
   const unseen = box.stop("A");
   assert.match(unseen.systemMessage, /s2 não está pronto \(handoff-not-seen\)/);
-  assert.match(unseen.hookSpecificOutput.additionalContext, /grave agora o checkpoint/);
+  assert.match(unseen.hookSpecificOutput.additionalContext, /pathos session close/);
   assert.equal(box.pending().length, 0);
   box.transcript("A", { text: [t1, s1.revision, t2, s2.revision] });
   assert.equal(box.stop("A", { background_tasks: [{ id: "bg" }] }), null, "busy windows defer");
@@ -446,7 +493,7 @@ test("output translation stays silent for none and keeps Antigravity's stop cont
   assert.deepEqual(rotationHookOutput("antigravity", "Stop", { action: "defer" }), { decision: "stop" });
   const handoff = { action: "handoff", mission: MISSION, stage: "s", reason: "context-ceiling", problems: ["handoff-stale"],
     context: { ratio: 0.9 }, first: true };
-  assert.match(rotationHookOutput("codex", "Stop", handoff).reason, /grave agora o checkpoint/);
+  assert.match(rotationHookOutput("codex", "Stop", handoff).reason, /pathos session close/);
   assert.match(rotationHookOutput("claude", "SubagentStop", handoff).reason, /rotacionar pathos\/autoclear s/);
 });
 

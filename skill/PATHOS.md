@@ -70,6 +70,7 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 - A `resume` for a stage that does not exist returns no records and still exits 0. List what exists with `pathos memory status` before retrying.
 - User-level cards: `pathos memory sintonia show --user`; `--project _user` is not a project.
 - Session rotation: `pathos memory rotate status`. There is no `rotate list`.
+- Opt in per project with `pathos memory rotate policy --auto-bind on` (or `off`). At Stop, an unbound main Claude session is bound to `<project>/session` / `session-close` in its worktree. Codex, Antigravity and subagents are not auto-bound. Complete a requested handoff with `pathos session close --client claude --session <id> --next "<action>"`.
 - Usage dashboard: `pathos usage dashboard --out <path>`; it writes HTML, not `--json`.
 - Quota pace: `pathos usage pace [--client claude|codex|antigravity] [--json]` compares the current quota percentage with elapsed time in each renewal window; engines under 15% left print `cota baixa: <engine> X%` (also in `usage models`); the Claude status line shows `estoura ~HH:MM` only when a window is projected to exhaust quota before reset.
 

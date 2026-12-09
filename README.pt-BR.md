@@ -104,6 +104,8 @@ Com os hooks instalados, você não precisa lembrar de nenhum desses comandos pa
 
 Os hooks rodam no Claude Code, no Codex e no Antigravity, com os eventos que cada cliente oferece. O PATHOS não tem agendador próprio.
 
+A ligação automática é opcional por projeto: `pathos memory rotate policy --auto-bind on` liga uma sessão principal Claude sem ligação no Stop à etapa `<projeto>/session` / `session-close` no seu worktree. Use `--auto-bind off` para desligar e `pathos memory rotate status` para consultar a política. Codex, Antigravity e subagentes não são ligados automaticamente. Um handoff solicitado usa `pathos session close` antes da rotação.
+
 ## Primeiros passos
 
 Use Node.js 24 e Git. O exemplo usa dados sintéticos num banco local separado. Um teste comprova que o checkpoint foi recuperado após uma interrupção no build de bancada. O próximo chat ainda precisa verificar o reinício pelo atalho.
