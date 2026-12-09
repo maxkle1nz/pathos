@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { defaultSessionStage } from "./session-defaults.mjs";
 import { randomUUID, createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -1100,7 +1101,7 @@ const ROTATION_VERSION = 2;
 const ROTATION_CLIENTS = ["claude", "codex", "antigravity"];
 const ROTATION_REASONS = ["stage-closed", "context-threshold", "context-ceiling"];
 const LEAN_BYTES = 12000;
-const POLICY_DEFAULTS = { thresholdRatio: 0.6, hardRatio: 0.85, handoffMaxAgeMinutes: 30, requestTtlHours: 12 };
+const POLICY_DEFAULTS = { thresholdRatio: 0.6, hardRatio: 0.85, handoffMaxAgeMinutes: 30, requestTtlHours: 12, autoBind: false };
 const FALLBACK_CEILING = 200000;
 
 function hasRotationTable(db) {
@@ -1459,7 +1460,16 @@ export function rotationHook(client, event, payload = {}) {
       const transcript = subagent ? payload.agent_transcript_path : payload.transcript_path ?? payload.transcriptPath;
       const transcriptText = transcript ? readTranscript(transcript) : undefined;
       return atomic(db, () => {
-        const bound = sessionBinding(db, client, session, transcriptText, subagent ? "subagent" : "main");
+        let bound = sessionBinding(db, client, session, transcriptText, subagent ? "subagent" : "main");
+        if (!bound && client === "claude" && !subagent && typeof payload.cwd === "string" && isAbsolute(payload.cwd)) {
+          const slug = project(db, payload.cwd);
+          if (slug && policyFor(db, slug).autoBind) {
+            const row = { client, session, role: "main", ...defaultSessionStage(slug),
+              worktree: location(payload.cwd).root, at: new Date().toISOString() };
+            insertRow(db, slug, "binding", row);
+            bound = { ...row, project: slug };
+          }
+        }
         if (!bound) return { action: "none", reason: "unbound" };
         return evaluateBinding(db, bound, { client, session, rawSession: subagent ? payload.agent_id : rawSession,
           transcript, transcriptText, busy: activityBusy(client, payload), role: subagent ? "subagent" : "main" });
@@ -1543,6 +1553,10 @@ function rotate(db, slug, cwd, sub, args) {
     const maxAge = args.maxAge ?? args["max-age"];
     if (maxAge !== undefined) changes.handoffMaxAgeMinutes = positive(maxAge, "max-age");
     if (args.ttl !== undefined) changes.requestTtlHours = positive(args.ttl, "ttl");
+    if (args.autoBind !== undefined) {
+      if (!["on", "off"].includes(args.autoBind)) fail("Invalid --auto-bind: expected on or off.");
+      changes.autoBind = args.autoBind === "on";
+    }
     if (!Object.keys(changes).length) return { project: slug, policy };
     const next = { ...stored, ...changes };
     insertRow(db, slug, "policy", { policy: next, at: new Date().toISOString() });
@@ -2454,8 +2468,8 @@ export const MEMORY_FLAG_SPECS = {
     import: { allowed: ["file", "project"], usage: "pathos memory import --file <json> [--project <slug>]" },
     rotate: {
       policy: {
-        allowed: ["threshold", "hard", "ceiling", "maxAge", "max-age", "ttl", "project"],
-        usage: "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>]",
+        allowed: ["threshold", "hard", "ceiling", "maxAge", "max-age", "ttl", "autoBind", "project"],
+        usage: "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h> --auto-bind on|off] [--project <slug>]",
       },
       status: { allowed: ["project"], usage: "pathos memory rotate status [--project <slug>]" },
       watch: {
@@ -2654,7 +2668,7 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
     "pathos memory ficha list [--project <slug>|--all] [--limit N] [--json] | import <file.md> [--project <slug>]\n" +
     "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] [--max-tokens N] [--card <md>] [--out <json>] | sweep [--dry-run] [--min-idle <min>] [--json] | repair [--dry-run] [--json] | cost [--since <date>] [--json] | budget [--set <USD> [--at <date>]] [--json]\n" +
     "pathos memory resume [--mission <text> [--stage <id>]] [--project <slug>] | status [--project <slug>] | show <id>\n" +
-    "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h>] [--project <slug>] | status [--project <slug>]\n" +
+    "pathos memory rotate policy [--threshold 0.6 --hard 0.85 --ceiling <tokens> --max-age <min> --ttl <h> --auto-bind on|off] [--project <slug>] | status [--project <slug>]\n" +
     "pathos memory rotate watch|close --client <c> --mission <text> --stage <id> [--session <id>]\n" +
     "pathos memory rotate resume --client <c> --session <new> (--pick <n> | --predecessor <old>)\n" +
     "pathos memory rotate dismiss --client <c> --pick <n> [--reason <text>]\n" +
@@ -2890,7 +2904,10 @@ export function rotationHookOutput(client, event, decision, payload = {}) {
         decision.mission + " " + decision.stage + "'.")
     : (decision.action === "rotate"
       ? "PATHOS: o handoff de " + where + " está gravado. Não comece trabalho novo; avise o usuário que a sessão pode ser limpa (/clear) e encerre."
-      : "PATHOS: grave agora o checkpoint de " + where + " com pathos memory checkpoint (handoff completo, próximo passo e prova) e encerre o turno. Problemas: " +
+      : "PATHOS: execute pathos session close --client " + client + " --session " +
+        (/^[a-zA-Z0-9._:-]+$/.test(payload.session_id ?? "") ? payload.session_id : "<id>") +
+        " --mission " + decision.mission + " --stage " + decision.stage +
+        ' --next "<próxima ação>" e encerre o turno. Problemas: ' +
         decision.problems.join(", ") + ".");
   const nudge = decision.first !== false && payload.stop_hook_active !== true;
   if (client === "claude") {

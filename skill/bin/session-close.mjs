@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { defaultSessionStage } from "./session-defaults.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -134,8 +135,9 @@ export function runSessionCli(args, cwd = process.cwd(), out = console.log) {
   }
 
   const project = args.project === undefined ? projectForCwd(cwd) : argument(args.project, "project", 96);
-  const mission = argument(args.mission ?? `${project ?? "local"}/session`, "mission", 110);
-  const stage = argument(args.stage ?? "session-close", "stage", 96);
+  const defaults = defaultSessionStage(project);
+  const mission = argument(args.mission ?? defaults.mission, "mission", 110);
+  const stage = argument(args.stage ?? defaults.stage, "stage", 96);
   if ((project && !/^[a-z0-9][a-z0-9._-]*$/.test(project)) || !/^[a-z0-9][a-z0-9._-]*$/.test(stage) ||
       !/^[a-z0-9][a-z0-9/._-]*$/i.test(mission) || mission === "project" ||
       mission.split("/").some((part) => ["", ".", ".."].includes(part))) {
