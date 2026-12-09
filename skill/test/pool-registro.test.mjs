@@ -63,6 +63,15 @@ const session = ${JSON.stringify(sessionId)};
 console.log(JSON.stringify({ pid: process.pid, activePid: active?.agent.pid ?? null, mission }));
 if (args.includes("claude-fixture")) {
   console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session }));
+  if (args.includes("early-fixture")) {
+    // The session must reach the mission while the child is still running.
+    let seen = null;
+    for (let i = 0; !seen && i < 250; i++) {
+      await setTimeout(20);
+      try { seen = JSON.parse(readFileSync(activePath, "utf8")).poolRun?.sessionId ?? null; } catch {}
+    }
+    if (seen !== session) process.exit(9);
+  }
   process.stdout.write(JSON.stringify({
     type: "result", session_id: session, total_cost_usd: 0.01,
     usage: { input_tokens: 100, cache_read_input_tokens: 20, cache_creation_input_tokens: 5, output_tokens: 10 },
@@ -166,6 +175,17 @@ test("an explicit --mission is linked but not registered nor archived by the poo
   assert.equal(active.poolRun.account.name, "b");
   assert.equal(active.poolRun.sessionId, sessionId);
   assert.ok(!existsSync(join(s.archive, "explicit.json")));
+});
+
+test("an explicit --mission learns the session while the child still runs", (t) => {
+  const s = sandbox(t);
+  s.run(["mission", "start", "--id", "early", "--workspace", s.workspace, "--report", join(s.workspace, "report.md"),
+    "--agent", "claude:" + join(s.workspace, "early.jsonl"), "--account", "fixture"]);
+  const r = s.runPool("claude", ["--mission", "early", "--no-watch"],
+    ["-p", "--output-format", "stream-json", "--verbose", "claude-fixture", "early-fixture"]);
+  assert.equal(r.child.mission, "early");
+  const active = JSON.parse(readFileSync(join(s.missions, "early.json"), "utf8"));
+  assert.equal(active.poolRun.sessionId, sessionId);
 });
 
 test("claude runs are measured from the stream-json result", (t) => {
