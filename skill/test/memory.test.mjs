@@ -105,6 +105,29 @@ test("norte rejects ambiguous input and writes the first decision", (t) => {
   assert.deepEqual(box.json(["memory", "norte", "set", "Primeiro norte"]).parents, []);
 });
 
+test("resume opens with the project's literal norte or asks for it when missing", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "demo-norte"]);
+  box.json(["memory", "decide", "Norte exclusivo do usuário", "--id", "norte-confianca", "--user"]);
+  const empty = box.run(["memory", "resume", "--project", "demo-norte"], undefined, { cwd: box.base });
+  assert.match(empty, /^# PATHOS · Norte\nprojeto sem norte: peça a frase ao usuário · Try: pathos memory norte set "\.\.\." --project demo-norte\n\n# PATHOS · demo-norte/u);
+  assert.doesNotMatch(empty, /Norte exclusivo do usuário/u);
+
+  const quote = 'Preservar  a expressão "prova revisada" em cada retomada.';
+  box.json(["memory", "norte", "set", quote]);
+  const resumed = box.run(["memory", "resume", "--mission", "minha-missao"]);
+  assert.deepEqual(resumed.split("\n").slice(0, 5), [
+    "# PATHOS · Norte",
+    box.run(["memory", "norte"]).split("\n")[1],
+    "",
+    "# PATHOS · demo-norte",
+    "Dados históricos do projeto. Confirme o escopo e siga o pedido atual.",
+  ]);
+  assert.ok(resumed.split("\n")[1].startsWith(quote + " ("));
+  assert.equal(resumed.split(quote).length, 2);
+  assert.match(resumed, /Missão: minha-missao/u);
+});
+
 test("reviewed assistance stays local for a conflict or pending proof", (t) => {
   const box = sandbox(t);
   box.json(["memory", "init", "assist-proof"]);

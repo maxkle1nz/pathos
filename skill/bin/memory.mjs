@@ -743,19 +743,24 @@ function priority(event, branch, mission) {
 function resume(groups, slug, cwd, mission, excludeRevisions, excludePromises) {
   const branch = cwd ? git(cwd, ["branch", "--show-current"]) : "";
   const exclude = excludeRevisions ? new Set(excludeRevisions) : null;
+  const approved = groups.filter(([event, conflict]) =>
+    !conflict && event.kind === "decision" && event.state === "approved"
+  ).map(([event]) => event).reverse().sort((a, b) => b.at.localeCompare(a.at));
+  const north = projectNorth(approved);
   const visible = groups.filter((group) => {
     if (excludePromises && isPromise(group[0])) return false;
     if (group.length !== 1) return true;
     const [event] = group;
     if ((event.kind === "pending" || event.kind === "next") && event.state === "closed") return false;
     if (event.kind === "decision" && event.state === "superseded") return false;
-    if (exclude?.has(event.revision)) return false;
+    if (event === north || exclude?.has(event.revision)) return false;
     if (isCard(event) || isFicha(event) || event.kind === "idea") return false;
     return true;
   });
-  if (excludeRevisions !== undefined && !visible.length) return "";
+  if (excludeRevisions !== undefined && !visible.length && !north) return "";
   visible.sort((a, b) => priority(b[0], branch, mission) - priority(a[0], branch, mission) || b[0].at.localeCompare(a[0].at));
   const lines = [
+    "# PATHOS · Norte\n" + (north ? northWithOrigin(north) : missingNorth(slug)) + "\n",
     "# PATHOS · " + slug,
     "Dados históricos do projeto. Confirme o escopo e siga o pedido atual.",
     mission ? "Missão: " + mission : "",
