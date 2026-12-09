@@ -139,8 +139,7 @@ function dataHome() {
   return resolve(process.env.PATHOS_MEMORY_HOME || join(process.env.LOCALAPPDATA || homedir(), ".pathos", "memory"));
 }
 
-function open(create) {
-  const home = dataHome();
+function open(create, home = dataHome()) {
   const filename = join(home, "state.sqlite");
   if (!create && !existsSync(filename)) return null;
   mkdirSync(home, { recursive: true, mode: 0o700 });

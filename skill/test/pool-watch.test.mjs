@@ -4,13 +4,18 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { startMission } from "../bin/mission.mjs";
+import { loadPoolConfig, resolveWatchSilence } from "../bin/pool.mjs";
 import {
   createWatch,
   formatWatchSignal,
   permissionHint,
   suggestPermissionArgs,
+  WATCH_DEFAULT_SILENCE_SEC,
+  WATCH_INITIAL_READ_LIMIT,
   WATCH_NO_WRITE_LIMIT,
+  WATCH_WARN_INTERVAL,
 } from "../bin/pool-watch.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
@@ -69,16 +74,24 @@ test("Codex: failed commands with read-only or sandbox text count as permission;
   assert.deepEqual(stop.map((s) => [s.level, s.reason]), [["stop", "permissao"]]);
 });
 
-test("No write: 15 tool calls in a row warn once, and Edit or apply_patch resets the count", () => {
-  const w = createWatch({ silenceSec: 0 });
-  const reads = (n, offset = 0) => Array.from({ length: n }, (_, i) => claudeToolUse("Read", { file_path: `f${i + offset}.md` }));
-  assert.deepEqual(feed(w, reads(WATCH_NO_WRITE_LIMIT - 1)), []);
-  const warn = feed(w, reads(1, 100));
-  assert.deepEqual(warn.map((s) => [s.level, s.reason]), [["warn", "sem-escrita"]]);
-  assert.deepEqual(feed(w, reads(5, 200)), [], "warns once per streak");
-  feed(w, [claudeToolUse("Edit", { file_path: "a", old_string: "x", new_string: "y" })]);
-  assert.deepEqual(feed(w, reads(WATCH_NO_WRITE_LIMIT - 1, 300)), []);
+const reads = (n, offset = 0) =>
+  Array.from({ length: n }, (_, i) => claudeToolUse("Read", { file_path: `f${i + offset}.md` }));
 
+test("No write: initial reads do not count, with tracking beginning after the 40th tool call", () => {
+  const w = createWatch({ silenceSec: 0 });
+  assert.deepEqual(feed(w, reads(WATCH_INITIAL_READ_LIMIT)), []);
+  assert.deepEqual(feed(w, reads(WATCH_NO_WRITE_LIMIT - 1, 100)), []);
+  assert.deepEqual(feed(w, reads(1, 200)).map((s) => [s.level, s.reason]), [["warn", "sem-escrita"]]);
+});
+
+test("No write: the first Edit or apply_patch starts tracking, without counting the prior reads", () => {
+  for (const tool of ["Edit", "Write", "MultiEdit", "apply_patch"]) {
+    const w = createWatch({ silenceSec: 0 });
+    assert.deepEqual(feed(w, reads(WATCH_NO_WRITE_LIMIT)), []);
+    assert.deepEqual(feed(w, [claudeToolUse(tool, { file_path: "a" })]), []);
+    assert.deepEqual(feed(w, reads(WATCH_NO_WRITE_LIMIT - 1, 100)), []);
+    assert.deepEqual(feed(w, reads(1, 200)).map((s) => s.reason), ["sem-escrita"]);
+  }
   const c = createWatch({ silenceSec: 0 });
   const cmds = (n, offset = 0) => Array.from({ length: n }, (_, i) => codexCommand(`c${i + offset}`, `cat f${i + offset}`, 0)).flat();
   assert.deepEqual(feed(c, cmds(WATCH_NO_WRITE_LIMIT - 1)), []);
@@ -87,18 +100,40 @@ test("No write: 15 tool calls in a row warn once, and Edit or apply_patch resets
   assert.deepEqual(feed(c, cmds(1, 99)).map((s) => s.reason), ["sem-escrita"]);
 });
 
-test("Loop: the same tool call with the same input three times warns once, for Claude and Codex", () => {
+test("No write: warnings are at least 30 tool calls apart, even across writes", () => {
+  const w = createWatch({ silenceSec: 0 });
+  const write = claudeToolUse("Write", { file_path: "a" });
+  assert.deepEqual(feed(w, [write, ...reads(WATCH_NO_WRITE_LIMIT)]).map((s) => s.reason), ["sem-escrita"]);
+  assert.deepEqual(feed(w, [write, ...reads(WATCH_WARN_INTERVAL - 2, 100)]), []);
+  assert.deepEqual(feed(w, reads(1, 200)).map((s) => s.reason), ["sem-escrita"]);
+});
+
+test("Loop: three calls with the same input warn, at most once across all keys per 30 tool calls", () => {
   const w = createWatch({ silenceSec: 0 });
   const same = claudeToolUse("Grep", { pattern: "foo", path: "." });
   assert.deepEqual(feed(w, [same, claudeToolUse("Read", { file_path: "a" }), same]), []);
   // A ordem das chaves do input não muda a chamada.
   const reordered = claudeToolUse("Grep", { path: ".", pattern: "foo" });
   assert.deepEqual(feed(w, [reordered]).map((s) => [s.level, s.reason]), [["warn", "loop"]]);
-  assert.deepEqual(feed(w, [same]), [], "loop warns once per call");
+  const other = claudeToolUse("Read", { file_path: "b" });
+  const write = claudeToolUse("Write", { file_path: "a" });
+  assert.deepEqual(feed(w, [write, other, other, other]), []);
+  assert.deepEqual(feed(w, reads(WATCH_WARN_INTERVAL - 7, 100)).filter((s) => s.reason === "loop"), []);
+  assert.deepEqual(feed(w, [other, other]), []);
+  assert.deepEqual(feed(w, [other]).map((s) => s.reason), ["loop"]);
 
   const c = createWatch({ silenceSec: 0 });
   const signals = feed(c, [...codexCommand("a", "git status", 0), ...codexCommand("b", "git status", 0), ...codexCommand("c", "git status", 0)]);
   assert.deepEqual(signals.map((s) => s.reason), ["loop"]);
+});
+
+test("Loop and no-write warnings have independent intervals", () => {
+  const w = createWatch({ silenceSec: 0 });
+  const same = claudeToolUse("Read", { file_path: "a" });
+  assert.deepEqual(feed(w, [
+    claudeToolUse("Write", { file_path: "a" }),
+    ...Array(WATCH_NO_WRITE_LIMIT).fill(same),
+  ]).map((s) => s.reason), ["loop", "sem-escrita"]);
 });
 
 test("Silence: tick stops once after N seconds without lines, any line resets the clock", () => {
@@ -142,8 +177,8 @@ function createSandbox(t) {
     USERPROFILE: join(base, "home"),
   };
   for (const key of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "POOL_CONTA", "PATHOS_POOL_CODEX_BIN", "PATHOS_POOL_CLAUDE_BIN"]) delete env[key];
-  const runCli = (args, extraEnv = {}) =>
-    spawnSync(node, [...nodeArgs, cli, ...args], { cwd: workDir, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 60_000 });
+  const runCli = (args, extraEnv = {}, cwd = workDir) =>
+    spawnSync(node, [...nodeArgs, cli, ...args], { cwd, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 60_000 });
   const addAccount = (tool, name) => {
     const home = join(base, `${tool}-${name}`);
     mkdirSync(home, { recursive: true });
@@ -161,9 +196,60 @@ function createSandbox(t) {
   return { base, memoryHome, workDir, env, runCli, addAccount, fakeCli, calls };
 }
 
-test("pool run: a silent fake Claude is killed and resumed on the same session", (t) => {
+test("pool watch: set and show persist the project setting and reject invalid values", (t) => {
+  const box = createSandbox(t);
+  const show = () => box.runCli(["pool", "watch", "show"]);
+  assert.match(show().stdout, /^Silêncio padrão: 600 s\s*$/);
+
+  const set = (project, seconds) => box.runCli(["pool", "watch", "set", "--project", project, "--silence", seconds]);
+  for (const [project, seconds] of [["../outside", "30"], ["mindblower", "0"], ["mindblower", "Infinity"]]) {
+    assert.equal(set(project, seconds).status, 1);
+  }
+  assert.equal(existsSync(box.env.PATHOS_POOL_CONFIG), false);
+  assert.equal(set("mindblower", "1800").status, 0);
+  assert.equal(set("other", "45").status, 0);
+  assert.equal(set("other", "60").status, 0);
+  box.addAccount("codex", "a");
+  const src = join(box.base, "import.json");
+  writeFileSync(src, JSON.stringify({ claude: [], codex: [] }));
+  assert.equal(box.runCli(["pool", "import", src]).status, 0);
+
+  const result = show();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split(/\r?\n/), ["Silêncio padrão: 600 s", "mindblower: 1800 s", "other: 60 s"]);
+  assert.deepEqual(loadPoolConfig(box.env).watch.projects, {
+    mindblower: { silenceSeconds: 1800 },
+    other: { silenceSeconds: 60 },
+  });
+});
+
+test("pool watch: flag takes precedence over the mission or cwd project, then falls back to default", async (t) => {
+  const box = createSandbox(t);
+  const missionDir = join(box.base, "mission-work");
+  mkdirSync(missionDir);
+  assert.equal(box.runCli(["memory", "init", "current"]).status, 0);
+  assert.equal(box.runCli(["memory", "init", "mission-project"], {}, missionDir).status, 0);
+  startMission({ id: "test-bots", workspace: missionDir, agent: `codex:${process.pid}`, report: "r.md" }, { cwd: box.workDir, env: box.env });
+  const options = { cwd: box.workDir, env: box.env };
+  assert.equal(await resolveWatchSilence({ ...options, config: loadPoolConfig(box.env) }), WATCH_DEFAULT_SILENCE_SEC);
+
+  assert.equal(box.runCli(["pool", "watch", "set", "--project", "current", "--silence", "900"]).status, 0);
+  assert.equal(box.runCli(["pool", "watch", "set", "--project", "mission-project", "--silence", "1800"]).status, 0);
+  const config = loadPoolConfig(box.env);
+  assert.equal(await resolveWatchSilence({ ...options, config }), 900);
+  assert.equal(await resolveWatchSilence({ ...options, config, mission: "missing" }), 900);
+  assert.equal(await resolveWatchSilence({ ...options, config, mission: "test-bots" }), 1800);
+  assert.equal(await resolveWatchSilence({ ...options, config, mission: "test-bots", watchSilenceSec: 600 }), 600);
+  assert.equal(await resolveWatchSilence({ ...options, config, cwd: box.base }), WATCH_DEFAULT_SILENCE_SEC);
+  config.watch.projects.current.silenceSeconds = -1;
+  assert.equal(await resolveWatchSilence({ ...options, config }), WATCH_DEFAULT_SILENCE_SEC);
+});
+
+test("pool run: a silent fake Claude is killed at the project's limit and resumed on the same session", (t) => {
   const box = createSandbox(t);
   box.addAccount("claude", "a");
+  assert.equal(box.runCli(["memory", "init", "demo"]).status, 0);
+  assert.equal(box.runCli(["pool", "watch", "set", "--project", "demo", "--silence", "1"]).status, 0);
   const log = join(box.base, "calls.jsonl");
   const binEnv = box.fakeCli("claude", `
 import { appendFileSync } from "node:fs";
@@ -177,7 +263,7 @@ console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "sess-
 setInterval(() => {}, 1000);
 `);
   const started = Date.now();
-  const res = box.runCli(["pool", "run", "claude", "--watch-silence", "0.5", "--", "-p", "trabalhe", "--output-format", "stream-json"], binEnv);
+  const res = box.runCli(["pool", "run", "claude", "--", "-p", "trabalhe", "--output-format", "stream-json"], binEnv);
   assert.equal(res.status, 0, res.stderr);
   assert.ok(Date.now() - started < 30_000);
   assert.match(res.stderr, /\[vigia\] parada silencio: nenhuma linha em \d+ s/);
@@ -216,7 +302,6 @@ setInterval(() => {}, 1000);
 test("pool run: three blocked Codex commands stop the child with exit 77, a hint, and one inbox item per signal", async (t) => {
   const box = createSandbox(t);
   box.addAccount("codex", "a");
-  const { startMission } = await import(pathToFileURL(fileURLToPath(new URL("../bin/mission.mjs", import.meta.url))).href);
   startMission({ id: "m-perm", workspace: box.workDir, agent: `codex:${process.pid}`, report: "r.md" }, { cwd: box.workDir, env: box.env });
   const lines = [
     JSON.stringify({ type: "thread.started", thread_id: "th-1" }),
@@ -287,7 +372,6 @@ console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "sess-
 test("pool run: with --mission the report path comes from the mission", async (t) => {
   const box = createSandbox(t);
   box.addAccount("claude", "a");
-  const { startMission } = await import(pathToFileURL(fileURLToPath(new URL("../bin/mission.mjs", import.meta.url))).href);
   startMission({ id: "m-rep", workspace: box.workDir, agent: `codex:${process.pid}`, report: ".agent/R.md" }, { cwd: box.workDir, env: box.env });
   const log = join(box.base, "calls.jsonl");
   const binEnv = box.fakeCli("claude", `
@@ -300,4 +384,12 @@ console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "sess-
   const seen = box.calls(log);
   assert.equal(seen.length, 2, res.stderr);
   assert.ok(seen[1].argv.at(-1).includes(join(box.workDir, ".agent", "R.md")), seen[1].argv.at(-1));
+});
+
+test("a failed command whose output only mentions sandbox or permission words is not a permission block", async () => {
+  const { PERMISSION_RE } = await import("../bin/pool-watch.mjs");
+  assert.equal(PERMISSION_RE.test("diff --git a/x b/x\n+  // sandbox read-only flags and --permission-mode"), false);
+  assert.equal(PERMISSION_RE.test("touch: cannot touch 'a.txt': Read-only file system"), true);
+  assert.equal(PERMISSION_RE.test("Error: EACCES: permission denied, open 'x'"), true);
+  assert.equal(PERMISSION_RE.test("Claude requested permissions to write to x, but you haven't granted it yet."), true);
 });

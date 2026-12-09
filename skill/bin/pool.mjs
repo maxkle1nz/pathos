@@ -35,8 +35,10 @@ import {
   permissionHint,
   WATCH_BLIND_LINES,
   WATCH_DEFAULT_SILENCE_SEC,
+  WATCH_INITIAL_READ_LIMIT,
   WATCH_LOOP_REPEAT,
   WATCH_NO_WRITE_LIMIT,
+  WATCH_WARN_INTERVAL,
 } from "./pool-watch.mjs";
 import { readCredential } from "./credentials.mjs";
 
@@ -121,6 +123,8 @@ Usage:
   pathos pool env codex|claude [--account <nome>] [--json]
   pathos pool run codex|claude [--account <nome>] [--mission <id>] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--report <arquivo>] -- <args...>
   pathos pool rules [path|show|init [--force]]
+  pathos pool watch set --project <slug> --silence <s>
+  pathos pool watch show
   pathos pool doctor [--live] [--include-paid] [--json]
 
 Notas:
@@ -179,12 +183,15 @@ Vigia (ligado por padrão; --no-watch desliga). Lê o stream do filho sem chamar
 (com --mission, também no pathos inbox, sem repetir):
   permissao    erro de permissão/sandbox numa ferramenta; avisa na 1a vez e para na 3a seguida (saída ${POOL_EXIT_PERMISSION},
                com o comando certo: -s workspace-write no Codex, --permission-mode acceptEdits no Claude)
-  sem-escrita  ${WATCH_NO_WRITE_LIMIT} chamadas seguidas sem Edit, Write, MultiEdit ou apply_patch (aviso)
+  sem-escrita  ${WATCH_NO_WRITE_LIMIT} chamadas seguidas sem Edit, Write, MultiEdit ou apply_patch,
+               contadas depois da primeira escrita ou das primeiras ${WATCH_INITIAL_READ_LIMIT} chamadas (aviso)
   loop         a mesma chamada com o mesmo input ${WATCH_LOOP_REPEAT} vezes (aviso)
-  silencio     nenhuma linha por --watch-silence segundos (padrão ${WATCH_DEFAULT_SILENCE_SEC}); encerra o filho e retoma a sessão
+               sem-escrita e loop avisam uma vez por tipo a cada ${WATCH_WARN_INTERVAL} chamadas
+  silencio     nenhuma linha pelo limite configurado; encerra o filho e retoma a sessão
                ("${SILENCE_CONTINUATION_TEXT}"), até ${MAX_SILENCE_RESUMES} vezes; depois sai com ${POOL_EXIT_SILENCE}
   formato-desconhecido  ${WATCH_BLIND_LINES} linhas do stream JSON sem nenhum evento conhecido: o vigia está cego (aviso, uma vez)
 Com --mission, o pool grava na missão a conta que rodou e o ID da sessão; o mission done lê os tokens na pasta dessa conta.
+Limite de silêncio: --watch-silence > configuração do projeto PATHOS da missão ou da pasta atual > ${WATCH_DEFAULT_SILENCE_SEC} s.
 Se o doctor gravou a versão do CLI e ela mudou, o run avisa no stderr: ${DOCTOR_LIVE_HINT}.
 Relatório: com --report <arquivo> (ou o relatório da --mission), se o filho sair com 0 e o arquivo não existir ou não mudar,
 o pool faz uma retomada curta, uma vez só, pedindo para gravar o relatório.`,
@@ -199,6 +206,12 @@ Confere o pool, uma linha por item (ok ou falha com o motivo):
   o que o PATHOS lê (Claude: rate_limit_event e result com usage; Codex: turn.completed com usage) e se a cota foi gravada.
   Contas manual ficam sempre de fora; contas paid só entram com --include-paid.
 Toda falha vai para o pathos inbox (kind review, sem repetir). Sai com 1 se houver falha.`,
+
+  watch: `Usage:
+  pathos pool watch set --project <slug> --silence <s>
+  pathos pool watch show
+
+Grava ou mostra o limite de silêncio em segundos por projeto em accounts.json.`,
 
   rules: `Usage:
   pathos pool rules [path|show|init [--force]]
@@ -369,6 +382,7 @@ export function loadPoolConfig(env = process.env) {
   return {
     schema: parsed.schema || POOL_ACCOUNTS_SCHEMA,
     ...(defaultProfile ? { defaultProfile } : {}),
+    ...(parsed.watch ? { watch: parsed.watch } : {}),
     codex: Array.isArray(parsed.codex) ? parsed.codex.map((a) => normalizeAccount(a, "codex", env)) : [],
     claude: Array.isArray(parsed.claude) ? parsed.claude.map((a) => normalizeAccount(a, "claude", env)) : [],
   };
@@ -379,6 +393,7 @@ export function savePoolConfig(config, env = process.env) {
   const payload = {
     schema: POOL_ACCOUNTS_SCHEMA,
     ...(config.defaultProfile ? { defaultProfile: normalizeProfile(config.defaultProfile) } : {}),
+    ...(config.watch ? { watch: config.watch } : {}),
     codex: Array.isArray(config.codex) ? config.codex : [],
     claude: Array.isArray(config.claude) ? config.claude : [],
   };
@@ -1286,12 +1301,46 @@ function fileFingerprint(path) {
   }
 }
 
-export function missionReportPath(mission, env = process.env) {
+function readPoolMission(mission, env) {
   try {
-    const record = readJsonSafe(join(missionDataHome(env), "missions", `${assertSlug(mission, "mission")}.json`));
-    return typeof record?.report?.path === "string" ? record.report.path : null;
+    return readJsonSafe(join(missionDataHome(env), "missions", `${assertSlug(mission, "mission")}.json`));
   } catch {
     return null;
+  }
+}
+
+export function missionReportPath(mission, env = process.env) {
+  const path = readPoolMission(mission, env)?.report?.path;
+  return typeof path === "string" ? path : null;
+}
+
+function isSilenceSeconds(value) {
+  return Number.isFinite(value) && value > 0;
+}
+
+function parseWatchSilence(value, flag) {
+  const seconds = typeof value === "string" ? Number(value) : NaN;
+  if (!isSilenceSeconds(seconds)) throw new Error(`${flag} espera segundos > 0, recebeu '${value ?? ""}'.`);
+  return seconds;
+}
+
+export async function resolveWatchSilence({ config, watchSilenceSec, mission, cwd, env }) {
+  if (watchSilenceSec != null) return watchSilenceSec;
+  const projects = config.watch?.projects;
+  if (!projects || !Object.keys(projects).length) return WATCH_DEFAULT_SILENCE_SEC;
+
+  const { detectMemoryProject, openMemoryDb } = await import("./memory.mjs");
+  const db = openMemoryDb(false, poolDataHome(env));
+  try {
+    const workspace = mission ? readPoolMission(mission, env)?.workspace : null;
+    const missionProject = typeof workspace === "string" && statSync(workspace, { throwIfNoEntry: false })?.isDirectory()
+      ? detectMemoryProject(db, workspace)
+      : null;
+    const project = missionProject ?? detectMemoryProject(db, cwd);
+    const seconds = project && Object.hasOwn(projects, project) ? projects[project]?.silenceSeconds : null;
+    return isSilenceSeconds(seconds) ? seconds : WATCH_DEFAULT_SILENCE_SEC;
+  } finally {
+    db?.close();
   }
 }
 
@@ -1389,7 +1438,7 @@ export async function runPool(tool, rawChildArgs, {
   mission = null,
   profile = null,
   watch = true,
-  watchSilenceSec = WATCH_DEFAULT_SILENCE_SEC,
+  watchSilenceSec = null,
   report = null,
   cwd = process.cwd(),
   env = process.env,
@@ -1399,6 +1448,7 @@ export async function runPool(tool, rawChildArgs, {
 } = {}) {
   assertTool(tool);
   const config = loadPoolConfig(env);
+  const silenceSec = watch ? await resolveWatchSilence({ config, watchSilenceSec, mission, cwd, env }) : null;
   const activeProfile = normalizeProfile(profile ?? config.defaultProfile ?? "completo");
   if (profile == null && activeProfile === "enxuto" && tool === "claude") {
     // The launching agent decides: lean is the default, but it must know what the child will lack.
@@ -1487,7 +1537,7 @@ export async function runPool(tool, rawChildArgs, {
       if (!streamSessionId) streamSessionId = sniffSessionId(line);
     };
     const watcher = watch ? createWatch({
-      silenceSec: watchSilenceSec,
+      silenceSec,
       nowMs: nowFn(),
       // Only a child asked for the JSON stream can leave the watcher blind; plain text is expected to be unknown.
       blindLines: expectsJsonStream(tool, currentArgs) ? WATCH_BLIND_LINES : 0,
@@ -1705,15 +1755,10 @@ function parseRunInvocation(rest) {
   let mission = null;
   let profile = null;
   let watch = true;
-  let watchSilenceSec = WATCH_DEFAULT_SILENCE_SEC;
+  let watchSilenceSec = null;
   let report = null;
   let help = false;
   let childArgs = [];
-  const parseSilence = (value) => {
-    const n = Number(value);
-    if (!Number.isFinite(n) || n <= 0) throw new Error(`--watch-silence espera segundos > 0, recebeu '${value}'.`);
-    return n;
-  };
 
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
@@ -1762,11 +1807,11 @@ function parseRunInvocation(rest) {
     }
     if (arg === "--watch-silence") {
       if (i + 1 >= rest.length) throw new Error("Faltou valor para --watch-silence.");
-      watchSilenceSec = parseSilence(rest[++i]);
+      watchSilenceSec = parseWatchSilence(rest[++i], "--watch-silence");
       continue;
     }
     if (arg.startsWith("--watch-silence=")) {
-      watchSilenceSec = parseSilence(arg.slice("--watch-silence=".length));
+      watchSilenceSec = parseWatchSilence(arg.slice("--watch-silence=".length), "--watch-silence");
       continue;
     }
     if (arg === "--report") {
@@ -1821,31 +1866,65 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
     return 0;
   }
 
+  if (subcommand === "watch") {
+    const args = parseSimpleFlags(rest);
+    const [action = "show"] = args._;
+    if (action === "show") {
+      const { watch } = loadPoolConfig(env);
+      const projects = Object.entries(watch?.projects ?? {})
+        .filter(([, rule]) => isSilenceSeconds(rule?.silenceSeconds))
+        .sort(([first], [second]) => first.localeCompare(second));
+      out([`Silêncio padrão: ${WATCH_DEFAULT_SILENCE_SEC} s`, ...projects.map(([project, rule]) => `${project}: ${rule.silenceSeconds} s`)].join("\n"));
+      return 0;
+    }
+    if (action === "set") {
+      if (typeof args.project !== "string") throw new Error("Faltou --project <slug>.");
+      const project = assertSlug(args.project, "project");
+      const silenceSeconds = parseWatchSilence(args.silence, "--silence");
+      await withStateLock(resolveConfigPath(env), () => {
+        const config = loadPoolConfig(env);
+        const projects = config.watch?.projects;
+        config.watch = {
+          ...config.watch,
+          projects: { ...projects, [project]: { ...projects?.[project], silenceSeconds } },
+        };
+        savePoolConfig(config, env);
+      });
+      out(`Silêncio de ${project}: ${silenceSeconds} s`);
+      return 0;
+    }
+    throw new Error(poolHelp("watch"));
+  }
+
   if (subcommand === "add") {
     const args = parseSimpleFlags(rest);
     const [toolRaw, nameRaw] = args._;
     const tool = assertTool(toolRaw);
     const name = assertAccountName(nameRaw);
-    const config = loadPoolConfig(env);
-    const idx = config[tool].findIndex((a) => a.name === name);
-    const previous = config[tool][idx];
-    // A reserve toggle on an existing account keeps settings that were not supplied.
-    const defaults = args.reserve === undefined && args.agentOnly === undefined ? undefined : previous;
-    const entry = normalizeAccount({
-      name,
-      home: args.home ? resolve(cwd, String(args.home)) : defaults?.home,
-      manual: args.manual ?? defaults?.manual,
-      paid: args.paid ?? defaults?.paid,
-      reserve: args.reserve ?? previous?.reserve,
-      agentOnly: args.agentOnly ?? previous?.agentOnly,
-      models: typeof args.models === "string" ? args.models.split(",") : defaults?.models,
-      teto: args.teto ?? defaults?.teto,
-      key: typeof args.key === "string" ? args.key : defaults?.key,
-    }, tool, env);
+    const configPath = resolveConfigPath(env);
+    const entry = await withStateLock(configPath, () => {
+      const config = loadPoolConfig(env);
+      const idx = config[tool].findIndex((a) => a.name === name);
+      const previous = config[tool][idx];
+      // A reserve toggle on an existing account keeps settings that were not supplied.
+      const defaults = args.reserve === undefined && args.agentOnly === undefined ? undefined : previous;
+      const account = normalizeAccount({
+        name,
+        home: args.home ? resolve(cwd, String(args.home)) : defaults?.home,
+        manual: args.manual ?? defaults?.manual,
+        paid: args.paid ?? defaults?.paid,
+        reserve: args.reserve ?? previous?.reserve,
+        agentOnly: args.agentOnly ?? previous?.agentOnly,
+        models: typeof args.models === "string" ? args.models.split(",") : defaults?.models,
+        teto: args.teto ?? defaults?.teto,
+        key: typeof args.key === "string" ? args.key : defaults?.key,
+      }, tool, env);
 
-    if (idx >= 0) config[tool][idx] = entry;
-    else config[tool].push(entry);
-    const configPath = savePoolConfig(config, env);
+      if (idx >= 0) config[tool][idx] = account;
+      else config[tool].push(account);
+      savePoolConfig(config, env);
+      return account;
+    });
     const result = { schema: POOL_SCHEMA, command: "add", tool, account: entry, configPath };
     out(args.json ? JSON.stringify(result, null, 2) : `${tool}/${name} salvo em ${configPath}`);
     return 0;
@@ -1865,7 +1944,10 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
       codex: Array.isArray(raw.codex) ? raw.codex.map((a) => normalizeAccount(a, "codex", env)) : [],
       claude: Array.isArray(raw.claude) ? raw.claude.map((a) => normalizeAccount(a, "claude", env)) : [],
     };
-    const configPath = savePoolConfig(config, env);
+    const configPath = await withStateLock(resolveConfigPath(env), () => {
+      config.watch = raw.watch ?? readJsonSafe(resolveConfigPath(env))?.watch;
+      return savePoolConfig(config, env);
+    });
     const result = {
       schema: POOL_SCHEMA,
       command: "import",
