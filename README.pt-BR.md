@@ -70,7 +70,11 @@ Use `pathos pool add claude a --reserve` para deixar a conta A como reserva auto
 
 Configure o limite de silêncio por projeto com `pathos pool watch set --project <slug> --silence <s>` e liste os limites com `pathos pool watch show`. O pool usa primeiro `--watch-silence <s>`, depois `watch.projects["<slug>"].silenceSeconds` em `accounts.json` e, por fim, 600 segundos. Ele consulta o projeto PATHOS cadastrado para o workspace de `--mission` e usa a pasta atual quando a missão não identifica um projeto.
 
-**Garantia do pool.** Com `--mission`, o `pool run` grava na missão a conta que rodou e a sessão que ela anunciou, e o `mission done` lê os tokens na pasta dessa conta (o resultado do `stream-json` do Claude, com `usage` e `total_cost_usd`, é a fonte quando o log da missão é esse stream). Um `mission done` que termina com `usage` ou `quotaDelta` vazios escreve `PATHOS warning: medicao incompleta (<campo>)` e abre um item de revisão no `pathos inbox`. O `pathos pool doctor` confere o config, os logins (só a existência do arquivo), as regras de agente e a versão dos CLIs, e grava a versão vista; `--live` roda a menor tarefa (`responda so: ok`, Haiku no Claude, o modelo mais barato permitido no Codex) em cada conta logada e não esgotada e confere se o stream ainda traz o que o PATHOS lê. Contas `manual` nunca rodam; contas `paid` só com `--include-paid`. Toda falha vai para o inbox e, quando a versão gravada de um CLI muda, o próximo `pool run` pede `pathos pool doctor --live`.
+**Missões automáticas.** O `pathos pool run` escreve `[missao] <id> registrada automaticamente` no stderr ao iniciar o filho. Ele registra o workspace (a pasta atual ou o `-C` do Codex), o PID, a conta e o modelo quando conhecido. Na saída, arquiva o resultado e mede o uso e as janelas comparáveis de cota pelo fluxo do `mission done`. Consulte as medições com `pathos mission plan --history --json`. Use `--mission <id>` para vincular uma missão existente e fechá-la com `pathos mission done <id>`, ou `--no-mission` para dispensar o registro. O ID vinculado ou gerado chega ao filho em `PATHOS_MISSION`.
+
+**Abertura do delegador.** Com o pool configurado, o SessionStart exibe um cartão de três linhas para a sessão com papel ativo de `delegador` no projeto. O cartão traz um comando para copiar e a folga de cota em leituras locais, medida pela janela ativa mais apertada. Contas regulares têm prioridade sobre reservas.
+
+**Garantia do pool.** A missão guarda a conta que rodou e a sessão que ela anunciou, e o `mission done` lê os tokens na pasta dessa conta. No Claude, o resultado do `stream-json` fornece `usage` e `total_cost_usd` quando disponível. Um `mission done` que termina com `usage` ou `quotaDelta` vazios escreve `PATHOS warning: medicao incompleta (<campo>)` e abre um item de revisão no `pathos inbox`. O `pathos pool doctor` confere o config, os logins (só a existência do arquivo), as regras de agente e a versão dos CLIs, e grava a versão vista; `--live` roda a menor tarefa (`responda so: ok`, Haiku no Claude, o modelo mais barato permitido no Codex) em cada conta logada e não esgotada e confere se o stream ainda traz o que o PATHOS lê. Contas `manual` ficam fora da checagem; contas `paid` só entram com `--include-paid`. Toda falha vai para o inbox e, quando a versão gravada de um CLI muda, o próximo `pool run` pede `pathos pool doctor --live`.
 
 ```sh
 pathos pool add codex a
@@ -149,7 +153,7 @@ node ~/.codex/skills/pathos/bin/memory-install.mjs claude --preview
 node ~/.codex/skills/pathos/bin/memory-install.mjs claude --apply
 ```
 
-Para chamar `pathos` direto no cmd, no PowerShell, no Git Bash e nos shells de agentes, acrescente `--shim-dir <pasta>` a uma execução com `--apply`. O instalador grava nessa pasta o `pathos.cmd` e um script POSIX `pathos` sem extensão, os dois apontando para o `pathos.mjs` instalado. Coloque essa pasta no `PATH` do usuário (o Git Bash e os subagentes herdam); sem isso, o shell responde `command not found` e a saída é `node <caminho>/bin/pathos.mjs`.
+Para chamar `pathos` direto no cmd, no PowerShell, no Git Bash e nos shells de agentes, acrescente `--shim-dir <pasta>` a uma execução com `--apply`. O instalador grava nessa pasta o `pathos.cmd` e um script POSIX `pathos` sem extensão, os dois apontando para o `pathos.mjs` instalado. Coloque essa pasta no `PATH` do usuário (o Git Bash e os subagentes herdam); sem isso, o shell responde `command not found` e a saída é `node <caminho>/bin/pathos.mjs`. A mesma execução grava também os atalhos `agy` e `agy.cmd`, que chamam o `agy.py` vendorizado com o Python encontrado (`py -3`, `python3` ou `python`); o `pathos agent doctor` avisa quando o `agy` não está no `PATH` e mostra este comando como conserto.
 
 O script do Git Bash preserva argumentos entre aspas e repassa caminhos POSIX tal como foram digitados.
 
@@ -169,6 +173,12 @@ Habilite o hook pelo fluxo de confiança do cliente e confirme que o próximo ch
 4. **Continue em outro cliente.** Dê um ID próprio para cada etapa que possa avançar de forma independente. Ao atualizar a mesma etapa, use a revisão que você leu. Um conflito nessa revisão ainda permite consultar outras etapas.
 
 O próximo agente precisa abrir a prova antes de se apoiar nela. Um arquivo presente pode estar desatualizado ou ter mudado no mesmo caminho. Um resultado de teste ou próximo passo vale dentro do escopo registrado. A autorização para publicar ou implantar precisa vir do responsável pela ação.
+
+### Proponha registros de memória
+
+Rode `pathos memory propose --file excerpt.txt` para revisar localmente o trecho validado e seu hash. Acrescente `--response proposals.json` para testar com um arquivo de resposta offline. Para chamar o Cerebras, passe o hash revisado com `--send-reviewed`, um `--model`, as duas tarifas por milhão de tokens e um teto em `--max-usd`. O padrão é de 8.000 tokens de saída. Use `--max-output` para ajustar esse limite, inclusive quando o provedor retornar conteúdo vazio por ter atingido o teto.
+
+O comando retorna propostas pendentes dos tipos `decision`, `test`, `pending`, `next` e `idea`, cada uma apoiada por uma citação literal. Ele verifica as primeiras 32 candidatas e informa quantas eram inválidas e quantas excederam o limite. Veja as opções e o formato do arquivo de teste no [manual de campo](skill/PATHOS.md#propose-memory-entries).
 
 ### Norte do projeto
 

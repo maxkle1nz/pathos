@@ -6,6 +6,7 @@ import { handleClosedPipes } from "./cli-stdio.mjs";
 import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
 import { foundNoticeForCwd, renewRoleForSession } from "./found.mjs";
+import { poolDispatchNotice } from "./pool.mjs";
 import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight, spawnSweep } from "./memory-headlight.mjs";
 
 handleClosedPipes();
@@ -120,6 +121,15 @@ try {
   const lean = rotation();
   const notice = "PATHOS: retomada enxuta da etapa rotacionada carregada" + (lean?.gate === "pass" ? "." : " (gate: " + lean?.gate + ").");
   const promisesText = event === "SessionStart" ? promises() : "";
+  let poolText = "";
+  if (event === "SessionStart") {
+    try {
+      const role = renewRoleForSession({ cwd, client, session: typeof session === "string" ? session : "" });
+      if (role?.roles.includes("delegador")) poolText = poolDispatchNotice();
+    } catch {
+      // Roles and the pool are advisory and never block SessionStart.
+    }
+  }
   let sinceText = "";
   if (event === "SessionStart" && cwd) {
     try {
@@ -132,7 +142,7 @@ try {
     }
   }
   if (lean?.text) {
-    const context = [lean.text, promisesText, sinceText].filter(Boolean).join("\n\n");
+    const context = [lean.text, poolText, promisesText, sinceText].filter(Boolean).join("\n\n");
     if (client === "antigravity") console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: context } }] }));
     else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context }, systemMessage: notice }));
     markDelivered(lean.delivery);
@@ -153,12 +163,6 @@ try {
       // Headlight errors are advisory and must never break SessionStart.
     }
   }
-  // The delegator role follows its session: each start of that session in an enrolled project renews it.
-  try {
-    renewRoleForSession({ cwd, client, session: typeof session === "string" ? session : "" });
-  } catch {
-    // Roles are advisory and never block SessionStart.
-  }
   let foundText = "";
   try {
     foundText = foundNoticeForCwd(cwd);
@@ -175,7 +179,7 @@ try {
   } catch {
     sintoniaText = "";
   }
-  const context = [sintoniaText, decisionsText, promisesText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
+  const context = [sintoniaText, poolText, decisionsText, promisesText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));

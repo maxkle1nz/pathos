@@ -4,7 +4,7 @@ import { runAgy } from "./agy-bridge.mjs";
 import { defaultAccountHome, loadPoolConfig, readAccountQuota } from "./pool.mjs";
 import { sessionRoots } from "./usage-native.mjs";
 import { buildUsageReport } from "./usage-report.mjs";
-import { lookupRate, normalizeModelName } from "./usage-prices.mjs";
+import { loadRatesCatalog, lookupRate, normalizeModelName, priceUsageEvent } from "./usage-prices.mjs";
 import { loadQuota } from "./usage-quota.mjs";
 import { parseGeminiQuotaRaw, probeAntigravityQuota } from "./panorama-model.mjs";
 
@@ -88,6 +88,62 @@ export function missionQuotaDelta(start, end) {
 
 const STREAM_LOG_MAX_BYTES = 64 * 1024 * 1024;
 
+export function createMissionStream(model, env = process.env) {
+  const out = { format: null, sessionId: null, results: 0, models: Object.create(null), usage: null, costUsd: null, pricedResults: 0 };
+  let catalog;
+  const add = (fields) => {
+    out.usage ??= { inputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, outputTokens: 0 };
+    for (const [key, value] of Object.entries(fields)) if (Number.isFinite(value)) out.usage[key] += value;
+    return fields;
+  };
+  const addModel = (name) => {
+    if (typeof name !== "string") return;
+    out.models[name] = (out.models[name] ?? 0) + 1;
+  };
+  const addCost = (usd) => {
+    if (!Number.isFinite(usd)) return;
+    out.costUsd = (out.costUsd ?? 0) + usd;
+    out.pricedResults += 1;
+  };
+  const line = (raw) => {
+    raw = raw.trimStart();
+    if (!raw.startsWith("{")) return;
+    let event;
+    try { event = JSON.parse(raw); } catch { return; }
+    if (!event || typeof event !== "object") return;
+    const sid = event.session_id ?? (event.type === "thread.started" ? event.thread_id : null);
+    if (!out.sessionId && typeof sid === "string" && SESSION_ID.test(sid)) out.sessionId = sid;
+    if (event.type === "assistant" && typeof event.message?.model === "string") {
+      out.format = "claude-stream-json";
+      addModel(event.message.model);
+    } else if (event.type === "result" && event.usage && typeof event.usage === "object") {
+      out.format = "claude-stream-json";
+      out.results += 1;
+      add({
+        inputTokens: event.usage.input_tokens, cacheReadTokens: event.usage.cache_read_input_tokens,
+        cacheCreationTokens: event.usage.cache_creation_input_tokens, outputTokens: event.usage.output_tokens,
+      });
+      addCost(event.total_cost_usd);
+      for (const name of Object.keys(event.modelUsage ?? {})) addModel(name);
+    } else if (event.type === "turn.completed" && event.usage && typeof event.usage === "object") {
+      out.format = "codex-json";
+      out.results += 1;
+      const fields = add({
+        inputTokens: event.usage.input_tokens, cacheReadTokens: event.usage.cached_input_tokens,
+        outputTokens: event.usage.output_tokens,
+      });
+      if (model) {
+        addModel(model);
+        catalog ??= loadRatesCatalog(env.PATHOS_USAGE_RATES);
+        addCost(priceUsageEvent("codex", { model, ...fields, rawInputTokens: fields.inputTokens }, catalog).costUsd);
+      }
+    } else if (event.type === "thread.started") {
+      out.format ??= "codex-json";
+    }
+  };
+  return { out, line };
+}
+
 // Reads the headless stream a pool run wrote (Claude stream-json or Codex exec --json).
 // Returns the session ID it announced and the usage its closing events reported.
 export function readStreamLog(path) {
@@ -100,39 +156,8 @@ export function readStreamLog(path) {
   } catch {
     return null;
   }
-  const out = { format: null, sessionId: null, results: 0, models: {}, usage: null, costUsd: null };
-  const add = (fields) => {
-    out.usage ??= { inputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, outputTokens: 0 };
-    for (const [key, value] of Object.entries(fields)) if (Number.isFinite(value)) out.usage[key] += value;
-  };
-  for (const line of text.split(/\r?\n/)) {
-    const raw = line.trim();
-    if (!raw.startsWith("{")) continue;
-    let event;
-    try { event = JSON.parse(raw); } catch { continue; }
-    if (!event || typeof event !== "object") continue;
-    const sid = event.session_id ?? (event.type === "thread.started" ? event.thread_id : null);
-    if (!out.sessionId && typeof sid === "string" && SESSION_ID.test(sid)) out.sessionId = sid;
-    if (event.type === "assistant" && typeof event.message?.model === "string") {
-      out.format = "claude-stream-json";
-      out.models[event.message.model] = (out.models[event.message.model] ?? 0) + 1;
-    } else if (event.type === "result" && event.usage && typeof event.usage === "object") {
-      out.format = "claude-stream-json";
-      out.results += 1;
-      add({
-        inputTokens: event.usage.input_tokens, cacheReadTokens: event.usage.cache_read_input_tokens,
-        cacheCreationTokens: event.usage.cache_creation_input_tokens, outputTokens: event.usage.output_tokens,
-      });
-      if (Number.isFinite(event.total_cost_usd)) out.costUsd = (out.costUsd ?? 0) + event.total_cost_usd;
-      for (const name of Object.keys(event.modelUsage ?? {})) out.models[name] = (out.models[name] ?? 0) + 1;
-    } else if (event.type === "turn.completed" && event.usage && typeof event.usage === "object") {
-      out.format = "codex-json";
-      out.results += 1;
-      add({ inputTokens: event.usage.input_tokens, cacheReadTokens: event.usage.cached_input_tokens, outputTokens: event.usage.output_tokens });
-    } else if (event.type === "thread.started") {
-      out.format ??= "codex-json";
-    }
-  }
+  const { out, line } = createMissionStream();
+  for (const raw of text.split(/\r?\n/)) line(raw);
   return out.format || out.sessionId ? out : null;
 }
 
@@ -145,13 +170,15 @@ function streamUsage(client, stream, sessionId) {
   const totalTokens = client === "codex"
     ? u.inputTokens + u.outputTokens
     : u.inputTokens + u.cacheReadTokens + u.cacheCreationTokens + u.outputTokens;
-  const priced = Number.isFinite(stream.costUsd);
+  const coveredUsd = Number.isFinite(stream.costUsd) ? Math.round(stream.costUsd * 1e6) / 1e6 : 0;
+  const priced = stream.pricedResults === stream.results;
   return {
     sessionId: sessionId ?? stream.sessionId, model: unique[0] ?? null, models: unique, totalTokens,
     inputTokens: u.inputTokens, cacheReadTokens: u.cacheReadTokens, cacheCreationTokens: u.cacheCreationTokens,
     outputTokens: u.outputTokens, reasoningOutputTokens: 0,
-    costUsd: priced ? Math.round(stream.costUsd * 1e6) / 1e6 : null, coveredUsd: priced ? Math.round(stream.costUsd * 1e6) / 1e6 : 0,
-    costStatus: priced ? "reported" : "unpriced", source: "stream-json",
+    costUsd: priced ? coveredUsd : null, coveredUsd,
+    costStatus: priced ? (client === "codex" ? "complete" : "reported") : stream.pricedResults ? "partial" : "unpriced",
+    source: "stream-json",
   };
 }
 
@@ -187,10 +214,10 @@ export function missionUsageRoots(client, home, env = process.env) {
   return homes.map((item) => homeRoots(client, item));
 }
 
-export function missionUsage(mission, sessionId, { now, env = process.env } = {}) {
+export function missionUsage(mission, sessionId, { now, env = process.env, stream: liveStream } = {}) {
   const client = missionClient(mission.agent);
-  const stream = client === "antigravity" ? null : readStreamLog(mission.agent?.log);
-  const id = sessionId ?? stream?.sessionId ?? mission.poolRun?.sessionId ?? null;
+  const stream = liveStream ?? (client === "antigravity" ? null : readStreamLog(mission.agent?.log));
+  const id = sessionId ?? (liveStream ? mission.poolRun?.sessionId : stream?.sessionId ?? mission.poolRun?.sessionId) ?? null;
   // Claude's stream-json result already carries the run's usage and cost: it is the source when present.
   if (client === "claude") {
     const fromStream = streamUsage(client, stream, id);
@@ -198,14 +225,20 @@ export function missionUsage(mission, sessionId, { now, env = process.env } = {}
   }
   if (!id) return streamUsage(client, stream, id);
   const home = mission.account?.home;
-  for (const paths of missionUsageRoots(client, home, env)) {
+  const roots = mission.automaticPool && home ? [homeRoots(client, home)] : missionUsageRoots(client, home, env);
+  for (const paths of roots) {
     const report = buildUsageReport({
       mode: "session", clients: [client], id, exactSession: true, roots: { [client]: paths }, now,
+      ...(mission.automaticPool ? { sinceMs: mission.startedAtMs, untilMs: now } : {}),
     });
     const row = report.rows.find((item) => item.sessionId === id);
     if (!row) continue;
     const models = [...new Set(Object.keys(row.models).sort((a, b) => row.models[b].totalTokens - row.models[a].totalTokens)
       .map((name) => missionModel(client, name)))];
+    if (mission.automaticPool && client === "codex") {
+      const fromStream = streamUsage(client, stream, id);
+      if (fromStream?.totalTokens > row.totalTokens) return fromStream;
+    }
     return {
       sessionId: id, model: models[0] ?? null, models, totalTokens: row.totalTokens,
       inputTokens: row.inputTokens, cacheReadTokens: row.cacheReadTokens, cacheCreationTokens: row.cacheCreationTokens,

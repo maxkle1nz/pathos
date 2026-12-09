@@ -2491,10 +2491,12 @@ export const MEMORY_FLAG_SPECS = {
   },
 };
 
+export const PROPOSE_USAGE = "pathos memory propose --file <excerpt.txt> [--response <proposals.json>] [--send-reviewed <sha256> --model <m> --input-usd-per-million <r> --output-usd-per-million <r> --max-usd <limit> [--max-output <tokens>]]";
+
 // Usage for commands routed outside runMemory; help reads them with the flag specs.
 const EXTRA_USAGE = {
   memory: {
-    propose: "pathos memory propose --file <excerpt.txt> [--response <proposals.json>] [--send-reviewed <sha256>]",
+    propose: PROPOSE_USAGE,
     assist: "pathos memory assist --file <notes.json> [--send-reviewed <sha256>]",
     headlight: "pathos memory headlight --transcript <path> --client claude|codex [--session <id>] [--dry-run] | sweep | repair | cost | budget",
   },

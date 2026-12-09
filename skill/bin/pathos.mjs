@@ -888,6 +888,11 @@ async function main() {
         await handleAgentNew(rest, { cwd: process.cwd() });
         return;
       }
+      if (agentSub === "doctor") {
+        const { agyPathWarning } = await import("./pathos-shims.mjs");
+        const warning = agyPathWarning();
+        if (warning) process.stderr.write("warning: " + warning + "\n");
+      }
       const wantsJson = rest.includes("--json") || (agentSub === "quota" && rest.includes("--raw"));
       const result = await runAgy(agentSub, rest, {
         // --here and relative --workspace resolve against the caller's directory, not the install.
@@ -980,11 +985,13 @@ async function main() {
       return;
     }
     if (command === "memory" && subcommand === "propose") {
-      const { assertKnownFlags } = await import("./memory.mjs");
-      assertKnownFlags(args, ["file", "response", "sendReviewed", "model", "inputUsdPerMillion", "outputUsdPerMillion", "maxUsd"],
-        "pathos memory propose --file <excerpt.txt> [--response <proposals.json>] [--send-reviewed <sha256> --model <m> --input-usd-per-million <r> --output-usd-per-million <r> --max-usd <limit>]");
-      const { extract } = await import("./memory-extract.mjs");
-      console.log(JSON.stringify(await extract(args), null, 2));
+      const { assertKnownFlags, PROPOSE_USAGE } = await import("./memory.mjs");
+      assertKnownFlags(args, ["file", "response", "sendReviewed", "model", "inputUsdPerMillion", "outputUsdPerMillion", "maxUsd", "maxOutput"], PROPOSE_USAGE);
+      const { extract, MAX_PROPOSALS } = await import("./memory-extract.mjs");
+      const result = await extract(args);
+      if (result.discarded) console.error(`PATHOS warning: Discarded ${result.discarded} invalid proposal(s).`);
+      if (result.truncated) console.error(`PATHOS warning: Kept only the first ${MAX_PROPOSALS} candidates and omitted ${result.truncated} extra proposal(s).`);
+      console.log(JSON.stringify(result, null, 2));
       return;
     }
     if (command === "memory" && (subcommand === "headlight" || (subcommand === "sintonia" && args._[2] === "draft"))) {
