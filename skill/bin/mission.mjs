@@ -935,7 +935,7 @@ function prepareMissionRecord(options, { cwd, env }) {
     throw new Error(`Workspace directory not found: ${workspace}`);
   }
 
-  if (!options.report || typeof options.report !== "string") {
+  if ((!options.automaticPool || options.report != null) && (!options.report || typeof options.report !== "string")) {
     throw new Error("Missing --report <file>.");
   }
 
@@ -944,7 +944,7 @@ function prepareMissionRecord(options, { cwd, env }) {
   }
 
   const agent = parseAgentSpec(options.agent, options.log, workspace, cwd);
-  const reportPath = resolveTargetPath(options.report, workspace, cwd, false);
+  const reportPath = options.report ? resolveTargetPath(options.report, workspace, cwd, false) : null;
   const reportBaseline = inspectFileSnapshot(reportPath);
   const logBaseline = agent.log ? inspectStatSnapshot(agent.log) : null;
   const gitState = captureGitState(workspace);
@@ -953,6 +953,7 @@ function prepareMissionRecord(options, { cwd, env }) {
   return {
     schema: MISSION_SCHEMA,
     id,
+    ...(options.automaticPool ? { automaticPool: true } : {}),
     registrationId: randomUUID(),
     workspace,
     startCommit: gitState.head,
@@ -1037,7 +1038,9 @@ export async function recordMissionProfile(id, profile, { env = process.env } = 
 // Stores which pool account ran the mission and the session it announced, so mission done reads the
 // telemetry in that account's home. On the first attempt, a quota baseline taken on another account is
 // retaken on the account that runs, so the quota delta compares the same account.
-export async function recordMissionRun(id, { client, account, sessionId = null }, { env = process.env, now = Date.now() } = {}) {
+export async function recordMissionRun(id, {
+  client, account, sessionId, pid,
+}, { env = process.env, now = Date.now() } = {}) {
   const path = activeMissionPath(assertSlug(id, "mission"), env);
   if (!existsSync(path) || !account?.name) return false;
   const current = readJsonFile(path);
@@ -1056,9 +1059,10 @@ export async function recordMissionRun(id, { client, account, sessionId = null }
     const accounts = [...new Set([...(previous.accounts ?? []), account.name])];
     const next = {
       ...record,
+      ...(pid ? { agent: { ...record.agent, raw: `${client}:${pid}`, pid } } : {}),
       poolRun: {
         client, account: runAccount, accounts,
-        sessionId: sessionId ?? previous.sessionId ?? null,
+        sessionId: sessionId === undefined ? previous.sessionId ?? null : sessionId,
         updatedAt: new Date(now).toISOString(),
       },
     };
@@ -1577,13 +1581,14 @@ export async function createMissionHandoff(id, {
   const reportStatus = evaluated.report?.currentStatus ?? "ausente";
   const reportChanged = Boolean(evaluated.report?.changed);
   const newCommits = evaluated.git?.newCommits ?? [];
+  const reportAction = mission.report?.path ? ` até gravar ${reportPath}` : "";
 
   const firstAction = extractFirstActionFromReport(evaluated.report?.path) ?? (
     evaluated.state === "DONE"
       ? `Revisar ${reportPath} e arquivar com pathos mission done ${slug}.`
       : newCommits.length > 0
-        ? `Conferir git status e os ${newCommits.length} commit(s) novo(s) em ${mission.workspace} e continuar até gravar ${reportPath}.`
-        : `Inspecionar ${mission.workspace} (${evaluated.reason}) e continuar a missão ${slug} até gravar ${reportPath}.`
+        ? `Conferir git status e os ${newCommits.length} commit(s) novo(s) em ${mission.workspace} e continuar${reportAction}.`
+        : `Inspecionar ${mission.workspace} (${evaluated.reason}) e continuar a missão ${slug}${reportAction}.`
   );
 
   const lines = [
@@ -1640,6 +1645,8 @@ export async function archiveMission(id, {
   runAgyFn = runAgy,
   session,
   failures,
+  exitCode,
+  stream,
   stderr = process.stderr,
 } = {}) {
   const slug = assertSlug(id, "id");
@@ -1672,7 +1679,7 @@ export async function archiveMission(id, {
   let sessionId = explicitSession ?? mission.poolRun?.sessionId ?? null;
   let usageStatus = sessionId ? "unavailable" : "missing-session";
   try {
-    usage = missionUsage({ ...mission, account }, explicitSession, { now, env });
+    usage = missionUsage({ ...mission, account }, explicitSession, { now, env, stream });
     sessionId ??= usage?.sessionId ?? null;
     if (usage) usageStatus = "measured";
     else if (sessionId) usageStatus = "no-telemetry";
@@ -1686,8 +1693,10 @@ export async function archiveMission(id, {
   const archivedRecord = {
     ...mission,
     archivedAt,
-    finalState: evaluated?.state ?? null,
-    finalReason: evaluated?.reason ?? null,
+    finalState: exitCode === undefined ? evaluated?.state ?? null : exitCode === 0 ? "DONE" : "DEAD",
+    finalReason: exitCode === undefined ? evaluated?.reason ?? null : `pool encerrou com código ${exitCode}`,
+    ...(exitCode === undefined ? {} : { exitCode }),
+    ...(mission.automaticPool && usage?.model ? { model: usage.model } : {}),
     newCommitsCount: evaluated?.git?.newCommitsCount ?? 0,
     account, sessionId, quotaStart: mission.quotaStart ?? null, quotaEnd, quotaDelta, usage, usageStatus,
     failures: failures === undefined ? evaluated?.agentState?.failures ?? null : Number(failures),

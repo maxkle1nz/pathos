@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,9 +9,10 @@ const cli = join(root, "bin/pathos.mjs");
 mkdirSync(join(root, ".pathos"), { recursive: true });
 const temp = mkdtempSync(join(root, ".pathos/test-"));
 
-function run(args) {
-  return execFileSync("node", [cli, ...args], {
+function run(args, env = process.env) {
+  return execFileSync(process.execPath, [cli, ...args], {
     cwd: root,
+    env,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -75,6 +77,193 @@ if (!bodies["agy.cmd"].includes("py -3") || !bodies.agy.includes("python3")) thr
 const sep = process.platform === "win32" ? ";" : ":";
 if (!agyPathWarning({ env: { PATH: "" } })?.includes("--shim-dir")) throw new Error("doctor did not warn about agy off PATH");
 if (agyPathWarning({ env: { PATH: shimDir + sep } }) !== null) throw new Error("doctor warned although agy is on PATH");
+const memoryHome = join(temp, "memory");
+const fixtureBin = join(temp, "child.mjs");
+const poolConfig = join(temp, "pool.json");
+const workspace = join(temp, "workspace");
+mkdirSync(workspace);
+const env = {
+  ...process.env,
+  PATHOS_MEMORY_HOME: memoryHome,
+  PATHOS_POOL_CONFIG: poolConfig,
+  PATHOS_POOL_STATE: join(temp, "pool-state.json"),
+  PATHOS_POOL_CODEX_BIN: fixtureBin,
+  PATHOS_POOL_CLAUDE_BIN: fixtureBin,
+  PATHOS_MISSION: "inherited-mission",
+  LOCALAPPDATA: join(temp, "localappdata"),
+  CEREBRAS_API_KEY: "",
+  PATHOS_CEREBRAS_MOCK: "",
+  PATHOS_USAGE_RATES: join(temp, "no-rates-override.json"),
+  POOL_CONTA: "",
+};
+const future = Math.floor(Date.now() / 1000) + 3600;
+function codexAccount(name, used, flags = {}) {
+  const { expired = false, ...accountFlags } = flags;
+  const home = join(temp, "codex-" + name);
+  mkdirSync(join(home, "sessions"), { recursive: true });
+  writeFileSync(join(home, "auth.json"), "{}");
+  writeFileSync(join(home, "sessions", "rollout-quota.jsonl"), JSON.stringify({
+    type: "event_msg", payload: { type: "token_count", rate_limits: {
+      primary: { used_percent: used, window_minutes: 300, resets_at: expired ? 1 : future },
+    } },
+  }) + "\n");
+  return { name, home, ...accountFlags };
+}
+const model = "gpt-6.2-sol";
+const codex = [
+  codexAccount("a", 59),
+  codexAccount("b", 12, { models: [model] }),
+  codexAccount("stale", 1, { expired: true }),
+  codexAccount("reserve", 2, { reserve: true }),
+  codexAccount("manual", 3, { manual: true }),
+];
+const claudeHome = join(temp, "claude-fixture");
+mkdirSync(claudeHome);
+writeFileSync(join(claudeHome, ".credentials.json"), "{}");
+writeFileSync(poolConfig, JSON.stringify({ codex, claude: [{ name: "fixture", home: claudeHome }] }));
+const sessionId = "00000000-0000-4000-8000-000000000001";
+const missions = join(memoryHome, "missions");
+const archive = join(missions, "archive");
+writeFileSync(fixtureBin, `
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
+const args = process.argv.slice(2);
+if (args.includes("--version")) {
+  console.log("fixture 1.0");
+  process.exit(0);
+}
+const mission = process.env.PATHOS_MISSION ?? null;
+const activePath = mission && join(${JSON.stringify(missions)}, mission + ".json");
+for (let i = 0; activePath && !existsSync(activePath) && i < 100; i++) await setTimeout(10);
+const active = activePath && existsSync(activePath) ? JSON.parse(readFileSync(activePath, "utf8")) : null;
+const session = ${JSON.stringify(sessionId)};
+console.log(JSON.stringify({ pid: process.pid, activePid: active?.agent.pid ?? null, mission }));
+if (args.includes("claude-fixture")) {
+  console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session }));
+  process.stdout.write(JSON.stringify({
+    type: "result", session_id: session, total_cost_usd: 0.01,
+    usage: { input_tokens: 100, cache_read_input_tokens: 20, cache_creation_input_tokens: 5, output_tokens: 10 },
+    modelUsage: { "claude-sonnet-4-6": {} },
+  }));
+} else {
+  const quotaPath = join(process.env.CODEX_HOME, "sessions", "rollout-quota.jsonl");
+  const quota = JSON.parse(readFileSync(quotaPath, "utf8").trim().split("\\n").at(-1));
+  quota.payload.rate_limits.primary.used_percent += 3;
+  appendFileSync(quotaPath, JSON.stringify(quota) + "\\n");
+  console.log(JSON.stringify({ type: "thread.started", thread_id: session }));
+  const usage = { input_tokens: 1000, cached_input_tokens: 500, output_tokens: 200 };
+  if (args.includes("native-fixture")) {
+    const tokenCount = {
+      type: "event_msg", timestamp: new Date().toISOString(),
+      payload: { type: "token_count", info: {
+        last_token_usage: { ...usage, reasoning_output_tokens: 30, total_tokens: 1200 },
+        total_token_usage: { ...usage, input_tokens: 6000, output_tokens: 700, reasoning_output_tokens: 30, total_tokens: 6700 },
+      } },
+    };
+    appendFileSync(join(process.env.CODEX_HOME, "sessions", "rollout-" + session + ".jsonl"), JSON.stringify(tokenCount) + "\\n");
+  } else {
+    process.stdout.write(JSON.stringify({ type: "turn.completed", usage }));
+  }
+}
+if (args.includes("fail-fixture")) process.exitCode = 7;
+`);
+
+function runPool(tool, flags, args, status = 0) {
+  const result = spawnSync(process.execPath, [cli, "pool", "run", tool, "--account", tool === "codex" ? "b" : "fixture", ...flags, "--", ...args], {
+    cwd: root, env, encoding: "utf8", timeout: 20_000,
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.status, status, result.stderr);
+  const announced = [...result.stderr.matchAll(/^\[missao\] (\S+) registrada automaticamente$/gm)].map((match) => match[1]);
+  const child = JSON.parse(result.stdout.split("\n")[0]);
+  return { announced, child };
+}
+
+const args = ["exec", "--json", "-m", model, "-C", workspace];
+const auto = runPool("codex", [], [...args, "auto-fixture"]);
+assert.deepEqual(auto.announced, [auto.child.mission]);
+const archived = JSON.parse(readFileSync(join(archive, auto.child.mission + ".json"), "utf8"));
+assert.equal(archived.finalState, "DONE");
+assert.equal(archived.exitCode, 0);
+assert.equal(archived.workspace, workspace);
+assert.equal(archived.agent.pid, auto.child.pid);
+assert.equal(auto.child.activePid, auto.child.pid);
+assert.equal(archived.account.name, "b");
+assert.equal(archived.model, model);
+assert.equal(archived.sessionId, sessionId);
+assert.equal(archived.usage.totalTokens, 1200);
+assert.equal(archived.usage.costUsd, 0.00305);
+assert.equal(archived.quotaDelta.primary, 3);
+assert.ok(!existsSync(join(missions, archived.id + ".json")));
+const history = JSON.parse(run(["mission", "plan", "--history", "--json"], env));
+assert.equal(history.observed.find((entry) => entry.id === archived.id)?.tokens, 1200);
+
+const countBeforeOptOut = readdirSync(archive).length;
+const optedOut = runPool("codex", ["--no-mission"], [...args, "opt-out-fixture"]);
+assert.deepEqual(optedOut.announced, []);
+assert.equal(optedOut.child.mission, null);
+assert.equal(readdirSync(archive).length, countBeforeOptOut);
+
+const failed = runPool("codex", [], [...args, "fail-fixture"], 7);
+assert.deepEqual(failed.announced, [failed.child.mission]);
+assert.notEqual(failed.child.mission, archived.id);
+const dead = JSON.parse(readFileSync(join(archive, failed.child.mission + ".json"), "utf8"));
+assert.equal(dead.finalState, "DEAD");
+assert.equal(dead.exitCode, 7);
+
+run(["mission", "start", "--id", "explicit", "--workspace", workspace, "--report", join(workspace, "report.md"),
+  "--agent", "codex:" + process.pid, "--account", "b", "--model", model], env);
+const explicit = runPool("codex", ["--mission", "explicit", "--no-watch"], [...args, "explicit-fixture"]);
+assert.deepEqual(explicit.announced, []);
+assert.equal(explicit.child.mission, "explicit");
+const active = JSON.parse(readFileSync(join(missions, "explicit.json"), "utf8"));
+assert.equal(active.poolRun.account.name, "b");
+assert.equal(active.poolRun.sessionId, sessionId);
+assert.ok(!existsSync(join(archive, "explicit.json")));
+
+const claude = runPool("claude", [], ["-p", "--output-format", "stream-json", "--verbose", "claude-fixture"]);
+assert.deepEqual(claude.announced, [claude.child.mission]);
+const claudeMission = JSON.parse(readFileSync(join(archive, claude.child.mission + ".json"), "utf8"));
+assert.equal(claudeMission.workspace, root);
+assert.equal(claudeMission.usage.totalTokens, 135);
+assert.equal(claudeMission.usage.costUsd, 0.01);
+assert.equal(claudeMission.model, "claude-sonnet-4-6");
+
+run(["memory", "init", "pool-fixture"], env);
+run(["role", "set", "delegador", "--session", sessionId, "--client", "codex"], env);
+function sessionStart(session, hookEnv = env) {
+  const hook = join(root, "skill/bin/memory-hook.mjs");
+  const output = execFileSync(process.execPath, [hook, "codex"], {
+    cwd: root, env: hookEnv, encoding: "utf8", timeout: 10_000, stdio: ["pipe", "pipe", "pipe"],
+    input: JSON.stringify({ hook_event_name: "SessionStart", cwd: root, session_id: session }),
+  }).trim();
+  return output ? JSON.parse(output).hookSpecificOutput?.additionalContext ?? "" : "";
+}
+const card = sessionStart(sessionId).split("\n").filter((line) => /^(PATHOS · Despache|pathos pool run|Cota do pool)/.test(line));
+assert.deepEqual(card, [
+  "PATHOS · Despache por pathos pool run",
+  'pathos pool run codex --account b -- exec --json -m gpt-6.2-sol "Descreva a tarefa"',
+  "Cota do pool · codex/b · 76% livres na janela mais apertada (leitura local)",
+]);
+assert.doesNotMatch(sessionStart("another-session"), /Cota do pool/);
+assert.doesNotMatch(sessionStart(sessionId, { ...env, PATHOS_POOL_CONFIG: join(temp, "unconfigured.json") }), /Cota do pool/);
+
+const previousUsage = { input_tokens: 5000, output_tokens: 500, total_tokens: 5500 };
+const previousTimestamp = new Date(Date.now() - 60_000).toISOString();
+const previousEvents = [
+  { type: "session_meta", timestamp: previousTimestamp, payload: { id: sessionId, cwd: workspace } },
+  { type: "turn_context", timestamp: previousTimestamp, payload: { model } },
+  { type: "event_msg", timestamp: previousTimestamp, payload: { type: "token_count", info: {
+    last_token_usage: previousUsage, total_token_usage: previousUsage,
+  } } },
+];
+writeFileSync(join(codex[1].home, "sessions", "rollout-" + sessionId + ".jsonl"), previousEvents.map((event) => JSON.stringify(event)).join("\n") + "\n");
+const native = runPool("codex", [], [...args, "native-fixture"]);
+const nativeMission = JSON.parse(readFileSync(join(archive, native.child.mission + ".json"), "utf8"));
+assert.equal(nativeMission.usage.source, "telemetry");
+assert.equal(nativeMission.usage.totalTokens, 1200);
+assert.equal(nativeMission.usage.reasoningOutputTokens, 30);
 
 rmSync(temp, { recursive: true, force: true });
 console.log("PATHOS CLI ok");
