@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -542,6 +542,50 @@ test("Stop hook rolls headlight detached only when size and age thresholds are m
   assert.ok(existsSync(offsets), "detached Stop headlight finished and saved its offset");
 });
 
+// Claude Code runs hooks through PowerShell on Windows; its inheritable std handles leaked into the detached headlight,
+// which held the client's stdout open ~550 ms after the hook exited, and Claude Code dropped the Stop output.
+test("Stop hook that rolls a headlight closes stdout right after it exits", async (t) => {
+  const box = sandbox(t);
+  const sid = "abcdef12-0000-4000-8000-000000000003";
+  // The usage sample gives the Stop a usage line to print, so the time after the last write can be measured too.
+  const usage = line({ type: "assistant", sessionId: sid, message: { id: "m-" + sid, model: "claude-test",
+    usage: { input_tokens: 10, cache_read_input_tokens: 5000, output_tokens: 5 } } });
+  const sessionDir = join(box.claudeHome, "projects", "C--");
+  mkdirSync(sessionDir, { recursive: true });
+  const transcript = join(sessionDir, `${sid}.jsonl`);
+  writeFileSync(transcript, claudeFixture() + "\n".repeat(STOP_MIN_BYTES) + usage);
+  const mock = box.file("mock.json", { delayMs: 3000, responses: [{ moments: [] }] });
+  assert.equal(box.run(["memory", "init", "stop-timing"]).status, 0);
+  const payload = JSON.stringify({ hook_event_name: "Stop", session_id: sid, transcript_path: transcript, cwd: box.cwd });
+  const env = { ...box.env, PATHOS_CEREBRAS_MOCK: mock };
+  const viaPowerShell = process.platform === "win32";
+  const quoted = (value) => "'" + value.replace(/'/g, "''") + "'";
+  const [command, args] = viaPowerShell
+    ? ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "& " + [node, ...nodeArgs, hook, "claude"].map(quoted).join(" ")]]
+    : [node, [...nodeArgs, hook, "claude"]];
+  const timing = await new Promise((resolve, reject) => {
+    const child = spawn(command, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+    let exitAt = 0;
+    let endAt = 0;
+    let lastWrite = 0;
+    child.on("error", reject);
+    child.stdout.on("data", () => { lastWrite = performance.now(); });
+    child.stdout.on("end", () => { endAt = performance.now(); });
+    child.on("exit", (code) => { exitAt = performance.now(); if (code !== 0) reject(new Error("hook exit " + code)); });
+    child.on("close", () => resolve({ afterExit: Math.round(endAt - exitAt), afterWrite: lastWrite ? Math.round(endAt - lastWrite) : null }));
+    child.stdin.end(payload);
+  });
+  t.diagnostic("stdout end after exit: " + timing.afterExit + " ms; after last write: " + timing.afterWrite + " ms" +
+    (viaPowerShell ? " (PowerShell wrapper)" : ""));
+  assert.match(readFileSync(join(box.home, "headlights", "hook.log"), "utf8"), /Stop · claude · session abcdef12 · started/);
+  // Without the fix the pipe stays open for the whole 3 s mock (measured 2991 ms after the last write).
+  assert.ok(timing.afterExit < 500, "stdout closed " + timing.afterExit + " ms after exit");
+  assert.ok(timing.afterWrite !== null && timing.afterWrite < 500, "stdout closed " + timing.afterWrite + " ms after the last write");
+  const offsets = join(box.home, "headlights", "offsets.json");
+  for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.ok(existsSync(offsets), "the detached headlight still ran to the end");
+});
+
 test("costs.jsonl records real usage tokens for headlight and sintoniaDraft, and cost --json aggregates with historical files", (t) => {
   const box = sandbox(t);
   const hlDir = join(box.home, "headlights");
@@ -808,6 +852,10 @@ test("SessionStart spawns sweep detached, logs pending count, skips active sessi
     delayMs: 2500,
     responses: [{ moments: [{ quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migration.", effect: "Treat 'vai' as go." }] }],
   });
+  // PATHOS_HEADLIGHT_SWEEP=0 skips the sweep even with a credential.
+  const off = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock, PATHOS_HEADLIGHT_SWEEP: "0" }, input: payload, encoding: "utf8" });
+  assert.equal(off.status, 0, off.stderr);
+  assert.equal(existsSync(join(box.home, "headlights")), false);
   const started = Date.now();
   const res = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
   assert.equal(res.status, 0, res.stderr);
