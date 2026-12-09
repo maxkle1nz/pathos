@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { startMission } from "../bin/mission.mjs";
 import { loadPoolConfig, resolveWatchSilence } from "../bin/pool.mjs";
 import {
+  childExpectsWrites,
   createWatch,
   formatWatchSignal,
   permissionHint,
@@ -156,6 +157,40 @@ test("Permission hint shows the command with the right write permission", () => 
   );
   const hint = permissionHint("codex", ["exec", "--json", "faça isso"], { mission: "m1" });
   assert.match(hint, /pathos pool run codex --mission m1 -- exec -s workspace-write --json "faça isso"/);
+});
+
+test("Read-only watch: expectWrites false never warns sem-escrita, while loop and permission still fire", () => {
+  const w = createWatch({ silenceSec: 0, expectWrites: false });
+  assert.deepEqual(feed(w, reads(WATCH_INITIAL_READ_LIMIT + WATCH_NO_WRITE_LIMIT * 4)), []);
+  const same = claudeToolUse("Read", { file_path: "same.md" });
+  assert.deepEqual(feed(w, [same, same, same]).map((s) => s.reason), ["loop"]);
+  const denied = claudeToolResult("Claude requested permissions to write to /x, but you haven't granted it yet.", true);
+  assert.deepEqual(feed(w, [denied]).map((s) => s.reason), ["permissao"]);
+  // The default still expects writes.
+  assert.deepEqual(feed(createWatch({ silenceSec: 0 }), reads(WATCH_INITIAL_READ_LIMIT + WATCH_NO_WRITE_LIMIT)).map((s) => s.reason), ["sem-escrita"]);
+});
+
+test("childExpectsWrites: Codex read-only sandbox or no sandbox is read-only; Claude only with plan mode", () => {
+  for (const args of [
+    ["exec", "-s", "read-only", "x"],
+    ["exec", "--sandbox", "read-only", "x"],
+    ["exec", "--sandbox=read-only", "x"],
+    ["exec", "--json", "-m", "gpt-6.1-terra", "revise"],
+    ["exec", "--json", "x", "--", "-s", "workspace-write"],
+    ["exec", "-c", 'sandbox_mode="read-only"', "x"],
+  ]) assert.equal(childExpectsWrites("codex", args), false, args.join(" "));
+  for (const args of [
+    ["exec", "-s", "workspace-write", "x"],
+    ["exec", "--sandbox=danger-full-access", "x"],
+    ["exec", "--full-auto", "x"],
+    ["exec", "--dangerously-bypass-approvals-and-sandbox", "x"],
+    ["exec", "-c", 'sandbox_mode="workspace-write"', "x"],
+    ["exec", "-p", "parallel", "x"],
+  ]) assert.equal(childExpectsWrites("codex", args), true, args.join(" "));
+  assert.equal(childExpectsWrites("claude", ["-p", "x", "--permission-mode", "plan"]), false);
+  assert.equal(childExpectsWrites("claude", ["-p", "x", "--permission-mode=plan"]), false);
+  assert.equal(childExpectsWrites("claude", ["-p", "x", "--permission-mode", "acceptEdits"]), true);
+  assert.equal(childExpectsWrites("claude", ["-p", "x"]), true);
 });
 
 // ---------- integração com CLI falso ----------
@@ -392,4 +427,44 @@ test("a failed command whose output only mentions sandbox or permission words is
   assert.equal(PERMISSION_RE.test("touch: cannot touch 'a.txt': Read-only file system"), true);
   assert.equal(PERMISSION_RE.test("Error: EACCES: permission denied, open 'x'"), true);
   assert.equal(PERMISSION_RE.test("Claude requested permissions to write to x, but you haven't granted it yet."), true);
+});
+
+test("pool run: read-only missions skip the no-write warning; a write mission still gets it", (t) => {
+  const box = createSandbox(t);
+  box.addAccount("codex", "a");
+  box.addAccount("claude", "a");
+  const total = WATCH_INITIAL_READ_LIMIT + WATCH_NO_WRITE_LIMIT + 5;
+  const codexLines = [
+    JSON.stringify({ type: "thread.started", thread_id: "th-ro" }),
+    ...Array.from({ length: total }, (_, i) => codexCommand(`r${i}`, `cat f${i}`, 0)).flat(),
+  ];
+  const claudeLines = [
+    JSON.stringify({ type: "system", subtype: "init", session_id: "s-ro" }),
+    ...Array.from({ length: total }, (_, i) => claudeToolUse("Read", { file_path: `f${i}.md` })),
+    JSON.stringify({ type: "result", subtype: "success", session_id: "s-ro" }),
+  ];
+  const binEnv = {
+    ...box.fakeCli("codex", `for (const line of ${JSON.stringify(codexLines)}) console.log(line);`),
+    ...box.fakeCli("claude", `for (const line of ${JSON.stringify(claudeLines)}) console.log(line);`),
+  };
+  const run = (args) => {
+    const res = box.runCli(["pool", "run", ...args], binEnv);
+    assert.equal(res.status, 0, res.stderr);
+    return res.stderr;
+  };
+  const noWrite = /\[vigia\] aviso sem-escrita/;
+  for (const args of [
+    ["codex", "--no-mission", "--", "exec", "-s", "read-only", "--json", "x"],
+    ["codex", "--no-mission", "--", "exec", "--sandbox", "read-only", "--json", "x"],
+    ["codex", "--no-mission", "--", "exec", "--sandbox=read-only", "--json", "x"],
+    ["codex", "--no-mission", "--", "exec", "--json", "x"],
+    ["codex", "--no-mission", "--leitura", "--", "exec", "-s", "workspace-write", "--json", "x"],
+    ["codex", "--no-mission", "--read-only", "--", "exec", "-s", "workspace-write", "--json", "x"],
+    ["claude", "--no-mission", "--", "-p", "x", "--output-format", "stream-json", "--permission-mode", "plan"],
+    ["claude", "--no-mission", "--leitura", "--", "-p", "x", "--output-format", "stream-json"],
+  ]) assert.doesNotMatch(run(args), noWrite, args.join(" "));
+  for (const args of [
+    ["codex", "--no-mission", "--", "exec", "-s", "workspace-write", "--json", "x"],
+    ["claude", "--no-mission", "--", "-p", "x", "--output-format", "stream-json"],
+  ]) assert.match(run(args), noWrite, args.join(" "));
 });
