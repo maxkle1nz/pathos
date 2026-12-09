@@ -149,7 +149,7 @@ node ~/.codex/skills/pathos/bin/memory-install.mjs claude --preview
 node ~/.codex/skills/pathos/bin/memory-install.mjs claude --apply
 ```
 
-To call plain `pathos` from cmd, PowerShell, Git Bash and agent shells, add `--shim-dir <folder>` to an `--apply` run. It writes `pathos.cmd` and an extensionless POSIX `pathos` script into that folder, both running the installed `pathos.mjs`. Put that folder on your user `PATH` (Git Bash and subagent shells inherit it); without it, shells answer `command not found` and the fallback is `node <path>/bin/pathos.mjs`.
+To call plain `pathos` from cmd, PowerShell, Git Bash and agent shells, add `--shim-dir <folder>` to an `--apply` run. It writes `pathos.cmd` and an extensionless POSIX `pathos` script into that folder, both running the installed `pathos.mjs`. Put that folder on your user `PATH` (Git Bash and subagent shells inherit it); without it, shells answer `command not found` and the fallback is `node <path>/bin/pathos.mjs`. The same run also writes `agy` and `agy.cmd` shims that call the vendored `agy.py` with the Python it finds (`py -3`, `python3` or `python`); `pathos agent doctor` warns when `agy` is not on `PATH` and prints this command as the fix.
 
 The Git Bash launcher preserves quoted arguments and passes POSIX paths through as typed.
 
