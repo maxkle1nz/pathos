@@ -1164,15 +1164,32 @@ export function spawnHeadlight(client, transcript, session, env = process.env, t
     const cli = fileURLToPath(new URL("./pathos.mjs", import.meta.url));
     const args = ["--disable-warning=ExperimentalWarning", cli, "memory", "headlight", "--transcript", transcript, "--client", client, "--trigger", trigger];
     if (typeof session === "string" && session) args.push("--session", session);
-    const child = spawn(process.execPath, args, {
-      cwd: headlightHome(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log],
-    });
-    child.on("error", () => {});
-    child.unref();
+    launchDetached(args, { env, log });
     return true;
   } finally {
     closeSync(log);
   }
+}
+
+const WSCRIPT = join(process.env.SystemRoot || "C:\\Windows", "System32", "wscript.exe");
+
+// Starts `node <args>` in the background with output appended to the open log. On Windows a hook runs under PowerShell,
+// whose inheritable std handles leak into every process the hook spawns: a detached job would hold the client's stdout
+// pipe open until it ends, and Claude Code drops the hook output ("stdio went quiet before end-of-stream"). There the
+// job starts through WScript.Shell.Run, which does not inherit handles; only the ~50 ms launcher sees the pipe, and the
+// hook starts it before its own work. PATHOS_DETACH=direct keeps the plain spawn.
+export function launchDetached(args, { env = process.env, log }) {
+  const viaShell = process.platform === "win32" && env.PATHOS_DETACH !== "direct" && existsSync(WSCRIPT);
+  const child = viaShell
+    ? spawn(WSCRIPT, ["//B", "//Nologo", "//E:JScript", fileURLToPath(new URL("./detach-win.js", import.meta.url)),
+      process.execPath, fileURLToPath(new URL("./detach.mjs", import.meta.url))], {
+      cwd: headlightHome(), detached: true, windowsHide: true, stdio: "ignore",
+      env: { ...env, PATHOS_DETACH_SPEC: JSON.stringify({ log: join(headlightHome(), "hook.log"), args }) },
+    })
+    : spawn(process.execPath, args, { cwd: headlightHome(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
+  child.on("error", () => {});
+  child.unref();
+  return viaShell ? "wscript" : "direct";
 }
 
 export function formatHeadlight(report) {
@@ -1568,11 +1585,7 @@ export function spawnSweep(client, session, transcript, env = process.env) {
     const args = ["--disable-warning=ExperimentalWarning", cli, "memory", "headlight", "sweep", "--trigger", "SessionStart-sweep"];
     if (typeof session === "string" && session) args.push("--active-session", session);
     if (typeof transcript === "string" && transcript) args.push("--active-transcript", transcript);
-    const child = spawn(process.execPath, args, {
-      cwd: headlightHome(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log],
-    });
-    child.on("error", () => {});
-    child.unref();
+    launchDetached(args, { env, log });
     return true;
   } finally {
     closeSync(log);

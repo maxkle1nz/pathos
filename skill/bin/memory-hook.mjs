@@ -111,7 +111,9 @@ try {
   }
 
   // SessionStart and UserPromptSubmit: the lean resume reaches only the direct successor of a /clear.
-  if (event === "SessionStart" && ["claude", "codex"].includes(client)) {
+  // PATHOS_HEADLIGHT_SWEEP=0 skips the sweep, e.g. for a lab with a fresh PATHOS_MEMORY_HOME, where every session of
+  // the account would look pending and be paid for again.
+  if (event === "SessionStart" && ["claude", "codex"].includes(client) && process.env.PATHOS_HEADLIGHT_SWEEP !== "0") {
     try {
       spawnSweep(client, session, transcript, process.env);
     } catch {

@@ -1184,17 +1184,25 @@ export function rotationEvent(type, fields) {
 }
 
 // Pure policy. stage = resumeStage(); closed = stage-closed signal for the current head.
-export function rotationDecision({ policy, stage, client, closed, context, busy, newerInScope, checks = [], now = Date.now() }) {
+// baseTokens: the context a rotated successor started with. Its base (system prompt, tools, lean resume) can already sit
+// above the threshold; context then counts only after the successor grows by the policy's threshold-to-hard band
+// (at least 10% of the ceiling), so a fresh successor never asks to rotate again on its first Stop.
+export function rotationDecision({ policy, stage, client, closed, context, busy, newerInScope, checks = [], baseTokens,
+  now = Date.now() }) {
   const rules = rotationPolicy(policy);
   const ceiling = rules.ceilingTokens ?? context?.windowTokens ?? FALLBACK_CEILING;
   const input = Number.isFinite(context?.inputTokens) ? context.inputTokens : null;
   const ratio = input === null ? null : Math.round((input / ceiling) * 1000) / 1000;
   const measured = { inputTokens: input, ceilingTokens: ceiling, ratio };
+  const grace = ceiling * Math.max(rules.hardRatio - rules.thresholdRatio, 0.1);
+  const grown = input === null || !Number.isFinite(baseTokens) || input - baseTokens >= grace;
   const reason = closed ? "stage-closed"
-    : ratio !== null && ratio >= rules.hardRatio ? "context-ceiling"
-    : ratio !== null && ratio >= rules.thresholdRatio ? "context-threshold" : null;
+    : grown && ratio !== null && ratio >= rules.hardRatio ? "context-ceiling"
+    : grown && ratio !== null && ratio >= rules.thresholdRatio ? "context-threshold" : null;
   const base = { mission: stage.mission, stage: stage.stage, revision: stage.revision ?? null, context: measured };
-  if (!reason) return { ...base, action: "none", reason: ratio === null ? "context-unavailable" : "below-threshold" };
+  if (!reason) {
+    return { ...base, action: "none", reason: ratio === null ? "context-unavailable" : grown ? "below-threshold" : "successor-start" };
+  }
 
   const problems = [...checks];
   if (stage.status !== "ready") problems.push("stage-" + stage.status);
@@ -1320,7 +1328,9 @@ export function leanResume({ slug, stage, request, client, pending = 1, requests
   return { text: output, gate };
 }
 
-function evaluateBinding(db, bound, { client, session, rawSession, context, transcript, transcriptText, busy, role }) {
+const NOTICE_REPEATS = 3;
+
+function evaluateBinding(db, bound, { client, session, rawSession, context, transcript, transcriptText, busy, role, quiet = false }) {
   const slug = bound.project;
   const worktree = worktreeOk(bound.worktree);
   const cwd = worktree ? bound.worktree : process.cwd();
@@ -1340,12 +1350,24 @@ function evaluateBinding(db, bound, { client, session, rawSession, context, tran
   // A closed head that already rotated once does not ask again: the successor resumed it and needs a new head first.
   const rotatedHead = Boolean(stage.revision) && rows(db, slug, "rotated").some((row) => row.mission === bound.mission &&
     row.stage === bound.stage && row.revision === stage.revision);
+  // Same for context: a head that already rotated needs a newer handoff before it can rotate again.
+  if (rotatedHead) checks.push("handoff-rotated");
+  // A successor remembers the context of its first measured Stop; see rotationDecision.
+  let baseTokens = bound.from ? bound.baseTokens : undefined;
+  if (bound.from && !Number.isFinite(baseTokens) && Number.isFinite(context?.inputTokens) && bound.seq) {
+    baseTokens = context.inputTokens;
+    updateRow(db, bound, { baseTokens });
+  }
   const decision = rotationDecision({ policy, stage: { ...stage, at: headAt }, client,
-    closed: closedFor(db, slug, stage) && !rotatedHead, context, busy, newerInScope, checks });
+    closed: closedFor(db, slug, stage) && !rotatedHead, context, busy, newerInScope, checks, baseTokens });
   if (decision.action === "none" || decision.action === "defer") return decision;
   if (decision.action !== "rotate") {
-    const noticeKey = [session, decision.action, decision.revision, decision.reason].join("|");
-    const first = !rows(db, slug, "notice").some((row) => row.key === noticeKey);
+    // The notice row is written when the hook decides, not when the client shows it, and Claude Code can drop a Stop
+    // output. While the same problems persist, the next Stops repeat it, up to NOTICE_REPEATS; a Stop the hook itself
+    // continued (stop_hook_active) neither shows it nor counts.
+    const noticeKey = [session, decision.action, decision.revision, decision.reason, decision.problems.join(",")].join("|");
+    const shown = rows(db, slug, "notice").filter((row) => row.key === noticeKey).length;
+    const first = !quiet && shown < NOTICE_REPEATS;
     if (first) insertRow(db, slug, "notice", { key: noticeKey, at: new Date().toISOString() });
     return { ...decision, first };
   }
@@ -1515,7 +1537,8 @@ export function rotationHook(client, event, payload = {}) {
         }
         if (!bound) return { action: "none", reason: unbound };
         return evaluateBinding(db, bound, { client, session, rawSession: subagent ? payload.agent_id : rawSession,
-          transcript, transcriptText, busy: activityBusy(client, payload), role: subagent ? "subagent" : "main" });
+          transcript, transcriptText, busy: activityBusy(client, payload), role: subagent ? "subagent" : "main",
+          quiet: payload.stop_hook_active === true });
       });
     }
     if (resuming) {

@@ -699,3 +699,51 @@ test("rotate dismiss drops stale requests across clients, updates notices, and p
     db.close();
   }
 });
+
+// Live proof 09/12: Claude Code dropped the first Stop output, and the notice row already marked it as shown.
+test("a handoff notice repeats while the same problems persist, up to three Stops", (t) => {
+  const box = sandbox(t);
+  const watch = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "impl" });
+  box.transcript("lost", { inputTokens: 130000, text: [watch.bind] });
+  const ask = (rest) => box.stop("lost", rest)?.hookSpecificOutput?.additionalContext ?? null;
+  assert.match(ask(), /pathos session close[\s\S]*Problemas: stage-missing/);
+  // A Stop the hook itself continued neither shows the notice nor spends a repeat.
+  assert.equal(ask({ stop_hook_active: true }), null);
+  assert.match(ask(), /pathos session close/);
+  assert.match(ask(), /pathos session close/);
+  assert.equal(box.stop("lost"), null, "three notices, then quiet");
+  // A different problem set is a new notice.
+  box.checkpoint("impl", { origin: "codex" });
+  assert.match(ask(), /Problemas: handoff-not-seen, handoff-other-agent/);
+});
+
+// Live proof 09/12: the successor's base context was already above the threshold, so its first Stop asked to rotate
+// the very revision it had just resumed.
+test("a rotated successor above the threshold asks again only after it grows and needs a newer handoff", (t) => {
+  const box = sandbox(t);
+  const impl = box.checkpoint("impl");
+  const watch = box.mem(["rotate", "watch"], { client: "claude", mission: MISSION, stage: "impl" });
+  box.transcript("pred", { inputTokens: 130000, text: [watch.bind, "checkpoint " + impl.revision] });
+  assert.match(box.stop("pred").systemMessage, /pode ser rotacionada/);
+  const successor = (inputTokens, text = [impl.revision]) => box.transcript("succ", { predecessor: "pred", inputTokens, text });
+  successor(125000);
+  assert.match(box.start("succ").hookSpecificOutput.additionalContext, /retomada pós-rotação/);
+  assert.equal(box.pending().length, 0);
+
+  // First Stop at 62% of the 200k fallback ceiling: it records the base and stays quiet.
+  assert.equal(box.stop("succ"), null);
+  assert.equal(box.pending().length, 0);
+  // Grew 35k, under the 25% band (50k): still quiet, even past the hard ratio of a fresh session's threshold.
+  successor(160000);
+  assert.equal(box.stop("succ"), null);
+  // Grew 51k: the head already rotated once, so it asks for a newer handoff instead of rotating it again.
+  successor(176000);
+  const ask = box.stop("succ");
+  assert.match(ask.hookSpecificOutput.additionalContext, /pathos session close[\s\S]*handoff-rotated/);
+  assert.equal(box.pending().length, 0);
+  // A newer handoff seen by the successor rotates normally.
+  const next = box.checkpoint("impl", { parents: [impl.revision], next: "Passo novo da sucessora" });
+  successor(176000, [next.revision]);
+  assert.match(box.stop("succ").systemMessage, /pode ser rotacionada \(context-ceiling/);
+  assert.equal(box.pending().length, 1);
+});
