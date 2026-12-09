@@ -104,7 +104,7 @@ Once the hooks are installed, you do not need to remember any of the commands ab
 
 The hooks run on Claude Code, Codex and Antigravity, with the events each client supports. PATHOS has no scheduler of its own.
 
-Session auto-binding is opt-in per project: `pathos memory rotate policy --auto-bind on` binds an unbound main Claude session at Stop to `<project>/session` / `session-close` in its worktree. Use `--auto-bind off` to disable it and `pathos memory rotate status` to inspect the policy. Codex, Antigravity and subagents are not automatically bound. A requested handoff uses `pathos session close` before rotation.
+Session auto-binding is opt-in per project: `pathos memory rotate policy --auto-bind on` binds an unbound main Claude session at Stop to `<project>/session` / `session-close` in its worktree. Use `--auto-bind off` to disable it and `pathos memory rotate status` to inspect the policy. A main Claude session opened outside any project folder is also bound when it holds a live delegator role (`pathos role set delegador --project <slug> --session <id> --client claude`) for exactly one opted-in project; it then works in that project's registered root, and `pathos session close --client claude --session <id>` follows the binding from that outside folder. Roles in two projects leave the session unbound (`ambiguous-role`). Codex, Antigravity and subagents are not automatically bound. A requested handoff uses `pathos session close` before rotation.
 
 ## Quickstart
 

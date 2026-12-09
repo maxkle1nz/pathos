@@ -6,6 +6,7 @@ import {
   detectMemoryClient,
   detectMemoryProject,
   openMemoryDb,
+  ROLE_TTL_MS,
   validateMemoryKey,
   validateMemoryText,
 } from "./memory.mjs";
@@ -18,7 +19,7 @@ import { addInboxItem, doneInboxItem, dropInboxItem } from "./inbox.mjs";
 export const ROLE_SCHEMA = "pathos-role-v1";
 export const FOUND_SCHEMA = "pathos-found-v1";
 export const ROLE_NAMES = ["delegador"];
-export const ROLE_TTL_MS = 24 * 60 * 60 * 1000;
+export { ROLE_TTL_MS };
 export const ROLE_CLIENTS = ["claude", "codex", "agy"];
 export const FOUND_SEVERITIES = ["baixa", "media", "alta"];
 export const FOUND_TRIAGE = { missao: "missao", issue: "issue", descartar: "descartado" };
