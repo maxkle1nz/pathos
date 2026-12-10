@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { collectPoolStatus } from "./pool.mjs";
+import { codexBlockedByPlatform, collectPoolStatus, WINDOWS_UAC_FLAG } from "./pool.mjs";
 import { listModels } from "./usage-models.mjs";
 import { loadRatesCatalog, lookupRate } from "./usage-prices.mjs";
 import { captureMissionQuota, CURRENT_WINDOWS, missionModel } from "./mission-measurement.mjs";
@@ -91,6 +91,7 @@ function briefFingerprint(input, cwd) {
 
 export async function buildMissionPlan(input, {
   task = "code", cwd, env, history = [], now = Date.now(), runAgyFn,
+  platform = process.platform, allowWindowsUac = false,
   catalog = loadRatesCatalog(env.PATHOS_USAGE_RATES),
 }) {
   if (!TASKS.includes(task)) throw new Error("--task aceita code, review ou summary.");
@@ -117,6 +118,10 @@ export async function buildMissionPlan(input, {
     const { tool: client, name } = account;
     if (account.exhaustedUntil || Object.values(account.quota ?? {}).some((window) => window.usedPercent >= 100)) {
       excluded.push({ client, account: name, reason: "cota esgotada", blockedUntil: account.exhaustedUntil ?? null });
+      continue;
+    }
+    if (codexBlockedByPlatform(client, { platform, allowWindowsUac })) {
+      excluded.push({ client, account: name, reason: `Windows: o sandbox do Codex pede UAC ou falha; o pool não despacha Codex aqui sem ${WINDOWS_UAC_FLAG}` });
       continue;
     }
     const taskModels = listModels({ client, task }, catalog).models;
@@ -224,7 +229,9 @@ export function formatMissionPlan(plan) {
     const fit = approval ?? `${quota.verdict} · ${quotaText}`;
     return `${client}/${account} ${model} · ${fit} · ${tokens} tok, US$ ${usd}${estimate.usdEstimated || estimate.source === ESTIMATE_LABEL ? ` · ${ESTIMATE_LABEL}` : ""}`;
   });
-  return [`Plano ${plan.id} · ${plan.task} · detalhes em --json`, ...(lines.length ? lines : ["Nenhuma conta disponível."])].join("\n");
+  const windows = plan.excluded.filter((item) => item.reason.startsWith("Windows:"))
+    .map((item) => `${item.client}/${item.account} fora do plano · ${item.reason}`);
+  return [`Plano ${plan.id} · ${plan.task} · detalhes em --json`, ...(lines.length ? lines : ["Nenhuma conta disponível."]), ...windows].join("\n");
 }
 
 export function formatMissionPlanHistory(history) {

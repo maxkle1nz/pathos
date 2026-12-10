@@ -252,7 +252,9 @@ if (args.includes("fail-fixture")) process.exitCode = 7;
 `);
 
 function runPool(tool, flags, args, status = 0) {
-  const result = spawnSync(process.execPath, [cli, "pool", "run", tool, "--account", tool === "codex" ? "b" : "fixture", ...flags, "--", ...args], {
+  // The fake Codex here is not the real sandbox; the pool refuses Codex on Windows without this flag.
+  const uac = tool === "codex" && process.platform === "win32" ? ["--allow-windows-uac"] : [];
+  const result = spawnSync(process.execPath, [cli, "pool", "run", tool, ...uac, "--account", tool === "codex" ? "b" : "fixture", ...flags, "--", ...args], {
     cwd: root, env, encoding: "utf8", timeout: 20_000,
   });
   if (result.error) throw result.error;
@@ -323,7 +325,12 @@ function sessionStart(session, hookEnv = env) {
   return output ? JSON.parse(output).hookSpecificOutput?.additionalContext ?? "" : "";
 }
 const card = sessionStart(sessionId).split("\n").filter((line) => /^(PATHOS · Despache|pathos pool run|Cota do pool)/.test(line));
-assert.deepEqual(card, [
+if (process.platform === "win32") {
+  // No Codex suggestion on Windows: the card falls to the Claude account.
+  assert.equal(card[0], "PATHOS · Despache por pathos pool run");
+  assert.match(card[1], /^pathos pool run claude --account /);
+  assert.ok(!card.some((line) => line.includes("codex")));
+} else assert.deepEqual(card, [
   "PATHOS · Despache por pathos pool run",
   'pathos pool run codex --account b -- exec --json -m gpt-6.2-sol "Descreva a tarefa"',
   "Cota do pool · codex/b · 76% livres na janela mais apertada (leitura local)",

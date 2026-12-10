@@ -96,7 +96,7 @@ test("mission plan ranks model medians by account headroom, reserve and paid sta
   const brief = join(f.cwd, "BRIEF.md");
   write(brief, "Fixture content for planning only.\n");
   const plan = await buildMissionPlan(brief, {
-    cwd: f.cwd, env: f.env, task: "code", now: f.now, history,
+    cwd: f.cwd, env: f.env, task: "code", now: f.now, history, platform: "linux",
     runAgyFn: async (command, args) => {
       assert.equal(command, "quota");
       assert.deepEqual(args, ["--raw"]);
@@ -132,7 +132,7 @@ test("mission plan ranks model medians by account headroom, reserve and paid sta
   assert.ok(formatMissionPlan(plan).split("\n").length <= 5);
 
   const exhausted = await buildMissionPlan("Long text\n".repeat(2000), {
-    cwd: f.cwd, env: f.env, now: f.now, history,
+    cwd: f.cwd, env: f.env, now: f.now, history, platform: "linux",
     runAgyFn: async () => ({ exitCode: 0, json: f.agy(undefined) }),
   });
   assert.equal(exhausted.brief.kind, "text");
@@ -148,7 +148,7 @@ test("mission CLI links a plan, scopes Codex telemetry to the pool account and c
   const log = f.codex(home, session, 60, 10_000);
   f.codex(f.env.CODEX_HOME, session, 17, 500_000);
   write(f.env.PATHOS_AGY_SCRIPT, "raise SystemExit(2)\n");
-  const cold = f.json("mission", "plan", "Build a fixture", "--task", "code");
+  const cold = f.json("mission", "plan", "Build a fixture", "--task", "code", "--allow-windows-uac");
   assert.equal(cold.options[0].quota.verdict, "aperta");
   const start = (id, plan) => f.json("mission", "start", "--id", id, "--workspace", ".", "--agent", `codex:${log}`,
     "--report", `${id}.md`, "--account", "b", "--model", CODEX, "--plan", plan).mission;
@@ -176,12 +176,12 @@ test("mission CLI links a plan, scopes Codex telemetry to the pool account and c
   assert.equal(done.calibration.withinRange.tokens, false);
 
   f.codex(home, session, 65, 150_000);
-  const warmText = f.cli("mission", "plan", "Build a fixture");
+  const warmText = f.cli("mission", "plan", "Build a fixture", "--allow-windows-uac");
   if (process.env.PATHOS_PLAN_EVIDENCE === "1") t.diagnostic(warmText);
   assert.equal(warmText.split("\n").length, 3);
   assert.match(warmText, /aperta · 92%/);
   assert.match(warmText, /pedir OK do dono/);
-  const warm = f.json("mission", "plan", "Build a fixture");
+  const warm = f.json("mission", "plan", "Build a fixture", "--allow-windows-uac");
   assert.equal(warm.options[0].estimate.tokens, 150_000);
   assert.equal(warm.options[0].estimate.usd, done.usage.costUsd);
   assert.equal(warm.options[0].quota.projectedPercent, 92);
@@ -255,7 +255,7 @@ test("agent new snapshots agy before verified dispatch and archives recovered er
     "else:",
     "    raise SystemExit(2)",
   ].join("\n") + "\n");
-  const plan = f.json("mission", "plan", "Agy fixture");
+  const plan = f.json("mission", "plan", "Agy fixture", "--allow-windows-uac");
   const began = f.json("agent", "new", "--yes", `--model=${HYDROGEN}-high`, "--here", "--mission", "agy-fixture", "--report", "agy.md",
     "--plan", plan.id, "Run a fake mission").mission;
   assert.equal(began.quotaStart.windows.gemini_5h.usedPercent, 20);
@@ -271,4 +271,23 @@ test("agent new snapshots agy before verified dispatch and archives recovered er
   assert.ok(done.usage.costUsd > 0);
   assert.equal(done.calibration.error.tokens, -7_680_000);
   assert.equal(readFileSync(report, "utf8"), "Finished during dispatch");
+});
+
+test("mission plan keeps Codex accounts out on Windows unless the UAC flag is given", async (t) => {
+  const f = fixture(t);
+  f.codex(f.account("codex", "a"), "baseline", 10, 10_000);
+  f.claudeQuota(f.account("claude", "a"), 4);
+  const runAgyFn = async () => ({ exitCode: 0, json: f.agy(0.8) });
+  const base = { cwd: f.cwd, env: f.env, now: f.now, runAgyFn };
+  const win = await buildMissionPlan("Windows fixture", { ...base, platform: "win32" });
+  assert.ok(!win.options.some((option) => option.client === "codex"));
+  assert.ok(win.options.some((option) => option.client === "claude"));
+  const row = win.excluded.find((item) => item.client === "codex");
+  assert.match(row.reason, /^Windows: .*--allow-windows-uac/);
+  assert.match(formatMissionPlan(win), /codex\/a fora do plano · Windows: /);
+  const allowed = await buildMissionPlan("Windows fixture", { ...base, platform: "win32", allowWindowsUac: true });
+  assert.ok(allowed.options.some((option) => option.client === "codex"));
+  assert.ok(!allowed.excluded.some((item) => item.client === "codex"));
+  const linux = await buildMissionPlan("Windows fixture", { ...base, platform: "linux" });
+  assert.ok(linux.options.some((option) => option.client === "codex"));
 });
