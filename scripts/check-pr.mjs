@@ -50,7 +50,7 @@ function extractMainBlock(source) {
 }
 
 function extractHelpBlock(source) {
-  const match = source.match(/function\s+help\s*\(\)\s*\{[\s\S]*?console\.log\(`([\s\S]*?)`\)/);
+  const match = source.match(/function\s+help(?:Text)?\s*\([^)]*\)\s*\{[\s\S]*?(?:console\.log\(|return\s+)`([\s\S]*?)`/);
   return match ? match[1] : "";
 }
 
