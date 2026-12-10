@@ -81,7 +81,7 @@ test("buildModel does not invent metrics when fields are missing", () => {
     assert.equal(agent.state, "unknown");
     assert.match(agent.detail, /estado desconhecido/);
   }
-  assert.equal(model.sessionContext.available, false);
+  assert.equal(model.gastos.context.available, false);
   assert.equal(model.quotas.claude[0].usedPercent, null);
   assert.equal(model.quotas.antigravity[0].usedPercent, null);
   assert.equal(model.promises.total, 0);
@@ -268,7 +268,7 @@ test("buildModel sorts records newest-first and requires matching revision + evi
   assert.equal(model.quotas.claude[0].usedPercent, 92);
   assert.equal(model.quotas.claude[0].label, "Claude · semana usada");
   assert.equal(model.quotas.antigravity[0].usedPercent, null);
-  assert.equal(model.sessionContext.usedPercent, 60);
+  assert.equal(model.gastos.context.usedPercent, 60);
 });
 
 test("buildModel formats quota window labels cleanly", () => {
@@ -624,10 +624,11 @@ test("buildModel populates ethos.items from raw.fichas without score and exclude
   assert.equal(item.mission, "m1");
   assert.equal(item.stage, "etapa-2");
   assert.doesNotMatch(item.title, /supersecret1234/);
-  assert.equal(item.lines.length, 2);
-  assert.equal(item.lines[0].verdict, "right");
-  assert.equal(item.lines[1].verdict, "wrong");
-  assert.doesNotMatch(item.lines[1].text, /sk-ant-api03-/);
+  assert.equal(item.source, "catalog");
+  assert.equal(item.items.length, 2);
+  assert.equal(item.items[0].verdict, "certo");
+  assert.equal(item.items[1].verdict, "errado");
+  assert.doesNotMatch(item.items[1].text, /sk-ant-api03-/);
 });
 
 test("buildModel exposes promise originAt, computes ageDays from originAt, and sorts by origin", () => {
