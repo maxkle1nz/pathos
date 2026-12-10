@@ -216,7 +216,17 @@ export function missionUsageRoots(client, home, env = process.env) {
 
 export function missionUsage(mission, sessionId, { now, env = process.env, stream: liveStream } = {}) {
   const client = missionClient(mission.agent);
+  // An archived mission cannot own a stream modified after it was closed.
+  // A live stream is captured by the running pool and is not a reread.
+  if (!liveStream && mission.archivedAt && mission.agent?.log) {
+    const ended = Date.parse(mission.archivedAt);
+    try {
+      if (Number.isFinite(ended) && statSync(mission.agent.log).mtimeMs > ended) return null;
+    } catch { /* A missing log may still have native telemetry. */ }
+  }
   const stream = liveStream ?? (client === "antigravity" ? null : readStreamLog(mission.agent?.log));
+  const expected = sessionId ?? mission.poolRun?.sessionId ?? mission.sessionId;
+  if (expected && stream?.sessionId && expected !== stream.sessionId) return null;
   const id = sessionId ?? (liveStream ? mission.poolRun?.sessionId : stream?.sessionId ?? mission.poolRun?.sessionId) ?? null;
   // Claude's stream-json result already carries the run's usage and cost: it is the source when present.
   if (client === "claude") {
