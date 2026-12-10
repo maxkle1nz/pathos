@@ -22,7 +22,7 @@ export const ROLE_NAMES = ["delegador"];
 export { ROLE_TTL_MS };
 export const ROLE_CLIENTS = ["claude", "codex", "agy"];
 export const FOUND_SEVERITIES = ["baixa", "media", "alta"];
-export const FOUND_TRIAGE = { missao: "missao", issue: "issue", descartar: "descartado" };
+export const FOUND_TRIAGE = { missao: "missao", issue: "issue", descartar: "descartado", resolvido: "resolvido" };
 export const FOUND_MISSION_CAP = 5;
 export const FOUND_NOTICE_LINES = 5;
 
@@ -44,6 +44,7 @@ export const FOUND_HELP = `Usage:
   pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>] [--json]
   pathos found list [--project <slug>] [--mission <id>] [--open] [--json]
   pathos found triage <id> missao|issue|descartar [--json]
+  pathos found triage <id> resolvido --ref <commit|PR> [--json]
 
 Records something found outside the mission and returns to it. Text and file are data only:
 nothing is ever opened or executed. Up to ${FOUND_MISSION_CAP} findings per mission; the same open text is not repeated.
@@ -258,6 +259,7 @@ function findingRow(row) {
     mission: row.mission || null,
     from: row.from_agent || null,
     status: row.status,
+    ref: row.resolution_ref || null,
     inbox: row.inbox_id || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -375,6 +377,17 @@ export function triageFinding(rawId, rawAction, options = {}) {
   const id = /^\d+$/.test(trimmed) ? `fnd-${trimmed}` : trimmed;
   const status = FOUND_TRIAGE[String(rawAction ?? "").trim()];
   if (!status) throw new Error(`Missing or invalid triage. Usage: ${usage}`);
+  const refUsage = "pathos found triage <id> resolvido --ref <commit|PR>";
+  let ref = null;
+  if (status === "resolvido") {
+    if (typeof options.ref !== "string" || !options.ref.trim()) throw new Error(`Missing --ref. Usage: ${refUsage}`);
+    ref = options.ref.trim();
+    if (!/^(?:[a-fA-F0-9]{7,40}|#[1-9][0-9]*|https?:\/\/[^\s/?#]+\/[^\s?#]+\/pull\/[1-9][0-9]*\/?(?:[?#][^\s]*)?)$/.test(ref)) {
+      throw new Error(`Invalid --ref. Use a commit SHA (7-40 hex), #PR number, or PR URL. Usage: ${refUsage}`);
+    }
+  } else if (options.ref !== undefined) {
+    throw new Error(`--ref is only valid for resolvido. Usage: ${refUsage}`);
+  }
   const at = nowIso(options.now);
   const db = openMemoryDb(false);
   if (!db || !hasTable(db, "findings")) {
@@ -387,7 +400,11 @@ export function triageFinding(rawId, rawAction, options = {}) {
       const current = db.prepare("SELECT * FROM findings WHERE id=?").get(id);
       if (!current) throw new Error(`Finding not found: ${id}. Run 'pathos found list'.`);
       if (current.status !== "open") throw new Error(`Finding ${id} was already triaged as ${current.status}.`);
-      db.prepare("UPDATE findings SET status=?, updated_at=? WHERE id=?").run(status, at, id);
+      if (ref && !db.prepare("PRAGMA table_info(findings)").all().some((column) => column.name === "resolution_ref")) {
+        db.exec("ALTER TABLE findings ADD COLUMN resolution_ref TEXT NOT NULL DEFAULT ''");
+      }
+      if (ref) db.prepare("UPDATE findings SET status=?, updated_at=?, resolution_ref=? WHERE id=?").run(status, at, ref, id);
+      else db.prepare("UPDATE findings SET status=?, updated_at=? WHERE id=?").run(status, at, id);
       return db.prepare("SELECT * FROM findings WHERE id=?").get(id);
     });
   } finally {
@@ -423,7 +440,7 @@ export function formatFinding(finding) {
   const where = fileLabel(finding);
   const file = where ? ` · ${finding.fileExists ? "arquivo" : "texto"}: ${where}` : "";
   const mission = finding.mission ? ` · missão ${finding.mission}` : "";
-  const status = finding.status !== "open" ? ` · ${finding.status}` : "";
+  const status = finding.status !== "open" ? ` · ${finding.status}${finding.ref ? ` (${finding.ref})` : ""}` : "";
   return `[${finding.id}] ${finding.severity} · ${finding.project} · ${finding.text}${file}${mission}${status}`;
 }
 
@@ -518,9 +535,9 @@ export async function runFoundCli(args, cwd = process.cwd(), out = console.log) 
     return 0;
   }
   if (first === "triage" && args._.length >= 3) {
-    assertKnownFlags(args, ["json"], FOUND_HELP);
+    assertKnownFlags(args, ["json", "ref"], FOUND_HELP);
     if (args._.length > 4) throw new Error(`Too many arguments.\n\n${FOUND_HELP}`);
-    const res = triageFinding(args._[2], args._[3]);
+    const res = triageFinding(args._[2], args._[3], { ref: args.ref });
     out(args.json ? JSON.stringify(res, null, 2) : `triado: ${formatFinding(res.finding)}`);
     return 0;
   }

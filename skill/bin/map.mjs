@@ -27,7 +27,7 @@ function tableExists(db, table) {
 
 function catalogFor(db, project, cwd) {
   if (project.startsWith("git-") || !db) return { available: false, findings: [], decisions: [] };
-  const findings = listFindings({ project, cwd }).findings;
+  const findings = listFindings({ project, cwd }).findings.filter((finding) => finding.status !== "resolvido");
   const known = tableExists(db, "projects") && db.prepare("SELECT 1 FROM projects WHERE slug=?").get(project);
   const decisions = known && tableExists(db, "events") ? activeDecisions(db, project).map(({ event }) => event) : [];
   return { available: Boolean(known || findings.length), findings, decisions };

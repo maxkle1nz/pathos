@@ -303,7 +303,10 @@ pathos role set delegador --project demo --client claude
 pathos found "build breaks without VITE_BASE" --severity alta --project demo --file vite.config.ts:12
 pathos found list --project demo --open
 pathos found triage fnd-1 issue
+pathos found triage fnd-2 resolvido --ref '#83'
 ```
+
+Use `resolvido --ref <commit|PR>` for a fixed finding: the reference is a commit SHA of at least seven hex digits, a PR number such as `#83`, or a PR URL. It remains in `found list` with its reference, but leaves open findings and newly built maps.
 
 ### System Map
 

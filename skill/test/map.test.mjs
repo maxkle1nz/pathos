@@ -206,3 +206,11 @@ test("detects HEAD drift and missing upstream without losing the rest of the map
   assert.equal(map.units.find(({ path }) => path === "src").upstream, null);
   assert.equal(map.units.find(({ path }) => path === "src").files, 1);
 });
+
+test("a resolved finding is omitted when the map is rebuilt", () => {
+  const id = JSON.parse(pathos("found", "list", "--project", project, "--open", "--json")).findings[0].id;
+  pathos("found", "triage", id, "resolvido", "--ref", "#83");
+  const next = JSON.parse(pathos("map", "build", "--root", main, "--manifest", manifestPath, "--project", project, "--json"));
+  assert.ok(!next.projects.find((p) => p.id === project).findings.some((f) => f.id === id));
+  assert.match(pathos("found", "list", "--project", project), /resolvido \(#83\)/);
+});
