@@ -45,6 +45,8 @@ test("readLiveModel never creates state.sqlite or writes to PATHOS_MEMORY_HOME",
     codexSessionsRoot: codexRoot,
     agyProbe: { status: null, ledger: null, error: "skip" },
     agyQuota: { raw: null, observedAtMs: null, error: "skip" },
+    // Isola o teste: sem isto o modelo dispara `pathos usage report` em segundo plano com cwd=home.
+    gastosProbe: { status: "missing_pathos", source: "sem-pathos", footerLabel: "sem pathos", fetchedAt: 0, durationMs: 0, report: null },
   });
 
   assert.equal(model.schema, "pathos-panorama-v1");
@@ -524,7 +526,7 @@ test("buildModel extracts weekly and 5h Gemini quota from agy quota --raw", () =
     }
   );
 
-  assert.equal(modelOk.quotas.antigravity.length, 2);
+  assert.equal(modelOk.quotas.antigravity.length, 4);
   const q5h = modelOk.quotas.antigravity.find((m) => m.window === "gemini_5h");
   const qWeekly = modelOk.quotas.antigravity.find((m) => m.window === "gemini_weekly");
   assert.equal(q5h.label, "Gemini (Antigravity) · 5 h usadas");
