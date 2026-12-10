@@ -399,7 +399,14 @@ export function triageFinding(rawId, rawAction, options = {}) {
     row = atomicMemory(db, () => {
       const current = db.prepare("SELECT * FROM findings WHERE id=?").get(id);
       if (!current) throw new Error(`Finding not found: ${id}. Run 'pathos found list'.`);
-      if (current.status !== "open") throw new Error(`Finding ${id} was already triaged as ${current.status}.`);
+      // A finding already sent to a mission or an issue can still be fixed later; a discarded or resolved one cannot.
+      const canResolve = status === "resolvido" && ["open", "missao", "issue"].includes(current.status);
+      if (current.status !== "open" && !canResolve) {
+        const hint = current.status === "missao" || current.status === "issue"
+          ? ` Only resolvido (with --ref) can follow it: ${refUsage}`
+          : "";
+        throw new Error(`Finding ${id} was already triaged as ${current.status}.${hint}`);
+      }
       if (ref && !db.prepare("PRAGMA table_info(findings)").all().some((column) => column.name === "resolution_ref")) {
         db.exec("ALTER TABLE findings ADD COLUMN resolution_ref TEXT NOT NULL DEFAULT ''");
       }
