@@ -31,6 +31,8 @@ pathos memory promise --done release-notes --proof "CHANGELOG.md updated in the 
 
 Promise text accepts up to 600 characters. Validation reports missing record fields together and identifies sensitive matches by type and position without printing their contents; rewrite the field and retry.
 
+`pathos memory promises verify [--project <slug>|--all] [--json]` lists open promises that local evidence says are probably done: a cited finding (`fnd-N`) already triaged, a cited PR, commit or branch already merged, or the title's keywords in a later commit subject. Nothing is closed by listing; those promises carry `(conferir: <evidence>)` in the session-start and pre-compaction block. Close one at a time with `pathos memory promises verify --apply <id>` (it records the evidence as proof) or mark the evidence wrong with `--reject <id>`. For weak matches, `--judge <id>` prints a reviewable excerpt and its hash; only `--send-reviewed <hash>` sends it to the Cerebras judge, whose answer counts as a proposal only when it quotes a literal line of the excerpt. `--score` shows confirmed, rejected and pending proposals. Headlight capture ignores generic agent commitments that name no id, file, command or PR.
+
 **Cost, quota and model choice.** Sample native usage at milestones, report token use and estimated API cost across clients, and pick the cheapest model that fits a task. The Claude Code status line shows context and plan quota as you work.
 
 ```sh
