@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { findLatestCodexRollout, prepareNextPromptSession } from "../bin/next-prompt-session.mjs";
+import { gitSpawnCount } from "../bin/memory.mjs";
+import { findLatestCodexRollout, prepareNextPromptSession, resolveMissionRecords } from "../bin/next-prompt-session.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const node = process.execPath;
@@ -147,4 +148,29 @@ test("findLatestCodexRollout picks the newest rollout matching cwd and prepareNe
   assert.equal(prepared.transcript, newRollout);
   assert.equal(prepared.input.messages.at(-1).content, "Ready to run the quote edge case.");
   assert.ok(Buffer.byteLength(JSON.stringify(prepared.input), "utf8") <= 8192);
+});
+
+test("resolving the mission scope spawns a bounded number of git processes however many records match", (t) => {
+  const box = sandbox(t);
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: box.cwd }).status, 0);
+  assert.equal(box.run(["memory", "init", "np-session-spawns"]).status, 0);
+  const records = Array.from({ length: 40 }, (_, i) => ({
+    id: `r-${i}`, kind: "decision", state: "approved", origin: "fixture", scope: "project",
+    title: `Decision ${i}.`, detail: "Eligible record in the project scope.",
+  }));
+  assert.equal(box.run(["memory", "record", "--file", "-"], { input: JSON.stringify(records) }).status, 0);
+
+  const previous = process.env.PATHOS_MEMORY_HOME;
+  process.env.PATHOS_MEMORY_HOME = box.home;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PATHOS_MEMORY_HOME;
+    else process.env.PATHOS_MEMORY_HOME = previous;
+  });
+  const before = gitSpawnCount();
+  const resolved = resolveMissionRecords(box.cwd, { client: "claude" });
+  const spawned = gitSpawnCount() - before;
+  assert.equal(resolved.mission, "project");
+  assert.ok(resolved.memoryIds.length > 0, "records of the project scope are selected");
+  // The lookups for 40 records used to cost about 2 spawns each (80+).
+  assert.ok(spawned <= 12, `expected a bounded number of git spawns, got ${spawned}`);
 });
