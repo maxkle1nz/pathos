@@ -300,6 +300,10 @@ pathos inbox open inb-1
 pathos inbox done inb-1 --note "Verified locally"
 ```
 
+### Destructive-command guard
+
+`pathos guard check "<command>" [--worktree <dir>] [--json]` classifies the text of a command without running it and answers `ok` or `warn` with the rule and the safe form. In phase 1 it only warns and always exits 0. A recursive delete (`rm -r`, `Remove-Item -Recurse`, `rmdir /s`, `shutil.rmtree` in `python -c`, `git worktree remove --force`) warns when the target passes through a junction or symlink, contains one, lies outside the worktree (default: Git root of the current folder) or inside a protected path; `git clean -x`, `taskkill /IM` or `/FI`, `pkill -f`, `killall` and `Stop-Process -Name` always warn. The default protected paths are `.toolchain`, `tc-*`, backup folders, the user profile and the PATHOS catalog; `pathos guard paths add|remove|list` keeps the user's list in a JSON file under the PATHOS home. `pool run` appends to every mission prompt a short block on what the agent may delete or kill.
+
 ### Housekeeping commands
 
 `pathos status [--json]` reads the current folder's project state. `pathos handoff --write docs/PATHOS.md` writes the handoff file for the next chat. `pathos next-prompt prepare --client claude|codex --transcript <path>` builds a reviewed next-prompt payload (under 12 KB, no private paths) after a complete answer. `pathos custodian scan --dry-run` inventories session leftovers and untracked artifacts, `custodian backup` saves a sanitized copy, and `custodian clean --dry-run` previews what `custodian clean --apply --yes` would move to `.pathos/trash`; nothing is deleted. `pathos credentials status <provider>` and `credentials set <provider> --clipboard|--stdin` manage provider keys outside the catalog. `pathos panorama serve` and `pathos statusline` feed the local panel and the Claude Code status line.

@@ -587,6 +587,7 @@ Usage:
   pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
   pathos pool <status|add|import|setup|login|env|run>
   pathos inbox <add|list|open|done|drop>
+  pathos guard check "<command>" [--worktree <dir>] [--json] | guard paths [list|add|remove] <path|name>
   pathos role <set|list|clear> [delegador] [--project <slug>] [--session <id>] [--client claude|codex|agy]
   pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]
   pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar|resolvido [--ref <commit|PR>]
@@ -964,6 +965,11 @@ async function main() {
     if (command === "pool") {
       const { runPoolCli } = await import("./pool.mjs");
       process.exitCode = await runPoolCli(process.argv.slice(3), process.cwd(), process.env);
+      return;
+    }
+    if (command === "guard") {
+      const { runGuardCli } = await import("./guard.mjs");
+      process.exitCode = runGuardCli(process.argv.slice(3), process.cwd(), process.env);
       return;
     }
     if (command === "role") {
