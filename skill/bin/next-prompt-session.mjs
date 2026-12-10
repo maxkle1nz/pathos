@@ -119,6 +119,8 @@ export function readTranscriptMessages(file, client) {
 function clipText(value, maxChars, fromTail = false) {
   const clean = portableValue(String(value ?? ""))
     .replace(/ +\[local path\]/g, " [local path]")
+    // The excerpt filter rejects IP addresses, so mask them instead of failing the whole preview.
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   if (!clean) return "";

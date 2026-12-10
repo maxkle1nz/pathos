@@ -101,7 +101,14 @@ function key(value, name) {
   return value;
 }
 
+let gitSpawns = 0;
+// Test hook: how many git processes this process has started.
+export function gitSpawnCount() {
+  return gitSpawns;
+}
+
 function git(cwd, args) {
+  gitSpawns += 1;
   try {
     return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
@@ -109,7 +116,20 @@ function git(cwd, args) {
   }
 }
 
+// One process asks for the same folder many times (next-prompt shows every eligible
+// record). Each ask costs two git spawns, so a few hundred records took over 10 s.
+// Only repository results are kept: a folder that is not a repository yet may become one.
+const locationCache = new Map();
+
 function location(cwd) {
+  const cached = locationCache.get(cwd);
+  if (cached) return cached;
+  const found = locateUncached(cwd);
+  if (found.common) locationCache.set(cwd, found);
+  return found;
+}
+
+function locateUncached(cwd) {
   let common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!common) {
     const relCommon = git(cwd, ["rev-parse", "--git-common-dir"]);
