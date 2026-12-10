@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { runMemory, portableValue } from "./memory.mjs";
+import { runMemory } from "./memory.mjs";
 import { checkExcerpt } from "./memory-extract.mjs";
-import { createMessageParser } from "./memory-headlight.mjs";
+import { createMessageParser, sliceSafe } from "./memory-headlight.mjs";
 import { parseLine, readRange, readTailLines } from "./panorama-tail.mjs";
 import { lines, sessionRoots } from "./usage-native.mjs";
 
@@ -116,17 +116,54 @@ export function readTranscriptMessages(file, client) {
   return parser.finish();
 }
 
-function clipText(value, maxChars, fromTail = false) {
-  const clean = portableValue(String(value ?? ""))
-    .replace(/ +\[local path\]/g, " [local path]")
-    // The excerpt filter rejects IP addresses, so mask them instead of failing the whole preview.
-    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]")
+const LOCAL = "[local path]";
+const VERSION_CONTEXT = /(?:\bv|\b(?:vers[aã]o|version|release|build|rc|tag)\s*)$/i;
+const UNIX_ROOTS = "Users|home|var|etc|mnt|srv|tmp|opt|usr|root|private|Volumes|proc|dev";
+
+// A URL keeps host and path. The scheme separator, credentials, query and fragment are dropped:
+// the excerpt filter rejects "s:/", and a query string can carry a token.
+function maskUrl(_match, scheme, rest) {
+  if (/^file$/i.test(scheme)) return LOCAL;
+  const trail = rest.match(/[.,;:!?)\]]+$/)?.[0] ?? "";
+  const body = rest.slice(0, rest.length - trail.length).replace(/^[^/@]*@/, "").replace(/[?#].*$/, "");
+  return (body || scheme) + trail;
+}
+
+// Only a real IPv4 address is masked: four parts up to 255, not glued to other digits or dots,
+// not a version (first part 0, or written after "v", "versão", "version", "release"...).
+// A four-part version is written "v0.16.5.1", which the excerpt filter accepts as it is.
+function maskDotted(text) {
+  return text.replace(/(?<![\w.])\d+(?:\.\d+){3,}(?![\w]|\.\d)/g, (match, offset) => {
+    const parts = match.split(".");
+    if (parts.length !== 4) return parts.some((p) => p.length <= 3) ? "[ip]" : match;
+    const versionLike = parts[0] === "0" || VERSION_CONTEXT.test(text.slice(Math.max(0, offset - 12), offset));
+    if (!versionLike && parts.every((p) => p.length <= 3 && Number(p) <= 255)) return "[ip]";
+    if (parts.every((p) => p.length > 3)) return match;
+    return /v$/i.test(text.slice(0, offset)) ? match : "v" + match;
+  });
+}
+
+export function scrubForPrompt(value) {
+  return String(value ?? "")
+    .replace(/\b([a-z][a-z0-9+.-]{1,15}):\/\/([^\s"'<>]*)/gi, maskUrl)
+    .replace(/(?<![\w])[a-z]:[\\/][^\s"'<>]*/gi, LOCAL)
+    .replace(/\\\\[^\\\s]+\\[^\s]*/g, LOCAL)
+    .replace(/(?<![\w])~[\\/][^\s"'<>]*/g, LOCAL)
+    .replace(new RegExp(`(^|[\\s("'=])\\/(?:${UNIX_ROOTS})\\/[^\\s"'<>)]*`, "g"), "$1" + LOCAL)
+    // "feat:/api" is not a path, but the filter would reject the whole excerpt for "t:/".
+    .replace(/([a-z]):([\\/])/gi, "$1: $2")
+    .replace(/ +\[local path\]/g, " " + LOCAL)
     .replace(/\n{3,}/g, "\n\n")
+    .split("\n").map(maskDotted).join("\n")
     .trim();
+}
+
+function clipText(value, maxChars, fromTail = false) {
+  const clean = scrubForPrompt(value);
   if (!clean) return "";
   if (clean.length <= maxChars) return clean;
-  if (fromTail) return "…" + clean.slice(-(maxChars - 1));
-  return clean.slice(0, maxChars - 1) + "…";
+  if (fromTail) return "…" + sliceSafe(clean, -(maxChars - 1));
+  return sliceSafe(clean, 0, maxChars - 1) + "…";
 }
 
 export function boundMessages(rawMessages, { limit = 6, maxBytes = 7800 } = {}) {

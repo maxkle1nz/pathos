@@ -174,3 +174,30 @@ test("resolving the mission scope spawns a bounded number of git processes howev
   // The lookups for 40 records used to cost about 2 spawns each (80+).
   assert.ok(spawned <= 12, `expected a bounded number of git spawns, got ${spawned}`);
 });
+
+test("the prompt scrubber keeps URLs and versions readable and still masks real paths and IPv4", async () => {
+  const { scrubForPrompt, boundMessages } = await import("../bin/next-prompt-session.mjs");
+  const { checkExcerpt } = await import("../bin/memory-extract.mjs");
+  const cases = [
+    ["PR https://github.com/x/y/pull/99 aberto.", "PR github.com/x/y/pull/99 aberto."],
+    ["veja https://user:pw@example.com/a/b?token=abc#frag.", "veja example.com/a/b."],
+    ["fix: x e feat:/api", "fix: x e feat: /api"],
+    ["versão 0.16.5.1 pronta", "versão v0.16.5.1 pronta"],
+    ["release 10.2.3.4 saiu", "release v10.2.3.4 saiu"],
+    ["tag v0.16.5.1 ok", "tag v0.16.5.1 ok"],
+    ["servidor 10.0.0.1:8080", "servidor [ip]:8080"],
+    ["http://192.168.1.20/admin", "[ip]/admin"],
+    ["abra C:\\Users\\x\\a.txt e D:/Games/q", "abra [local path] e [local path]"],
+    ["na unidade D:/ cabe", "na unidade [local path] cabe"],
+    ["em /home/dev/repo e ~/notas.md", "em [local path] e [local path]"],
+    ["rota /api/v1/users", "rota /api/v1/users"],
+    ["file:///C:/x.txt", "[local path]"],
+  ];
+  for (const [input, expected] of cases) {
+    const out = scrubForPrompt(input);
+    assert.equal(out, expected, input);
+    assert.doesNotThrow(() => checkExcerpt(out), out);
+  }
+  const bounded = boundMessages([{ role: "user", content: "a" }, { role: "assistant", content: cases.map((c) => c[0]).join("\n") }]);
+  assert.doesNotThrow(() => checkExcerpt(bounded.at(-1).content));
+});
