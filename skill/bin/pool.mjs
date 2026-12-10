@@ -305,12 +305,14 @@ function normalizeAccount(raw, tool, env = process.env) {
   if (Array.isArray(raw.models) && raw.models.length > 0) {
     entry.models = raw.models.map((m) => String(m).trim()).filter(Boolean);
   }
-  if (raw.teto !== undefined && raw.teto !== null && raw.teto !== "") {
+  // --teto 0 (or none/off) removes the ceiling; it never means "block at 0%".
+  const clearsTeto = typeof raw.teto === "string" && ["none", "off", "sem"].includes(raw.teto.trim().toLowerCase());
+  if (raw.teto !== undefined && raw.teto !== null && raw.teto !== "" && !clearsTeto) {
     const teto = Number(raw.teto);
     if (!Number.isFinite(teto) || teto < 0 || teto > 100) {
       throw new Error(`Teto inválido para ${tool}/${name}: ${raw.teto}`);
     }
-    entry.teto = teto;
+    if (teto > 0) entry.teto = teto;
   }
   if (typeof raw.key === "string" && raw.key.trim()) {
     entry.key = raw.key.trim();
@@ -479,6 +481,30 @@ export async function withStateLock(statePath, fn, {
   }
 }
 
+// Login fingerprint: mtime of the credential file. Stat only; never opens the credential.
+export function accountLoginStamp(tool, acc, env = process.env) {
+  if (!acc?.home) return null;
+  const candidates = [join(acc.home, CREDENTIAL_FILE[tool])];
+  if (acc.key && process.platform === "win32" && env.LOCALAPPDATA) {
+    candidates.push(join(env.LOCALAPPDATA, ".pathos", "credentials", `${acc.key}.dpapi`));
+  }
+  for (const path of candidates) {
+    const st = statSync(path, { throwIfNoEntry: false });
+    if (st) return String(Math.floor(st.mtimeMs));
+  }
+  return null;
+}
+
+// A block is a number (legacy) or { until, login }. A block stamped with a login that
+// no longer matches the current one belongs to a previous account: it does not apply.
+export function activeBlockUntil(entry, tool, acc, env = process.env) {
+  if (entry && typeof entry === "object") {
+    if (entry.login && accountLoginStamp(tool, acc, env) !== entry.login) return null;
+    return Number.isFinite(entry.until) ? entry.until : null;
+  }
+  return Number.isFinite(entry) ? entry : null;
+}
+
 export async function markAccountExhausted(tool, name, untilSec, options = {}) {
   const env = options.env ?? process.env;
   const statePath = resolveStatePath(env);
@@ -488,7 +514,7 @@ export async function markAccountExhausted(tool, name, untilSec, options = {}) {
       codex: current.codex && typeof current.codex === "object" ? { ...current.codex } : {},
       claude: current.claude && typeof current.claude === "object" ? { ...current.claude } : {},
     };
-    next[tool][name] = untilSec;
+    next[tool][name] = options.login ? { until: untilSec, login: options.login } : untilSec;
     writeJsonAtomic(statePath, next);
     return next;
   }, options);
@@ -628,7 +654,7 @@ export function rankAccounts(tool, config, state, { nowMs = Date.now(), env = pr
   const logged = (config[tool] ?? []).filter((acc) => isAccountLoggedIn(tool, acc, env));
 
   const scored = logged.map((acc, index) => {
-    if (blocked[acc.name] > nowSec) return { acc, tier: 4, score: 0, index };
+    if (activeBlockUntil(blocked[acc.name], tool, acc, env) > nowSec) return { acc, tier: 4, score: 0, index };
     if (acc.paid) return { acc, tier: 2, score: 0, index };
     const reading = readAccountQuota(tool, acc.home, nowMs, env);
     const used = maxQuotaPercent(reading?.quota);
@@ -1746,7 +1772,7 @@ export async function runPool(tool, rawChildArgs, {
         return finish(res.exitCode);
       }
 
-      await markAccountExhausted(tool, acc.name, Math.floor(nowFn() / 1000) + EXHAUSTED_DURATION_SECONDS, { env });
+      await markAccountExhausted(tool, acc.name, Math.floor(nowFn() / 1000) + EXHAUSTED_DURATION_SECONDS, { env, login: accountLoginStamp(tool, acc, env) });
       if (i + 1 >= order.length) {
         stderr.write(formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid) + "\n");
         return finish(res.exitCode);
@@ -1801,7 +1827,7 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now(), quota
   for (const tool of TOOLS) {
     for (const acc of config[tool]) {
       const loggedIn = isAccountLoggedIn(tool, acc, env);
-      const blockedUntil = state[tool]?.[acc.name];
+      const blockedUntil = activeBlockUntil(state[tool]?.[acc.name], tool, acc, env);
       const exhaustedUntil = Number.isFinite(blockedUntil) && blockedUntil > nowSec ? blockedUntil : null;
       const reading = loggedIn ? readAccountQuota(tool, acc.home, nowMs, env, quotaOptions) : null;
 

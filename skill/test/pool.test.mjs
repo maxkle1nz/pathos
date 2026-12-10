@@ -972,3 +972,43 @@ test("default lean profile warns the launching agent; an explicit profile stays 
   assert.match(pool.PROFILE_DEFAULT_NOTICE, /--profile completo/);
   assert.match(pool.PROFILE_DEFAULT_NOTICE, /sem MCP/);
 });
+
+test("pool add --teto 0 removes the ceiling instead of blocking the account (fnd-36)", (t) => {
+  const box = createSandbox(t);
+  const add = (...flags) => {
+    const result = box.runCli(["pool", "add", "codex", "a", ...flags, "--json"]);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).account;
+  };
+  assert.equal(add("--teto", "80").teto, 80);
+  assert.equal(add("--teto", "0").teto, undefined);
+  assert.equal(add("--teto", "80").teto, 80);
+  assert.equal(add("--teto", "none").teto, undefined);
+  assert.equal(box.runCli(["pool", "add", "codex", "a", "--teto", "101"]).status === 0, false);
+});
+
+test("an exhausted block follows the login, not the account name (fnd-37)", async (t) => {
+  const box = createSandbox(t);
+  const pool = await import(poolModUrl);
+  const home = join(box.base, "claude-a");
+  mkdirSync(home, { recursive: true });
+  const cred = join(home, ".credentials.json");
+  writeFileSync(cred, "");
+  const acc = { name: "a", home };
+  const config = { codex: [], claude: [acc] };
+  const far = Math.floor(Date.now() / 1000) + 3600;
+
+  await pool.markAccountExhausted("claude", "a", far, { env: box.env, login: pool.accountLoginStamp("claude", acc, box.env) });
+  const state = pool.loadPoolState(box.env);
+  assert.equal(pool.rankAccounts("claude", config, state, { env: box.env }).length, 0, "same login stays blocked");
+
+  // Another account logs in on the same folder: the credential file changes, the old block must not apply.
+  const later = new Date(Date.now() + 5000);
+  writeFileSync(cred, "x");
+  utimesSync(cred, later, later);
+  assert.equal(pool.rankAccounts("claude", config, state, { env: box.env }).length, 1, "new login clears the block");
+
+  // Legacy numeric blocks keep working.
+  await pool.markAccountExhausted("claude", "a", far, { env: box.env });
+  assert.equal(pool.rankAccounts("claude", config, pool.loadPoolState(box.env), { env: box.env }).length, 0);
+});
