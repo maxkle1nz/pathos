@@ -201,3 +201,49 @@ test("the prompt scrubber keeps URLs and versions readable and still masks real 
   const bounded = boundMessages([{ role: "user", content: "a" }, { role: "assistant", content: cases.map((c) => c[0]).join("\n") }]);
   assert.doesNotThrow(() => checkExcerpt(bounded.at(-1).content));
 });
+
+test("memory ranking follows the subject of the latest message, pins the north and breaks ties stably", async (t) => {
+  const { rankMemory } = await import("../bin/next-prompt-session.mjs");
+  const base = { state: "approved", checkpoint: false, at: "2026-12-01T00:00:00.000Z" };
+  const items = [
+    { ...base, id: "a-agy-pausa", text: "[decision / approved] Não despachar nada no agy." },
+    { ...base, id: "b-conexao", text: "[decision / approved] Pronto para jogar exige conexão real do cliente." },
+    { ...base, id: "c-rc016", text: "[decision / approved] RC 0.16 usa porta separada para o servidor." },
+    { ...base, id: "d-tie", text: "[decision / approved] Sem relação alguma." },
+    { ...base, id: "e-tie", text: "[decision / approved] Também sem relação nenhuma." },
+  ];
+  const ranked = rankMemory(items, ["algo antigo", "vamos testar", "Prove que o cliente consegue conexão real para jogar"]);
+  assert.equal(ranked[0].id, "b-conexao");
+  const again = rankMemory([...items].reverse(), ["algo antigo", "vamos testar", "Prove que o cliente consegue conexão real para jogar"]);
+  assert.deepEqual(again.map((i) => i.id), ranked.map((i) => i.id));
+  const ties = rankMemory(items.filter((i) => i.id.endsWith("tie")), []);
+  assert.deepEqual(ties.map((i) => i.id), ["d-tie", "e-tie"]);
+  const newer = rankMemory([{ ...items[3] }, { ...items[4], at: "2026-12-09T00:00:00.000Z" }], []);
+  assert.equal(newer[0].id, "e-tie");
+
+  // End to end: the north from the project scope is pinned and the CLI accepts it for the mission.
+  const box = sandbox(t);
+  assert.equal(box.run(["memory", "init", "np-rank"]).status, 0);
+  const records = [
+    { id: "norte", kind: "decision", state: "approved", origin: "fixture", scope: "project", title: "Jogo online estável.", detail: "Norte do projeto." },
+    ...items.map((i) => ({ id: i.id, kind: "decision", state: "approved", origin: "fixture", scope: "feat/x", title: i.text.replace(/^\[[^\]]*\] /, ""), detail: "Registro." })),
+    { id: "z-long", kind: "pending", state: "open", origin: "fixture", scope: "feat/x", title: "Conexão real do cliente longa " + "c".repeat(100), detail: "conexão ".repeat(70) },
+  ];
+  const recorded = box.run(["memory", "record", "--file", "-"], { input: JSON.stringify(records) });
+  assert.equal(recorded.status, 0, recorded.stderr);
+  const transcript = join(box.base, "rank.jsonl");
+  writeFileSync(transcript, [
+    line({ type: "user", message: { role: "user", content: "Prove que o cliente consegue conexão real para jogar." } }),
+    line({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Vou provar com cliente real." }] } }),
+  ].join(""));
+  const prep = box.run(["next-prompt", "prepare", "--client", "claude", "--transcript", transcript, "--mission", "feat/x", "--json"]);
+  assert.equal(prep.status, 0, prep.stderr);
+  const prepared = JSON.parse(prep.stdout);
+  assert.equal(prepared.memoryIds[0], "norte");
+  assert.equal(prepared.memoryIds[1], "b-conexao");
+  assert.equal(prepared.memoryIds.length, 3);
+  assert.ok(!prepared.memoryIds.includes("z-long"), "records over 700 characters are skipped");
+  const preview = box.run(["next-prompt", "--file", "-", "--mission", "feat/x", "--memory-ids", prepared.memoryIds.join(","), "--json"],
+    { input: JSON.stringify(prepared.input) });
+  assert.equal(preview.status, 0, preview.stderr);
+});

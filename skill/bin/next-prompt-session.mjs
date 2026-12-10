@@ -10,6 +10,8 @@ import { lines, sessionRoots } from "./usage-native.mjs";
 const MAX_HEADER_BYTES = 256 * 1024;
 const ELIGIBLE_STATES = new Set(["approved", "open", "pending", "fail", "pass"]);
 const STATE_PRIORITY = { fail: 4, open: 3, pending: 2, pass: 1, approved: 0 };
+const MAX_MEMORY_CHARS = 700;
+const NORTH_ID = "norte";
 
 function normalizePath(dir) {
   if (typeof dir !== "string" || !dir.trim()) return "";
@@ -210,7 +212,7 @@ function gitBranch(cwd) {
   }
 }
 
-export function resolveMissionRecords(cwd, { client, mission } = {}) {
+export function resolveMissionRecords(cwd, { client, mission, context = [] } = {}) {
   let status;
   try {
     status = runMemory({ _: ["memory", "status"] }, cwd);
@@ -246,29 +248,67 @@ export function resolveMissionRecords(cwd, { client, mission } = {}) {
   }
   if (!targetMission) return { mission: undefined, memoryIds: [] };
 
-  const candidates = eligibleIn(targetMission).map((record) => {
+  const load = (record) => {
     const head = record.revisions[0];
-    let text = "";
     try {
       const event = runMemory({ _: ["memory", "show", record.id] }, cwd).find((row) => row.revision === head.revision);
       if (!event) return null;
-      text = [
+      // Same text the CLI rebuilds in withProjectMemory; the engine refuses more than 700 characters.
+      const text = [
         `[${event.kind} / ${event.state}]`,
         event.title,
         event.detail,
         event.evidence?.label ? `Evidence: ${event.evidence.status}.` : "",
       ].filter(Boolean).join(" ");
+      if (text.length > MAX_MEMORY_CHARS) return null;
       checkExcerpt(text);
+      return { id: record.id, text, at: typeof event.at === "string" ? event.at : "", state: head.state, checkpoint: Boolean(record.checkpoint) };
     } catch {
       return null;
     }
-    const score = (record.checkpoint ? 10 : 0) + (STATE_PRIORITY[head.state] ?? 0);
-    return { id: record.id, score };
-  }).filter(Boolean);
+  };
 
-  candidates.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-  const memoryIds = candidates.slice(0, 3).map((item) => item.id);
-  return { mission: memoryIds.length ? targetMission : undefined, memoryIds };
+  // The project north is pinned: it comes from the mission scope, or from the project scope.
+  const northRecord = eligibleIn(targetMission).find((record) => record.id === NORTH_ID) ??
+    eligibleIn("project").find((record) => record.id === NORTH_ID);
+  const north = northRecord ? load(northRecord) : null;
+  const candidates = eligibleIn(targetMission).filter((record) => record.id !== NORTH_ID).map(load).filter(Boolean);
+  const ranked = rankMemory(candidates, context);
+  const picked = [...(north ? [north] : []), ...ranked].slice(0, 3);
+  const memoryIds = picked.map((item) => item.id);
+  const memoryBytes = picked.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item.text), "utf8") + item.id.length + 16, 0);
+  return { mission: memoryIds.length ? targetMission : undefined, memoryIds, memoryBytes };
+}
+
+const STOPWORDS = new Set(("that this with from have will what when your para como mais pelo pela isso esta este essa esse " +
+  "sobre entre ainda agora depois antes também tambem quando onde porque fazer feito pode deve cada todo toda todos " +
+  "only into then than there their they them were been does done should would could about after before").split(" "));
+
+export function topicTokens(text) {
+  return String(text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .split(/[^a-z0-9]+/).filter((word) => word.length >= 4 && !STOPWORDS.has(word) && !/^\d+$/.test(word));
+}
+
+// Deterministic ranking: overlap with the subject of the latest messages (the last one weighs most),
+// a small bonus for open work, and recency relative to the newest candidate. Ties: newer, then id.
+export function rankMemory(candidates, context = []) {
+  const weights = new Map();
+  const recent = context.slice(-3);
+  recent.forEach((text, index) => {
+    const weight = index + 1 + (3 - recent.length);
+    for (const word of topicTokens(text)) weights.set(word, Math.max(weights.get(word) ?? 0, weight));
+  });
+  const newest = candidates.reduce((max, item) => Math.max(max, Date.parse(item.at) || 0), 0);
+  const scored = candidates.map((item) => {
+    const words = new Set(topicTokens(item.text.replace(/^\[[^\]]*\]/, "")));
+    let overlap = 0;
+    for (const word of words) overlap += weights.get(word) ?? 0;
+    const relevance = words.size ? overlap / Math.sqrt(words.size) : 0;
+    const ageDays = newest && Date.parse(item.at) ? (newest - Date.parse(item.at)) / 86400000 : 30;
+    const score = relevance * 4 + (STATE_PRIORITY[item.state] ?? 0) * 0.5 + (item.checkpoint ? 2 : 0) + 2 * Math.exp(-ageDays / 14);
+    return { ...item, score: Math.round(score * 1e6) / 1e6 };
+  });
+  return scored.sort((a, b) => b.score - a.score || (b.at > a.at ? 1 : b.at < a.at ? -1 : 0) || a.id.localeCompare(b.id));
 }
 
 export function prepareNextPromptSession({
@@ -296,8 +336,10 @@ export function prepareNextPromptSession({
   }
 
   const rawMessages = readTranscriptMessages(transcriptPath, client);
-  const resolved = resolveMissionRecords(cwd, { client, mission });
-  const maxBytes = resolved.memoryIds.length ? 5600 : 7800;
+  const context = rawMessages.slice(-3).map((msg) => msg.content);
+  const resolved = resolveMissionRecords(cwd, { client, mission, context });
+  // The engine refuses more than 8192 bytes for messages plus memory together.
+  const maxBytes = resolved.memoryIds.length ? Math.min(5600, 8000 - resolved.memoryBytes) : 7800;
   const messages = boundMessages(rawMessages, { limit, maxBytes });
 
   return {
