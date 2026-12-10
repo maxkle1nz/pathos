@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildModel, DEFAULT_PATHOS_BIN, readLiveModel } from "../bin/panorama-model.mjs";
+import { buildModel, DEFAULT_PATHOS_BIN, readLiveModel, readProjectSlice, readSharedProbes } from "../bin/panorama-model.mjs";
 
 const quotaHelpers = {
   quotaEntries: (q) => Object.entries(q ?? {}),
@@ -52,6 +52,74 @@ test("readLiveModel never creates state.sqlite or writes to PATHOS_MEMORY_HOME",
   assert.equal(model.schema, "pathos-panorama-v1");
   assert.equal(model.enrolled, false);
   assert.deepEqual(readdirSync(home), []);
+});
+
+function spyModules() {
+  const calls = [];
+  const modules = {
+    runMemory(args, _cwd, runOptions) {
+      calls.push({ args, runOptions });
+      const [, command] = args._;
+      if (args._[0] === "memory" && command === "status") {
+        return { project: args.project ?? "demo", records: [{ id: "a" }, { id: "b" }] };
+      }
+      if (command === "show") {
+        return runOptions?.showIds ? Object.fromEntries(runOptions.showIds.map((id) => [id, []])) : [];
+      }
+      return null;
+    },
+    listInbox: () => ({ items: [] }),
+    loadQuota: () => undefined,
+    quotaEntries: () => [],
+    windowLabel: () => "",
+    resetLabel: () => "",
+    headlightErrorNotice: () => "",
+    pathosCli: null,
+  };
+  return { calls, modules };
+}
+
+const frozenProbes = {
+  claudeProbe: { sessions: [], error: null },
+  codexProbe: { sessions: [], error: null },
+  agyProbe: { status: null, ledger: null, error: "skip" },
+  agyQuota: { raw: null, observedAtMs: null, error: "skip" },
+  gastosProbe: { status: "missing_pathos", source: "sem-pathos", footerLabel: "sem pathos", fetchedAt: 0, durationMs: 0, report: null },
+  promiseOrigins: {},
+};
+
+test("readLiveModel resolves the cwd project once and names it in every later catalog read", async () => {
+  const { calls, modules } = spyModules();
+  const model = await readLiveModel({ cwd: tmpdir(), modules, now: Date.parse("2026-12-07T19:00:00.000Z"), ...frozenProbes });
+  assert.equal(model.schema, "pathos-panorama-v1");
+  const unscoped = calls.filter(({ args }) => args.project === undefined && !args.user);
+  // Only the first status read looks the folder up (the git lookup); ficha list keeps --all.
+  assert.deepEqual(unscoped.map(({ args }) => args._.join(" ")), ["memory status", "memory ficha list"]);
+  const shows = calls.filter(({ args }) => args._[1] === "show");
+  assert.equal(shows.length, 1, "records are read in one batch");
+  assert.deepEqual(shows[0].runOptions.showIds, ["a", "b"]);
+});
+
+test("readProjectSlice reuses one shared read for several projects", async () => {
+  const { calls, modules } = spyModules();
+  const shared = await readSharedProbes({ cwd: tmpdir(), modules, now: Date.parse("2026-12-07T19:00:00.000Z"), ...frozenProbes });
+  const sharedCalls = calls.length;
+  const models = await Promise.all(["alpha", "beta"].map((slug) => readProjectSlice(slug, shared, { cwd: tmpdir() })));
+  assert.equal(calls.length - sharedCalls > 0, true);
+  assert.equal(calls.slice(0, sharedCalls).every(({ args }) => args.user === true), true, "shared probes read only the user card");
+  for (const [index, slug] of ["alpha", "beta"].entries()) {
+    assert.equal(models[index].project, slug);
+  }
+  const statusReads = calls.filter(({ args }) => args._.join(" ") === "memory status");
+  assert.deepEqual(statusReads.map(({ args }) => args.project), ["alpha", "beta"]);
+});
+
+test("readProjectSlice falls back to one show per record when the batch is unknown", async () => {
+  const { calls, modules } = spyModules();
+  const legacy = { ...modules, runMemory: (args, cwd) => modules.runMemory(args, cwd) };
+  await readLiveModel({ cwd: tmpdir(), modules: legacy, now: Date.parse("2026-12-07T19:00:00.000Z"), ...frozenProbes });
+  const shows = calls.filter(({ args }) => args._[1] === "show").map(({ args }) => args._[2]);
+  assert.deepEqual(shows, [undefined, "a", "b"]);
 });
 
 test("buildModel does not invent metrics when fields are missing", () => {
