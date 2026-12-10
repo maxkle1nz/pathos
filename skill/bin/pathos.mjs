@@ -562,8 +562,8 @@ function clean(args) {
   }
 }
 
-function help() {
-  console.log(`PATHOS
+function helpText() {
+  return `PATHOS
 
 Usage:
   pathos status [--json]
@@ -599,7 +599,22 @@ Usage:
 Safety:
   Cleanup is dry-run by default. --apply --yes moves cleanable artifacts to
   .pathos/trash/<timestamp>; it does not permanently delete them.
-`);
+`;
+}
+
+function help(group) {
+  const text = helpText();
+  if (!group) return console.log(text);
+  // Only the usage lines of one command group: its own lines plus their indented continuations.
+  const picked = [];
+  let inside = false;
+  for (const line of text.split("\n")) {
+    if (/^  pathos \S/.test(line)) inside = new RegExp("^  pathos " + group + "(?![a-z0-9-])").test(line);
+    else if (!/^\s{3,}\S/.test(line)) inside = false;
+    if (inside) picked.push(line);
+  }
+  if (!picked.length) return console.log(text);
+  console.log(["PATHOS", "", "Usage:", ...picked, "", "Full list: pathos --help"].join("\n"));
 }
 
 const AGENT_EXAMPLES = {
@@ -925,7 +940,10 @@ async function main() {
     }
     if ((command === "memory" || command === "usage") && args.help) {
       const { subcommandHelp, runMemory } = await import("./memory.mjs");
-      console.log((subcommand && subcommandHelp(command, subcommand, args._[2])) || runMemory({ _: [command] }, ROOT));
+      const specific = subcommand && subcommandHelp(command, subcommand, args._[2]);
+      if (specific) console.log(specific);
+      else if (command === "usage") help("usage");
+      else console.log(runMemory({ _: [command] }, ROOT));
       return;
     }
     if (command === "mission") {
@@ -974,7 +992,8 @@ async function main() {
       await runPanoramaCli(args, subcommand, ROOT);
       return;
     }
-    if (!command || command === "help" || args.help) return help();
+    if (!command || command === "help") return help();
+    if (args.help) return help(command);
     if (command === "next-prompt") {
       const { runNextPrompt } = await import("./next-prompt-cli.mjs");
       console.log(JSON.stringify(await runNextPrompt(args, ROOT), null, 2));
