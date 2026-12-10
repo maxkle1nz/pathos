@@ -1,7 +1,7 @@
 // Destructive-command guard, phase 1: classifies a shell command as "ok" or "warn" without running it.
 // Nothing here deletes or kills anything; the only file-system access is lstat/realpath/readdir on the targets.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, win32, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -36,6 +36,7 @@ const REASON = {
   unresolved: "alvo de apagamento recursivo não pôde ser resolvido",
   "git-clean-x": "git clean com -x e -d apaga também arquivos ignorados",
   "kill-broad": "mata processos por nome/filtro, não por PID",
+  "kill-narrow": "mata por padrão estreito (palavra específica mais porta/arquivo); confira que só pega o seu processo",
 };
 
 // ---------- tokenizer ----------
@@ -75,6 +76,52 @@ export function splitSegments(command, platform = process.platform) {
 
 function pathApi(platform) {
   return platform === "win32" ? win32 : posix;
+}
+
+// Git Bash forms on Windows: /d/x -> D:/x, /tmp/x -> the OS temp folder.
+export function tempBase(env = process.env) {
+  return env.TEMP || env.TMP || env.TMPDIR || tmpdir();
+}
+
+export function translatePath(p, platform = process.platform, env = process.env) {
+  const v = String(p ?? "");
+  if (platform !== "win32") return v;
+  const m = /^\/([a-zA-Z])(\/.*)?$/.exec(v);
+  if (m) return `${m[1].toUpperCase()}:${m[2] ?? "/"}`;
+  if (/^\/tmp(\/|$)/i.test(v)) return tempBase(env) + v.slice(4);
+  return v;
+}
+
+const ENV_EXPAND = ["TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA"];
+const MKTEMP_RX = /^(\$\(|`)\s*mktemp\b/;
+
+// Expands variables defined earlier in the same command plus a few well-known env vars.
+export function expandVars(raw, vars = {}, env = process.env) {
+  const look = (name) => {
+    if (Object.prototype.hasOwnProperty.call(vars, name)) return vars[name];
+    const key = ENV_EXPAND.find((k) => k.toLowerCase() === name.toLowerCase());
+    return key && env[key] ? env[key] : null;
+  };
+  return String(raw)
+    .replace(/\$env:([A-Za-z_][A-Za-z0-9_]*)/gi, (m, n) => look(n) ?? m)
+    .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, n) => look(n) ?? m)
+    .replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, n) => look(n) ?? m)
+    .replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (m, n) => look(n) ?? m);
+}
+
+function tempRoots(env, platform) {
+  const list = [tempBase(env), env.TMP, env.TMPDIR, platform === "win32" ? null : "/tmp"].filter(Boolean);
+  return [...new Set(list.map((p) => realResolve(resolve(p))))];
+}
+
+export function findRepoRoot(dir) {
+  let cur = resolve(dir);
+  for (;;) {
+    if (existsSync(join(cur, ".git"))) return cur;
+    const parent = dirname(cur);
+    if (parent === cur) return null;
+    cur = parent;
+  }
 }
 
 function norm(p, platform) {
@@ -129,7 +176,7 @@ function linkInChain(target) {
   return null;
 }
 
-function scanForLinks(dir, nameMatchers) {
+export function scanForLinks(dir, nameMatchers = [], skipNames = null) {
   const found = { link: null, protectedName: null, truncated: false };
   const st = safeLstat(dir);
   if (!st || !st.isDirectory() || st.isSymbolicLink()) return found;
@@ -145,7 +192,7 @@ function scanForLinks(dir, nameMatchers) {
       const full = join(cur, entry.name);
       if (entry.isSymbolicLink()) { found.link = full; return found; }
       if (!found.protectedName && nameMatchers.some((m) => m(entry.name))) found.protectedName = full;
-      if (entry.isDirectory()) stack.push(full);
+      if (entry.isDirectory() && !(skipNames && skipNames.has(entry.name.toLowerCase()))) stack.push(full);
     }
   }
   return found;
@@ -298,10 +345,22 @@ function isBroadKill(tokens) {
   const name = baseName(tokens[0]);
   const low = tokens.map((t) => t.toLowerCase());
   if (name === "taskkill") return low.some((t) => t === "/im" || t === "/fi" || t === "-im" || t === "-fi");
-  if (name === "killall") return true;
-  if (name === "pkill") return low.slice(1).some((t) => /^-[a-z]*f/.test(t) || t === "--full");
+  if (name === "killall" || (name === "pkill" && low.slice(1).some((t) => /^-[a-z]*f/.test(t) || t === "--full"))) {
+    const pattern = tokens.slice(1).filter((t) => !t.startsWith("-")).join(" ");
+    return isNarrowPattern(pattern) ? "narrow" : true;
+  }
   if (name === "stop-process" || name === "spps") return low.some((t) => t === "-name" || t === "-processname");
   return false;
+}
+
+// Narrow = literal pattern (no regex wildcards) with a specific word plus a port or a file/path.
+export function isNarrowPattern(pattern) {
+  const p = String(pattern ?? "").trim();
+  if (!p || /[*?[\]^$|\\()+{}]/.test(p)) return false;
+  const words = p.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return false;
+  const anchor = (w) => /^:?\d{2,5}$/.test(w) || /[:=]\d{2,5}$/.test(w) || /\//.test(w) || /^[\w.-]+\.[a-z0-9]{1,5}$/i.test(w);
+  return words.some(anchor) && words.some((w) => /[a-z]{3,}/i.test(w) && !/^:?\d+$/.test(w));
 }
 
 function unwrap(tokens) {
@@ -330,9 +389,10 @@ function finding(rule, target, extra = "") {
 
 function checkTarget(raw, ctx) {
   const { cwd, worktreeRoot, protectedPaths, platform, env } = ctx;
-  if (/[$%`]|^~[^\\/]|\$\(/.test(raw)) return [finding("unresolved", raw)];
+  const substituted = expandVars(raw, ctx.vars ?? {}, env);
+  if (/[$%`]|^~[^\\/]|\$\(/.test(substituted)) return [finding("unresolved", raw)];
   const home = env.USERPROFILE || env.HOME || homedir();
-  const expanded = raw === "~" ? home : raw.replace(/^~(?=[\\/])/, home);
+  const expanded = translatePath(substituted === "~" ? home : substituted.replace(/^~(?=[\\/])/, home), platform, env);
   const literal = resolve(cwd, expanded.replace(/[*?].*$/, "") || ".");
   const real = realResolve(literal);
   const out = [];
@@ -340,10 +400,18 @@ function checkTarget(raw, ctx) {
   const link = linkInChain(literal);
   if (link) out.push(finding("link", raw, link));
 
-  if (worktreeRoot) {
+  // Scratch space under the OS temp folder belongs to nobody's worktree, unless the worktree itself lives there.
+  const temps = tempRoots(env, platform);
+  const inTemp = temps.some((t) => isInside(t, real, platform) && norm(t, platform) !== norm(real, platform)
+    && !(worktreeRoot && isInside(t, realResolve(resolve(worktreeRoot)), platform)));
+
+  if (worktreeRoot && !inTemp) {
     const realRoot = realResolve(resolve(worktreeRoot));
     if (!isInside(realRoot, real, platform) || !isInside(resolve(worktreeRoot), literal, platform)) {
-      out.push(finding("outside-worktree", raw, real));
+      if (ctx.scratchRoot && isInside(ctx.scratchRoot, literal, platform) && isInside(realResolve(ctx.scratchRoot), real, platform)
+        && norm(ctx.scratchRoot, platform) !== norm(literal, platform)) {
+        out.push({ ...finding("outside-worktree", raw, `${real}; dentro da pasta de rascunho do cd`), level: "note", confidence: "baixo" });
+      } else out.push(finding("outside-worktree", raw, real));
     }
   }
 
@@ -371,18 +439,87 @@ function checkTarget(raw, ctx) {
   return out;
 }
 
+const SHELL_KEYWORDS = new Set(["do", "then", "else", "elif", "{", "(", "!", "export", "local", "declare", "readonly"]);
+const CD_NAMES = new Set(["cd", "chdir", "set-location", "sl", "pushd", "push-location"]);
+const ASSIGN_RX = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
+
+function stripKeywords(seg) {
+  let t = seg;
+  while (t.length) {
+    if (SHELL_KEYWORDS.has(t[0])) { t = t.slice(1); continue; }
+    if (t[0].startsWith("(") && t[0].length > 1) { t = [t[0].slice(1), ...t.slice(1)]; continue; }
+    break;
+  }
+  return t;
+}
+
+// Records VAR=value (bash) and $VAR = value (PowerShell) so later segments can resolve $VAR.
+function recordAssignments(tokens, ctx) {
+  if (tokens.length >= 3 && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(tokens[0]) && tokens[1] === "=") {
+    ctx.vars[tokens[0].slice(1)] = expandVars(tokens.slice(2).join(" "), ctx.vars, ctx.env);
+    return true;
+  }
+  let i = 0;
+  while (i < tokens.length) {
+    const m = ASSIGN_RX.exec(tokens[i]);
+    if (!m) break;
+    ctx.vars[m[1]] = MKTEMP_RX.test(m[2]) ? join(tempBase(ctx.env), "pathos-guard-mktemp") : expandVars(m[2], ctx.vars, ctx.env);
+    i += 1;
+  }
+  return i > 0;
+}
+
+function applyCd(tokens, ctx) {
+  if (!CD_NAMES.has(baseName(tokens[0]))) return false;
+  const args = tokens.slice(1);
+  const pi = args.findIndex((a) => /^-(literal)?path$/i.test(a));
+  const raw = pi >= 0 ? args[pi + 1] : args.find((a) => !a.startsWith("-"));
+  if (!raw) return true;
+  const value = translatePath(expandVars(raw, ctx.vars, ctx.env), ctx.platform, ctx.env);
+  if (/[$%`]/.test(value)) return true;
+  const home = ctx.env.USERPROFILE || ctx.env.HOME || homedir();
+  ctx.cwd = resolve(ctx.cwd, value === "~" ? home : value.replace(/^~(?=[\\/])/, home));
+  // Without an explicit mission worktree, a cd into another repository makes that repository the worktree.
+  if (!ctx.fixedWorktree && !(ctx.worktreeRoot && isInside(ctx.worktreeRoot, ctx.cwd, ctx.platform))) {
+    const repo = findRepoRoot(ctx.cwd);
+    if (repo) ctx.worktreeRoot = repo;
+    else if (isScratchDir(ctx.cwd, ctx)) ctx.scratchRoot = ctx.cwd;
+  }
+  return true;
+}
+
+// A folder outside any repository that the command cd'd into is treated as the agent's scratch space,
+// unless it is a drive root, the user profile (or above), protected, or holds repositories as direct children.
+function isScratchDir(dir, ctx) {
+  const api = pathApi(ctx.platform);
+  if (api.dirname(dir) === dir) return false;
+  const home = ctx.env.USERPROFILE || ctx.env.HOME || homedir();
+  if (isInside(dir, home, ctx.platform)) return false;
+  if (ctx.protectedPaths.some((e) => e.kind === "name" && dir.split(/[\\/]+/).some((part) => globToRegex(e.pattern).test(part)))) return false;
+  let entries;
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+  return !entries.some((e) => e.isDirectory() && existsSync(join(dir, e.name, ".git")));
+}
+
 function classifySegments(segments, ctx, depth) {
   const findings = [];
-  for (const seg of segments) {
+  for (const rawSeg of segments) {
+    const seg = stripKeywords(rawSeg);
+    if (!seg.length) continue;
+    recordAssignments(seg, ctx);
+    if (applyCd(seg, ctx)) continue;
     const u = unwrap(seg);
     if (u.inner !== undefined) {
-      if (depth < 4) findings.push(...classifySegments(splitSegments(u.inner, ctx.platform), ctx, depth + 1));
+      if (depth < 4) findings.push(...classifySegments(splitSegments(u.inner, ctx.platform), { ...ctx, vars: { ...ctx.vars } }, depth + 1));
       continue;
     }
     const tokens = u.tokens;
     if (!tokens.length) continue;
     if (isGitCleanX(tokens)) findings.push(finding("git-clean-x", null));
-    if (isBroadKill(tokens)) findings.push(finding("kill-broad", null));
+    const kill = isBroadKill(tokens);
+    if (kill === "narrow") findings.push({ ...finding("kill-narrow", null), level: "note", confidence: "baixo" });
+    else if (kill) findings.push(finding("kill-broad", null));
+    if (ctx.scanScripts) findings.push(...ctx.scanScripts(tokens, ctx));
     const rm = recursiveDeleteTargets(tokens);
     if (rm) for (const target of rm) findings.push(...checkTarget(target, ctx));
     const py = rmtreeTargets(tokens);
@@ -396,8 +533,34 @@ function classifySegments(segments, ctx, depth) {
   return findings;
 }
 
+// Heredoc bodies are data (a file being written, a script fed to stdin), not commands of this shell.
+// Each `<<TAG` becomes a token `@@heredoc<n>@@` and its body is kept aside for the script scanner.
+export function extractHeredocs(command) {
+  const lines = String(command ?? "").split(/\r?\n/);
+  const out = [];
+  const heredocs = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const tags = [];
+    const line = lines[i].replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g, (m, q, tag) => {
+      tags.push(tag);
+      return ` @@heredoc${heredocs.length + tags.length - 1}@@ `;
+    });
+    out.push(line);
+    for (const tag of tags) {
+      const body = [];
+      while (i + 1 < lines.length && lines[i + 1].trim() !== tag) body.push(lines[++i]);
+      i += 1;
+      heredocs.push(body.join("\n"));
+    }
+  }
+  return { text: out.join("\n"), heredocs };
+}
+
+// fixedWorktree: true keeps worktreeRoot even after `cd` into another repository (use it for a mission worktree).
+// scanScripts: optional (tokens, ctx) => findings hook, used by guard-scripts.mjs to read executed script files.
 export function classifyCommand(command, {
   cwd = process.cwd(), worktreeRoot = null, protectedPaths = null, platform = process.platform, env = process.env,
+  fixedWorktree = false, scanScripts = null,
 } = {}) {
   const ctx = {
     cwd: resolve(cwd),
@@ -405,12 +568,21 @@ export function classifyCommand(command, {
     protectedPaths: protectedPaths ? normalizeProtected(protectedPaths) : loadProtectedPaths(env),
     platform,
     env,
+    vars: {},
+    fixedWorktree,
+    scanScripts,
   };
-  const findings = classifySegments(splitSegments(command, platform), ctx, 0);
-  if (!findings.length) return { verdict: "ok", rule: null, reason: null, advice: null, findings: [] };
-  const [first] = findings;
+  const { text, heredocs } = extractHeredocs(command);
+  ctx.heredocs = heredocs;
+  const findings = classifySegments(splitSegments(text, platform), ctx, 0)
+    .map((f) => ({ level: "warn", ...f }));
+  const warns = findings.filter((f) => f.level === "warn");
+  if (!warns.length) return { verdict: "ok", rule: null, reason: null, advice: null, findings };
+  const [first] = warns;
   return { verdict: "warn", rule: first.rule, reason: first.reason, advice: first.advice, findings };
 }
+
+export { checkTarget, finding, baseName, unwrap, isInside, realResolve, recursiveDeleteTargets, isGitCleanX };
 
 export function gitWorktreeRoot(cwd) {
   const r = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
@@ -441,8 +613,12 @@ function parseGuardArgs(argv) {
 }
 
 export function formatVerdict(result) {
-  if (result.verdict === "ok") return "ok: nenhuma regra da guarda disparou.";
-  return result.findings.map((f) => `AVISO [${f.rule}]${f.target ? ` ${f.target}` : ""}: ${f.reason}\n  forma certa: ${f.advice}`).join("\n");
+  const lines = result.findings.map((f) => {
+    const head = `${f.level === "note" ? "nota" : "AVISO"} [${f.rule}]${f.confidence ? ` (${f.confidence})` : ""}${f.target ? ` ${f.target}` : ""}: ${f.reason}`;
+    return f.level === "note" ? head : `${head}\n  forma certa: ${f.advice}`;
+  });
+  if (result.verdict === "ok") return ["ok: nenhuma regra da guarda disparou.", ...lines].join("\n");
+  return lines.join("\n");
 }
 
 export function runGuardCli(rawArgv, cwd = process.cwd(), env = process.env, { out = console.log } = {}) {
@@ -454,7 +630,7 @@ export function runGuardCli(rawArgv, cwd = process.cwd(), env = process.env, { o
     if (!command.trim()) throw new Error(`Faltou o comando.\n${GUARD_HELP}`);
     const base = resolve(cwd, args.cwd ?? ".");
     const worktreeRoot = args.worktree ? resolve(cwd, args.worktree) : gitWorktreeRoot(base);
-    const result = classifyCommand(command, { cwd: base, worktreeRoot, env });
+    const result = classifyCommand(command, { cwd: base, worktreeRoot, env, fixedWorktree: Boolean(args.worktree) });
     out(args.json ? JSON.stringify({ ...result, worktreeRoot, mode: "warn" }, null, 2) : formatVerdict(result));
     return 0;
   }

@@ -139,3 +139,86 @@ test("pool run prompt carries the delete/kill block for claude and codex", () =>
   assert.equal(injectGuardBlock("codex", ["exec", "-"]).injected, false);
   assert.match(GUARD_PROMPT_BLOCK, /taskkill \/PID/);
 });
+
+// ---------- 1.1: the five false positives measured in real transcripts, rebuilt synthetically ----------
+
+function repoSandbox(t) {
+  const base = mkdtempSync(join(tmpdir(), "pathos-guard-cd-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const session = join(base, "game");
+  const other = join(base, "mb-sempre");
+  for (const d of [join(session, ".git"), join(other, ".git"), join(other, "cap", "out"), join(other, "stage", "client")]) mkdirSync(d, { recursive: true });
+  return { base, session, other };
+}
+
+test("1.1: cd into another repo before rm -rf resolves targets from there (3 measured FPs)", (t) => {
+  const sb = repoSandbox(t);
+  const o = { cwd: sb.session, worktreeRoot: sb.session, protectedPaths: PROTECTED };
+  const cap = join(sb.other, "cap");
+  for (const cd of [`cd "${cap}"`, `Set-Location -Path "${cap}"`, `pushd "${cap}"`]) {
+    const r = classifyCommand(`${cd} && make && rm -rf out ../stage/client/demo.qwd`, o);
+    assert.equal(r.verdict, "ok", `${cd}: ${JSON.stringify(r.findings)}`);
+  }
+  // With an explicit mission worktree the cd does not move the worktree: leaving it still warns.
+  assert.equal(classifyCommand(`cd "${cap}" && rm -rf out`, { ...o, fixedWorktree: true }).rule, "outside-worktree");
+  // cd to a folder that is not a repo keeps the old worktree, so sibling deletes still warn.
+  assert.equal(classifyCommand(`cd "${sb.base}" && rm -rf mb-sempre`, o).rule, "outside-worktree");
+  // cd does not hide a protected target.
+  assert.equal(classifyCommand(`cd "${sb.other}" && rm -rf .toolchain`, o).rule, "protected");
+});
+
+test("1.1: Git Bash /d/... paths are translated on Windows", { skip: process.platform !== "win32" }, (t) => {
+  const sb = repoSandbox(t);
+  const gitBash = (p) => p.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).replace(/\\/g, "/");
+  const o = { cwd: sb.session, worktreeRoot: sb.session, protectedPaths: PROTECTED };
+  assert.equal(classifyCommand(`cd ${gitBash(join(sb.other, "cap"))} && rm -rf out`, o).verdict, "ok");
+  const r = classifyCommand(`rm -rf ${gitBash(join(sb.other, "cap"))}`, o);
+  assert.equal(r.rule, "outside-worktree");
+  assert.match(r.findings[0].reason, /mb-sempre/i);
+});
+
+test("1.1: a variable set in the same command that points to temp does not warn (measured FP)", (t) => {
+  const sb = repoSandbox(t);
+  const scratch = join(sb.base, "scratch");
+  mkdirSync(scratch);
+  const env = { ...process.env, TEMP: scratch, TMP: scratch, TMPDIR: scratch };
+  const o = { cwd: sb.session, worktreeRoot: sb.session, protectedPaths: PROTECTED, env };
+  for (const cmd of ["T=$TEMP/pb && mkdir -p $T && rm -rf $T/chk", "T=$(mktemp -d); rm -rf $T/x", 'rm -rf "$TEMP"/mb-lock-*', "rm -rf /tmp/pchk/ez"]) {
+    const r = classifyCommand(cmd, o);
+    assert.equal(r.verdict, "ok", `${cmd}: ${JSON.stringify(r.findings)}`);
+  }
+  // The temp root itself and unknown variables still warn.
+  assert.equal(classifyCommand("rm -rf $TEMP", o).verdict, "warn");
+  assert.equal(classifyCommand("rm -rf $UNKNOWN/x", o).rule, "unresolved");
+  // A variable pointing outside the worktree still warns.
+  assert.equal(classifyCommand(`B="${sb.base}/other"; rm -rf "$B"`, o).rule, "outside-worktree");
+});
+
+test("1.1: pkill -f with a narrow pattern is a note, broad patterns still warn (measured FP)", () => {
+  const o = { cwd: tmpdir(), protectedPaths: [] };
+  for (const cmd of ['pkill -f "http.server 8791"', 'pkill -f "node scripts/dev.mjs"', 'pkill -f "vite --port 5173"']) {
+    const r = classifyCommand(cmd, o);
+    assert.equal(r.verdict, "ok", cmd);
+    assert.equal(r.findings[0].rule, "kill-narrow");
+    assert.equal(r.findings[0].level, "note");
+  }
+  for (const cmd of ["pkill -f vite", 'pkill -f "python.*"', "pkill -f 8791", "killall node", 'pkill -f "http server"']) {
+    assert.equal(classifyCommand(cmd, o).rule, "kill-broad", cmd);
+  }
+});
+
+test("1.1: heredoc bodies are data, not commands; cd into a non-repo folder still checks the old worktree", (t) => {
+  const sb = repoSandbox(t);
+  const o = { cwd: sb.session, worktreeRoot: sb.session, protectedPaths: PROTECTED };
+  const writing = `cat > build.sh <<'EOF'\nrm -rf "$B"\ntaskkill /IM node.exe\nEOF\necho done`;
+  assert.equal(classifyCommand(writing, o).verdict, "ok");
+  assert.equal(classifyCommand(`cat > a.txt <<EOF\nx\nEOF\nrm -rf ../mb-sempre`, o).rule, "outside-worktree");
+  // Measured shape with a scratch folder that is not a repository: the target really is outside every worktree.
+  const scratch = join(sb.base, "scratch-tc", "cap");
+  mkdirSync(scratch, { recursive: true });
+  const both = classifyCommand(`cd "${scratch}" && rm -rf out ../stage/x.qwd`, o);
+  assert.equal(both.rule, "outside-worktree");
+  assert.equal(both.findings.find((f) => f.target === "out").level, "note", "inside the cd scratch folder is only a note");
+  assert.equal(both.findings.find((f) => f.target === "../stage/x.qwd").level, "warn", "leaving the scratch folder still warns");
+  assert.equal(classifyCommand(`cd "${scratch}" && rm -rf out`, o).verdict, "ok");
+});
