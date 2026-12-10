@@ -36,7 +36,7 @@ test("Ethos configura raiz por env/config.json, resolve worktree pelo repo princ
   const tmp = mkdtempSync(join(tmpdir(), "ethos-cfg-"));
   try {
     const projectsRoot = join(tmp, "Projects");
-    const mainRepo = join(projectsRoot, "PATHOS-PANORAMA");
+    const mainRepo = join(projectsRoot, "DEMO-PANEL");
     const wtGitDir = join(mainRepo, ".git", "worktrees", "wt-x");
     const isolatedWt = join(tmp, "Worktrees", "wt-x");
     mkdirSync(wtGitDir, { recursive: true });
@@ -51,7 +51,7 @@ test("Ethos configura raiz por env/config.json, resolve worktree pelo repo princ
     );
 
     // config.json projectsRoot sobrescreve o padrão quando PANORAMA_PROJECTS_ROOT não está definida
-    const cfgDir = join(tmp, "AppData", "pathos-panorama");
+    const cfgDir = join(tmp, "AppData", "demo-panel");
     const cfgProjects = join(tmp, "CustomConfigProjects");
     mkdirSync(cfgDir, { recursive: true });
     const cfgPath = join(cfgDir, "config.json");
@@ -73,10 +73,10 @@ test("Ethos configura raiz por env/config.json, resolve worktree pelo repo princ
     );
 
     // Fichas: projeto atual vs outro projeto, e ausência da nota cravada em model.mjs
-    mkdirSync(join(projectsRoot, "PATHOS-PANORAMA", ".agent"), { recursive: true });
+    mkdirSync(join(projectsRoot, "DEMO-PANEL", ".agent"), { recursive: true });
     mkdirSync(join(projectsRoot, "outro-app", ".agent"), { recursive: true });
     writeFileSync(
-      join(projectsRoot, "PATHOS-PANORAMA", ".agent", "FICHA-AGENTE-1.md"),
+      join(projectsRoot, "DEMO-PANEL", ".agent", "FICHA-AGENTE-1.md"),
       "Ficha local\n- Afirmou X. Certo: confirmou.\n"
     );
     writeFileSync(
@@ -85,7 +85,7 @@ test("Ethos configura raiz por env/config.json, resolve worktree pelo repo princ
     );
 
     const model = buildModel(
-      { status: { enrolled: true, project: "pathos-panorama", records: [] }, decisions: { decisions: [] } },
+      { status: { enrolled: true, project: "demo-panel", records: [] }, decisions: { decisions: [] } },
       { projectsRoot, now: Date.parse("2026-12-07T19:00:00.000Z") }
     );
     assert.equal("note" in model.ethos, false, "nota cravada deve ser removida de model.ethos");
@@ -93,7 +93,7 @@ test("Ethos configura raiz por env/config.json, resolve worktree pelo repo princ
 
     const html = renderPanelHtml(model);
     assert.doesNotMatch(html, /decisão de 07\/12/);
-    assert.match(html, /data-ethos-project="PATHOS-PANORAMA" data-ethos-other="false"/);
+    assert.match(html, /data-ethos-project="DEMO-PANEL" data-ethos-other="false"/);
     assert.match(html, /data-ethos-project="outro-app" data-ethos-other="true"/);
     assert.match(html, />outro projeto</);
     assert.match(html, /<details class="box-details" id="ethos-other-projects" data-details-key="ethos-other-projects">/);
@@ -108,19 +108,19 @@ test("Ethos junta catálogo do PATHOS e .md, sem duplicar, mais novas primeiro, 
   const { utimesSync } = await import("node:fs");
   const root = mkdtempSync(join(tmpdir(), "ethos-cat-"));
   try {
-    mkdirSync(join(root, "PATHOS-PANORAMA", ".agent"), { recursive: true });
-    const old = join(root, "PATHOS-PANORAMA", ".agent", "FICHA-AGENTE-1.md");
+    mkdirSync(join(root, "DEMO-PANEL", ".agent"), { recursive: true });
+    const old = join(root, "DEMO-PANEL", ".agent", "FICHA-AGENTE-1.md");
     writeFileSync(old, "Ficha antiga\n- Afirmou X. Certo: ok.\n");
     utimesSync(old, new Date("2026-12-01T00:00:00Z"), new Date("2026-12-01T00:00:00Z"));
     // mesma ficha no .md e no catálogo: entra uma vez só (a do catálogo)
-    writeFileSync(join(root, "PATHOS-PANORAMA", ".agent", "FICHA-AGENTE-2.md"), "Duplicada\n- linha\n");
+    writeFileSync(join(root, "DEMO-PANEL", ".agent", "FICHA-AGENTE-2.md"), "Duplicada\n- linha\n");
     const catalogFichas = [
-      { id: "ficha-a", project: "pathos-panorama", title: "Duplicada", at: "2026-12-08T06:00:00Z",
+      { id: "ficha-a", project: "demo-panel", title: "Duplicada", at: "2026-12-08T06:00:00Z",
         lines: [{ text: "Certo: provei.", verdict: "right" }, { text: "Errado: esqueci.", verdict: "wrong" }, { text: "Pendente: falta.", verdict: "" }] },
       { id: "ficha-b", project: "mindblower", title: "IntegraÃ§Ã£o Windows", at: "2026-12-08T07:00:00Z",
         lines: [{ text: "Certo â€” builds concluÃ­ram.", verdict: "right" }] },
     ];
-    const fichas = readEthosFichas({ projectsRoot: root, currentProject: "pathos-panorama", catalogFichas });
+    const fichas = readEthosFichas({ projectsRoot: root, currentProject: "demo-panel", catalogFichas });
     assert.deepEqual(fichas.map((f) => f.title), ["Integração Windows", "Duplicada", "Ficha antiga"]);
     assert.equal(fichas[0].isOtherProject, true);
     assert.equal(fichas[0].items[0].text, "Certo — builds concluíram.");
@@ -163,10 +163,10 @@ test("Ethos aplica o limite por grupo: o projeto atual não some atrás de outro
   const root = mkdtempSync(join(tmpdir(), "ethos-lim-"));
   try {
     const catalogFichas = [
-      { id: "atual", project: "pathos-panorama", title: "Atual", at: "2026-12-01T00:00:00Z", lines: [] },
+      { id: "atual", project: "demo-panel", title: "Atual", at: "2026-12-01T00:00:00Z", lines: [] },
       ...[1, 2, 3].map((n) => ({ id: `o${n}`, project: "mindblower", title: `Outra ${n}`, at: `2026-12-0${n + 2}T00:00:00Z`, lines: [] })),
     ];
-    const fichas = readEthosFichas({ projectsRoot: root, currentProject: "pathos-panorama", catalogFichas, limit: 2 });
+    const fichas = readEthosFichas({ projectsRoot: root, currentProject: "demo-panel", catalogFichas, limit: 2 });
     assert.deepEqual(fichas.map((f) => f.id), ["o3", "o2", "atual"]);
   } finally {
     rmSync(root, { recursive: true, force: true });

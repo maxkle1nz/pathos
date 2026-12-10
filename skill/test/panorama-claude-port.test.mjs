@@ -50,7 +50,7 @@ test("Claude extrai custom-title, ai-title/summary e primeiro prompt curto (máx
 
   // 1. custom-title / ai-title / summary
   store.save(
-    "D--Projects-PATHOS-PANORAMA",
+    "D--Projects-DEMO-PANEL",
     "00000000-0000-4000-9000-000000000011.jsonl",
     [
       JSON.stringify({ type: "summary", summary: "Resumo inicial" }),
