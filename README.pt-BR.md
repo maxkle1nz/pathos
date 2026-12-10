@@ -289,6 +289,14 @@ pathos panorama serve --port 4317
 pathos panorama --html --out .pathos/panorama.html
 ```
 
+### Catálogo de projetos
+
+`pathos projects list [--json]` é uma visão somente leitura do catálogo de memória (abre em modo leitura, nunca escreve no `state.sqlite`). Cada projeto matriculado sai como `{slug, roots[], enrolled, lastEventAt, records}`: onde ele mora (o checkout principal e os apelidos de workspace anexados), quando registrou o último evento e quantos registros vigentes tem. O Panorama e outras telas de estado usam o comando, junto com uma busca de projeto por pasta que resolve cada pasta (ou worktree) distinta com git uma única vez, para decidir a que projeto uma sessão pertence.
+
+```sh
+pathos projects list --json
+```
+
 ### Fila de revisão (inbox)
 
 `pathos inbox` mantém uma fila única no SQLite local (`schema: "pathos-inbox-v1"`) para o que depende de teste, decisão ou revisão humana (`--kind test|decide|review`), ordenada do mais antigo ao mais novo e exibida no Panorama em **Precisa de você** (`/data.json` e `pathos panorama --json`). `open <id>` abre arquivos e URLs com o abridor do sistema (`start`/`open`/`xdg-open`), enquanto alvos que são comandos são apenas mostrados e nunca executados.
