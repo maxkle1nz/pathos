@@ -31,7 +31,7 @@
     },
     "gpt-6.1-terra": {
       "line": "terra",
-      "bestFor": "Computer and screen use, visual reasoning (charts, screenshots, PDFs, images), clear natural writing",
+      "bestFor": "Code implementation, computer and screen use, visual reasoning (charts, screenshots, PDFs, images), clear natural writing",
       "longContext": true,
       "standard": { "inputTokens": 1, "cacheReadTokens": 0.05, "cacheCreationTokens": 1.25, "outputTokens": 5 },
       "fast": { "inputTokens": 2, "cacheReadTokens": 0.1, "cacheCreationTokens": 2.5, "outputTokens": 10 }
@@ -77,6 +77,8 @@
       "fast": { "inputTokens": 10, "cacheReadTokens": 1, "cacheCreationTokens": 12.5, "outputTokens": 60 }
     },
     "gpt-5.6-terra": {
+      "line": "terra",
+      "bestFor": "Code implementation, computer and screen use, visual reasoning (prefer 6.1 Terra)",
       "longContext": true,
       "standard": { "inputTokens": 2, "cacheReadTokens": 0.2, "cacheCreationTokens": 2.5, "outputTokens": 12 },
       "fast": { "inputTokens": 4, "cacheReadTokens": 0.4, "cacheCreationTokens": 5, "outputTokens": 24 }
