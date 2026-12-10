@@ -588,7 +588,7 @@ Usage:
   pathos inbox <add|list|open|done|drop>
   pathos role <set|list|clear> [delegador] [--project <slug>] [--session <id>] [--client claude|codex|agy]
   pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]
-  pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar
+  pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar|resolvido [--proof <t>]
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]

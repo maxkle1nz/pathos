@@ -237,6 +237,27 @@ test("triage closes the finding and its inbox item", (t) => {
   assert.equal(box.json(["found", "a", "--severity", "alta"]).duplicate, false);
 });
 
+test("triage resolvido keeps the proof, closes the inbox item as done and leaves the open list", (t) => {
+  const box = sandbox(t);
+  box.ok(["memory", "init", "demo"]);
+  box.ok(["found", "a", "--severity", "alta"]);
+  box.ok(["found", "b", "--severity", "baixa"]);
+  box.ok(["found", "c", "--severity", "media"]);
+  const resolved = box.json(["found", "triage", "fnd-1", "resolvido", "--proof", "commit abc123, pool.test 24/24"]).finding;
+  assert.equal(resolved.status, "resolvido");
+  assert.equal(resolved.proof, "commit abc123, pool.test 24/24");
+  assert.equal(box.json(["inbox", "list", "--all"]).items[0].status, "done");
+  assert.equal(box.json(["found", "triage", "2", "resolvido"]).finding.proof, null);
+  assert.match(box.ok(["found", "list"]), /\[fnd-1\].* · resolvido \(prova: commit abc123, pool\.test 24\/24\)/);
+
+  const open = box.json(["found", "list", "--open"]);
+  assert.deepEqual(open.findings.map((finding) => finding.id), ["fnd-3"]);
+  const wrong = box.run(["found", "triage", "fnd-3", "descartar", "--proof", "x"]);
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /--proof only goes with resolvido/);
+  assert.equal(box.json(["found", "list", "--open"]).total, 1);
+});
+
 test("memory resume lists open findings, highest first, at most 5 lines", (t) => {
   const box = sandbox(t);
   box.ok(["memory", "init", "demo"]);
