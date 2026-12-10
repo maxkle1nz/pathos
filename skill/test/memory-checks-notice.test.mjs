@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
+const notice = fileURLToPath(new URL("../bin/memory-checks-notice.mjs", import.meta.url));
+const nodeArgs = ["--disable-warning=ExperimentalWarning"];
+
+function box(t) {
+  const base = mkdtempSync(join(tmpdir(), "pathos-checks-notice-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const cwd = join(base, "project");
+  mkdirSync(cwd);
+  const env = { ...process.env, PATHOS_MEMORY_HOME: join(base, "memory"), LOCALAPPDATA: join(base, "appdata") };
+  const run = (args) => spawnSync(process.execPath, [...nodeArgs, cli, ...args], { env, cwd, encoding: "utf8" });
+  return { cwd, env, run };
+}
+
+test("formatChecksNotice stays silent without violations and caps the lines", async () => {
+  const { formatChecksNotice } = await import("../bin/memory-checks-notice.mjs");
+  assert.equal(formatChecksNotice(null), "");
+  assert.equal(formatChecksNotice({ at: 0, project: "p", summary: { passed: 3 }, bad: [] }), "");
+  const bad = Array.from({ length: 9 }, (_, i) => ({ id: `d${i}`, title: `regra ${i}`, status: i === 0 ? "timeout" : "fail" }));
+  const text = formatChecksNotice({ at: 0, project: "p", summary: { passed: 3 }, bad }, 3 * 60_000);
+  const lines = text.split("\n");
+  assert.equal(lines.length, 6);
+  assert.match(lines[0], /3 respeitadas, 9 violadas · leitura de 3 min/);
+  assert.match(lines[1], /^⏱ \[d0\]/);
+  assert.match(lines[5], /… e mais 5 \(pathos memory checks\)/);
+});
+
+test("refresh writes the cache and the notice names only the violated decisions", (t) => {
+  const { cwd, env, run } = box(t);
+  assert.equal(run(["memory", "init", "demo"]).status, 0);
+  const node = JSON.stringify(process.execPath);
+  assert.equal(run(["memory", "decide", "Regra respeitada", "--id", "ok-rule", "--check", `${node} -e "process.exit(0)"`]).status, 0);
+  assert.equal(run(["memory", "decide", "Regra violada", "--id", "bad-rule", "--check", `${node} -e "process.exit(3)"`]).status, 0);
+  assert.equal(run(["memory", "decide", "Sem checagem", "--id", "plain-rule"]).status, 0);
+  const refresh = spawnSync(process.execPath, [...nodeArgs, notice, "--refresh", cwd], { env, cwd, encoding: "utf8" });
+  assert.equal(refresh.status, 0, refresh.stderr);
+  const script = `import { checksNotice } from ${JSON.stringify(new URL("../bin/memory-checks-notice.mjs", import.meta.url).href)}; process.stdout.write(checksNotice(${JSON.stringify(cwd)}, { spawnRefresh: false }));`;
+  const shown = spawnSync(process.execPath, [...nodeArgs, "--input-type=module", "-e", script], { env, cwd, encoding: "utf8" });
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.match(shown.stdout, /PATHOS checks · demo \(1 respeitadas, 1 violadas/);
+  assert.match(shown.stdout, /✖ \[bad-rule\] Regra violada/);
+  assert.doesNotMatch(shown.stdout, /ok-rule|plain-rule/);
+});
+
+test("no cache and no project: the notice is empty and never throws", (t) => {
+  const { cwd, env } = box(t);
+  const script = `import { checksNotice } from ${JSON.stringify(new URL("../bin/memory-checks-notice.mjs", import.meta.url).href)}; process.stdout.write("[" + checksNotice(${JSON.stringify(cwd)}, { spawnRefresh: false }) + "]");`;
+  const shown = spawnSync(process.execPath, [...nodeArgs, "--input-type=module", "-e", script], { env, cwd, encoding: "utf8" });
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.equal(shown.stdout, "[]");
+});

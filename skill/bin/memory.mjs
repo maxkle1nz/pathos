@@ -3032,3 +3032,5 @@ export {
   SECRET as MEMORY_SECRET_RE,
   ANSI as MEMORY_ANSI_RE,
 };
+
+export { dataHome as memoryDataHome };
