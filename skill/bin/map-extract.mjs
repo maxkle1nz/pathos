@@ -26,8 +26,11 @@ export function extractC(text) {
   const re = /\b([A-Za-z_]\w*)[ \t]*\([^;{}()]*\)[ \t\r\n]*\{/g;
   let depth = 0, last = 0, m;
   while ((m = re.exec(code))) {
-    for (const c of code.slice(last, m.index)) { if (c === "{") depth++; else if (c === "}") depth--; }
-    if (depth === 0 && !/^(if|for|while|switch|sizeof)$/.test(m[1])) functions.push(m[1]);
+    for (const c of code.slice(last, m.index)) { if (c === "{") depth++; else if (c === "}") depth = Math.max(0, depth - 1); }
+    // Brace counting can drift on #if branches or macro bodies; a definition that starts at column 0 resyncs it.
+    const lineStart = code.lastIndexOf("\n", m.index) + 1;
+    const atColumnZero = /^[A-Za-z_]/.test(code.slice(lineStart, m.index + 1)) && !/^\s/.test(code[lineStart] || " ");
+    if ((depth === 0 || atColumnZero) && !/^(if|for|while|switch|sizeof|return|else)$/.test(m[1])) { functions.push(m[1]); depth = 0; }
     depth++; last = re.lastIndex;
   }
   return { functions, structs, includes };

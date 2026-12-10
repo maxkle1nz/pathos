@@ -27,3 +27,9 @@ test("coverage counts text, binary and parse failures independently", () => {
     assert.equal(counts['.cfg'].lines, 2); assert.equal(counts['.bin'].binary, 1); assert.equal(counts['.md'].unreadable, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+test("C: brace drift from macros and #if branches does not hide later definitions", () => {
+  const src = '#define CLOSE }\nint a(void)\n{\n  return 1;\n}\n#define OPEN(x) { \\n  x; \\n}\nvoid b(void)\n{\n}\n}\nvoid c(void)\n{\n}\n';
+  assert.deepEqual(extractC(src).functions, ["a", "b", "c"]);
+  const control = extractC('void f(void)\n{\n  if (x) {\n    y();\n  }\n  while (z) { w(); }\n}\n');
+  assert.deepEqual(control.functions, ["f"]);
+});
