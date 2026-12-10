@@ -1707,7 +1707,11 @@ export async function runPool(tool, rawChildArgs, {
       await markAccountExhausted(tool, acc.name, Math.floor(nowFn() / 1000) + EXHAUSTED_DURATION_SECONDS, { env });
       if (i + 1 >= order.length) {
         stderr.write(formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid) + "\n");
-        return finish(res.exitCode);
+        const paidLeft = allowPaid ? [] : (config[tool] ?? []).filter((a) => a.paid).map((a) => a.name);
+        if (paidLeft.length) {
+          stderr.write(`[pool] contas de assinatura ${tool} esgotadas; parei sem usar a conta paga ${paidLeft.join(", ")}. Para gastar com ela, relance com --allow-paid (só com OK do dono).\n`);
+        }
+        return finish(res.exitCode || 1);
       }
 
       const nextAcc = order[i + 1];

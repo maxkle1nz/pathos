@@ -255,6 +255,25 @@ test("reserve flags keep account settings and put the automatic fallback before 
   assert.doesNotMatch(box.runCli(["pool", "status"]).stdout, /\[reservada\]/);
 });
 
+test("exhausted subscription accounts stop before the paid account without --allow-paid", (t) => {
+  const box = createSandbox(t);
+  for (const [name, ...flags] of [["a"], ["b"], ["api", "--paid"]]) {
+    const home = join(box.base, "claude-" + name);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, ".credentials.json"), "");
+    assert.equal(box.runCli(["pool", "add", "claude", name, "--home", home, ...flags]).status, 0);
+  }
+  const stub = installFakeCli(box.binDir, "claude", `console.error("usage limit"); process.exit(1);`);
+  const result = box.runCli(["pool", "run", "claude", "--no-mission", "--", "-p", "hello"], {
+    env: { PATHOS_POOL_CLAUDE_BIN: stub },
+  });
+  assert.notEqual(result.status, 0, result.stderr);
+  const used = [...result.stderr.matchAll(/\[pool\] claude na conta (\S+)/g)].map((match) => match[1]);
+  assert.ok(!used.includes("api"), "paid account ran without --allow-paid: " + used.join(","));
+  assert.equal(used.length, 2);
+  assert.match(result.stderr, /conta paga api.*--allow-paid/);
+});
+
 test("Claude pool ranking and status use independent account readings and reset only the expired window", async (t) => {
   const box = createSandbox(t);
   const pool = await import(poolModUrl);
