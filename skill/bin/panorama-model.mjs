@@ -271,7 +271,9 @@ function inferPromiseProject(p, { currentProject, originCwd }) {
     return rawProj;
   }
   if (typeof originCwd === "string" && originCwd.trim()) {
-    const base = basename(originCwd.trim()).replace(/-(fix-)?wt$/i, "").toLowerCase();
+    // The origin folder may come from another OS (a Windows path read on macOS or Linux),
+    // so split on both separators instead of relying on the host's path rules.
+    const base = basename(originCwd.trim().replace(/[\\/]+$/, "").replace(/\\/g, "/")).replace(/-(fix-)?wt$/i, "").toLowerCase();
     if (base) {
       if (currentProject && canonicalProjectKey(base) === canonicalProjectKey(currentProject)) {
         return currentProject;

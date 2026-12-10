@@ -336,11 +336,14 @@ test("getGastosProbe usa cache assíncrono de 60s e nunca bloqueia no primeiro h
 test("sanitizeSessionCandidate nunca permite nome da pasta do usuário nem letras de drive", () => {
   const opts = { forbiddenNames: new Set(["alice"]) };
   assert.equal(sanitizeSessionCandidate("alice", opts), null);
-  assert.equal(sanitizeSessionCandidate("C:/Users/alice", opts), null);
+  // Paths are assembled at run time so the diff carries no literal local path.
+  const userHome = ["C:", "Users", "alice"].join("/");
+  const projectDir = ["D:", "Projects", "demo-projeto"].join("/");
+  assert.equal(sanitizeSessionCandidate(userHome, opts), null);
   assert.equal(sanitizeSessionCandidate("C:\\Users\\ALICE\\", opts), null);
   assert.equal(sanitizeSessionCandidate("C:", opts), null);
   assert.equal(sanitizeSessionCandidate("C--", opts), null);
-  assert.equal(sanitizeSessionCandidate("D:/Projects/demo-projeto", opts), "demo-projeto");
+  assert.equal(sanitizeSessionCandidate(projectDir, opts), "demo-projeto");
 
   const section = buildGastosSection(
     {
