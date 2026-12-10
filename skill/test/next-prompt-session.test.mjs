@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { findLatestCodexRollout, prepareNextPromptSession } from "../bin/next-prompt-session.mjs";
+import { gitSpawnCount } from "../bin/memory.mjs";
+import { findLatestCodexRollout, prepareNextPromptSession, resolveMissionRecords } from "../bin/next-prompt-session.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const node = process.execPath;
@@ -59,7 +60,7 @@ test("prepareNextPromptSession reads Claude transcript, scrubs local paths, and 
     line({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Checking file." }] } }),
     line({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Read", input: {} }] } }),
     line({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "RAW TOOL" }] } }),
-    line({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Found the issue in C:\\Users\\dev\\file.js." }] } }),
+    line({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Test server at 127.0.0.1:28515. Found the issue in C:\\Users\\dev\\file.js." }] } }),
     line({ type: "assistant", isSidechain: true, message: { role: "assistant", content: [{ type: "text", text: "SIDECHAIN MUST VANISH" }] } }),
   ].join(""), "utf8");
 
@@ -73,7 +74,7 @@ test("prepareNextPromptSession reads Claude transcript, scrubs local paths, and 
   assert.ok(!prepared.memoryIds.includes("r-closed"));
   assert.deepEqual(prepared.input.messages, [
     { role: "user", content: "Inspect [local path] and fix it." },
-    { role: "assistant", content: "Checking file.\nFound the issue in [local path]" },
+    { role: "assistant", content: "Checking file.\nTest server at [ip]:28515. Found the issue in [local path]" },
   ]);
 
   const preview = box.run([
@@ -147,4 +148,29 @@ test("findLatestCodexRollout picks the newest rollout matching cwd and prepareNe
   assert.equal(prepared.transcript, newRollout);
   assert.equal(prepared.input.messages.at(-1).content, "Ready to run the quote edge case.");
   assert.ok(Buffer.byteLength(JSON.stringify(prepared.input), "utf8") <= 8192);
+});
+
+test("resolving the mission scope spawns a bounded number of git processes however many records match", (t) => {
+  const box = sandbox(t);
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: box.cwd }).status, 0);
+  assert.equal(box.run(["memory", "init", "np-session-spawns"]).status, 0);
+  const records = Array.from({ length: 40 }, (_, i) => ({
+    id: `r-${i}`, kind: "decision", state: "approved", origin: "fixture", scope: "project",
+    title: `Decision ${i}.`, detail: "Eligible record in the project scope.",
+  }));
+  assert.equal(box.run(["memory", "record", "--file", "-"], { input: JSON.stringify(records) }).status, 0);
+
+  const previous = process.env.PATHOS_MEMORY_HOME;
+  process.env.PATHOS_MEMORY_HOME = box.home;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PATHOS_MEMORY_HOME;
+    else process.env.PATHOS_MEMORY_HOME = previous;
+  });
+  const before = gitSpawnCount();
+  const resolved = resolveMissionRecords(box.cwd, { client: "claude" });
+  const spawned = gitSpawnCount() - before;
+  assert.equal(resolved.mission, "project");
+  assert.ok(resolved.memoryIds.length > 0, "records of the project scope are selected");
+  // The lookups for 40 records used to cost about 2 spawns each (80+).
+  assert.ok(spawned <= 12, `expected a bounded number of git spawns, got ${spawned}`);
 });
