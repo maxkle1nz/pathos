@@ -50,10 +50,11 @@ function sandbox(t) {
   writeFileSync(poolConfig, JSON.stringify({ codex, claude: [{ name: "fixture", home: claudeHome }] }));
 
   writeFileSync(fixtureBin, `
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 const args = process.argv.slice(2);
+if (args.includes("--output-last-message")) writeFileSync(args[args.indexOf("--output-last-message") + 1], "fixture report");
 if (args.includes("--version")) { console.log("fixture 1.0"); process.exit(0); }
 const mission = process.env.PATHOS_MISSION ?? null;
 const activePath = mission && join(${JSON.stringify(missions)}, mission + ".json");

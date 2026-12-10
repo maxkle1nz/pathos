@@ -5,6 +5,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   closeSync,
   readdirSync,
@@ -201,8 +202,9 @@ Vigia (ligado por padrão; --no-watch desliga). Lê o stream do filho sem chamar
 Com --mission, o pool grava na missão a conta que rodou e o ID da sessão; o mission done lê os tokens na pasta dessa conta.
 Limite de silêncio: --watch-silence > configuração do projeto PATHOS da missão ou da pasta atual > ${WATCH_DEFAULT_SILENCE_SEC} s.
 Se o doctor gravou a versão do CLI e ela mudou, o run avisa no stderr: ${DOCTOR_LIVE_HINT}.
-Relatório: com --report <arquivo> (ou o relatório da --mission), se o filho sair com 0 e o arquivo não existir ou não mudar,
-o pool faz uma retomada curta, uma vez só, pedindo para gravar o relatório.`,
+Relatório: em leitura, o pool grava a resposta final em --report (ou no relatório da missão).
+Com escrita, se o filho sair com 0 e o relatório não existir ou não mudar, o pool pede uma retomada curta.
+Codex fora de Git recebe --skip-git-repo-check. Em Git, o pool mostra o status e avisa sobre identidade e commit.`,
 
   doctor: `Usage:
   pathos pool doctor [--live] [--include-paid] [--json]
@@ -1531,6 +1533,20 @@ export async function runPool(tool, rawChildArgs, {
   const workspace = poolWorkspace(tool, childArgs, cwd);
   // Decided once from the launch args: resume args carry the sandbox differently but keep the same intent.
   const expectWrites = !readOnly && childExpectsWrites(tool, childArgs);
+  const git = (...args) => spawnSync("git", ["-C", workspace, ...args], { env, encoding: "utf8", windowsHide: true });
+  const isRepo = tool === "codex" && git("rev-parse", "--is-inside-work-tree").stdout?.trim() === "true";
+  if (tool === "codex" && !isRepo && !childArgs.includes("--skip-git-repo-check")) {
+    const pos = childArgs.indexOf("exec");
+    childArgs.splice(pos < 0 ? 0 : pos + 1, 0, "--skip-git-repo-check");
+    stderr.write("[pool] fora de repositorio Git: acrescentado --skip-git-repo-check ao codex exec.\n");
+  }
+  if (tool === "codex" && isRepo && expectWrites) {
+    stderr.write("[pool] Codex entrega o diff sem commit; o delegador faz o commit.\n");
+    for (const field of ["user.name", "user.email"]) {
+      if (!git("config", "--get", field).stdout?.trim())
+        stderr.write(`[pool] identidade Git: ${field} ausente em ${workspace}; configure com git -C "${workspace}" config ${field} "<valor>".\n`);
+    }
+  }
   const silenceSec = watch ? await resolveWatchSilence({ config, watchSilenceSec, mission, cwd: workspace, env }) : null;
   let autoRecord = null;
   let autoRegistered = false;
@@ -1556,9 +1572,14 @@ export async function runPool(tool, rawChildArgs, {
     }
   }
 
-  const reportPath = watch
-    ? (report ? resolve(cwd, report) : (mission ? missionReportPath(mission, env) : null))
-    : null;
+  const reportPath = report ? resolve(cwd, report) : (mission ? missionReportPath(mission, env) : null);
+  const captureReport = Boolean(reportPath && !expectWrites);
+  const captureDir = captureReport && tool === "codex" ? mkdtempSync(join(tmpdir(), "pathos-report-")) : null;
+  const captureFile = captureDir ? join(captureDir, "last-message.txt") : null;
+  if (captureFile) {
+    const pos = childArgs.indexOf("exec");
+    childArgs.splice(pos < 0 ? 0 : pos + 1, 0, "--output-last-message", captureFile);
+  }
   const reportBefore = reportPath ? fileFingerprint(reportPath) : null;
   let reportRetried = false;
   let silenceResumes = 0;
@@ -1581,6 +1602,11 @@ export async function runPool(tool, rawChildArgs, {
         stderr.write(`[pool] missão ${mission} não arquivada: ${err.message}\n`);
       }
     }
+    if (tool === "codex" && isRepo) {
+      const status = git("status", "--short");
+      stderr.write(`[pool] git status --short (${workspace}):\n${status.status === 0 ? (status.stdout || "(limpo)\n") : `erro: ${status.stderr}`}\n`);
+    }
+    if (captureDir) rmSync(captureDir, { recursive: true, force: true });
     return code;
   };
 
@@ -1630,11 +1656,19 @@ export async function runPool(tool, rawChildArgs, {
         await noteMissionRun(mission, { ...run, pid, sessionId: activeSessionId }, { env, stderr, nowFn });
       } : null;
       const attemptStartMs = nowFn();
+      if (captureFile) rmSync(captureFile, { force: true });
       const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
       let streamSessionId = null;
       const earlyNotes = [];
+      let lastMessage = "";
       const onStdoutLine = (line) => {
-        if (tool === "claude") captureClaudeQuotaLine(line, acc, env, nowFn);
+        if (tool === "claude") {
+          captureClaudeQuotaLine(line, acc, env, nowFn);
+          if (captureReport) {
+            try { const event = JSON.parse(line); if (event.type === "result" && typeof event.result === "string") lastMessage = event.result; }
+            catch { lastMessage += line + "\n"; }
+          }
+        }
         if (!streamSessionId) {
           streamSessionId = sniffSessionId(line);
           // A mission may be closed while the child still runs: record the session as soon as it is announced.
@@ -1663,7 +1697,7 @@ export async function runPool(tool, rawChildArgs, {
       }
 
       if (res.watchStop?.reason === "permissao") {
-        stderr.write(permissionHint(tool, childArgs, { mission: autoRecord ? null : mission, noMission, account: wantAccount }));
+        stderr.write(permissionHint(tool, rawChildArgs, { mission: autoRecord ? null : mission, noMission, account: wantAccount }));
         return finish(POOL_EXIT_PERMISSION);
       }
 
@@ -1684,7 +1718,14 @@ export async function runPool(tool, rawChildArgs, {
       const isExhausted = res.exitCode !== 0 && EXHAUSTED_RE.test(res.tailText);
 
       if (!isExhausted) {
-        if (res.exitCode === 0 && reportPath && !reportRetried) {
+        if (res.exitCode === 0 && captureReport) {
+          const message = captureFile && existsSync(captureFile) ? readFileSync(captureFile, "utf8") : lastMessage;
+          if (!message.trim()) { stderr.write("[pool] relatório não gravado: última mensagem vazia ou ausente.\n"); return finish(1); }
+          try { mkdirSync(dirname(reportPath), { recursive: true }); writeFileSync(reportPath, message, "utf8"); }
+          catch (err) { stderr.write(`[pool] não foi possível gravar relatório ${reportPath}: ${err.message}\n`); return finish(1); }
+          stderr.write(`[pool] relatório de leitura gravado em ${reportPath}.\n`);
+        }
+        if (watch && res.exitCode === 0 && reportPath && !captureReport && !reportRetried) {
           const after = fileFingerprint(reportPath);
           const missing = !after || (reportBefore && after.sha256 === reportBefore.sha256);
           if (missing) {
