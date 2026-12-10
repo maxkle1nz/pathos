@@ -116,7 +116,8 @@ test("closed proven checkpoint is closed in the mission stages, beside a same-id
   box.checkpoint({ proof: proof.revision, ifUnavailable: "Rodar a suíte de novo", stageClosed: true });
   const model = box.model();
   const impl = model.changes.filter((c) => c.id === "impl");
-  assert.deepEqual(impl.map((c) => [c.scope, c.proofStatus]).sort(), [["falado", "neutral"], [MISSION, "pass"]]);
+  // O pendente fechado do escopo falado vai para o Histórico resolvido e sai de "O que mudou".
+  assert.deepEqual(impl.map((c) => [c.scope, c.proofStatus]).sort(), [[MISSION, "pass"]]);
   assert.equal(model.mission.id, MISSION);
   const ring = model.mission.stages.find((s) => s.id === "impl");
   assert.equal(ring.closed, true);

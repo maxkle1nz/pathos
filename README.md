@@ -280,7 +280,7 @@ Select Codex, a session and a round. The compactation check shows the historical
 
 ### Panorama
 
-`pathos panorama` prints a concise read-only status summary (<= 1,200 bytes, plain text) of the active mission stage, pending user decisions, live Claude/Codex/Antigravity sessions, recent records, and quota alerts (`> 80%` or missing reading). Add `--json` for the structured model, `serve [--port 4317]` for the local loopback panel (`/`, `/data.json`, `/trilho`), or `--html --out <file>` for a static HTML snapshot. Panorama never mutates SQLite or memory state.
+`pathos panorama` prints a concise read-only status summary (<= 1,200 bytes, plain text) of the active mission stage, pending user decisions, live Claude/Codex/Antigravity sessions, recent records, and quota alerts (`> 80%` or missing reading). Add `--json` for the structured model, `serve [--port 4317]` for the local loopback panel (`/`, `/data.json`, `/agentes.json`, `/trilho`, `/config.json`), or `--html --out <file>` for a static HTML snapshot. The panel has a Consumo tab (spend per day, session and client, read from `pathos usage report`), a settings page, and pt-BR/en text. Panorama never mutates SQLite or memory state; its only write is its own settings file (`POST /config.json`, same origin only), stored under `%APPDATA%/pathos-panorama/config.json` or the path in `PANORAMA_CONFIG`.
 
 ```sh
 pathos panorama
