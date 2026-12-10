@@ -1,4 +1,5 @@
 import { basename, resolve, win32, posix } from "node:path";
+import { inspectTracked, coverage } from "./map-extract.mjs";
 import { createHash } from "node:crypto";
 import { discoverGit, divergence, pathKey, realPath, unitInputs } from "./map-git.mjs";
 
@@ -199,6 +200,13 @@ function setupProject(project, scan, options, manifest) {
     const { pairs: topPairs, ...metrics } = inventory(stats, unidades, problems);
     pairs = topPairs;
     Object.assign(project, metrics);
+    if (stats.tracked) {
+      const files = inspectTracked(selected.path, stats.tracked);
+      project.coverage = coverage(files);
+      project.extractedFiles = files.filter((file) => file.extractor);
+      for (const unit of project.units) unit.coverage = coverage(files.filter(({ path }) =>
+        unit.path === "." ? !path.includes("/") : path.startsWith(unit.path + "/")));
+    }
   } else {
     const { pairs: _, ...metrics } = inventory({ tracked: null, history: null, base: null }, {}, problems);
     Object.assign(project, metrics);
