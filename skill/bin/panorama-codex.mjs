@@ -1,6 +1,6 @@
-import { closeSync, fstatSync, openSync, readdirSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   classifySessionState,
   DAY_MS,
@@ -8,6 +8,7 @@ import {
   projectFromCwd,
   readRange,
   readTailLines,
+  truncateTitle,
 } from "./panorama-tail.mjs";
 
 const MAX_HEADER_BYTES = 256 * 1024;
@@ -49,7 +50,25 @@ function readMetadata(fd, size) {
   throw new Error("Cabeçalho da sessão indisponível");
 }
 
-function readSession(file, now) {
+function readSessionIndexTitles(indexPath) {
+  const titles = new Map();
+  if (!indexPath) return titles;
+  let raw;
+  try {
+    raw = readFileSync(indexPath, "utf8");
+  } catch {
+    return titles;
+  }
+  for (const line of raw.split(/\r?\n/)) {
+    const entry = parseLine(line);
+    if (!entry || typeof entry.id !== "string" || !entry.id) continue;
+    const title = truncateTitle(entry.thread_name, 60);
+    if (title) titles.set(entry.id, title);
+  }
+  return titles;
+}
+
+function readSession(file, now, titleIndex) {
   const fd = openSync(file, "r");
   try {
     const size = fstatSync(fd).size;
@@ -91,6 +110,8 @@ function readSession(file, now) {
     return {
       id,
       project: projectFromCwd(cwd),
+      cwd: typeof cwd === "string" ? cwd : null,
+      title: titleIndex.get(id) ?? null,
       model: typeof model === "string" ? model : null,
       at: lastAt,
       state: classifySessionState({ turnOpen: turnState === "open", lastAt, now }),
@@ -107,6 +128,7 @@ function dateFolder(date) {
 
 export function readCodexSessions({
   root = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions"),
+  sessionIndexPath = join(dirname(root), "session_index.jsonl"),
   now = Date.now(),
   quotaFreshMs = QUOTA_FRESH_MS,
 } = {}) {
@@ -115,6 +137,7 @@ export function readCodexSessions({
   today.setDate(today.getDate() - 1);
   folders.add(dateFolder(today));
   const sessions = new Map();
+  const titleIndex = readSessionIndexTitles(sessionIndexPath);
   let failed = false;
   let latestQuota = null;
   try {
@@ -136,7 +159,7 @@ export function readCodexSessions({
       const path = join(day, file.name);
       try {
         if (statSync(path).mtimeMs < now - DAY_MS) continue;
-        const { quotaSample, ...session } = readSession(path, now);
+        const { quotaSample, ...session } = readSession(path, now, titleIndex);
         if (session.at < now - DAY_MS) continue;
         if (quotaSample && quotaSample.at > (latestQuota?.at ?? -Infinity)) latestQuota = quotaSample;
         if ((sessions.get(session.id)?.at ?? -Infinity) < session.at) sessions.set(session.id, session);
