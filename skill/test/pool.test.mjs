@@ -131,6 +131,29 @@ test("pool help and subcommand --help respond cleanly", (t) => {
   }
 });
 
+test("paid accounts require explicit opt-in", async (t) => {
+  const box = createSandbox(t), home = join(box.base, "paid");
+  mkdirSync(home, { recursive: true }); writeFileSync(join(home, "auth.json"), "sentinel");
+  const pool = await import(poolModUrl);
+  const config = { codex: [{ name: "api", home, paid: true }], claude: [] };
+  assert.deepEqual(pool.selectAccountOrder("codex", [], { config, state: {}, env: box.env }).order, []);
+  assert.equal(pool.selectAccountOrder("codex", [], { config, state: {}, env: box.env, allowPaid: true }).order[0].name, "api");
+});
+
+test("exhausted client reports another free client and paid opt-in", (t) => {
+  const box = createSandbox(t), ch = join(box.base, "claude-b"), cx = join(box.base, "codex-c");
+  mkdirSync(ch, { recursive: true }); mkdirSync(cx, { recursive: true });
+  writeFileSync(join(ch, ".credentials.json"), ""); writeFileSync(join(cx, "auth.json"), "sentinel");
+  writeCodexRollout(cx, "2026/12/08", "rollout.jsonl", { sessionId: "11111111-1111-4111-8111-111111111111", primaryUsed: 8, secondaryUsed: 8 });
+  assert.equal(box.runCli(["pool", "add", "claude", "b", "--home", ch]).status, 0);
+  assert.equal(box.runCli(["pool", "add", "codex", "c", "--home", cx]).status, 0);
+  mkdirSync(join(box.base, "pool"), { recursive: true });
+  writeFileSync(box.statePath, JSON.stringify({ claude: { b: Math.floor(Date.now()/1000)+3600 }, codex: {} }));
+  const result = box.runCli(["pool", "run", "claude", "--no-mission", "--", "-p", "hello"]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /codex\/c/); assert.match(result.stderr, /--allow-paid/);
+});
+
 test("ranking order, manual-only, models, teto, and paid-last rules", async (t) => {
   const box = createSandbox(t);
   const homes = {
@@ -162,7 +185,7 @@ test("ranking order, manual-only, models, teto, and paid-last rules", async (t) 
   const state = pool.loadPoolState(box.env);
 
   // Automatic selection picks b (15%), excludes manual d, puts paid api last.
-  const auto = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state, env: box.env });
+  const auto = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state, env: box.env, allowPaid: true });
   assert.deepEqual(auto.order.map((x) => x.name), ["b", "c", "a", "api"]);
 
   // Requesting d without model injects gpt-6-luna and selects ONLY d.
@@ -190,12 +213,12 @@ test("ranking order, manual-only, models, teto, and paid-last rules", async (t) 
   // When all non-paid accounts are marked exhausted, paid account is still before blocked accounts.
   const future = Math.floor(Date.now() / 1000) + 1800;
   const blockedState = { codex: { a: future, b: future, c: future }, claude: {} };
-  const paidOrder = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state: blockedState, env: box.env });
+  const paidOrder = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state: blockedState, env: box.env, allowPaid: true });
   assert.equal(paidOrder.order[0].name, "api");
-  assert.deepEqual(paidOrder.order.map((x) => x.name), ["api", "a", "b", "c"]);
+  assert.deepEqual(paidOrder.order.map((x) => x.name), ["api"]);
 
   // POOL_CONTA prefers a non-manual account while keeping the rest as fallback.
-  const preferredOrder = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state, wantAccount: "c", env: box.env });
+  const preferredOrder = pool.selectAccountOrder("codex", ["exec", "hello"], { config, state, wantAccount: "c", env: box.env, allowPaid: true });
   assert.deepEqual(preferredOrder.order.map((x) => x.name), ["c", "b", "a", "api"]);
 });
 
@@ -223,7 +246,7 @@ test("reserve flags keep account settings and put the automatic fallback before 
 
   // Each fake CLI attempt reports exhaustion so pool run exercises the whole fallback order.
   const stub = installFakeCli(box.binDir, "claude", `console.error("usage limit"); process.exit(1);`);
-  const result = box.runCli(["pool", "run", "claude", "--", "-p", "hello"], {
+  const result = box.runCli(["pool", "run", "claude", "--allow-paid", "--", "-p", "hello"], {
     env: { PATHOS_POOL_CLAUDE_BIN: stub },
   });
   assert.equal(result.status, 1, result.stderr);
