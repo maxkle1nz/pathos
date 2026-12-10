@@ -29,6 +29,8 @@ pathos memory promise "Write the release notes" --id release-notes --by agent
 pathos memory promise --done release-notes --proof "CHANGELOG.md updated in the release commit"
 ```
 
+Promise text accepts up to 600 characters. Validation reports missing record fields together and identifies sensitive matches by type and position without printing their contents; rewrite the field and retry.
+
 **Cost, quota and model choice.** Sample native usage at milestones, report token use and estimated API cost across clients, and pick the cheapest model that fits a task. The Claude Code status line shows context and plan quota as you work.
 
 ```sh

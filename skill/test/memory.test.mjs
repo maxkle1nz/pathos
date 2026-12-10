@@ -46,6 +46,30 @@ const proof = (state = "pass", rest = {}) => ({
   build: "deadbeef", title: "Exportou o clipe", detail: "MP4 reproduziu", evidence: { label: "clip.log", path: "proof.log" }, ...rest,
 });
 
+test("record reports all missing fields together", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "missing-fields"]);
+  const result = box.raw(["memory", "record", "--file", "-"], { input: JSON.stringify({ kind: "test", state: "pass" }) });
+  assert.notEqual(result.status, 0);
+  for (const field of ["id", "origin", "title", "scope", "environment", "build", "detail", "evidence.label"]) assert.ok(result.stderr.includes(field), field);
+  assert.match(result.stderr, /pathos memory record --file/);
+});
+
+test("long promise and Windows paths work while sensitive matches stay masked", (t) => {
+  const box = sandbox(t);
+  box.json(["memory", "init", "text-validation"]);
+  const title = ("Investigar o mapa: (revisar 'map.yml' e pathos map build), mantendo os dados locais. ").repeat(5).trim();
+  assert.ok(title.length > 400 && title.length < 600);
+  assert.equal(box.raw(["memory", "promise", title]).status, 0);
+  assert.equal(box.raw(["found", "Arquivo em key: D:\\Games\\app\\map.yml precisa de revisao", "--severity", "media"]).status, 0);
+  for (const secret of ["gsk_abcdefghijklmnop", "sk-abcdefghijklmnop", "token=supersecretvalue", "senha=supersecretvalue", "person@example.com"]) {
+    const result = box.raw(["memory", "promise", `Revisar ${secret}`]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /title.*masked/);
+    assert.ok(!result.stderr.includes(secret));
+  }
+});
+
 test("norte shows the selected project and user decisions with dates and origins", (t) => {
   const box = sandbox(t);
   box.json(["memory", "init", "demo-norte"]);

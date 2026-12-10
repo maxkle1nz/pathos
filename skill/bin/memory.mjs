@@ -23,7 +23,7 @@ const STATES = {
 };
 const KEY = /^[a-z0-9][a-z0-9._-]{0,95}$/;
 const REV = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const SECRET = /(?:\b(?:csk|sk|xox[baprs]|gh[pousr])[-_][a-z0-9_-]{12,}|\b(?:github_pat_|AKIA|AIza)[a-z0-9_-]{15,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+[a-z0-9._+/=-]{8,}|\b(?:password|passwd|senha|secret|token|cookie|(?:api[-_ ]?)?key|rcon)\s*["']?\s*[:=]\s*["']?\S+|https?:\/\/[^/\s]+:[^@\s]+@)/i;
+const SECRET = /(?:\b(?:csk|gsk|sk|xox[baprs]|gh[pousr])[-_][a-z0-9_-]{12,}|\b(?:github_pat_|AKIA|AIza)[a-z0-9_-]{15,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+[a-z0-9._+/=-]{8,}|\b(?:password|passwd|senha|secret|token|cookie|api[-_ ]?key|rcon)\s*["']?\s*[:=]\s*["']?\S+|\bkey\s*["']?\s*[:=]\s*["']?(?![a-z]:[/\\])\S+|https?:\/\/[^/\s]+:[^@\s]+@|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b)/i;
 const PRIVATE_PATH = /(?:[a-z]:[/\\][^\s"'<>]+|\\\\[^\\\s]+\\[^\s]+|(?:file:\/\/|~\/)[^\s]+|(?:^|[\s("'=])\/(?:[a-z_.-][a-z0-9_.-]*\/)+[^\s"'<>)]*)/gi;
 const ANSI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 const SCOPE = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,109}$/;
@@ -42,9 +42,16 @@ function fail(message) {
 
 function text(value, name, max, optional = false) {
   if (optional && (value === "" || value === undefined)) return "";
-  if (typeof value !== "string" || !value.trim() || value.length > max || ANSI.test(value) || SECRET.test(value)) {
-    fail("Invalid or sensitive field: " + name);
+  const hint = " Rewrite the field and retry the command (for example, pathos memory promise \"short description\" or pathos found \"description\" --severity media).";
+  if (typeof value !== "string" || !value.trim()) fail("Invalid or sensitive field: " + name + ": expected non-empty text." + hint);
+  const secret = value.match(SECRET);
+  if (secret) {
+    const match = secret[0];
+    const type = /@/.test(match) ? "email or URL credentials" : /^(?:password|passwd|senha|secret|token|cookie|(?:api[-_ ]?)?key|rcon)\b/i.test(match) ? "credential assignment" : "credential";
+    fail("Invalid or sensitive field: " + name + ": " + type + " at character " + (secret.index + 1) + " ([masked " + match.length + " characters]). Remove or rephrase it." + hint);
   }
+  if (ANSI.test(value)) fail("Invalid or sensitive field: " + name + ": control character at character " + (value.search(ANSI) + 1) + "." + hint);
+  if (value.length > max) fail("Invalid or sensitive field: " + name + ": " + value.length + " characters exceeds the limit of " + max + ". Shorten it." + hint);
   return value.trim();
 }
 
@@ -316,7 +323,7 @@ function normalize(value, imported = false) {
     kind, state,
     scope: text(value.scope ?? "project", "scope", 110),
     origin: key(value.origin, "origin"),
-    title: text(value.title, "title", 170),
+    title: text(value.title, "title", value.kind === "pending" && value.scope === PROMISE_SCOPE ? 600 : 170),
     detail: isCard(value) ? cardText(value.detail) : text(value.detail, "detail", 600, true),
     build: text(value.build, "build", 100, true),
     environment: text(value.environment, "environment", 100, true),
@@ -1802,7 +1809,7 @@ export function loadProjectChecksContext(cwd, args = {}) {
 }
 
 function savePromise(db, slug, all, { id, title, detail, by, quote, origin, originAt, at }) {
-  const normalizedTitle = text(title, "title", 170);
+  const normalizedTitle = text(title, "title", 600);
   const hash = createHash("sha256").update(promiseTextKey(normalizedTitle)).digest("hex").slice(0, 12);
   const candidate = normalize({
     id: id ?? "promise-" + hash, kind: "pending", state: "open", scope: PROMISE_SCOPE,
