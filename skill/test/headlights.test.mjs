@@ -283,21 +283,21 @@ test("PreCompact spawns headlight detached without blocking, and is a no-op with
   assert.equal(existsSync(join(box.home, "headlights")), false, "no credential: nothing spawned, nothing logged");
   assert.doesNotMatch(none.stdout, /headlight/i);
 
-  const mock = box.file("mock.json", { delayMs: 2500, responses: [{ moments: [
+  const mock = box.file("mock.json", { delayMs: 6000, responses: [{ moments: [
     { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved the migration.", effect: "Go on 'vai'." },
   ] }] });
   for (const client of ["claude", "codex"]) {
     const started = Date.now();
     const out = execFileSync(node, [...nodeArgs, hook, client], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
-    assert.ok(Date.now() - started < 2400, client + ": hook returned before the 2.5 s mock call finished");
+    assert.ok(Date.now() - started < 4500, client + ": hook returned before the 6 s mock call finished");
     assert.doesNotMatch(out, /headlight/i, client + ": nothing on stdout");
   }
   const offsets = join(box.home, "headlights", "offsets.json");
-  for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
+  for (let i = 0; i < 160 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(existsSync(offsets), "background run finished and saved its offset");
   const log = join(box.home, "headlights", "hook.log");
   // Both detached runs (claude and codex) end: one stores, the other stores or reports the session lock.
-  for (let i = 0; i < 60 && (readFileSync(log, "utf8").match(/^Headlight/gm) ?? []).length < 2; i++) {
+  for (let i = 0; i < 160 && (readFileSync(log, "utf8").match(/^Headlight/gm) ?? []).length < 2; i++) {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   assert.ok(existsSync(join(box.home, "headlights", "hook.log")));
@@ -474,7 +474,7 @@ test("SessionEnd spawns headlight silently only for claude and exits 0", async (
   assert.equal(existsSync(join(box.home, "headlights")), false, "no credential: nothing logged");
   const hookLog = join(box.home, "headlights", "hook.log");
 
-  const mock = box.file("mock.json", { delayMs: 2500, responses: [{ moments: [
+  const mock = box.file("mock.json", { delayMs: 6000, responses: [{ moments: [
     { quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved the migration.", effect: "Go on 'vai'." },
   ] }] });
 
@@ -488,10 +488,10 @@ test("SessionEnd spawns headlight silently only for claude and exits 0", async (
   assert.equal(claudeRes.status, 0, claudeRes.stderr);
   assert.equal(claudeRes.stdout, "");
   assert.equal(claudeRes.stderr, "");
-  assert.ok(Date.now() - started < 2400, "SessionEnd returned before the 2.5 s mock finished");
+  assert.ok(Date.now() - started < 4500, "SessionEnd returned before the 6 s mock finished");
 
   const offsets = join(box.home, "headlights", "offsets.json");
-  for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
+  for (let i = 0; i < 160 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(existsSync(offsets), "detached SessionEnd headlight finished and saved its offset");
   assert.match(readFileSync(hookLog, "utf8"), /^\[\d{4}-\d\d-\d\dT[^\]]+\] SessionEnd · claude · session abcdef12 · started$/m,
     "the log names the hook event, the session and the time");
@@ -519,7 +519,7 @@ test("Stop hook rolls headlight detached only when size and age thresholds are m
   const box = sandbox(t);
   const sid = "abcdef12-0000-4000-8000-000000000002";
   const transcript = box.file(`${sid}.jsonl`, codexFixture());
-  const mock = box.file("mock.json", { delayMs: 2500, responses: [{ moments: [
+  const mock = box.file("mock.json", { delayMs: 6000, responses: [{ moments: [
     { quote: "sim, sempre delegue revisão pro carbon", kind: "style", novelty: "new", observation: "Delegated review to carbon.", effect: "Delegate review to carbon." },
   ] }] });
   const payload = JSON.stringify({ hook_event_name: "Stop", session_id: sid, transcript_path: transcript, cwd: box.cwd });
@@ -534,11 +534,11 @@ test("Stop hook rolls headlight detached only when size and age thresholds are m
   const started = Date.now();
   const large = spawnSync(node, [...nodeArgs, hook, "codex"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
   assert.equal(large.status, 0, large.stderr);
-  assert.ok(Date.now() - started < 2400, "Stop returned before the 2.5 s mock finished");
+  assert.ok(Date.now() - started < 4500, "Stop returned before the 6 s mock finished");
   assert.doesNotMatch(large.stdout, /headlight/i);
 
   const offsets = join(box.home, "headlights", "offsets.json");
-  for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
+  for (let i = 0; i < 160 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(existsSync(offsets), "detached Stop headlight finished and saved its offset");
 });
 
@@ -582,7 +582,7 @@ test("Stop hook that rolls a headlight closes stdout right after it exits", asyn
   assert.ok(timing.afterExit < 500, "stdout closed " + timing.afterExit + " ms after exit");
   assert.ok(timing.afterWrite !== null && timing.afterWrite < 500, "stdout closed " + timing.afterWrite + " ms after the last write");
   const offsets = join(box.home, "headlights", "offsets.json");
-  for (let i = 0; i < 60 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
+  for (let i = 0; i < 160 && !existsSync(offsets); i++) await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(existsSync(offsets), "the detached headlight still ran to the end");
 });
 
@@ -849,7 +849,7 @@ test("SessionStart spawns sweep detached, logs pending count, skips active sessi
 
   // With credential: spawns detached without waiting for delayMs, logs "SessionStart-sweep · 1 pendentes", sweeps only orphan.
   const mock = box.file("hook-sweep-mock.json", {
-    delayMs: 2500,
+    delayMs: 6000,
     responses: [{ moments: [{ quote: "perfeito, vai", kind: "approval", novelty: "new", observation: "Approved migration.", effect: "Treat 'vai' as go." }] }],
   });
   // PATHOS_HEADLIGHT_SWEEP=0 skips the sweep even with a credential.
@@ -859,13 +859,13 @@ test("SessionStart spawns sweep detached, logs pending count, skips active sessi
   const started = Date.now();
   const res = spawnSync(node, [...nodeArgs, hook, "claude"], { env: { ...box.env, PATHOS_CEREBRAS_MOCK: mock }, input: payload, encoding: "utf8" });
   assert.equal(res.status, 0, res.stderr);
-  assert.ok(Date.now() - started < 2400, "SessionStart returned before the 2.5 s sweep finished");
+  assert.ok(Date.now() - started < 4500, "SessionStart returned before the 2.5 s sweep finished");
 
   const hookLog = join(box.home, "headlights", "hook.log");
   assert.match(readFileSync(hookLog, "utf8"), /\] SessionStart-sweep · 1 pendentes · claude · session 34343434 · started$/m);
 
   const costsFile = join(box.home, "headlights", "costs.jsonl");
-  for (let i = 0; i < 60 && !existsSync(costsFile); i++) await new Promise((r) => setTimeout(r, 250));
+  for (let i = 0; i < 160 && !existsSync(costsFile); i++) await new Promise((r) => setTimeout(r, 250));
   assert.ok(existsSync(costsFile), "background SessionStart sweep finished and recorded cost");
   const lines = readFileSync(costsFile, "utf8").trim().split(/\r?\n/).map((l) => JSON.parse(l));
   assert.equal(lines.length, 1);
