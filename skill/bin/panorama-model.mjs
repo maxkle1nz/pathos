@@ -2300,6 +2300,7 @@ export async function readLiveModel(options = {}) {
           timeZone: options.timeZone ?? DEFAULT_TIMEZONE,
         })
       : getGastosProbe({
+          refresh: options.gastosRefresh,
           cwd,
           pathosCli: options.pathosCli ?? mods?.pathosCli,
           headlightBudgetFn: mods.headlightBudget,
