@@ -25,6 +25,7 @@ import {
   saveCliVersion,
   sendPoolInbox,
   TOOLS,
+  activeBlockUntil,
 } from "./pool.mjs";
 
 export const DOCTOR_PROMPT = "responda so: ok";
@@ -61,7 +62,7 @@ function maxUsed(quota) {
 }
 
 function exhaustedReason(tool, acc, state, env, nowMs) {
-  const until = state?.[tool]?.[acc.name];
+  const until = activeBlockUntil(state?.[tool]?.[acc.name], tool, acc, env);
   if (Number.isFinite(until) && until > nowMs / 1000) return "esgotada (bloqueio do pool)";
   const used = maxUsed(readAccountQuota(tool, acc.home, nowMs, env)?.quota);
   return used !== null && used >= 100 ? `esgotada (cota em ${Math.round(used)}%)` : null;
