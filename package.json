@@ -9,7 +9,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "lint:docs": "node scripts/check-readme.mjs",
+    "lint:docs": "node scripts/check-readme.mjs && node scripts/check-agent-docs.mjs",
     "pathos": "node bin/pathos.mjs",
     "test:cli": "node scripts/check-cli.mjs"
   },

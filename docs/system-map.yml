@@ -1,0 +1,26 @@
+# System map of the PATHOS repository. Build with:
+#   pathos map build --manifest docs/system-map.yml --project pathos
+# scripts/check-agent-docs.mjs fails CI when a tracked top-level folder is missing here.
+versao: 1
+projeto: pathos
+privacidade: publico
+upstream: { nome: PATHOS, repo: maxkle1nz/pathos, ref: origin/main }
+linhas:
+  main: { ramo: main, estado: viva, papel: tronco publico }
+unidades:
+  .github: { papel: CI e publicacao das paginas }
+  bin: { papel: ponto de entrada do pacote npm }
+  docs: { papel: especificacao, exemplos, imagens e este mapa }
+  integrations: { papel: integracoes com Codex e outros clientes }
+  pilot: { papel: pilotos e fixtures de transferencia }
+  public: { papel: ativos estaticos do site }
+  scripts: { papel: verificacoes de CI e benchmarks }
+  skill: { papel: skill, CLI, hooks e testes do PATHOS }
+  skill/bin: { papel: codigo do CLI e dos hooks }
+  skill/test: { papel: suite de testes do CLI }
+  skill/references: { papel: regras de agente e modelos de handoff }
+  src: { papel: site e painel web }
+  windows: { papel: instalador e painel para Windows }
+produtos:
+  - { nome: cli, de: [bin, skill/bin, skill/test] }
+  - { nome: site, de: [src, public] }
