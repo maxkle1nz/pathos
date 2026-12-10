@@ -69,6 +69,12 @@ export function showMap(snapshot, requested) {
         const note = base ? ` · ${base.inherited} herdados / ${base.new} novos · Δ ${base.touched} arquivos +${base.added}/−${base.deleted}` : "";
         return `  ${unit.path} [${unit.origin}] · ${number(unit.files)} arquivos · ${number(churnLines(unit))} linhas em 30d${note}`;
       }), 10));
+      if (project.coverage) {
+        const formatCoverage = (coverage) => Object.entries(coverage).map(([ext, c]) =>
+          `${ext}: ${c.files} arquivos, ${c.lines} linhas, ${c.bytes} bytes, extrator ${c.extractor ?? "não"} (${c.extracted} extraídos, ${c.unreadable} falhas)`).join("; ");
+        out.push(`Cobertura total · ${formatCoverage(project.coverage)}`);
+        for (const unit of units) out.push(`  ${unit.path} · ${formatCoverage(unit.coverage ?? {})}`);
+      }
       const pairs = project.relations.filter(({ type }) => type === "co_changes_with");
       if (pairs.length) out.push(`Co-mudanças · ${pairs.map(({ from, to, commits }) =>
         `${from.slice(8)}+${to.slice(8)} ${commits}`).join(" · ")}`);

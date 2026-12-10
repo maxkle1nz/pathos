@@ -318,6 +318,8 @@ pathos map since v1.0 --until 2026-12-09 --budget 800 --project demo
 
 `build --json` expõe o mapa completo. `show` resume o mapa salvo. `context` cruza co-mudanças, achados e decisões por caminho de arquivo e consulta os HEADs correspondentes para checar defasagem. Com `privacidade: privado`, as saídas omitem caminhos absolutos.
 
+O mapa informa arquivos rastreados na árvore de trabalho, linhas e bytes por extensão, no total e por unidade. Extratores heurísticos listam funções, tipos nomeados e includes de C/H, e títulos e links de Markdown. Outros textos e binários são apenas contados; arquivos ilegíveis e falhas de extração são informados. O resultado não é um índice de compilador.
+
 `since` lê commits sem merges nas linhas vivas do último mapa, conta SHAs compartilhados uma vez e agrupa as mudanças por unidade. Use refs Git ou datas em UTC para delimitar o intervalo. O relatório inclui fechamentos de missão, decisões e achados datados do catálogo local. Refs ausentes e defasagem aparecem como avisos. `--budget` limita os detalhes em texto e preserva os totais, e `--json` retorna o relatório completo. Com um mapa disponível, o SessionStart pode exibir uma contagem curta desde o último fechamento registrado.
 
 ## Limites conhecidos
