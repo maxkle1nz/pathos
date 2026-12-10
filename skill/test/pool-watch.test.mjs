@@ -325,7 +325,8 @@ setInterval(() => {}, 1000);
   assert.equal(res.status, 124, res.stderr);
   const seen = box.calls(log);
   assert.equal(seen.length, 3);
-  assert.deepEqual(seen[1].argv.slice(0, 3), ["exec", "resume", "--json"]);
+  assert.deepEqual(seen[1].argv.slice(0, 2), ["exec", "resume"]);
+  assert.ok(seen[1].argv.includes("--json"));
   assert.ok(seen[2].argv.includes("th-77"));
   assert.match(res.stderr, /desisto da retomada/);
 

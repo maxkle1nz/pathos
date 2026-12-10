@@ -95,7 +95,7 @@ function writeCodexRollout(codexHome, relSubdir, filename, {
 
 function installFakeCli(binDir, tool, scriptBody) {
   const jsPath = join(binDir, `fake-${tool}.mjs`);
-  writeFileSync(jsPath, scriptBody, "utf8");
+  writeFileSync(jsPath, `import { writeFileSync as fakeReportWrite } from "node:fs";\nconst fakeOutputIndex = process.argv.indexOf("--output-last-message");\nif (fakeOutputIndex >= 0) fakeReportWrite(process.argv[fakeOutputIndex + 1], "relatorio falso\\n");\n` + scriptBody, "utf8");
   if (process.platform === "win32") {
     // Mimic npm's exact .cmd shim format so unwrapWindowsCmd is exercised without shell.
     const cmdPath = join(binDir, `${tool}.cmd`);
@@ -129,6 +129,35 @@ test("pool help and subcommand --help respond cleanly", (t) => {
     assert.equal(res.status, 0, `${args.join(" ")} failed: ${res.stderr}`);
     assert.match(res.stdout, /Usage:/);
   }
+});
+
+test("Codex checks repository, identity, status and captures read-only report", (t) => {
+  const box = createSandbox(t);
+  const home = join(box.base, "codex-a");
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, "auth.json"), "a");
+  box.runCli(["pool", "add", "codex", "a", "--home", home]);
+  const calls = join(box.base, "calls.jsonl");
+  installFakeCli(box.binDir, "codex", `
+import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+`);
+  const outside = box.runCli(["pool", "run", "codex", "--no-mission", "--report", "report.md", "--", "exec", "review"]);
+  assert.equal(outside.status, 0, outside.stderr);
+  assert.match(outside.stderr, /--skip-git-repo-check/);
+  assert.equal(readFileSync(join(box.workDir, "report.md"), "utf8"), "relatorio falso\n");
+  assert.ok(JSON.parse(readFileSync(calls, "utf8").trim()).includes("--skip-git-repo-check"));
+  rmSync(calls);
+  const repo = join(box.base, "repo");
+  mkdirSync(repo);
+  execFileSync("git", ["init"], { cwd: repo, stdio: "ignore" });
+  const inside = box.runCli(["pool", "run", "codex", "--no-mission", "--", "exec", "-C", repo, "-s", "workspace-write", "work"], { env: { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(box.base, "missing") } });
+  assert.equal(inside.status, 0, inside.stderr);
+  assert.match(inside.stderr, /user\.name.*ausente/);
+  assert.match(inside.stderr, /user\.email.*ausente/);
+  assert.match(inside.stderr, /delegador faz o commit/);
+  assert.match(inside.stderr, /git status --short/);
+  assert.ok(!JSON.parse(readFileSync(calls, "utf8").trim()).includes("--skip-git-repo-check"));
 });
 
 test("paid accounts require explicit opt-in", async (t) => {
@@ -386,9 +415,9 @@ process.stdout.write("done\\n");
   assert.equal(calls[2].home, homeA);
   assert.equal(calls[2].argv[0], "exec");
   assert.equal(calls[2].argv[1], "resume");
-  assert.equal(calls[2].argv[2], sessionId);
-  assert.match(calls[2].argv[3], /A conta anterior esgotou a cota\. Continue exatamente de onde parou\./);
-  assert.match(calls[2].argv[3], /Primeira ação \(m-resume\):/);
+  assert.ok(calls[2].argv.includes(sessionId));
+  assert.match(calls[2].argv.join(" "), /A conta anterior esgotou a cota\. Continue exatamente de onde parou\./);
+  assert.match(calls[2].argv.join(" "), /Primeira ação \(m-resume\):/);
 });
 
 test("codex exhaustion switches account, copies rollout, preserves raw bytes, and resumes with exact id", (t) => {
@@ -575,10 +604,10 @@ process.stdout.write("restarted ok\\n");
   assert.equal(calls.length, 2);
   assert.equal(calls[1].argv[0], "exec");
   assert.notEqual(calls[1].argv[1], "resume");
-  assert.match(calls[1].argv[1], /Handoff de Missão: m-pool/);
-  assert.match(calls[1].argv[1], /step one/);
+  assert.match(calls[1].argv.join(" "), /Handoff de Missão: m-pool/);
+  assert.match(calls[1].argv.join(" "), /step one/);
   assert.ok(existsSync(join(box.memoryHome, "missions", "m-pool.handoff.md")));
-  assert.equal(existsSync(reportFile), false);
+  assert.equal(readFileSync(reportFile, "utf8"), "relatorio falso\n");
 });
 
 test("state lock serializes concurrent updates and recovers from stale lock", async (t) => {
