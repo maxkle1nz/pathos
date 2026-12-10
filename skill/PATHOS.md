@@ -24,6 +24,7 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 
 - Close with `pathos memory promise --done <id> --proof "<what proves it>"`. The id comes right after `--done`; there is no `--id` flag.
 - A closed promise cannot be reopened. If you closed the wrong one, record it again and say so.
+- Before reporting open promises, run `pathos memory promises verify [--project <slug>|--all]`: it lists probable-done candidates from triaged findings, merged PR/commit/branch and later commit subjects, and closes nothing. Close one with `pathos memory promises verify --apply <id>` (never a list) or `--reject <id>`; `--judge <id>` prints the excerpt and hash, `--send-reviewed <hash>` is required for any Cerebras call, `--response <file.json>` is the offline path for tests; `--score` shows the outcome tally.
 
 ## Propose memory entries
 

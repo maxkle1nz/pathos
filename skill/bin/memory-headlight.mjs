@@ -826,6 +826,16 @@ function commitmentRejection(quote, by, observation, speakers) {
   return !observation || hasControl(quote) || hasControl(observation) ? "invalid commitment text or quote" : null;
 }
 
+// "Agent committed to reading the brief..." carries no object anyone could check: no finding or promise id,
+// file, command or PR. Such agent commitments are noise in "Falado e não feito".
+const GENERIC_AGENT = /^\s*(?:the\s+)?(?:agent|assistant|ai|o\s+agente|o\s+assistente|agente|assistente)\s+(?:has\s+)?(?:committed|commits|promised|promises|will|agreed|said\s+it\s+would|se\s+comprometeu|comprometeu-se|prometeu|vai|ir[áa])\b/iu;
+const CONCRETE = /\b(?:fnd|promise|tell|inbox)-[a-z0-9]+|\b[\w.-]+\/[\w./-]+|\b[\w-]+\.(?:m?js|ts|tsx|json|md|py|ps1|sh|cmd|toml|ya?ml|sqlite|html|css)\b|`[^`]+`|\b(?:pathos|npm|node|git|gh|agy|codex|claude)\s+[a-z-]+|(?:\bPR\s*#?|#)\d+|\b[0-9a-f]{7,40}\b/iu;
+
+export function isGenericAgentCommitment(observation) {
+  const text = String(observation ?? "");
+  return GENERIC_AGENT.test(text) && !CONCRETE.test(text);
+}
+
 function lineMatch(text, quote) {
   return typeof text === "string" && text.split(/\r?\n/).some((line) => line.includes(quote));
 }
@@ -878,7 +888,10 @@ export function validateMoments(moments, chunkTurns, { sessionStartAt = "", sess
     const commitmentQuote = quote.trim();
     let reason;
     if (!KINDS.includes(moment?.kind)) reason = "unknown kind";
-    else if (commitment) reason = commitmentRejection(commitmentQuote, by, observation, speakers);
+    else if (commitment) {
+      reason = commitmentRejection(commitmentQuote, by, observation, speakers) ??
+        (by === "agent" && isGenericAgentCommitment(observation) ? "generic agent commitment without a concrete object" : null);
+    }
     else if (ws(quote).length < 2 || !users.some((user) => user.includes(ws(quote)))) reason = "quote is not a literal substring of a user turn";
     if (!reason && [moment.quote, moment.observation, moment.effect].some((field) => typeof field !== "string" || isSensitive(field))) {
       reason = "sensitive or missing field";

@@ -31,6 +31,8 @@ pathos memory promise --done release-notes --proof "CHANGELOG.md updated in the 
 
 O texto de uma promessa aceita até 600 caracteres. A validação lista os campos ausentes de um registro juntos e identifica trechos sensíveis pelo tipo e posição, sem revelar seu conteúdo; reescreva o campo e tente novamente.
 
+`pathos memory promises verify [--project <slug>|--all] [--json]` lista as promessas abertas que a evidência local aponta como provavelmente feitas: um achado citado (`fnd-N`) já triado, uma PR, commit ou ramo citado já mesclado, ou as palavras do título no assunto de um commit posterior. Listar não fecha nada; essas promessas ganham `(conferir: <evidência>)` no bloco do início de sessão e da pré-compactação. Feche uma por vez com `pathos memory promises verify --apply <id>` (a evidência vira a prova) ou marque a evidência como errada com `--reject <id>`. Para casos fracos, `--judge <id>` imprime um recorte revisável e o hash; só `--send-reviewed <hash>` envia ao juiz Cerebras, cuja resposta vale como proposta apenas se citar uma linha literal do recorte. `--score` mostra propostas confirmadas, rejeitadas e pendentes. A captura do headlight ignora compromissos genéricos de agente sem id, arquivo, comando ou PR.
+
 **Custo, cota e escolha de modelo.** Tire amostras do consumo nativo nos marcos, veja relatórios de tokens e custo estimado de API entre clientes e escolha o modelo mais barato que dá conta da tarefa. A statusline do Claude Code mostra contexto e cota do plano enquanto você trabalha.
 
 ```sh
