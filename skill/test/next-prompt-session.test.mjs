@@ -202,6 +202,30 @@ test("the prompt scrubber keeps URLs and versions readable and still masks real 
   assert.doesNotThrow(() => checkExcerpt(bounded.at(-1).content));
 });
 
+test("cutting the last assistant reply keeps its start, the decision line and the footer", async () => {
+  const { boundMessages } = await import("../bin/next-prompt-session.mjs");
+  const reply = [
+    "Resumo: a primeira frase explica o que foi feito.",
+    "x ".repeat(1200),
+    "❓ **Decisão sua:** publicar a 0.16.6 hoje ou esperar o teste?",
+    "y ".repeat(1200),
+    "---",
+    "- 🔄 **Em andamento:** nada.",
+    "- ⏭️ **Próximos passos:** rodar o teste real.",
+    "- 💡 **Minha opinião:** testar antes.",
+  ].join("\n");
+  const [, assistant] = boundMessages([{ role: "user", content: "e agora?" }, { role: "assistant", content: reply }]);
+  assert.ok(assistant.content.length <= 2000, String(assistant.content.length));
+  assert.ok(assistant.content.startsWith("Resumo: a primeira frase"));
+  assert.match(assistant.content, /❓ \*\*Decisão sua:\*\* publicar a v?0\.16\.6 hoje ou esperar o teste\?/);
+  assert.ok(assistant.content.endsWith("- 💡 **Minha opinião:** testar antes."));
+  assert.match(assistant.content, /---\n- 🔄/);
+
+  const plain = "início " + "z ".repeat(1500) + "fim";
+  const [, cut] = boundMessages([{ role: "user", content: "a" }, { role: "assistant", content: plain }]);
+  assert.ok(cut.content.startsWith("…") && cut.content.endsWith("fim") && cut.content.length <= 2000);
+});
+
 test("memory ranking follows the subject of the latest message, pins the north and breaks ties stably", async (t) => {
   const { rankMemory } = await import("../bin/next-prompt-session.mjs");
   const base = { state: "approved", checkpoint: false, at: "2026-12-01T00:00:00.000Z" };

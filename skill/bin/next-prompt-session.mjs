@@ -3,7 +3,7 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, realpathSync, 
 import { basename, join, resolve } from "node:path";
 import { runMemory } from "./memory.mjs";
 import { checkExcerpt } from "./memory-extract.mjs";
-import { createMessageParser, sliceSafe } from "./memory-headlight.mjs";
+import { askedTail, createMessageParser, sliceSafe } from "./memory-headlight.mjs";
 import { parseLine, readRange, readTailLines } from "./panorama-tail.mjs";
 import { lines, sessionRoots } from "./usage-native.mjs";
 
@@ -160,11 +160,40 @@ export function scrubForPrompt(value) {
     .trim();
 }
 
+const FOOTER_MARK = /^\s*(?:[-*]\s*)?(?:🔄|⏭️?|💡|❓)/u;
+const DECISION = /❓/u;
+
+// The end of an assistant reply holds what the user answers: keep the footer (🔄/⏭️/💡/❓)
+// and the decision line whole, and fill the rest of the budget with the start of the reply.
+function clipAssistant(clean, maxChars) {
+  const lines = clean.split("\n");
+  let start = -1;
+  // The footer is the contiguous block of marked lines (blank lines allowed) at the very end.
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) {
+    if (FOOTER_MARK.test(lines[i])) start = i;
+    else if (lines[i].trim()) break;
+  }
+  if (start > 0 && lines[start - 1].trim() === "---") start -= 1;
+  let footer = start >= 0 ? lines.slice(start).join("\n").trim() : "";
+  const decisionIndex = lines.findLastIndex((line) => DECISION.test(line));
+  const decision = decisionIndex >= 0 && (start < 0 || decisionIndex < start) ? lines[decisionIndex].trim() : "";
+  const keep = [decision, footer].filter(Boolean).join("\n");
+  if (!keep) return "…" + sliceSafe(clean, -(maxChars - 1));
+  const room = maxChars - keep.length - 3;
+  if (room < Math.min(200, maxChars / 4)) {
+    // Footer too long: keep its tail, always with the decision line.
+    const tail = askedTail(keep, Math.max(0, maxChars - 2));
+    return tail.length < maxChars ? tail : "…" + sliceSafe(tail, -(maxChars - 1));
+  }
+  const body = (start >= 0 ? lines.slice(0, start) : lines).filter((_, i) => i !== decisionIndex || !decision).join("\n").trim();
+  return sliceSafe(body, 0, room).trimEnd() + "\n…\n" + keep;
+}
+
 function clipText(value, maxChars, fromTail = false) {
   const clean = scrubForPrompt(value);
   if (!clean) return "";
   if (clean.length <= maxChars) return clean;
-  if (fromTail) return "…" + sliceSafe(clean, -(maxChars - 1));
+  if (fromTail) return clipAssistant(clean, maxChars);
   return sliceSafe(clean, 0, maxChars - 1) + "…";
 }
 
