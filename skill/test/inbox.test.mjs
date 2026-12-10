@@ -338,6 +338,8 @@ test("open inbox items surface in Panorama Precisa de voce section, rail, summar
     codexProbe: { failed: false, sessions: [] },
     agyProbe: { status: null, ledger: null, error: "skip" },
     agyQuota: { raw: null, observedAtMs: null, error: "skip" },
+    // Isola o teste da sonda de gastos em segundo plano (ela segura o cwd temporário no Windows).
+    gastosProbe: { status: "missing_pathos", source: "sem-pathos", footerLabel: "sem pathos", fetchedAt: 0, durationMs: 0, report: null },
   });
 
   assert.equal(liveModel.hasSignal, true);
