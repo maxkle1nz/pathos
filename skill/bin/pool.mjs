@@ -125,7 +125,7 @@ Usage:
   pathos pool setup codex|claude <nome> [--json]
   pathos pool login codex|claude <nome>
   pathos pool env codex|claude [--account <nome>] [--json]
-  pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--allow-paid] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
   pathos pool rules [path|show|init [--force]]
   pathos pool watch set --project <slug> --silence <s>
   pathos pool watch show
@@ -172,7 +172,7 @@ Executa o login do próprio CLI com o ambiente isolado da conta.`,
 Mostra a variável de ambiente da conta escolhida.`,
 
   run: `Usage:
-  pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--allow-paid] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
 
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
 Por padrão, registra uma missão e arquiva o uso na saída. --mission <id> vincula uma missão existente para fechamento manual. --no-mission dispensa o registro.
@@ -626,7 +626,7 @@ export function rankAccounts(tool, config, state, { nowMs = Date.now(), env = pr
   const logged = (config[tool] ?? []).filter((acc) => isAccountLoggedIn(tool, acc, env));
 
   const scored = logged.map((acc, index) => {
-    if (blocked[acc.name] > nowSec) return { acc, tier: 3, score: 0, index };
+    if (blocked[acc.name] > nowSec) return { acc, tier: 4, score: 0, index };
     if (acc.paid) return { acc, tier: 2, score: 0, index };
     const reading = readAccountQuota(tool, acc.home, nowMs, env);
     const used = maxQuotaPercent(reading?.quota);
@@ -663,6 +663,7 @@ export function selectAccountOrder(tool, rawChildArgs, {
   config,
   state,
   wantAccount = null,
+  allowPaid = false,
   nowMs = Date.now(),
   env = process.env,
   stderr = process.stderr,
@@ -671,6 +672,8 @@ export function selectAccountOrder(tool, rawChildArgs, {
   let model = extractModelFromArgs(tool, childArgs);
   const allAccounts = config[tool] ?? [];
   const wantedAccountObj = wantAccount ? allAccounts.find((a) => a.name === wantAccount) : null;
+
+  if (wantedAccountObj?.paid && !allowPaid) return { order: [], childArgs, model };
 
   // If the caller explicitly asked for a manual account, never silently fall back to others.
   if (wantAccount && wantedAccountObj?.manual) {
@@ -697,6 +700,7 @@ export function selectAccountOrder(tool, rawChildArgs, {
 
   let order = rankAccounts(tool, config, state, { nowMs, env });
   order = order.filter((acc) => {
+    if (acc.paid && !allowPaid) return false;
     if (acc.manual && acc.name !== wantAccount) return false;
     if (acc.teto !== undefined && tool === "codex") {
       const reading = readCodexAccountQuota(acc.home, nowMs);
@@ -1479,6 +1483,7 @@ function poolWorkspace(tool, args, cwd) {
 
 export async function runPool(tool, rawChildArgs, {
   account = null,
+  allowPaid = false,
   mission = null,
   noMission = false,
   profile = null,
@@ -1504,12 +1509,14 @@ export async function runPool(tool, rawChildArgs, {
   syncToolConfigs(tool, config, { env, stderr });
   warnIfCliVersionChanged(tool, { env, stderr });
   const state = loadPoolState(env);
+  stderr.write(formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid) + "\n");
   const wantAccount = account ?? (env.POOL_CONTA ? String(env.POOL_CONTA).trim() : null);
 
   const { order, childArgs: selectedArgs, model } = selectAccountOrder(tool, rawChildArgs, {
     config,
     state,
     wantAccount,
+    allowPaid,
     nowMs: nowFn(),
     env,
     stderr,
@@ -1517,7 +1524,7 @@ export async function runPool(tool, rawChildArgs, {
 
   if (!order.length) {
     const model = extractModelFromArgs(tool, rawChildArgs);
-    throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual)`);
+    throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual). ${formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid)}`);
   }
 
   const childArgs = applyProfileArgs(tool, selectedArgs, activeProfile);
@@ -1699,6 +1706,7 @@ export async function runPool(tool, rawChildArgs, {
 
       await markAccountExhausted(tool, acc.name, Math.floor(nowFn() / 1000) + EXHAUSTED_DURATION_SECONDS, { env });
       if (i + 1 >= order.length) {
+        stderr.write(formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid) + "\n");
         return finish(res.exitCode);
       }
 
@@ -1815,6 +1823,25 @@ function formatReset(resetsAt) {
   return `${dd}/${mm} ${hh}:${mi}`;
 }
 
+function formatRunAvailability(report, allowPaid) {
+  const free = [], exhausted = [];
+  for (const a of report.accounts) {
+    if (!a.loggedIn || a.paid || a.manual) continue;
+    const windows = [["5h", a.quota?.primary], ["semana", a.quota?.secondary]];
+    const used = maxQuotaPercent(a.quota);
+    const blocked = a.exhaustedUntil || (used !== null && used >= (a.tool === "codex" ? a.teto ?? 100 : 100));
+    if (blocked) {
+      const resets = windows.filter(([, w]) => w && Number.isFinite(w.resetsAt)).map(([label, w]) => label + " " + formatReset(w.resetsAt));
+      if (a.exhaustedUntil) resets.push("bloqueio " + formatReset(a.exhaustedUntil));
+      exhausted.push(a.tool + "/" + a.name + " até " + (resets.join(", ") || "reset desconhecido"));
+    } else {
+      const w = a.quota?.primary;
+      free.push(a.tool + "/" + a.name + (w ? " (5h " + Math.round(w.usedPercent) + "%)" : " (sem leitura de cota)"));
+    }
+  }
+  return "[pool] livres: " + (free.join(", ") || "nenhuma") + " · esgotadas: " + (exhausted.join(", ") || "nenhuma") + " · pagas: " + (allowPaid ? "permitidas" : "fora (use --allow-paid com OK do dono)");
+}
+
 export function formatPoolStatus(report) {
   if (!report.accounts.length) {
     return `Nenhuma conta configurada em ${report.configPath}.`;
@@ -1883,6 +1910,7 @@ function parseSimpleFlags(argv) {
 function parseRunInvocation(rest) {
   let tool = null;
   let account = null;
+  let allowPaid = false;
   let mission = null;
   let noMission = false;
   let profile = null;
@@ -1903,6 +1931,7 @@ function parseRunInvocation(rest) {
       help = true;
       continue;
     }
+    if (arg === "--allow-paid") { allowPaid = true; continue; }
     if (arg === "--account") {
       if (i + 1 >= rest.length) throw new Error("Faltou valor para --account.");
       account = rest[++i];
@@ -1972,7 +2001,7 @@ function parseRunInvocation(rest) {
     break;
   }
 
-  return { tool, account, mission, noMission, profile, watch, watchSilenceSec, readOnly, report, help, childArgs };
+  return { tool, account, allowPaid, mission, noMission, profile, watch, watchSilenceSec, readOnly, report, help, childArgs };
 }
 
 export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env, {
@@ -2184,10 +2213,11 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
       return 0;
     }
     if (!parsed.tool) {
-      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>`);
+      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--allow-paid] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>`);
     }
     return runPool(parsed.tool, parsed.childArgs, {
       account: parsed.account,
+      allowPaid: parsed.allowPaid,
       mission: parsed.mission,
       noMission: parsed.noMission,
       profile: parsed.profile,
