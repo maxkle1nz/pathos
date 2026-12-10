@@ -1573,7 +1573,8 @@ export async function runPool(tool, rawChildArgs, {
   }
 
   const reportPath = report ? resolve(cwd, report) : (mission ? missionReportPath(mission, env) : null);
-  const captureReport = Boolean(reportPath && !expectWrites);
+  // Capture only when the report was asked for: an explicit --report, or a watched mission.
+  const captureReport = Boolean(reportPath && !expectWrites && (watch || report));
   const captureDir = captureReport && tool === "codex" ? mkdtempSync(join(tmpdir(), "pathos-report-")) : null;
   const captureFile = captureDir ? join(captureDir, "last-message.txt") : null;
   if (captureFile) {
