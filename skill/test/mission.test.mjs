@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { missionUsage } from "../bin/mission-measurement.mjs";
 import {
   archiveMission,
   DEFAULT_ERROR_GRACE_MINUTES,
@@ -23,6 +24,25 @@ import {
 const execFileAsync = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const node = process.execPath;
+
+test("an open mission owns its log; an archived one frees it", async (t) => {
+  const { ws, env } = sandbox(t);
+  const options = { workspace: ws, agent: `codex:${process.pid}`, report: "REPORT.md", log: "run.jsonl" };
+  startMission({ ...options, id: "first" }, { cwd: ws, env });
+  assert.throws(() => startMission({ ...options, id: "second", log: join(ws, "run.jsonl") }, { cwd: ws, env }), /first.*run-2\.jsonl/i);
+  await archiveMission("first", { env, force: true });
+  // Archived: reuse is allowed (sequential Codex missions share the rollout); measurement guards the old record.
+  assert.doesNotThrow(() => startMission({ ...options, id: "third" }, { cwd: ws, env }));
+});
+
+test("archived mission does not measure a log replaced after it ended", (t) => {
+  const { ws, env } = sandbox(t);
+  const log = join(ws, "run.jsonl");
+  writeFileSync(log, JSON.stringify({ type: "result", session_id: "later-session", usage: { input_tokens: 100, output_tokens: 20 } }) + "\n");
+  const ended = Date.now() - 60_000;
+  const mission = { agent: { client: "claude", log }, startedAtMs: ended - 60_000, archivedAt: new Date(ended).toISOString() };
+  assert.equal(missionUsage(mission, null, { env, now: Date.now() }), null);
+});
 
 function sandbox(t) {
   const base = mkdtempSync(join(tmpdir(), "pathos-mission-test-"));
