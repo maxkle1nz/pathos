@@ -570,6 +570,7 @@ Usage:
   pathos handoff --write docs/PATHOS.md [--json]
   pathos session close [--project <slug>] [--next <action>] [--dry-run]
   pathos map <build|show|context> [--help]
+  pathos tell <project> "<text>" | tell list | tell done <id>   (recado de um delegador para outro)
   pathos memory <init|decide|decisions|checks|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>
@@ -950,6 +951,12 @@ async function main() {
     if (command === "role") {
       const { runRoleCli } = await import("./found.mjs");
       process.exitCode = await runRoleCli(args, subcommand, process.cwd());
+      return;
+    }
+    if (command === "tell") {
+      const { runMemory } = await import("./memory.mjs");
+      const result = runMemory({ ...args, _: ["memory", "tell", ...args._.slice(1)] }, ROOT);
+      console.log(typeof result === "string" ? result : JSON.stringify(result, null, 2));
       return;
     }
     if (command === "found") {
