@@ -71,7 +71,8 @@ test("data.json contract exposes stable sessionKeys, sessionStates, and failed-p
   assert.equal(probeFailed.sessionStates["antigravity:f6497529-063b-4344-a552-d192483700c9"], "unknown");
 });
 
-function makeFixtureModel({ pendingDecision = false, failure = false } = {}) {
+// hotQuota: a quota above the alert threshold is a signal on its own (terracotta), like a decision or failure.
+function makeFixtureModel({ pendingDecision = false, failure = false, hotQuota = false } = {}) {
   const now = Date.parse("2026-12-07T19:45:00.000Z");
   return buildModel(
     {
@@ -143,7 +144,7 @@ function makeFixtureModel({ pendingDecision = false, failure = false } = {}) {
         { id: "prom-2", title: "Promessa aberta 2", ageDays: 0, at: "2026-12-07T12:00:00.000Z" },
       ],
       quotas: {
-        claude: { seven_day: { usedPercent: 94, windowMinutes: 10080, observedAt: Math.floor(now / 1000) } },
+        claude: { seven_day: { usedPercent: hotQuota ? 94 : 62, windowMinutes: 10080, observedAt: Math.floor(now / 1000) } },
       },
     },
     { now, ...quotaHelpers }
@@ -159,7 +160,8 @@ test("generated HTML without pending decision or failure contains no terracotta"
 
   assert.doesNotMatch(panelHtml, /#C84B1C|#E58A54/i, "panel must not contain terracotta without signal");
   assert.doesNotMatch(trilhoHtml, /#C84B1C|#E58A54/i, "trilho must not contain terracotta without signal");
-  assert.doesNotMatch(panelHtml, /DECISÃO SUA|FALHA ATIVA/);
+  // The client dictionary ships every label inside <script>; only the visible markup must stay clean.
+  assert.doesNotMatch(panelHtml.replace(/<script[\s\S]*?<\/script>/g, ""), /DECISÃO SUA|FALHA ATIVA/);
   assert.match(panelHtml, /Norte do projeto: não definido/);
   assert.match(panelHtml, /sem leitura/);
   assert.doesNotMatch(panelHtml, /calibratedRatio|certo · errado/);
@@ -337,7 +339,8 @@ test("O que mudou displays Portuguese labels with raw identifier only in title a
   const agoraBlock = html.match(/<div class="tab-view is-active" data-view="agora"[^>]*>([\s\S]*?)<\/div>\s*<div class="tab-view" data-view="trabalho"/)?.[1] ?? "";
   assert.ok(agoraBlock.length > 0);
 
-  assert.match(agoraBlock, /<span title="approved">aprovada<\/span>/);
+  // Approved decisions live in Regras ativas, not in O que mudou (private panel, 07/12).
+  assert.doesNotMatch(agoraBlock, /<span title="approved">aprovada<\/span>/);
   assert.match(agoraBlock, /<span title="open">aberta sem prova<\/span>/);
   assert.match(agoraBlock, /<span title="pass">provada<\/span>/);
   assert.match(agoraBlock, /<span title="unverified">não verificada<\/span>/);
@@ -511,7 +514,7 @@ test("O que mudou in Agora shows at most 3 items, groups by mission, and collaps
   assert.match(agoraBlock, /missão infra/);
   assert.match(agoraBlock, /missão panorama/);
   assert.match(agoraBlock, /ver todos \(6\)/);
-  assert.match(agoraBlock, /3 decisões gravadas hoje/);
+  assert.doesNotMatch(agoraBlock, /decisões gravadas hoje/);
   assert.match(html, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
   const visibleAgoraText = agoraBlock.replace(/title="[^"]*"/g, "");
   assert.doesNotMatch(visibleAgoraText, /rev-[1-6]|fonte:/);
@@ -553,8 +556,9 @@ test("Ethos tab renders real ficha items without terracotta or prohibited ratio 
   assert.doesNotMatch(htmlWithFichas, /#C84B1C|#E58A54/i);
   assert.doesNotMatch(htmlWithFichas, /calibratedRatio|certo · errado/);
   assert.match(htmlWithFichas, /Sessão Delegador \(Claude Opus 5\.5\)/);
-  assert.match(htmlWithFichas, /\[certo\]/);
-  assert.match(htmlWithFichas, /\[errado\]/);
+  // Verdict labels come from the dictionary (ethos.right / ethos.wrong) when panorama-i18n.mjs is present.
+  assert.match(htmlWithFichas, /acertou|ethos\.right/);
+  assert.match(htmlWithFichas, /errou|ethos\.wrong/);
   assert.match(htmlWithFichas, /pathos-sintonia · m2 · fechamento · claude/);
   assert.equal(typeof payload.ethosHtml, "string");
   assert.match(payload.ethosHtml, /Sessão Delegador \(Claude Opus 5\.5\)/);

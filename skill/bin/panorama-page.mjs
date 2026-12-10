@@ -3,13 +3,39 @@
  *
  * Regras estritas:
  * - Paleta Papel-Pedra (dia) por padrão + Cartográfico Noturno (@media prefers-color-scheme: dark).
- * - Terracota (#C84B1C dia / #E58A54 noite) SÓ aparece no HTML quando há decisão pendente ou falha ativa.
+ * - Terracota (#C84B1C dia / #E58A54 noite) SÓ aparece no HTML quando há decisão pendente, falha ativa ou cota > 80%.
  * - Sem placar no Ethos. Sem números inventados.
  * - Só vernier (trabalhando, 3.4s), stop2go (decisão/falha, 4.6s), poise (mandala aberta, 10s)
  *   e cerimônia de selagem de anel (820ms, uma vez) se movem; tudo para com prefers-reduced-motion.
  */
 
 import { renderMandalaSvg } from "./panorama-mandala.mjs";
+
+// TODO(integração A): idioma, aba de gastos e página de ajustes vêm de módulos que a
+// missão A porta do painel privado. Sem eles, o painel mostra a chave do texto, a aba
+// Consumo cai no resumo de sessões do usage report e o botão de ajustes some.
+async function optionalModule(name) {
+  try {
+    return await import(name);
+  } catch (error) {
+    if (error?.code === "ERR_MODULE_NOT_FOUND" && String(error.message).includes(name.slice(2))) return null;
+    throw error;
+  }
+}
+const i18nModule = await optionalModule("./panorama-i18n.mjs");
+const gastosModule = await optionalModule("./panorama-gastos.mjs");
+const settingsModule = await optionalModule("./panorama-settings.mjs");
+
+const t = i18nModule?.t ?? ((key, vars = {}) =>
+  String(key).replace(/\{(\w+)\}/g, (whole, name) => (vars?.[name] ?? whole)));
+const getDictionary = i18nModule?.getDictionary ?? (() => ({}));
+const getLocale = i18nModule?.getLocale ?? (() => "pt-BR");
+const SETTINGS_CSS = settingsModule?.SETTINGS_CSS ?? "";
+const renderSettingsButton = settingsModule?.renderSettingsButton ?? (() => "");
+const renderSettingsScript = settingsModule?.renderSettingsScript ?? (() => "");
+const renderSettingsView = settingsModule?.renderSettingsView ?? (() => "");
+const gastosTabCss = gastosModule?.gastosTabCss ?? (() => "");
+const gastosTabClientScript = gastosModule?.gastosTabClientScript ?? (() => "");
 
 export const SIGNAL_PALETTE = {
   day: {
@@ -34,37 +60,36 @@ export function esc(value) {
   }[ch]));
 }
 
-function formatNum(value) {
-  return Number.isFinite(value) ? Math.round(value).toLocaleString("pt-BR") : "—";
-}
-
-function formatUsd(value) {
-  return Number.isFinite(value)
-    ? "US$ " + value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })
-    : "sem tarifa";
+function safeDomId(value) {
+  return String(value ?? "").replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
 function buildSignalCss(hasSignal) {
   if (!hasSignal) return "";
+  const dayVars = `  --pathos-signal: ${SIGNAL_PALETTE.day.signal};
+  --pathos-signal-bg: ${SIGNAL_PALETTE.day.signalBg};
+  --pathos-signal-text: ${SIGNAL_PALETTE.day.signalText};`;
+  const nightVars = `  --pathos-signal: ${SIGNAL_PALETTE.night.signal};
+  --pathos-signal-bg: ${SIGNAL_PALETTE.night.signalBg};
+  --pathos-signal-text: ${SIGNAL_PALETTE.night.signalText};`;
   return `
 :root {
-  --pathos-signal: ${SIGNAL_PALETTE.day.signal};
-  --pathos-signal-bg: ${SIGNAL_PALETTE.day.signalBg};
-  --pathos-signal-text: ${SIGNAL_PALETTE.day.signalText};
+${dayVars}
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --pathos-signal: ${SIGNAL_PALETTE.night.signal};
-    --pathos-signal-bg: ${SIGNAL_PALETTE.night.signalBg};
-    --pathos-signal-text: ${SIGNAL_PALETTE.night.signalText};
+${nightVars}
   }
+}
+html[data-force-theme="light"] {
+${dayVars}
+}
+html[data-force-theme="dark"] {
+${nightVars}
 }`;
 }
 
-function buildBaseCss(hasSignal) {
-  return `${buildSignalCss(hasSignal)}
-:root {
-  --pathos-paper: #F4F1EA;
+const BASE_LIGHT_VARS = `  --pathos-paper: #F4F1EA;
   --pathos-plate: #FAF8F3;
   --pathos-sub: #EFECE3;
   --pathos-cradle: #F1EDE4;
@@ -86,34 +111,49 @@ function buildBaseCss(hasSignal) {
   --pathos-btn-fg: #FAF8F3;
   --pathos-plate-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 2px 0 rgba(27, 28, 30, 0.09);
   --pathos-cradle-shadow: inset 0 1px 2px rgba(27, 28, 30, 0.1), inset 0 -1px 0 rgba(255, 255, 255, 0.85);
-  --pathos-focus-bg: rgba(27, 28, 30, 0.05);
+  --pathos-focus-bg: rgba(27, 28, 30, 0.05);`;
+
+const BASE_DARK_VARS = `  --pathos-paper: #121518;
+  --pathos-plate: #1A1E23;
+  --pathos-sub: #15181C;
+  --pathos-cradle: #13171B;
+  --pathos-cradle-border: #293038;
+  --pathos-ink: #ECE8DF;
+  --pathos-ink-strong: #FAF8F3;
+  --pathos-muted: #9BA2AB;
+  --pathos-line: #293038;
+  --pathos-line-strong: #313842;
+  --pathos-idle: #3B424B;
+  --pathos-unknown: #646B74;
+  --pathos-grid-muted: #353B42;
+  --pathos-agent: #6FA3D2;
+  --pathos-proof: #64A887;
+  --pathos-poly-fill: rgba(236, 232, 223, 0.08);
+  --pathos-hatch: rgba(236, 232, 223, 0.16);
+  --pathos-vernier-glint: rgba(236, 232, 223, 0.45);
+  --pathos-btn-bg: #ECE8DF;
+  --pathos-btn-fg: #121518;
+  --pathos-plate-shadow: inset 0 1px 0 rgba(236, 232, 223, 0.08), 0 2px 0 rgba(0, 0, 0, 0.45);
+  --pathos-cradle-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(236, 232, 223, 0.06);
+  --pathos-focus-bg: rgba(236, 232, 223, 0.08);`;
+
+function buildBaseCss(hasSignal) {
+  return `${buildSignalCss(hasSignal)}
+:root {
+${BASE_LIGHT_VARS}
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --pathos-paper: #121518;
-    --pathos-plate: #1A1E23;
-    --pathos-sub: #15181C;
-    --pathos-cradle: #13171B;
-    --pathos-cradle-border: #293038;
-    --pathos-ink: #ECE8DF;
-    --pathos-ink-strong: #FAF8F3;
-    --pathos-muted: #9BA2AB;
-    --pathos-line: #293038;
-    --pathos-line-strong: #313842;
-    --pathos-idle: #3B424B;
-    --pathos-unknown: #646B74;
-    --pathos-grid-muted: #353B42;
-    --pathos-agent: #6FA3D2;
-    --pathos-proof: #64A887;
-    --pathos-poly-fill: rgba(236, 232, 223, 0.08);
-    --pathos-hatch: rgba(236, 232, 223, 0.16);
-    --pathos-vernier-glint: rgba(236, 232, 223, 0.45);
-    --pathos-btn-bg: #ECE8DF;
-    --pathos-btn-fg: #121518;
-    --pathos-plate-shadow: inset 0 1px 0 rgba(236, 232, 223, 0.08), 0 2px 0 rgba(0, 0, 0, 0.45);
-    --pathos-cradle-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(236, 232, 223, 0.06);
-    --pathos-focus-bg: rgba(236, 232, 223, 0.08);
+${BASE_DARK_VARS}
   }
+}
+html[data-force-theme="light"] {
+  color-scheme: light;
+${BASE_LIGHT_VARS}
+}
+html[data-force-theme="dark"] {
+  color-scheme: dark;
+${BASE_DARK_VARS}
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -134,8 +174,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pathos-ink); ou
 .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .serif { font-family: 'Fraunces', Georgia, serif; }
 .shell {
-  width: 424px;
-  max-width: 100%;
+  width: 100%;
+  max-width: 432px;
   min-height: 100vh;
   margin-left: auto;
   display: flex;
@@ -143,8 +183,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pathos-ink); ou
   background: var(--pathos-paper);
 }
 .panel {
-  width: 360px;
   flex: 1;
+  min-width: 0;
   background: var(--pathos-paper);
   border-left: 1px solid var(--pathos-line);
   display: flex;
@@ -420,9 +460,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pathos-ink); ou
   gap: 24px;
   flex: 1;
 }
-.tab-view { display: none; flex-direction: column; gap: 24px; }
+.tab-view { display: none; flex-direction: column; gap: 24px; min-width: 0; }
 .tab-view.is-active { display: flex; }
-.section { display: flex; flex-direction: column; gap: 8px; }
+.section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .section-head {
   display: flex;
   justify-content: space-between;
@@ -500,11 +540,53 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pathos-ink); ou
 }
 .agent-row {
   display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 6px 0;
+  flex-direction: column;
+  padding: 0;
 }
 .agent-row + .agent-row { border-top: 1px solid var(--pathos-line); }
+.agent-row-trigger {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  padding: 6px 4px;
+  border-radius: 3px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.agent-row-trigger:hover { background: var(--pathos-sub); }
+.agent-row[data-expanded="true"] .agent-row-trigger { background: var(--pathos-sub); }
+.agent-detail-drawer {
+  margin: 2px 0 6px 24px;
+  padding: 6px 8px;
+  background: var(--pathos-plate);
+  border: 1px solid var(--pathos-line);
+  border-radius: 3px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 10px;
+  font-size: 10.5px;
+  color: var(--pathos-muted);
+}
+.agent-detail-wide {
+  grid-column: 1 / -1;
+  color: var(--pathos-ink);
+  overflow-wrap: anywhere;
+}
+.agent-detail-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 3px;
+  border-top: 1px solid var(--pathos-line);
+}
 .agent-line-main {
   flex: 1;
   min-width: 0;
@@ -566,6 +648,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pathos-ink); ou
   transition: border-color 220ms cubic-bezier(0.23, 1, 0.32, 1), padding-left 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .change-item + .change-item { border-top: 1px solid var(--pathos-line); }
+[data-view="agora"] .change-item[data-record-id],
+.decision-compact-item[data-decision-id] {
+  cursor: pointer;
+  border-radius: 3px;
+  padding-left: 4px;
+  padding-right: 4px;
+  transition: background-color 120ms cubic-bezier(0.23, 1, 0.32, 1), border-color 220ms cubic-bezier(0.23, 1, 0.32, 1), padding-left 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+[data-view="agora"] .change-item[data-record-id]:hover,
+.decision-compact-item[data-decision-id]:hover {
+  background: var(--pathos-sub);
+}
+.summary-label-open { display: none; }
+details[open] > summary .summary-label-closed { display: none; }
+details[open] > summary .summary-label-open { display: inline; }
 .decisions-group {
   margin-top: 4px;
   border-top: 1px solid var(--pathos-line);
@@ -592,11 +689,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pathos-ink); ou
 .decision-compact-item {
   display: flex;
   justify-content: space-between;
+  align-items: flex-start;
   gap: 8px;
   font-size: 11.5px;
   color: var(--pathos-muted);
-  padding: 3px 0;
+  padding: 5px 0;
   border-top: 1px solid var(--pathos-line);
+}
+.decision-main-text {
+  color: var(--pathos-ink);
+  font-size: 12px;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+.decision-detail-toggle {
+  font-size: 10px;
+  white-space: nowrap;
 }
 .compact-line {
   display: flex;
@@ -661,6 +769,55 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pathos-ink); ou
   gap: 12px;
 }
 .promise-item + .promise-item { border-top: 1px solid var(--pathos-line); }
+.verb { font-weight: 600; color: var(--pathos-ink-strong); }
+.actor-tag {
+  font-size: 9.5px;
+  border: 1px solid var(--pathos-line-strong);
+  border-radius: 3px;
+  padding: 0 4px;
+  color: var(--pathos-muted);
+}
+.actor-tag.is-human {
+  border-color: var(--pathos-ink);
+  color: var(--pathos-ink-strong);
+  font-weight: 600;
+}
+.group-card {
+  background: var(--pathos-plate);
+  border: 1px solid var(--pathos-line);
+  border-radius: 4px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.group-card + .group-card { margin-top: 8px; }
+.group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.group-name { font-size: 11.5px; font-weight: 600; }
+.group-count { font-size: 10px; color: var(--pathos-muted); }
+details.box-details {
+  border-top: 1px solid var(--pathos-line);
+  padding-top: 6px;
+}
+details.box-details + details.box-details { margin-top: 6px; }
+details.box-details > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--pathos-muted);
+}
+details.box-details > summary::-webkit-details-marker { display: none; }
+.sum-open { display: none; }
+details[open] > summary .sum-closed { display: none; }
+details[open] > summary .sum-open { display: inline; }
 .meter-group { display: flex; flex-direction: column; gap: 10px; }
 .meter-item { display: flex; flex-direction: column; gap: 4px; }
 .meter-top { display: flex; justify-content: space-between; font-size: 12px; gap: 8px; }
@@ -747,7 +904,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pathos-ink); ou
   }
   .rail-tooltip.is-open .rail-plumb line { stroke-dashoffset: 0 !important; }
   .is-highlighted { animation: none !important; background-color: var(--pathos-focus-bg); }
-}`;
+}
+html.is-panel-hidden *,
+html.is-panel-hidden *::before,
+html.is-panel-hidden *::after {
+  animation: none !important;
+  transition: none !important;
+}
+${gastosTabCss()}`;
 }
 
 function agentClass(state) {
@@ -760,49 +924,118 @@ function agentClass(state) {
 function agentTitle(agent) {
   const stateLabel =
     agent.state === "working"
-      ? "trabalhando"
+      ? t("agora.agent.state.working")
       : agent.state === "idle"
-        ? "ocioso"
+        ? t("agora.agent.state.idle")
         : agent.state === "waiting_human"
-          ? "aguardando humano"
-          : "estado desconhecido";
+          ? t("agora.agent.state.waitingHuman")
+          : t("agora.agent.state.unknown");
   return `${agent.name} · ${stateLabel}`;
 }
 
+const SLUG_RE = /^[a-z0-9-]+$/;
+const DETAIL_COLLAPSE_THRESHOLD = 120;
+
+function humanizeSlug(slug) {
+  return String(slug ?? "").replace(/-/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function formatDecisionPresentation(item) {
+  const rawTitle = String(item?.title ?? "").trim();
+  const rawDetail = String(item?.detail ?? "").trim();
+  const fallbackSlug = String(item?.id ?? "").trim();
+  const candidate = rawTitle || fallbackSlug;
+  const isSlug = SLUG_RE.test(candidate);
+  if (isSlug && rawDetail) {
+    return {
+      mainText: rawDetail,
+      slugTag: candidate,
+      extraDetail: "",
+      mainExpandable: rawDetail.length > DETAIL_COLLAPSE_THRESHOLD,
+    };
+  }
+  if (isSlug) {
+    return {
+      mainText: humanizeSlug(candidate),
+      slugTag: candidate,
+      extraDetail: "",
+      mainExpandable: false,
+    };
+  }
+  return {
+    mainText: rawTitle,
+    slugTag: "",
+    extraDetail: rawDetail,
+    mainExpandable: false,
+  };
+}
+
+function renderExpandableText(text, key, { threshold = DETAIL_COLLAPSE_THRESHOLD, openLabel = t("common.more"), closeLabel = t("common.collapse") } = {}) {
+  const str = String(text ?? "");
+  if (str.length <= threshold) return esc(str);
+  const preview = str.slice(0, threshold - 1).trimEnd() + "…";
+  return `<span class="decision-detail-wrap" data-detail-wrap="${esc(key)}"><span data-detail-preview="true">${esc(preview)}</span><span data-detail-full="true" hidden>${esc(str)}</span> <button type="button" class="link-btn mono decision-detail-toggle" data-detail-toggle="${esc(key)}" data-detail-open-label="${esc(openLabel)}" data-detail-close-label="${esc(closeLabel)}" aria-expanded="false">${esc(openLabel)}</button></span>`;
+}
+
 function renderSignalSection(model) {
-  if (!model.hasSignal) return "";
+  const decisions = model.decisionsPending ?? [];
+  const failures = model.failures ?? [];
+  const hotQuotas = model.hotQuotaAlerts ?? (model.quotaAlerts ?? []).filter((a) => a.reason === "hot");
+  if (!model.hasSignal && !decisions.length && !failures.length && !hotQuotas.length) return "";
   const cards = [];
 
-  if (model.decisionsPending.length) {
-    const count = model.decisionsPending.length;
-    const first = model.decisionsPending[0];
-    cards.push(`<section class="signal-card" aria-label="Decisão sua">
+  if (decisions.length) {
+    const count = decisions.length;
+    const first = decisions[0];
+    const pres = formatDecisionPresentation(first);
+    const mainHtml = pres.mainExpandable
+      ? renderExpandableText(pres.mainText, `signal:${first.id}`, { openLabel: t("agora.action.showMore"), closeLabel: t("agora.action.collapse") })
+      : esc(pres.mainText);
+    cards.push(`<section class="signal-card" aria-label="${esc(t("agora.signal.decision"))}">
       <div class="signal-head">
         <span class="signal-badge-row mono">
           <span class="signal-box stop2go"><span class="signal-dot"></span></span>
-          DECISÃO SUA
+          ${esc(t("agora.signal.decisionBadge"))}
         </span>
-        <span class="mono" style="color:var(--pathos-muted)">${count} aguardando</span>
+        <span class="mono" style="color:var(--pathos-muted)">${esc(t("agora.signal.awaiting", { n: count }))}</span>
       </div>
-      <p class="signal-text">${esc(first.title)}</p>
-      ${first.detail ? `<span class="row-detail">${esc(first.detail)}</span>` : ""}
+      <p class="signal-text">${mainHtml}</p>
+      ${pres.extraDetail ? `<span class="row-detail">${renderExpandableText(pres.extraDetail, `signal-det:${first.id}`, { openLabel: t("agora.action.showMore"), closeLabel: t("agora.action.collapse") })}</span>` : ""}
+      ${pres.slugTag && pres.mainText !== humanizeSlug(pres.slugTag) ? `<span class="mono row-source">${esc(pres.slugTag)}</span>` : ""}
       ${first.command ? `<code class="cmd-chip">${esc(first.command)}</code>` : ""}
-      <span class="mono row-source">fonte: ${esc(first.source)} · ${esc(first.timeLabel)}</span>
+      <span class="mono row-source">${esc(t("agora.meta.source", { source: first.source }))} · ${esc(first.timeLabel)}</span>
     </section>`);
   }
 
-  for (const fail of model.failures) {
-    cards.push(`<section class="signal-card" aria-label="Falha ativa">
+  for (const fail of failures) {
+    cards.push(`<section class="signal-card" aria-label="${esc(t("agora.signal.activeFailure"))}">
       <div class="signal-head">
         <span class="signal-badge-row mono">
           <span class="signal-box stop2go"><span class="signal-dot"></span></span>
-          FALHA ATIVA
+          ${esc(t("agora.signal.activeFailureBadge"))}
         </span>
-        <span class="mono" style="color:var(--pathos-muted)">${esc(fail.timeLabel || "agora")}</span>
+        <span class="mono" style="color:var(--pathos-muted)">${esc(fail.timeLabel || t("common.now"))}</span>
       </div>
       <p class="signal-text">${esc(fail.title)}</p>
       ${fail.command ? `<code class="cmd-chip">${esc(fail.command)}</code>` : ""}
-      <span class="mono row-source">fonte: ${esc(fail.source)}</span>
+      <span class="mono row-source">${esc(t("agora.meta.source", { source: fail.source }))}</span>
+    </section>`);
+  }
+
+  for (const q of hotQuotas) {
+    const guidance = decisions.length || failures.length
+      ? `${q.detail ? `${q.detail} · ` : ""}${t("agora.signal.prioritizeAnotherClient")}`
+      : `${t("agora.signal.nothingBlocking", { detail: q.detail ? ` (${q.detail})` : "" })} ${t("agora.signal.prioritizeAnotherClient")}`;
+    cards.push(`<section class="signal-card" aria-label="${esc(t("agora.signal.criticalQuota"))}">
+      <div class="signal-head">
+        <span class="signal-badge-row mono">
+          <span class="signal-box stop2go"><span class="signal-dot"></span></span>
+          ${esc(t("agora.signal.criticalQuotaBadge"))}
+        </span>
+        <span class="mono" style="color:var(--pathos-signal-text);font-weight:600">${esc(q.valueText)}</span>
+      </div>
+      <p class="signal-text">${esc(q.label)}. ${esc(guidance)}</p>
+      <span class="mono row-source">${esc(t("agora.meta.source", { source: q.source || t("agora.signal.quota") }))}${q.clock ? ` · ${esc(q.clock)}` : ""}</span>
     </section>`);
   }
 
@@ -844,7 +1077,30 @@ function renderSignalSection(model) {
     </section>`);
   }
 
-  return `<div id="signal-section" style="display:flex;flex-direction:column;gap:12px">${cards.join("\n")}</div>`;
+
+  if (!cards.length) return "";
+  const hasOverflow = cards.length > 3;
+  const primaryCards = cards.slice(0, 3);
+  const overflowCards = cards.slice(3);
+  const headActions = [
+    hasOverflow
+      ? `<button type="button" class="link-btn mono" data-overflow-toggle="agora-signal" data-overflow-label="${esc(t("agora.action.showAll", { n: cards.length }))}" data-overflow-close-label="${esc(t("agora.action.collapse"))}" aria-expanded="false" style="font-size:10.5px">${esc(t("agora.action.showAll", { n: cards.length }))}</button>`
+      : "",
+    hotQuotas.length
+      ? `<button type="button" class="link-btn mono" style="font-size:10.5px" data-go-tab="consumo" data-go-target="${hotQuotas[0].id === "session-context" ? "gastos-context-card" : "gastos-quotas-box"}">${esc(t("agora.action.viewSpend"))}</button>`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return `<section class="section" id="signal-section" aria-label="${esc(t("agora.section.needsYou"))}">
+    <div class="section-head">
+      <h2 class="section-title">${esc(t("agora.section.needsYou"))}</h2>
+      ${headActions ? `<span style="display:inline-flex;gap:10px;align-items:baseline">${headActions}</span>` : ""}
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">${primaryCards.join("\n")}</div>
+    ${overflowCards.length ? `<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px" data-overflow-list="agora-signal" hidden>${overflowCards.join("\n")}</div>` : ""}
+  </section>`;
 }
 
 function formatAgentLineRight(agent) {
@@ -855,11 +1111,11 @@ function formatAgentLineRight(agent) {
     return agent.stateText;
   }
   if (agent.state === "unknown") {
-    return agent.timeLabel && agent.timeLabel !== "sem leitura"
-      ? `desconhecido · ${agent.timeLabel}`
-      : "desconhecido";
+    return agent.timeLabel && agent.timeLabel !== t("common.noReading")
+      ? `${t("agora.agent.state.unknown")} · ${agent.timeLabel}`
+      : t("agora.agent.state.unknown");
   }
-  return agent.timeLabel || agent.clock || "sem leitura";
+  return agent.timeLabel || agent.clock || t("common.noReading");
 }
 
 function dashboardAgents(model) {
@@ -873,55 +1129,117 @@ function dashboardAgents(model) {
   });
 }
 
+function activeDashboardAgents(model) {
+  return dashboardAgents(model).filter((agent) => !agent?.isStaleIdle);
+}
+
+function renderAgentRowHtml(agent, idx) {
+  const hoverMeta = [agent.source ? t("agora.meta.source", { source: agent.source }) : "", agent.stateText, agent.task].filter(Boolean).join(" · ");
+  const taskText = agent.task || agent.detail || t("agora.agent.noTask");
+  const rightText = formatAgentLineRight(agent);
+  const sessionKey = agent.sessionKey || (agent.sessionId && agent.client ? `${agent.client}:${agent.sessionId}` : agent.client || "");
+  const modelText = agent.model || t("agora.agent.unidentified");
+  const scopeText = agent.isMissionProject === true && agent.stage
+    ? t("agora.meta.stage", { stage: agent.stage })
+    : agent.project
+      ? t("agora.meta.project", { project: agent.project })
+      : agent.stateText || t("common.noReading");
+  const originMeta = [agent.source || "pathos agent", agent.clock && agent.clock !== t("common.noReading") ? agent.clock : ""]
+    .filter(Boolean)
+    .join(" · ");
+  const proofHtml = agent.lastProof
+    ? `<span class="agent-detail-wide">${esc(t("agora.meta.lastProof", { proof: agent.lastProof }))}</span>`
+    : "";
+  const jumpLabel = agent.sessionId ? t("agora.agent.viewSessionSpend") : t("agora.agent.viewSpend");
+  return `<div class="agent-row" id="agent-row-${idx}" data-session-key="${esc(sessionKey)}" data-session-id="${esc(agent.sessionId ?? "")}" data-client="${esc(agent.client ?? "")}" data-expanded="false" data-at="${esc(agent.at ?? "")}" title="${esc(hoverMeta)}">
+    <button type="button" class="agent-row-trigger" data-agent-toggle="true" aria-expanded="false" aria-controls="agent-drawer-${idx}">
+      <span class="${agentClass(agent.state)}" title="${esc(agentTitle(agent))}"></span>
+      <span class="agent-line-main"><span class="row-name">${esc(agent.name)}</span><span class="agent-line-task">${esc(taskText)}</span></span>
+      <span class="mono row-meta">${esc(rightText)}</span>
+    </button>
+    <div class="agent-detail-drawer mono" id="agent-drawer-${idx}" role="region" aria-label="${esc(t("agora.agent.details", { name: agent.name }))}" hidden>
+      <span>${esc(t("agora.meta.model", { model: modelText }))}</span>
+      <span>${esc(scopeText)}</span>
+      <span class="agent-detail-wide">${esc(taskText)}</span>
+      ${proofHtml}
+      <div class="agent-detail-actions">
+        <span>${esc(t("agora.meta.origin", { origin: originMeta }))}</span>
+        <button type="button" class="link-btn mono agent-detail-jump" data-jump-consumo="${esc(agent.sessionId ?? "")}" data-jump-client="${esc(agent.client ?? "")}">${jumpLabel}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+export function renderAgentsListHtml(model) {
+  const list = activeDashboardAgents(model);
+  if (!list.length) {
+    return `<span class="row-detail">${esc(t("agora.agent.noneActive"))}</span>`;
+  }
+  const primary = list.slice(0, 3);
+  const overflow = list.slice(3);
+  const primaryHtml = primary.map((agent, idx) => renderAgentRowHtml(agent, idx)).join("");
+  const overflowHtml = overflow.length
+    ? `<div data-overflow-list="agora-agents" hidden>${overflow.map((agent, idx) => renderAgentRowHtml(agent, idx + 3)).join("")}</div>`
+    : "";
+  return `${primaryHtml}${overflowHtml}`;
+}
+
 function renderAgentsSection(model) {
-  const rows = dashboardAgents(model)
-    .map((agent, idx) => {
-      const hoverMeta = [`fonte: ${agent.source}`, agent.stateText, agent.task].filter(Boolean).join(" · ");
-      const taskText = agent.task || agent.detail || "sem tarefa registrada";
-      const rightText = formatAgentLineRight(agent);
-      return `<div class="agent-row" id="agent-row-${idx}" data-at="${esc(agent.at ?? "")}" title="${esc(hoverMeta)}">
-        <span class="${agentClass(agent.state)}" title="${esc(agentTitle(agent))}"></span>
-        <span class="agent-line-main"><span class="row-name">${esc(agent.name)}</span><span class="agent-line-task">${esc(taskText)}</span></span>
-        <span class="mono row-meta">${esc(rightText)}</span>
-      </div>`;
-    })
-    .join("");
-  return `<section class="section">
-    <h2 class="section-title">Quem está trabalhando</h2>
-    <div>${rows}</div>
+  const list = activeDashboardAgents(model);
+  const workingCount = list.filter((a) => a.state === "working").length;
+  const recentCount = list.filter((a) => a.state === "idle" || a.state === "waiting_human").length;
+  const metaParts = [];
+  if (workingCount) metaParts.push(t("agora.agent.workingCount", { n: workingCount }));
+  if (recentCount) metaParts.push(t("agora.agent.recentCount", { n: recentCount }));
+  const metaText = metaParts.join(" · ");
+  const expandBtn = list.length > 3
+    ? `<button type="button" class="link-btn mono" data-overflow-toggle="agora-agents" data-overflow-label="${esc(t("agora.action.showAll", { n: list.length }))}" data-overflow-close-label="${esc(t("agora.action.collapse"))}" aria-expanded="false" style="font-size:10.5px">${esc(t("agora.action.showAll", { n: list.length }))}</button>`
+    : "";
+  const rightHtml = [
+    metaText ? `<span class="mono row-meta" id="agents-summary-meta">${esc(metaText)}</span>` : "",
+    expandBtn,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `<section class="section" id="agents-section">
+    <div class="section-head">
+      <h2 class="section-title">${esc(t("agora.section.agents"))}</h2>
+      ${rightHtml ? `<span style="display:inline-flex;gap:10px;align-items:baseline">${rightHtml}</span>` : ""}
+    </div>
+    <div id="agents-list">${renderAgentsListHtml(model)}</div>
   </section>`;
 }
 
-const RAW_STATE_PT = {
-  approved: "aprovada",
-  proposed: "proposta",
-  pass: "provada",
-  fail: "falha",
-  open: "aberta",
-  closed: "fechada",
-  pending: "pendente",
-  unverified: "não verificada",
-  conflict: "conflito",
-  superseded: "substituída",
-  rejected: "rejeitada",
-  unavailable: "indisponível",
-  available: "disponível",
+const RAW_STATE_KEYS = {
+  approved: "work.state.approved",
+  proposed: "work.state.proposed",
+  pass: "work.state.pass",
+  fail: "work.state.fail",
+  open: "work.state.open",
+  closed: "work.state.closed",
+  pending: "work.state.pending",
+  unverified: "work.state.unverified",
+  conflict: "work.state.conflict",
+  superseded: "work.state.superseded",
+  rejected: "work.state.rejected",
+  unavailable: "work.state.unavailable",
+  available: "work.state.available",
 };
 
 function translateRawState(raw) {
   const key = String(raw ?? "").trim().toLowerCase();
-  if (!key) return "desconhecido";
-  return RAW_STATE_PT[key] ?? raw;
+  if (!key) return t("work.state.unknown");
+  return RAW_STATE_KEYS[key] ? t(RAW_STATE_KEYS[key]) : raw;
 }
 
 function formatChangeStateTag(item) {
   if (item.proofStatus === "pass") {
     const raw = item.state && item.state !== "pass" ? `${item.state} · pass` : "pass";
-    return { label: "provada", raw };
+    return { label: t("work.proof.proven"), raw };
   }
   if (item.proofStatus === "fail") {
     return {
-      label: item.conflict ? "conflito" : "falha",
+      label: item.conflict ? t("work.state.conflict") : t("work.proof.failed"),
       raw: item.conflict ? "conflict" : item.state || "fail",
     };
   }
@@ -929,10 +1247,10 @@ function formatChangeStateTag(item) {
     const raw = item.state || "open";
     const label =
       raw === "open"
-        ? "aberta sem prova"
+        ? t("work.openWithoutProof")
         : raw === "pass"
-          ? "sem evidência"
-          : `${translateRawState(raw)} sem prova`;
+          ? t("work.proof.noEvidence")
+          : t("work.proof.stateWithoutProof", { state: translateRawState(raw) });
     return { label, raw };
   }
   const raw = item.state || "";
@@ -941,10 +1259,10 @@ function formatChangeStateTag(item) {
 
 function buildChangeHoverTitle(item) {
   return [
-    item.shortRev ? `rev ${item.shortRev}` : "",
-    item.source ? `fonte: ${item.source}` : "",
-    item.build ? `build ${item.build}` : "",
-    item.environment ? `env ${item.environment}` : "",
+    item.shortRev ? t("agora.meta.revision", { revision: item.shortRev }) : "",
+    item.source ? t("agora.meta.source", { source: item.source }) : "",
+    item.build ? t("agora.meta.build", { build: item.build }) : "",
+    item.environment ? t("agora.meta.environment", { environment: item.environment }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -977,9 +1295,9 @@ function renderChangeItemAgora(item) {
       ? `<span class="hatch-bar" aria-hidden="true"></span>`
       : "";
   const hoverTitle = buildChangeHoverTitle(item);
-  const scopeLabel = item.scope || "geral";
+  const scopeLabel = item.scope || t("agora.meta.general");
 
-  return `<li class="change-item" data-change-work="true" data-scope="${esc(scopeLabel)}" data-at="${esc(item.at ?? "")}" data-record-id="${esc(item.id)}"${hoverTitle ? ` title="${esc(hoverTitle)}"` : ""}>
+  return `<li class="change-item" data-change-work="true" data-scope="${esc(scopeLabel)}" data-at="${esc(item.at ?? "")}"${item.seenRetract ? ' data-seen-retract="true"' : ""} data-record-id="${esc(item.id)}" data-trabalho-target="trabalho-change-${esc(safeDomId(item.id))}" tabindex="0"${hoverTitle ? ` title="${esc(hoverTitle)}"` : ""}>
     <span class="${markClass}" aria-hidden="true"></span>
     <div class="row-body">
       <div class="row-top">
@@ -1019,10 +1337,24 @@ function renderChangeItemTrabalho(item) {
       ? `<span class="hatch-bar" aria-hidden="true"></span>`
       : "";
 
-  return `<li class="change-item" data-at="${esc(item.at ?? "")}" data-record-id="${esc(item.id)}">
+  const isDecision = item.kind === "decision";
+  const pres = isDecision ? formatDecisionPresentation(item) : null;
+  const titleHtml = pres
+    ? (pres.mainExpandable ? renderExpandableText(pres.mainText, `trab-ch:${item.id}`) : esc(pres.mainText))
+    : esc(item.title);
+  const slugLine = pres && pres.slugTag && item.detail
+    ? `<span class="mono row-source">${esc(pres.slugTag)}</span>`
+    : "";
+  const detailLine = pres && pres.extraDetail
+    ? `<span class="row-detail">${renderExpandableText(pres.extraDetail, `trab-ch-det:${item.id}`)}</span>`
+    : "";
+
+  return `<li class="change-item" id="trabalho-change-${esc(safeDomId(item.id))}" data-at="${esc(item.at ?? "")}" data-record-id="${esc(item.id)}">
     <span class="${markClass}" aria-hidden="true"></span>
     <div class="row-body">
-      <span style="font-size:13px;line-height:1.4">${esc(item.title)}</span>
+      <span style="font-size:13px;line-height:1.4">${titleHtml}</span>
+      ${detailLine}
+      ${slugLine}
       <span class="${metaClass}">${esc(item.shortRev ? item.shortRev + " · " : "")}${stateHtml} · ${esc(item.source)} · ${esc(item.timeLabel)}</span>
       ${hatch}
     </div>
@@ -1044,83 +1376,56 @@ function renderGroupedAgoraChanges(items, fallbackScope) {
   return groups
     .map(
       ([scope, groupItems]) =>
-        `<li class="change-group-label mono">missão ${esc(scope)}</li>${groupItems.map(renderChangeItemAgora).join("")}`
+        `<li class="change-group-label mono">${esc(t("agora.meta.mission", { mission: scope }))}</li>${groupItems.map(renderChangeItemAgora).join("")}`
     )
     .join("");
 }
 
-function renderDecisionsCompactAgora(decisionItems, model) {
-  if (!decisionItems.length) return "";
-  const count = decisionItems.length;
-  const genDay = String(model.generatedAt ?? "").slice(0, 10);
-  const todayCount = genDay
-    ? decisionItems.filter((d) => String(d.at ?? "").slice(0, 10) === genDay).length
-    : count;
-  const label =
-    todayCount > 0
-      ? `${count} ${count === 1 ? "decisão gravada hoje" : "decisões gravadas hoje"}`
-      : `${count} ${count === 1 ? "decisão gravada" : "decisões gravadas"}`;
-
-  const rows = decisionItems
-    .map((item) => {
-      const { label: stateLabel, raw: rawState } = formatChangeStateTag(item);
-      const stateHtml = rawState ? `<span title="${esc(rawState)}">${esc(stateLabel)}</span>` : esc(stateLabel);
-      const hoverTitle = buildChangeHoverTitle(item);
-      return `<li class="decision-compact-item" data-at="${esc(item.at ?? "")}"${hoverTitle ? ` title="${esc(hoverTitle)}"` : ""}>
-        <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(item.title)}</span>
-        <span class="mono" style="white-space:nowrap">${stateHtml} · ${esc(item.timeLabel)}</span>
-      </li>`;
-    })
-    .join("");
-
-  return `<details class="decisions-group">
-    <summary class="decisions-summary">
-      <span>${esc(label)}</span>
-      <span class="mono" style="font-size:10px">expandir</span>
-    </summary>
-    <ul class="decisions-compact-list">${rows}</ul>
-  </details>`;
-}
-
 function renderChangesSectionAgora(model) {
-  const allChanges = model.changes ?? [];
-  const workChanges = allChanges.filter((c) => c.kind !== "decision");
-  const decisionChanges = allChanges.filter((c) => c.kind === "decision");
-  const fallbackScope = model.mission?.id || "geral";
+  const workChanges = (model.changes ?? []).filter((c) => c.kind !== "decision");
+  const fallbackScope = model.mission?.id || t("agora.meta.general");
   const primary = workChanges.slice(0, 3);
   const overflow = workChanges.slice(3);
 
   const primaryHtml = primary.length
     ? `<ol class="change-list" id="changes-primary-list">${renderGroupedAgoraChanges(primary, fallbackScope)}</ol>`
-    : decisionChanges.length
-      ? `<ol class="change-list" id="changes-primary-list"></ol>`
-      : `<span class="row-detail">Nenhum registro encontrado para este projeto.</span>`;
+    : `<span class="row-detail">${esc(t("agora.change.noneLive"))}</span>`;
 
   const overflowHtml = overflow.length
     ? `<ol class="change-list" id="changes-overflow-list" hidden>${overflow.map(renderChangeItemAgora).join("")}</ol>`
     : `<ol class="change-list" id="changes-overflow-list" hidden></ol>`;
 
-  const expandBtn = `<button type="button" class="link-btn mono" id="changes-expand-btn" data-expand-changes aria-expanded="false" style="font-size:10.5px"${overflow.length ? "" : " hidden"}>ver todos (${workChanges.length})</button>`;
+  const expandBtn = `<button type="button" class="link-btn mono" id="changes-expand-btn" data-expand-changes data-collapse-label="${esc(t("agora.action.collapse"))}" aria-expanded="false" style="font-size:10.5px"${overflow.length ? "" : " hidden"}>${esc(t("agora.action.showAll", { n: workChanges.length }))}</button>`;
+  const resolvedCount = (model.resolvedHistory ?? []).length;
+  const historyJumpBtn = resolvedCount > 0
+    ? `<button type="button" class="link-btn mono" data-go-tab="trabalho" data-go-target="trabalho-resolved-history" style="font-size:10.5px">${esc(t("agora.action.history", { n: resolvedCount }))}</button>`
+    : "";
+  const headRight = [expandBtn, historyJumpBtn].filter(Boolean).join(" ");
 
-  return `<section class="section" aria-label="O que mudou desde que eu olhei">
+  return `<section class="section" aria-label="${esc(t("agora.section.changesLive"))}">
     <div class="section-head">
-      <h2 class="section-title">O que mudou</h2>
-      ${expandBtn}
+      <h2 class="section-title">${esc(t("agora.section.changesLive"))}${workChanges.length ? ` (${workChanges.length})` : ""}</h2>
+      <span style="display:inline-flex;gap:10px;align-items:baseline">${headRight}</span>
     </div>
     ${primaryHtml}
     ${overflowHtml}
-    ${renderDecisionsCompactAgora(decisionChanges, model)}
   </section>`;
 }
 
 function renderChangesSectionTrabalho(model, limit = 50) {
-  const list = (model.changes ?? []).slice(0, limit);
+  const list = (model.changes ?? []).filter((c) => c.kind !== "decision").slice(0, limit);
+  const primary = list.slice(0, 5);
+  const overflow = list.slice(5);
   const body = list.length
-    ? `<ol class="change-list">${list.map(renderChangeItemTrabalho).join("")}</ol>`
-    : `<span class="row-detail">Nenhum registro encontrado para este projeto.</span>`;
+    ? `<ol class="change-list">${primary.map(renderChangeItemTrabalho).join("")}</ol>${overflow.length ? `<ol class="change-list" data-overflow-list="trabalho-changes" hidden>${overflow.map(renderChangeItemTrabalho).join("")}</ol>` : ""}`
+    : `<span class="row-detail">${t("work.change.none")}</span>`;
+  const expandBtn = overflow.length
+    ? `<button type="button" class="link-btn mono" data-overflow-toggle="trabalho-changes" data-overflow-label="${esc(t("work.showAll", { n: list.length }))}" aria-expanded="false" style="font-size:10.5px">${esc(t("work.showAll", { n: list.length }))}</button>`
+    : "";
   return `<section class="section">
     <div class="section-head">
-      <h2 class="section-title">O que mudou e o que ficou provado</h2>
+        <h2 class="section-title">${t("work.change.title")}</h2>
+      ${expandBtn}
     </div>
     ${body}
   </section>`;
@@ -1130,15 +1435,15 @@ function renderMandalaCard(model) {
   const mission = model.mission ?? {};
   const svg = renderMandalaSvg(mission.mandala ?? { missionId: mission.id }, { compact: false, size: 84 });
   const stageDesc = mission.sealed
-    ? "Selada · todas as etapas fechadas com prova"
+    ? t("work.mandala.sealed")
     : mission.activeStageId
-      ? `Aberta · etapa ${mission.activeStageId} · anel tracejado fecha na selagem`
-      : "Aberta · sem etapa registrada neste scope";
+      ? t("work.mandala.openStage", { stage: mission.activeStageId })
+      : t("work.mandala.openNoStage");
 
-  return `<section class="mandala-cradle" id="mandala-card" aria-label="Mandala da missão">
+  return `<section class="mandala-cradle" id="mandala-card" aria-label="${esc(t("work.mandala.ariaLabel"))}">
     <div id="mandala-open-slot">${svg}</div>
     <div class="mandala-info">
-      <span class="serif mandala-title">Missão ${esc(mission.id || "—")}</span>
+      <span class="serif mandala-title">${esc(t("work.mandala.mission", { mission: mission.id || "—" }))}</span>
       <span class="mandala-sub">${esc(stageDesc)}</span>
       <span class="mono mandala-fp">${esc(mission.fingerprint || "PTH-00000000")}</span>
     </div>
@@ -1147,16 +1452,339 @@ function renderMandalaCard(model) {
 
 function renderPromisesCompactAgora(model) {
   const total = model.promises?.total ?? 0;
-  const oldest = model.promises?.top3?.[0] ?? model.promises?.items?.[0] ?? null;
-  const lineHtml =
-    total > 0 && oldest
-      ? `<span class="compact-line-main"><button type="button" class="link-btn mono" data-go-tab="trabalho">${total} ${total === 1 ? "aberto" : "abertos"}</button><span class="promise-oldest" title="${esc(oldest.title)}"> · mais antigo: ${esc(oldest.title)}</span></span><span class="mono row-meta">${esc(String(oldest.ageDays))} d</span>`
-      : `<span class="row-detail">Nenhum compromisso em aberto.</span>`;
+  const currentCount = model.promises?.currentProjectCount ?? 0;
+  const currentTop = model.promises?.currentProjectTop ?? null;
+  const countBtn = total > 0
+    ? `<button type="button" class="link-btn mono" style="font-size:10.5px" data-go-tab="trabalho" data-go-target="trabalho-promises-section">${esc(t("agora.promise.count", { current: currentCount, total }))}</button>`
+    : "";
+  const lineHtml = currentTop
+    ? `<span class="compact-line-main" title="${esc(currentTop.title)}">${renderPromiseTitleHtml(currentTop)}</span><span class="mono row-meta">${esc(currentTop.originLabel || `${currentTop.ageDays} d`)}</span>`
+    : total > 0
+      ? `<span class="compact-line-main row-detail">${esc(t("agora.promise.noneHere"))}</span><span class="mono row-meta">${esc(t("agora.promise.outside", { n: total - currentCount }))}</span>`
+      : `<span class="row-detail">${esc(t("agora.promise.noneOpen"))}</span>`;
 
-  return `<section class="section" aria-label="Falado e não feito">
-    <h2 class="section-title">Falado e não feito</h2>
+  return `<section class="section" aria-label="${esc(t("agora.section.saidNotDone"))}">
+    <div class="section-head">
+      <h2 class="section-title">${esc(t("agora.section.saidNotDone"))}</h2>
+      ${countBtn}
+    </div>
     <div class="compact-line">${lineHtml}</div>
   </section>`;
+}
+
+function renderQuotaAlertsAgora(model) {
+  const alerts = model.staleQuotaAlerts ?? (model.quotaAlerts ?? []).filter((a) => a.reason === "stale");
+  if (!alerts.length) return "";
+  const first = alerts[0];
+  const extra = alerts.length > 1 ? ` (+${alerts.length - 1})` : "";
+  const hoverTitle = [first.detail, first.source ? t("agora.meta.source", { source: first.source }) : "", first.clock].filter(Boolean).join(" · ");
+
+  return `<section class="section" aria-label="${esc(t("agora.section.contextQuota"))}">
+    <div class="section-head">
+      <h2 class="section-title">${esc(t("agora.section.contextQuota"))}</h2>
+      <button type="button" class="link-btn mono" style="font-size:10.5px" data-go-tab="consumo" data-go-target="${first.id === "session-context" ? "gastos-context-card" : "gastos-quotas-box"}">${esc(t("agora.action.viewSpend"))}</button>
+    </div>
+    <div class="compact-line"${hoverTitle ? ` title="${esc(hoverTitle)}"` : ""}>
+      <span class="compact-line-main">${esc(first.label)}${esc(extra)}</span>
+      <span class="mono row-meta">${esc(first.valueText)}</span>
+    </div>
+  </section>`;
+}
+
+function renderPromiseTitleHtml(p) {
+  if (p.verb) {
+    return `<span class="verb">${esc(p.verb)}</span>${p.rest ? ` ${esc(p.rest)}` : ""}`;
+  }
+  return esc(p.title);
+}
+
+function renderPromiseRowTrabalho(p) {
+  const actorTag = `<span class="actor-tag${p.asksHuman ? " is-human" : ""}">${esc(p.actorLabel || t(p.actorLabelKey || (p.by === "user" ? "work.promise.you" : "work.promise.agent")))}</span>`;
+  return `<li class="promise-item">
+    <div class="row-body">
+      <span>${renderPromiseTitleHtml(p)}</span>
+      <span class="mono row-source">${actorTag} · ${esc(p.id)}</span>
+    </div>
+    <span class="mono row-meta">${esc(p.originLabel || `${p.ageDays} d`)}</span>
+  </li>`;
+}
+
+function renderPromisesGroupedTrabalho(model) {
+  const allPromises = model.promises?.items ?? [];
+  const groups = model.promises?.groups ?? [];
+  if (!allPromises.length) {
+    return `<span class="row-detail">${t("work.promise.emptyList")}</span>`;
+  }
+  const effectiveGroups = groups.length
+    ? groups
+    : [{ project: model.project || "geral", label: model.project || "geral", isCurrent: true, count: allPromises.length, oldestLabel: "", items: allPromises }];
+
+  return effectiveGroups
+    .map((group) => {
+      const items = group.items ?? [];
+      const primary = items.slice(0, 5);
+      const overflow = items.slice(5);
+      const ovKey = `promises-${safeDomId(group.project)}`;
+      const listHtml = `<ul class="plain-list">${primary.map(renderPromiseRowTrabalho).join("")}</ul>${overflow.length ? `<ul class="plain-list" data-overflow-list="${ovKey}" hidden>${overflow.map(renderPromiseRowTrabalho).join("")}</ul>` : ""}`;
+      const expandBtn = overflow.length
+        ? `<button type="button" class="link-btn mono" data-overflow-toggle="${ovKey}" data-overflow-label="${esc(t("work.showAll", { n: items.length }))}" aria-expanded="false" style="font-size:10px">${esc(t("work.showAll", { n: items.length }))}</button>`
+        : "";
+      if (group.isCurrent) {
+        return `<div class="group-card" data-promises-group="${esc(group.project)}" data-current-project="true">
+          <div class="group-head">
+            <span class="group-name">${esc(t("work.promise.thisProject", { project: group.label }))}</span>
+            <span style="display:inline-flex;gap:8px;align-items:baseline">
+              <span class="mono group-count">${t(items.length === 1 ? "work.promise.open_one" : "work.promise.open_other", { n: items.length })}</span>
+              ${expandBtn}
+            </span>
+          </div>
+          ${listHtml}
+        </div>`;
+      }
+      const oldestMeta = group.oldestLabel ? ` · ${t("work.promise.oldest", { date: group.oldestLabel })}` : "";
+      return `<details class="box-details" data-details-key="promises-group-${esc(safeDomId(group.project))}" data-promises-group="${esc(group.project)}" data-current-project="false">
+        <summary>
+          <span>${esc(group.label)} (${items.length}${esc(oldestMeta)})</span>
+          <span class="mono" style="font-size:10px"><span class="sum-closed">${t("work.expand")}</span><span class="sum-open">${t("work.collapse")}</span></span>
+        </summary>
+        <div style="margin-top:6px">
+          ${expandBtn ? `<div style="display:flex;justify-content:flex-end;margin-bottom:4px">${expandBtn}</div>` : ""}
+          ${listHtml}
+        </div>
+      </details>`;
+    })
+    .join("");
+}
+
+function renderResolvedHistoryTrabalho(model) {
+  const resolved = model.resolvedHistory ?? [];
+  const rowsHtml = resolved.length
+    ? `<ul class="plain-list" style="margin-top:6px">${resolved
+        .map((item) => {
+          const isPass = item.proofStatus === "pass";
+          const statusClass = isPass ? "mono proof-meta-pass" : "mono row-meta";
+          const idAttr = item.historyType !== "session" ? ` id="trabalho-change-${esc(safeDomId(item.id))}"` : "";
+          return `<li class="promise-item"${idAttr}>
+            <div class="row-body">
+              <span>${esc(item.title)}</span>
+              <span class="mono row-source">${esc(item.resolvedReasonKey ? t(item.resolvedReasonKey) : item.resolvedReason || t("work.history.resolved"))}${item.source ? ` · ${esc(item.source)}` : ""}</span>
+            </div>
+            <span class="${statusClass}">${esc(item.timeLabel || "")}</span>
+          </li>`;
+        })
+        .join("")}</ul>`
+    : `<span class="row-detail" style="margin-top:6px;display:block">${t("work.history.none")}</span>`;
+
+  return `<details class="box-details" id="trabalho-resolved-history" data-details-key="trabalho-resolved-history">
+    <summary>
+      <span>${t("work.history.title", { n: resolved.length })}</span>
+      <span class="mono" style="font-size:10px"><span class="sum-closed">${t("work.history.openArchive")}</span><span class="sum-open">${t("work.history.collapse")}</span></span>
+    </summary>
+    ${rowsHtml}
+  </details>`;
+}
+
+function renderTrabalhoTab(model) {
+  const stages = (model.mission?.stages ?? []).filter((s) => !s.closed);
+  const renderStageItem = (s) => `<li class="change-item">
+    <span class="proof-mark ${s.proofPass ? "is-pass" : s.closed ? "is-neutral" : "is-open"}"></span>
+    <div class="row-body">
+      <span style="font-size:12.5px">${esc(s.id)}</span>
+      <span class="row-detail">${esc(s.title)}</span>
+      <span class="mono row-source">${s.closed ? `<span title="closed">${t("work.stage.closed")}</span>` : `<span title="open">${t("work.stage.open")}</span>`} · ${s.proofPass ? `<span title="pass">${t("work.proof.current")}</span>` : t("work.proof.notCurrent")}</span>
+    </div>
+  </li>`;
+  const primaryStages = stages.slice(0, 5);
+  const overflowStages = stages.slice(5);
+  const stagesHtml = stages.length
+    ? `<ul class="plain-list">${primaryStages.map(renderStageItem).join("")}</ul>${overflowStages.length ? `<ul class="plain-list" data-overflow-list="trabalho-stages" hidden>${overflowStages.map(renderStageItem).join("")}</ul>` : ""}`
+    : `<span class="row-detail">${t("work.stage.noneInMission")}</span>`;
+  const stagesExpandBtn = overflowStages.length
+    ? `<button type="button" class="link-btn mono" data-overflow-toggle="trabalho-stages" data-overflow-label="${esc(t("work.showAllStages", { n: stages.length }))}" aria-expanded="false" style="font-size:10.5px">${esc(t("work.showAllStages", { n: stages.length }))}</button>`
+    : "";
+
+  const allDecisions = (model.decisionsAll ?? []).filter((d) => !d.state || d.state === "approved");
+  const renderDecisionTrabalhoItem = (d) => {
+    const pres = formatDecisionPresentation(d);
+    const mainHtml = pres.mainExpandable
+      ? renderExpandableText(pres.mainText, `trab-dec:${d.id}`)
+      : esc(pres.mainText);
+    const detailHtml = pres.extraDetail
+      ? `<span class="row-detail">${renderExpandableText(pres.extraDetail, `trab-dec-det:${d.id}`)}</span>`
+      : "";
+    const idMeta = pres.slugTag && pres.slugTag !== d.id
+      ? `${d.id} · ${pres.slugTag}`
+      : d.id;
+    return `<li class="promise-item" id="trabalho-dec-${esc(safeDomId(d.id))}" data-trabalho-decision="true">
+      <div class="row-body">
+        <span style="font-size:12.5px;line-height:1.4">${mainHtml}</span>
+        ${detailHtml}
+        <span class="mono row-source">${esc(d.project)} · ${esc(idMeta)}</span>
+      </div>
+      <span class="mono row-meta">${esc(d.dateLabel)}</span>
+    </li>`;
+  };
+  const primaryDecisions = allDecisions.slice(0, 5);
+  const overflowDecisions = allDecisions.slice(5);
+  const decisionsHtml = allDecisions.length
+    ? `<ul class="plain-list" id="trabalho-decisions-primary">${primaryDecisions.map(renderDecisionTrabalhoItem).join("")}</ul>${overflowDecisions.length ? `<ul class="plain-list" id="trabalho-decisions-overflow" hidden>${overflowDecisions.map(renderDecisionTrabalhoItem).join("")}</ul>` : ""}`
+    : `<span class="row-detail">${t("work.decision.noneRecorded")}</span>`;
+  const decisionsExpandBtn = overflowDecisions.length
+    ? `<button type="button" class="link-btn mono" id="decisions-expand-btn" data-expand-decisions aria-expanded="false" style="font-size:10.5px">${esc(t("work.decision.showAll", { n: allDecisions.length }))}</button>`
+    : "";
+
+  const allPromises = model.promises?.items ?? [];
+  const promisesHtml = renderPromisesGroupedTrabalho(model);
+
+  return `${renderMandalaCard(model)}
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">${esc(t("work.section.stages", { mission: model.mission?.id ?? "—" }))}</h2>
+        ${stagesExpandBtn}
+      </div>
+      ${stagesHtml}
+    </section>
+    ${renderChangesSectionTrabalho(model, 50)}
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">${t("work.section.activeRules", { n: allDecisions.length })}</h2>
+        ${decisionsExpandBtn}
+      </div>
+      ${decisionsHtml}
+    </section>
+    <section class="section" id="trabalho-promises-section">
+      <h2 class="section-title">${t("work.section.saidNotDone", { n: allPromises.length })}</h2>
+      ${promisesHtml}
+    </section>
+    ${renderResolvedHistoryTrabalho(model)}`;
+}
+
+function renderSintoniaCardBlock(title, card, key = "card") {
+  if (!card) {
+    return `<div class="plate-box">
+      <div class="row-top">
+        <span class="mono" style="font-size:10px;color:var(--pathos-muted)">${esc(title)}</span>
+        <span class="mono" style="font-size:10px;color:var(--pathos-muted)">${t("sintonia.notDefined")}</span>
+      </div>
+      <span class="row-detail">${t("sintonia.noCardInScope")}</span>
+    </div>`;
+  }
+  const pct = Math.min(100, Math.round((card.bytes / card.maxBytes) * 100));
+  const lines = Array.isArray(card.lines) ? card.lines : [];
+  const primaryLines = lines.slice(0, 5);
+  const extraLines = lines.slice(5);
+  const extraHtml = extraLines.length
+    ? `<details class="box-details" data-details-key="sintonia-more-${esc(safeDomId(key))}">
+        <summary>
+          <span>${t("sintonia.moreCardRules", { n: extraLines.length })}</span>
+          <span class="mono" style="font-size:10px"><span class="sum-closed">${t("sintonia.expand")}</span><span class="sum-open">${t("sintonia.collapse")}</span></span>
+        </summary>
+        <ul class="plain-list" style="margin-top:4px">${extraLines
+          .map((line) => `<li style="font-size:12px;line-height:1.45;padding:3px 0">${esc(line)}</li>`)
+          .join("")}</ul>
+      </details>`
+    : "";
+  return `<div class="plate-box">
+    <div class="row-top">
+      <span class="mono" style="font-size:10px;color:var(--pathos-muted)">${esc(title)}</span>
+      <span class="mono" style="font-size:10px;color:var(--pathos-muted)">${card.bytes}/${card.maxBytes} B · ${esc(card.date)}</span>
+    </div>
+    <div role="meter" class="meter-track" aria-label="${esc(t("sintonia.cardSize", { title }))}" aria-valuemin="0" aria-valuemax="${card.maxBytes}" aria-valuenow="${card.bytes}">
+      <div class="meter-fill" style="width:${pct}%"></div>
+    </div>
+    <ul class="plain-list" style="margin-top:4px">${primaryLines
+      .map((line) => `<li style="font-size:12px;line-height:1.45;padding:3px 0">${esc(line)}</li>`)
+      .join("")}</ul>
+    ${extraHtml}
+    ${card.sourcePath ? `<span class="mono row-source">${t("sintonia.source")}: ${esc(card.sourcePath)}</span>` : ""}
+  </div>`;
+}
+
+function renderSintoniaTab(model) {
+  return `<section class="section">
+    <h2 class="section-title">${t("sintonia.section.title")}</h2>
+    ${renderSintoniaCardBlock(t("sintonia.card.user"), model.sintonia?.user, "user")}
+    ${renderSintoniaCardBlock(t("sintonia.card.project", { project: String(model.project || t("sintonia.projectFallback")).toUpperCase() }), model.sintonia?.project, "project")}
+  </section>`;
+}
+
+function ethosProjectKey(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/-(fix-)?wt$/i, "")
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+function renderEthosTab(model) {
+  const fichas = Array.isArray(model.ethos?.items) ? model.ethos.items : [];
+  const intro = `<span class="row-detail">${t("ethos.intro")}</span>`;
+  if (!fichas.length) {
+    return `<section class="section">
+    <h2 class="section-title">${t("ethos.section.title")}</h2>
+    <div class="plate-box">
+      <span style="font-size:13px;font-weight:500">${t("ethos.noneRecorded")}</span>
+      ${intro}
+      <span class="mono row-source">${t("ethos.searchFiles")}</span>
+      <code class="cmd-chip">pathos memory ficha add --project &lt;slug&gt; --title "..." --line "..."</code>
+    </div>
+  </section>`;
+  }
+  const currentKey =
+    model?.project && model.project !== "sem projeto" ? ethosProjectKey(model.project) : "";
+  const renderFichaBlock = (f, isOther) => {
+    const rows = (f.items || []).map((it) => {
+      const mark = it.verdict === "errado" ? `<span class="mono" style="color:var(--pathos-ink-strong);font-weight:600">${t("ethos.wrong")}</span>`
+        : it.verdict === "certo" ? `<span class="mono" style="color:var(--pathos-proof)">${t("ethos.right")}</span>` : "";
+      return `<li style="margin:0 0 8px;font-size:12.5px;line-height:1.45">${mark ? mark + " · " : ""}${esc(it.text)}</li>`;
+    }).join("");
+    const otherBadge = isOther
+      ? `<span class="mono ethos-other-badge" style="font-size:9.5px;color:var(--pathos-ink);border:1px solid var(--pathos-line);border-radius:3px;padding:0 5px">${t("ethos.otherProject")}</span>`
+      : "";
+    return `<div class="plate-box" data-ethos-project="${esc(f.project)}" data-ethos-other="${isOther ? "true" : "false"}" style="margin-bottom:10px">
+      <div class="row-top" style="gap:8px;align-items:baseline">
+        <span style="font-size:13px;font-weight:500">${esc(f.title)}</span>
+        <span class="mono" style="font-size:10px;color:var(--pathos-muted);flex-shrink:0;display:inline-flex;align-items:center;gap:5px">${esc(f.project)}${otherBadge}</span>
+      </div>
+      ${[f.mission, f.stage, f.origin].some(Boolean) ? `<span class="mono row-source">${esc([f.project, f.mission, f.stage, f.origin].filter(Boolean).join(" · "))}</span>` : ""}
+      <ul style="margin:8px 0 4px;padding-left:16px">${rows}</ul>
+      <span class="mono row-source">${f.source === "catalog" ? esc(t("ethos.catalogSource", { project: f.project, id: f.id || "" })) : `${esc(f.project)} · ${esc(f.file)}`}</span>
+    </div>`;
+  };
+  const currentBlocks = [];
+  const otherBlocks = [];
+  for (const f of fichas) {
+    const isOther =
+      typeof f.isOtherProject === "boolean"
+        ? f.isOtherProject
+        : Boolean(currentKey && ethosProjectKey(f.project) !== currentKey);
+    if (isOther) otherBlocks.push(renderFichaBlock(f, true));
+    else currentBlocks.push(renderFichaBlock(f, false));
+  }
+  const currentHtml = currentBlocks.length
+    ? currentBlocks.join("")
+    : `<div class="plate-box" style="margin-bottom:10px"><span class="row-detail">${esc(t("ethos.noneForProject", { project: model.project || t("ethos.thisProject") }))}</span></div>`;
+  const otherHtml = otherBlocks.length
+    ? `<details class="box-details" id="ethos-other-projects" data-details-key="ethos-other-projects">
+        <summary>
+          <span>${t("ethos.otherProjects", { n: otherBlocks.length })}</span>
+          <span class="mono" style="font-size:10px"><span class="sum-closed">${t("ethos.expand")}</span><span class="sum-open">${t("ethos.collapse")}</span></span>
+        </summary>
+        <div style="margin-top:8px">${otherBlocks.join("")}</div>
+      </details>`
+    : "";
+  return `<section class="section">
+    <h2 class="section-title">${t("ethos.section.title")}</h2>
+    ${intro}
+    <div style="margin-top:10px">${currentHtml}${otherHtml}</div>
+  </section>`;
+}
+
+// TODO(integração A): renderGastosTab vem de panorama-gastos.mjs. Sem ele, a aba Consumo
+// mostra o resumo de sessões e o contexto do usage report, como no painel público anterior.
+function renderConsumoTab(model) {
+  if (gastosModule?.renderGastosTab && model.gastos) return gastosModule.renderGastosTab(model);
+  return renderUsageSessionsTab(model);
 }
 
 function renderMeterRow(meter) {
@@ -1218,169 +1846,13 @@ function renderContextRow(ctx) {
   </div>`;
 }
 
-function renderQuotaAlertsAgora(model) {
-  const alerts = model.quotaAlerts ?? [];
-  if (!alerts.length) return "";
-  const first = alerts[0];
-  const extra = alerts.length > 1 ? ` (+${alerts.length - 1})` : "";
-  const hoverTitle = [first.detail, first.source, first.clock].filter(Boolean).join(" · ");
-
-  return `<section class="section" aria-label="Contexto e cota">
-    <div class="section-head">
-      <h2 class="section-title">Contexto e cota</h2>
-      <button type="button" class="link-btn mono" style="font-size:10.5px" data-go-tab="consumo">ver consumo</button>
-    </div>
-    <div class="compact-line"${hoverTitle ? ` title="${esc(hoverTitle)}"` : ""}>
-      <span class="compact-line-main">${esc(first.label)}${esc(extra)}</span>
-      <span class="mono row-meta">${esc(first.valueText)}</span>
-    </div>
-  </section>`;
-}
-
-function renderTrabalhoTab(model) {
-  const stages = model.mission?.stages ?? [];
-  const stagesHtml = stages.length
-    ? `<ul class="plain-list">${stages
-        .map(
-          (s) => `<li class="change-item">
-            <span class="proof-mark ${s.proofPass ? "is-pass" : s.closed ? "is-neutral" : "is-open"}"></span>
-            <div class="row-body">
-              <span style="font-size:12.5px">${esc(s.id)}</span>
-              <span class="row-detail">${esc(s.title)}</span>
-              <span class="mono row-source">${s.closed ? '<span title="closed">fechada</span>' : '<span title="open">aberta</span>'} · ${s.proofPass ? '<span title="pass">prova vigente</span>' : "sem prova vigente"}</span>
-            </div>
-          </li>`
-        )
-        .join("")}</ul>`
-    : `<span class="row-detail">Nenhuma etapa no escopo da missão atual.</span>`;
-
-  const allDecisions = (model.decisionsAll ?? []).slice(0, 12);
-  const decisionsHtml = allDecisions.length
-    ? `<ul class="plain-list">${allDecisions
-        .map(
-          (d) => `<li class="promise-item">
-            <div class="row-body">
-              <span style="font-size:12.5px">${esc(d.title)}</span>
-              <span class="mono row-source">${esc(d.project)} · ${esc(d.id)}</span>
-            </div>
-            <span class="mono row-meta">${esc(d.dateLabel)}</span>
-          </li>`
-        )
-        .join("")}</ul>`
-    : `<span class="row-detail">Nenhuma decisão registrada.</span>`;
-
-  const allPromises = model.promises?.items ?? [];
-  const promisesHtml = allPromises.length
-    ? `<ul class="plain-list">${allPromises
-        .map(
-          (p) => `<li class="promise-item">
-            <div class="row-body">
-              <span>${esc(p.title)}</span>
-              <span class="mono row-source">${esc(p.id)} · por ${esc(p.by)}</span>
-            </div>
-            <span class="mono row-meta">${p.ageDays} d</span>
-          </li>`
-        )
-        .join("")}</ul>`
-    : `<span class="row-detail">Lista vazia.</span>`;
-
-  return `${renderMandalaCard(model)}
-    <section class="section">
-      <h2 class="section-title">Etapas da missão · ${esc(model.mission?.id ?? "—")}</h2>
-      ${stagesHtml}
-    </section>
-    ${renderChangesSectionTrabalho(model, 50)}
-    <section class="section">
-      <h2 class="section-title">Decisões ativas (${model.decisionsAll?.length ?? 0})</h2>
-      ${decisionsHtml}
-    </section>
-    <section class="section">
-      <h2 class="section-title">Falado e não feito · lista completa (${allPromises.length})</h2>
-      ${promisesHtml}
-    </section>`;
-}
-
-function renderSintoniaCardBlock(title, card) {
-  if (!card) {
-    return `<div class="plate-box">
-      <div class="row-top">
-        <span class="mono" style="font-size:10px;color:var(--pathos-muted)">${esc(title)}</span>
-        <span class="mono" style="font-size:10px;color:var(--pathos-muted)">não definido</span>
-      </div>
-      <span class="row-detail">Nenhum cartão de sintonia gravado neste escopo.</span>
-    </div>`;
-  }
-  const pct = Math.min(100, Math.round((card.bytes / card.maxBytes) * 100));
-  return `<div class="plate-box">
-    <div class="row-top">
-      <span class="mono" style="font-size:10px;color:var(--pathos-muted)">${esc(title)}</span>
-      <span class="mono" style="font-size:10px;color:var(--pathos-muted)">${card.bytes}/${card.maxBytes} B · ${esc(card.date)}</span>
-    </div>
-    <div role="meter" class="meter-track" aria-label="Tamanho do cartão ${esc(title)}" aria-valuemin="0" aria-valuemax="${card.maxBytes}" aria-valuenow="${card.bytes}">
-      <div class="meter-fill" style="width:${pct}%"></div>
-    </div>
-    <ul class="plain-list" style="margin-top:4px">${card.lines
-      .map((line) => `<li style="font-size:12px;line-height:1.45;padding:3px 0">${esc(line)}</li>`)
-      .join("")}</ul>
-    ${card.sourcePath ? `<span class="mono row-source">fonte: ${esc(card.sourcePath)}</span>` : ""}
-  </div>`;
-}
-
-function renderSintoniaTab(model) {
-  return `<section class="section">
-    <h2 class="section-title">Cartões de sintonia</h2>
-    ${renderSintoniaCardBlock("CARTÃO · USUÁRIO", model.sintonia?.user)}
-    ${renderSintoniaCardBlock(`CARTÃO · ${String(model.project || "PROJETO").toUpperCase()}`, model.sintonia?.project)}
-  </section>`;
-}
-
-function renderEthosTab(model) {
-  const items = Array.isArray(model.ethos?.items) ? model.ethos.items : [];
-  const cards = items.length
-    ? items
-        .map((item) => {
-          const meta = [item.project, item.mission, item.stage, item.origin].filter(Boolean).join(" · ");
-          const linesHtml = (item.lines ?? [])
-            .map((line) => {
-              const badge =
-                line.verdict === "right"
-                  ? `<span class="mono proof-meta-pass">[certo]</span> `
-                  : line.verdict === "wrong"
-                    ? `<span class="mono" style="font-size:10px;font-weight:600;color:var(--pathos-ink)">[errado]</span> `
-                    : "";
-              return `<li style="font-size:12px;line-height:1.45;padding:3px 0">${badge}${esc(line.text)}</li>`;
-            })
-            .join("");
-          return `<div class="plate-box" data-at="${esc(item.at ?? "")}">
-            <div class="row-top">
-              <span class="row-name">${esc(item.title)}</span>
-              <span class="mono row-meta">${esc(item.dateLabel || item.timeLabel || "")}</span>
-            </div>
-            ${meta ? `<span class="mono row-source">${esc(meta)}</span>` : ""}
-            <ul class="plain-list" style="margin-top:4px">${linesHtml}</ul>
-          </div>`;
-        })
-        .join("")
-    : `<div class="plate-box">
-        <span style="font-size:13px;font-weight:500">Sem ficha registrada neste escopo</span>
-        <span class="row-detail">${esc(model.ethos?.note || "A ficha registra até 3 linhas verificáveis no fechamento da missão (afirmou X · certo/errado · como se viu), sem contador acumulado.")}</span>
-        <code class="cmd-chip">pathos memory ficha add --project &lt;slug&gt; --title "..." --line "..."</code>
-      </div>`;
-
-  return `<section class="section">
-    <h2 class="section-title">Ethos · Ficha do agente</h2>
-    ${cards}
-    <span class="mono row-source">${esc(model.ethos?.note || "Ficha do agente · sem placar acumulado")}</span>
-  </section>`;
-}
-
-function renderConsumoTab(model) {
+function renderUsageSessionsTab(model) {
   const allQuotas = [
     ...(model.quotas?.claude ?? []),
     ...(model.quotas?.antigravity ?? []),
     ...(model.quotas?.codex ?? []),
   ];
-  const sessions = model.usageSessions ?? [];
+  const sessions = model.gastos?.sessions ?? [];
   const sessionsHtml = sessions.length
     ? sessions
         .map(
@@ -1399,7 +1871,7 @@ function renderConsumoTab(model) {
 
   return `<section class="section">
       <h2 class="section-title">Contexto desta sessão</h2>
-      <div class="meter-group">${renderContextRow(model.sessionContext)}</div>
+      <div class="meter-group">${renderContextRow(model.gastos?.context)}</div>
     </section>
     <section class="section">
       <h2 class="section-title">Cotas dos planos</h2>
@@ -1411,6 +1883,7 @@ function renderConsumoTab(model) {
     </section>`;
 }
 
+
 function renderPlumbSvg() {
   return `<svg class="rail-plumb" width="24" height="10" viewBox="0 0 24 10" aria-hidden="true"><line x1="24" y1="5" x2="0" y2="5" pathLength="1"></line></svg>`;
 }
@@ -1419,11 +1892,11 @@ function renderAgentTooltip(agent, idx) {
   const clientModel = agent.model
     ? `${agent.clientLabel || agent.client} · ${agent.model}`
     : (agent.clientLabel || agent.name);
-  const taskText = agent.task || agent.detail || "sem tarefa registrada";
-  const stateText = agent.stateText || "estado desconhecido";
-  const stageText = agent.stage || "sem etapa";
-  const proofText = agent.lastProof || "sem prova registrada";
-  const sourceClock = `${agent.source || "pathos"} · ${agent.clock || agent.timeLabel || "sem leitura"}`;
+  const taskText = agent.task || agent.detail || t("agora.agent.noTask");
+  const stateText = agent.stateText || t("agora.agent.state.unknown");
+  const stageText = agent.stage || t("agora.agent.noStage");
+  const proofText = agent.lastProof || t("agora.agent.noProof");
+  const sourceClock = `${agent.source || "pathos"} · ${agent.clock || agent.timeLabel || t("common.noReading")}`;
 
   return `<div class="rail-tooltip" role="tooltip" id="rail-tip-agent-${idx}" aria-hidden="true">
     <div class="rail-tip-card">
@@ -1433,8 +1906,8 @@ function renderAgentTooltip(agent, idx) {
       </div>
       <div class="rail-tip-line" style="--i:1">${esc(taskText)}</div>
       <div class="rail-tip-line rail-tip-muted" style="--i:2">${esc(stateText)}</div>
-      <div class="rail-tip-line rail-tip-muted" style="--i:3">etapa: ${esc(stageText)}</div>
-      <div class="rail-tip-line rail-tip-muted" style="--i:4">última prova: ${esc(proofText)}</div>
+      <div class="rail-tip-line rail-tip-muted" style="--i:3">${esc(t("agora.meta.stage", { stage: stageText }))}</div>
+      <div class="rail-tip-line rail-tip-muted" style="--i:4">${esc(t("agora.meta.lastProof", { proof: proofText }))}</div>
       <div class="rail-tip-line rail-tip-meta mono" style="--i:5">${esc(sourceClock)}</div>
     </div>
     ${renderPlumbSvg()}
@@ -1447,20 +1920,24 @@ function renderMandalaTooltip(model) {
   const closedCount = stages.filter((s) => s.closed).length;
   const passCount = stages.filter((s) => s.proofPass).length;
   const stateLine = mission.sealed
-    ? "selada · todas as etapas fechadas com prova"
+    ? t("agora.rail.mission.sealed")
     : mission.activeStageId
-      ? `aberta · etapa ${mission.activeStageId}`
-      : "aberta · sem etapa registrada";
-  const countsLine = `${stages.length} ${stages.length === 1 ? "etapa" : "etapas"} · ${closedCount} fechada(s) · ${passCount} com prova`;
+      ? t("agora.rail.mission.active", { stage: mission.activeStageId })
+      : t("agora.rail.mission.noStage");
+  const countsLine = t("agora.rail.mission.counts", {
+    stages: t("agora.rail.mission.stageCount", { n: stages.length }),
+    closed: t("agora.rail.mission.closedCount", { n: closedCount }),
+    proofs: t("agora.rail.mission.proofCount", { n: passCount }),
+  });
 
   return `<div class="rail-tooltip" role="tooltip" id="rail-tip-mandala" data-anchor="top" aria-hidden="true">
     <div class="rail-tip-card">
       <div class="rail-tip-line rail-tip-head" style="--i:0">
-        <span>Missão ${esc(mission.id || "—")}</span>
+        <span>${esc(t("agora.meta.mission", { mission: mission.id || "—" }))}</span>
       </div>
       <div class="rail-tip-line rail-tip-muted" style="--i:1">${esc(stateLine)}</div>
       <div class="rail-tip-line rail-tip-muted" style="--i:2">${esc(countsLine)}</div>
-      <div class="rail-tip-line rail-tip-meta mono" style="--i:3">${esc(mission.fingerprint || "PTH-00000000")} · ${esc(model.clockLabel || "agora")}</div>
+      <div class="rail-tip-line rail-tip-meta mono" style="--i:3">${esc(mission.fingerprint || "PTH-00000000")} · ${esc(model.clockLabel || t("common.now"))}</div>
     </div>
     ${renderPlumbSvg()}
   </div>`;
@@ -1471,11 +1948,13 @@ function renderSignalTooltip(model, signalCount) {
   const failCount = model.failures?.length ?? 0;
   const inboxCount = model.inbox?.length ?? 0;
   const first = model.decisionsPending?.[0] ?? model.failures?.[0] ?? model.inbox?.[0] ?? null;
-  const kindLabel = pendingCount > 0 ? "DECISÃO SUA" : failCount > 0 ? "FALHA ATIVA" : "PRECISA DE VOCÊ";
-  const summary = first?.title || `${signalCount} item aguardando você`;
+  const kindLabel = pendingCount > 0
+    ? t("agora.signal.decisionBadge")
+    : failCount > 0 ? t("agora.signal.activeFailureBadge") : "PRECISA DE VOCÊ";
+  const summary = first?.title || t("common.itemsWaiting", { n: signalCount });
   const sourceClock = first
-    ? `${first.source || first.project || "pathos"} · ${first.timeLabel || model.clockLabel || "agora"}`
-    : `pathos · ${model.clockLabel || "agora"}`;
+    ? `${first.source || first.project || "pathos"} · ${first.timeLabel || model.clockLabel || t("common.now")}`
+    : `pathos · ${model.clockLabel || t("common.now")}`;
 
   const countsBreakdown = [
     pendingCount > 0 ? `${pendingCount} decisão(ões)` : "",
@@ -1498,12 +1977,8 @@ function renderSignalTooltip(model, signalCount) {
   </div>`;
 }
 
-function renderRailContentHtml(model, { isStandaloneTrilho = false } = {}) {
-  const compactMandala = renderMandalaSvg(
-    model.mission?.mandala ?? { missionId: model.mission?.id },
-    { compact: true, size: 40 }
-  );
-  const agentsCells = dashboardAgents(model)
+export function renderRailAgentsHtml(model) {
+  return dashboardAgents(model)
     .map(
       (a, idx) => `<div class="rail-cell" data-hover-key="${idx}">
         <button type="button" class="rail-agent-btn" data-rail-trigger="true" data-rail-tip="rail-tip-agent-${idx}" data-focus-target="agent-row-${idx}" aria-describedby="rail-tip-agent-${idx}" aria-label="${esc(agentTitle(a))}">
@@ -1513,18 +1988,26 @@ function renderRailContentHtml(model, { isStandaloneTrilho = false } = {}) {
       </div>`
     )
     .join("");
+}
+
+function renderRailContentHtml(model, { isStandaloneTrilho = false } = {}) {
+  const compactMandala = renderMandalaSvg(
+    model.mission?.mandala ?? { missionId: model.mission?.id },
+    { compact: true, size: 40 }
+  );
+  const agentsCells = renderRailAgentsHtml(model);
   const signalCount = (model.decisionsPending?.length ?? 0) + (model.failures?.length ?? 0) + (model.inbox?.length ?? 0);
   const signalCell =
     signalCount > 0
       ? `<div class="rail-cell" data-hover-key="signal">
-          <button type="button" class="signal-rail-badge stop2go" data-rail-trigger="true" data-rail-tip="rail-tip-signal" data-focus-target="signal-section" aria-describedby="rail-tip-signal" aria-label="${signalCount} item aguardando você">${signalCount}</button>
+          <button type="button" class="signal-rail-badge stop2go" data-rail-trigger="true" data-rail-tip="rail-tip-signal" data-focus-target="signal-section" aria-describedby="rail-tip-signal" aria-label="${esc(t("common.itemsWaiting", { n: signalCount }))}">${signalCount}</button>
           ${renderSignalTooltip(model, signalCount)}
         </div>`
       : "";
 
   return `<div class="rail-top">
       <div class="rail-cell" data-hover-key="mandala">
-        <button type="button" class="rail-toggle" id="rail-toggle-btn" data-rail-trigger="true" data-rail-tip="rail-tip-mandala" data-focus-target="mandala-card" aria-describedby="rail-tip-mandala" aria-label="${isStandaloneTrilho ? "Abrir painel completo" : "Recolher ou abrir painel"}" title="Missão ${esc(model.mission?.id || "—")}">
+        <button type="button" class="rail-toggle" id="rail-toggle-btn" data-rail-trigger="true" data-rail-tip="rail-tip-mandala" data-focus-target="mandala-card" aria-describedby="rail-tip-mandala" aria-label="${esc(t(isStandaloneTrilho ? "agora.rail.openPanel" : "agora.rail.togglePanel"))}" title="${esc(t("agora.meta.mission", { mission: model.mission?.id || "—" }))}">
           <span id="mandala-rail-slot">${compactMandala}</span>
         </button>
         ${renderMandalaTooltip(model)}
@@ -1538,26 +2021,72 @@ function renderRailContentHtml(model, { isStandaloneTrilho = false } = {}) {
 }
 
 function renderRailHtmlInner(model, { isStandaloneTrilho = false } = {}) {
-  return `<aside class="rail" id="rail-aside" aria-label="Trilho lateral do PATHOS">
+  return `<aside class="rail" id="rail-aside" aria-label="${esc(t("agora.rail.label"))}">
     ${renderRailContentHtml(model, { isStandaloneTrilho })}
   </aside>`;
 }
 
+function clientAgoraDictionaries() {
+  const locales = ["pt-BR", "en"];
+  return Object.fromEntries(locales.map((locale) => [
+    locale,
+    Object.fromEntries(Object.entries(getDictionary(locale)).filter(([key]) => key.startsWith("agora."))),
+  ]));
+}
+
+function scriptJson(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
 function buildClientScript(model, { staticMode = false, isStandaloneTrilho = false } = {}) {
-  const initialJson = JSON.stringify({
+  const initialJson = scriptJson({
     generatedAt: model.generatedAt,
+    agentsGeneratedAt: model.agentsGeneratedAt ?? model.generatedAt,
     missionId: model.mission?.id ?? "",
     stages: (model.mission?.stages ?? []).map((s) => ({ id: s.id, closed: s.closed })),
     staticMode,
     isStandaloneTrilho,
+    language: getLocale(),
+    dicts: clientAgoraDictionaries(),
   });
 
   return `<script>
 (function () {
   var BOOT = ${initialJson};
+  function t(key, vars) {
+    var lang = BOOT.language || "pt-BR";
+    var dict = BOOT.dicts[lang] || {};
+    var base = BOOT.dicts["pt-BR"] || {};
+    var v = vars || {};
+    var text = dict[key] || base[key];
+    if (text == null && v.n != null) {
+      var cat = Number(v.n) === 1 ? "_one" : "_other";
+      text = dict[key + cat] || dict[key + "_other"] || base[key + cat] || base[key + "_other"];
+    }
+    if (text == null) text = key;
+    return text.replace(/\\{(\\w+)\\}/g, function (m, name) { return v[name] != null ? String(v[name]) : m; });
+  }
+  window.__pathosOnLanguage = function () {
+    try { sessionStorage.setItem("pathos.panorama.reopenSettings", "1"); } catch (e) {}
+    location.reload();
+  };
   var LAST_VISIT_KEY = "pathos.panorama.lastVisitAt";
+  var initialPrevVisitMs = NaN;
+  try {
+    var bootPrev = localStorage.getItem(LAST_VISIT_KEY);
+    if (bootPrev) initialPrevVisitMs = Date.parse(bootPrev);
+  } catch (e) {}
+  var latestGeneratedAt = BOOT.generatedAt;
+  var latestAgentsAt = BOOT.agentsGeneratedAt || BOOT.generatedAt;
   var activeTab = "agora";
   var changesExpanded = false;
+  var decisionsExpanded = false;
+  var expandedAgentKeys = {};
+  var expandedDetailKeys = {};
+  var expandedOverflowKeys = {};
+  var openDetailsKeys = {};
+  var activeHighlightState = null;
+  var lastAgentsListHtml = null;
   var prevStageClosed = {};
   var sealedOnce = {};
   for (var i = 0; i < BOOT.stages.length; i++) {
@@ -1570,7 +2099,7 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
     });
   }
 
-  function applyChangesVisitFilter(prevMs) {
+  function applyChangesVisitFilter() {
     var primaryList = document.getElementById("changes-primary-list");
     var overflowList = document.getElementById("changes-overflow-list");
     var expandBtn = document.getElementById("changes-expand-btn");
@@ -1579,65 +2108,56 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
       overflowList.hidden = false;
       if (expandBtn) {
         expandBtn.hidden = false;
-        expandBtn.textContent = "recolher";
+        expandBtn.textContent = expandBtn.getAttribute("data-collapse-label") || "recolher";
         expandBtn.setAttribute("aria-expanded", "true");
       }
       return;
     }
-    var allWork = [].slice.call(primaryList.querySelectorAll('[data-change-work]')).concat(
+    var allWorkRaw = [].slice.call(primaryList.querySelectorAll('[data-change-work]')).concat(
       [].slice.call(overflowList.querySelectorAll('[data-change-work]'))
     );
-    if (!allWork.length) return;
-    if (!isFinite(prevMs)) {
-      overflowList.hidden = true;
-      if (expandBtn) {
-        expandBtn.hidden = allWork.length <= 3;
-        expandBtn.textContent = "ver todos (" + allWork.length + ")";
-        expandBtn.setAttribute("aria-expanded", "false");
+    if (!allWorkRaw.length) return;
+    var allWork = [];
+    var seenRetracted = [];
+    for (var w = 0; w < allWorkRaw.length; w++) {
+      var node = allWorkRaw[w];
+      var isRetract = node.getAttribute("data-seen-retract") === "true";
+      var atStr = node.getAttribute("data-at");
+      var atMs = atStr ? Date.parse(atStr) : NaN;
+      if (isRetract && isFinite(initialPrevVisitMs) && isFinite(atMs) && atMs <= initialPrevVisitMs) {
+        node.hidden = true;
+        seenRetracted.push(node);
+      } else {
+        node.hidden = false;
+        allWork.push(node);
       }
-      return;
     }
-    var unseen = [];
-    var seen = [];
-    for (var i = 0; i < allWork.length; i++) {
-      var at = allWork[i].getAttribute("data-at");
-      var atMs = at ? Date.parse(at) : NaN;
-      if (isFinite(atMs) && atMs > prevMs) unseen.push(allWork[i]);
-      else seen.push(allWork[i]);
-    }
-    var primaryItems = unseen.slice(0, 3);
-    var restItems = unseen.slice(3).concat(seen);
+    var primaryItems = allWork.slice(0, 3);
+    var restItems = allWork.slice(3);
     primaryList.innerHTML = "";
     overflowList.innerHTML = "";
-    if (!primaryItems.length) {
-      var d = new Date(prevMs);
-      var hhmm = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
-      var emptyLi = document.createElement("li");
-      emptyLi.className = "row-detail";
-      emptyLi.style.padding = "4px 0";
-      emptyLi.textContent = "Nada novo desde " + hhmm + ".";
-      primaryList.appendChild(emptyLi);
-    } else {
-      var lastScope = null;
-      for (var p = 0; p < primaryItems.length; p++) {
-        var sc = primaryItems[p].getAttribute("data-scope") || "geral";
-        if (sc !== lastScope) {
-          var lbl = document.createElement("li");
-          lbl.className = "change-group-label mono";
-          lbl.textContent = "missão " + sc;
-          primaryList.appendChild(lbl);
-          lastScope = sc;
-        }
-        primaryList.appendChild(primaryItems[p]);
+    var lastScope = null;
+    for (var p = 0; p < primaryItems.length; p++) {
+      var sc = primaryItems[p].getAttribute("data-scope") || t("agora.scope.general");
+      if (sc !== lastScope) {
+        var lbl = document.createElement("li");
+        lbl.className = "change-group-label mono";
+        lbl.textContent = t("agora.missionGroup", { mission: sc });
+        primaryList.appendChild(lbl);
+        lastScope = sc;
       }
+      primaryList.appendChild(primaryItems[p]);
     }
     for (var r = 0; r < restItems.length; r++) {
       overflowList.appendChild(restItems[r]);
     }
+    for (var sr = 0; sr < seenRetracted.length; sr++) {
+      overflowList.appendChild(seenRetracted[sr]);
+    }
     overflowList.hidden = true;
     if (expandBtn) {
       expandBtn.hidden = restItems.length === 0;
-      expandBtn.textContent = "ver todos (" + allWork.length + ")";
+      expandBtn.textContent = t("agora.action.showAll", { n: allWork.length });
       expandBtn.setAttribute("aria-expanded", "false");
     }
   }
@@ -1647,12 +2167,12 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
     try { prev = localStorage.getItem(LAST_VISIT_KEY); } catch (e) {}
     if (!prev) {
       try { localStorage.setItem(LAST_VISIT_KEY, BOOT.generatedAt); } catch (e) {}
-      applyChangesVisitFilter(NaN);
+      applyChangesVisitFilter();
       return;
     }
     var prevMs = Date.parse(prev);
     if (!isFinite(prevMs)) {
-      applyChangesVisitFilter(NaN);
+      applyChangesVisitFilter();
       return;
     }
     var nodes = document.querySelectorAll("[data-at]");
@@ -1662,15 +2182,23 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
       if (isFinite(atMs) && atMs > prevMs) nodes[i].classList.add("is-unseen");
       else nodes[i].classList.remove("is-unseen");
     }
-    applyChangesVisitFilter(prevMs);
+    applyChangesVisitFilter();
   }
 
   var seenTimer = null;
+  function isCurrentlyVisible() {
+    if (typeof window.__PATHOS_PANEL_VISIBLE__ === "boolean") {
+      return window.__PATHOS_PANEL_VISIBLE__;
+    }
+    return document.visibilityState === "visible";
+  }
+
   function scheduleMarkSeen(latestIso) {
     clearTimeout(seenTimer);
+    if (!isCurrentlyVisible()) return;
     seenTimer = setTimeout(function () {
-      if (document.visibilityState !== "visible") return;
-      try { localStorage.setItem(LAST_VISIT_KEY, latestIso || new Date().toISOString()); } catch (e) {}
+      if (!isCurrentlyVisible()) return;
+      try { localStorage.setItem(LAST_VISIT_KEY, latestIso || latestGeneratedAt || new Date().toISOString()); } catch (e) {}
       var marks = document.querySelectorAll(".is-unseen");
       for (var i = 0; i < marks.length; i++) marks[i].classList.remove("is-unseen");
     }, 10000);
@@ -1728,6 +2256,166 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
     }
   }
 
+  function openAncestorDetailsAndReveal(el) {
+    if (!el) return;
+    var cur = el;
+    while (cur && cur !== document.body) {
+      if (cur.tagName === "DETAILS") {
+        cur.open = true;
+        var dk = typeof cur.getAttribute === "function" ? cur.getAttribute("data-details-key") : "";
+        if (dk) openDetailsKeys[dk] = true;
+      }
+      if (cur.id === "changes-overflow-list") {
+        changesExpanded = true;
+        cur.hidden = false;
+        var expandBtn = document.getElementById("changes-expand-btn");
+        if (expandBtn) {
+          expandBtn.textContent = expandBtn.getAttribute("data-collapse-label") || "recolher";
+          if (typeof expandBtn.setAttribute === "function") expandBtn.setAttribute("aria-expanded", "true");
+        }
+      }
+      if (cur.id === "trabalho-decisions-overflow") {
+        decisionsExpanded = true;
+        cur.hidden = false;
+        var decExpandBtn = document.getElementById("decisions-expand-btn");
+        if (decExpandBtn) {
+          decExpandBtn.textContent = "recolher";
+          if (typeof decExpandBtn.setAttribute === "function") decExpandBtn.setAttribute("aria-expanded", "true");
+        }
+      }
+      var ovKey = typeof cur.getAttribute === "function" ? cur.getAttribute("data-overflow-list") : "";
+      if (ovKey) {
+        expandedOverflowKeys[ovKey] = true;
+        cur.hidden = false;
+      }
+      cur = cur.parentElement;
+    }
+    syncOverflowLists();
+  }
+
+  function applyHighlightNow(targetId, durationMs) {
+    var el = document.getElementById(targetId);
+    if (!el || !el.classList) return;
+    if (typeof document.querySelectorAll === "function") {
+      var prevHi = document.querySelectorAll(".is-highlighted");
+      for (var i = 0; i < prevHi.length; i++) prevHi[i].classList.remove("is-highlighted");
+    }
+    void el.offsetWidth;
+    el.classList.add("is-highlighted");
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(function () {
+      var cur = document.getElementById(targetId);
+      if (cur && cur.classList) cur.classList.remove("is-highlighted");
+      if (activeHighlightState && activeHighlightState.targetId === targetId) {
+        activeHighlightState = null;
+      }
+    }, Math.max(80, durationMs || 850));
+  }
+
+  function restoreActiveHighlight() {
+    if (!activeHighlightState) return;
+    var remaining = activeHighlightState.expiresAt - Date.now();
+    if (remaining <= 0) {
+      activeHighlightState = null;
+      return;
+    }
+    applyHighlightNow(activeHighlightState.targetId, remaining);
+  }
+
+  function snapshotOpenDetails(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return;
+    var list = container.querySelectorAll("details[data-details-key]");
+    for (var i = 0; i < list.length; i++) {
+      var dk = typeof list[i].getAttribute === "function" ? list[i].getAttribute("data-details-key") : "";
+      if (dk) openDetailsKeys[dk] = Boolean(list[i].open);
+    }
+  }
+
+  function restoreOpenDetails(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return;
+    var list = container.querySelectorAll("details[data-details-key]");
+    for (var i = 0; i < list.length; i++) {
+      var dk = typeof list[i].getAttribute === "function" ? list[i].getAttribute("data-details-key") : "";
+      if (dk && Object.prototype.hasOwnProperty.call(openDetailsKeys, dk)) {
+        list[i].open = Boolean(openDetailsKeys[dk]);
+      }
+    }
+  }
+
+  function syncOverflowLists() {
+    if (typeof document.querySelectorAll !== "function") return;
+    var lists = document.querySelectorAll("[data-overflow-list]");
+    for (var i = 0; i < lists.length; i++) {
+      var k = lists[i].getAttribute("data-overflow-list");
+      lists[i].hidden = !Boolean(k && expandedOverflowKeys[k]);
+    }
+    var btns = document.querySelectorAll("[data-overflow-toggle]");
+    for (var j = 0; j < btns.length; j++) {
+      var bk = btns[j].getAttribute("data-overflow-toggle");
+      var isOpen = Boolean(bk && expandedOverflowKeys[bk]);
+      var label = btns[j].getAttribute("data-overflow-label") || "ver todos";
+      var closeLabel = btns[j].getAttribute("data-overflow-close-label") || "recolher";
+      btns[j].textContent = isOpen ? closeLabel : label;
+      if (typeof btns[j].setAttribute === "function") {
+        btns[j].setAttribute("aria-expanded", isOpen ? "true" : "false");
+      }
+    }
+  }
+
+  function syncDecisionsExpand() {
+    var overflowList = document.getElementById("trabalho-decisions-overflow");
+    var expandBtn = document.getElementById("decisions-expand-btn");
+    if (overflowList) overflowList.hidden = !decisionsExpanded;
+    if (expandBtn) {
+      var total = document.querySelectorAll('#trabalho-decisions-primary [data-trabalho-decision], #trabalho-decisions-overflow [data-trabalho-decision]').length;
+      expandBtn.textContent = decisionsExpanded ? "recolher" : "ver todas (" + total + ")";
+      expandBtn.setAttribute("aria-expanded", decisionsExpanded ? "true" : "false");
+    }
+  }
+
+  function applyDetailWrapState(wrap, isOpen) {
+    if (!wrap || typeof wrap.querySelector !== "function") return;
+    var prev = wrap.querySelector('[data-detail-preview="true"]');
+    var full = wrap.querySelector('[data-detail-full="true"]');
+    var btn = wrap.querySelector("[data-detail-toggle]");
+    if (prev) prev.hidden = Boolean(isOpen);
+    if (full) full.hidden = !Boolean(isOpen);
+    if (btn) {
+      btn.textContent = isOpen
+        ? (btn.getAttribute("data-detail-close-label") || "recolher")
+        : (btn.getAttribute("data-detail-open-label") || "ver mais");
+      btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    }
+  }
+
+  function restoreExpandedDetails() {
+    if (typeof document.querySelectorAll !== "function") return;
+    var wraps = document.querySelectorAll("[data-detail-wrap]");
+    for (var i = 0; i < wraps.length; i++) {
+      var k = wraps[i].getAttribute("data-detail-wrap");
+      applyDetailWrapState(wraps[i], Boolean(k && expandedDetailKeys[k]));
+    }
+  }
+
+  function restoreAgentDrawers() {
+    if (typeof document.querySelectorAll !== "function") return;
+    var rows = document.querySelectorAll("#agents-list .agent-row");
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var key = typeof row.getAttribute === "function" ? row.getAttribute("data-session-key") : "";
+      var isOpen = Boolean(key && expandedAgentKeys[key]);
+      if (typeof row.setAttribute === "function") row.setAttribute("data-expanded", isOpen ? "true" : "false");
+      var btn = typeof row.querySelector === "function" ? row.querySelector("[data-agent-toggle]") : null;
+      if (btn && typeof btn.setAttribute === "function") btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      var drawer = typeof row.querySelector === "function" ? row.querySelector(".agent-detail-drawer") : null;
+      if (drawer) drawer.hidden = !isOpen;
+    }
+  }
+
+  window.__pathosRecordOpenDetail = function (key, isOpen) {
+    if (key) openDetailsKeys[key] = Boolean(isOpen);
+  };
+
   function focusTargetInPanel(targetId) {
     if (!targetId) return;
     if (BOOT.isStandaloneTrilho) {
@@ -1735,37 +2423,73 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
       return;
     }
     var shell = document.getElementById("panorama-shell");
-    if (shell) shell.classList.remove("is-collapsed");
+    if (shell && shell.classList) shell.classList.remove("is-collapsed");
     var el = document.getElementById(targetId);
     if (!el) return;
-    var tabView = el.closest(".tab-view");
+    openAncestorDetailsAndReveal(el);
+    var tabView = typeof el.closest === "function" ? el.closest(".tab-view") : null;
     if (tabView) {
-      selectTab(tabView.getAttribute("data-view"));
+      selectTab(tabView.getAttribute("data-view"), false);
     }
     if (typeof el.scrollIntoView === "function") {
       el.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
     }
-    var prevHi = document.querySelectorAll(".is-highlighted");
-    for (var i = 0; i < prevHi.length; i++) prevHi[i].classList.remove("is-highlighted");
-    void el.offsetWidth;
-    el.classList.add("is-highlighted");
-    clearTimeout(highlightTimer);
-    highlightTimer = setTimeout(function () {
-      el.classList.remove("is-highlighted");
-    }, 850);
+    activeHighlightState = { targetId: targetId, expiresAt: Date.now() + 850 };
+    applyHighlightNow(targetId, 850);
   }
 
+  function resolveFocusTargetId(payload) {
+    if (!payload) return null;
+    var target = payload.target || "";
+    var sessionKey = payload.sessionKey || "";
+    if (target === "mandala") return "mandala-card";
+    if (target === "signal") return document.getElementById("signal-section") ? "signal-section" : null;
+    if (sessionKey) {
+      var rows = document.querySelectorAll(".agent-row[data-session-key]");
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute("data-session-key") === sessionKey) return rows[i].id;
+      }
+      var prefix = String(sessionKey).split(":")[0];
+      if (prefix) {
+        for (var j = 0; j < rows.length; j++) {
+          var rk = rows[j].getAttribute("data-session-key") || "";
+          if (rk === prefix || rk.indexOf(prefix + ":") === 0) return rows[j].id;
+        }
+      }
+    }
+    return null;
+  }
+
+  window.__pathosResolveFocusTargetId = resolveFocusTargetId;
+  window.__pathosFocusTargetInPanel = focusTargetInPanel;
+  window.__pathosFocusPanel = function (payload) {
+    var targetId = resolveFocusTargetId(payload);
+    if (targetId) {
+      focusTargetInPanel(targetId);
+    } else if (payload && payload.target === "mandala") {
+      selectTab("trabalho");
+    } else {
+      selectTab("agora");
+    }
+  };
+
   function wireInteractions() {
-    var tabButtons = document.querySelectorAll(".tab-btn");
+    var tabButtons = typeof document.querySelectorAll === "function" ? document.querySelectorAll(".tab-btn") : [];
     for (var i = 0; i < tabButtons.length; i++) {
       tabButtons[i].onclick = function () {
-        selectTab(this.getAttribute("data-tab"));
+        selectTab(this.getAttribute("data-tab"), true);
       };
     }
-    var jumpButtons = document.querySelectorAll("[data-go-tab]");
+    var jumpButtons = typeof document.querySelectorAll === "function" ? document.querySelectorAll("[data-go-tab]") : [];
     for (var j = 0; j < jumpButtons.length; j++) {
       jumpButtons[j].onclick = function () {
-        selectTab(this.getAttribute("data-go-tab"));
+        var tab = this.getAttribute("data-go-tab");
+        var targetId = this.getAttribute("data-go-target");
+        if (targetId && document.getElementById(targetId)) {
+          focusTargetInPanel(targetId);
+        } else {
+          selectTab(tab, true);
+        }
       };
     }
     var northBtn = document.getElementById("north-toggle-btn");
@@ -1785,11 +2509,93 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
         var overflowList = document.getElementById("changes-overflow-list");
         if (overflowList) overflowList.hidden = !changesExpanded;
         var total = document.querySelectorAll('#changes-primary-list [data-change-work], #changes-overflow-list [data-change-work]').length;
-        this.textContent = changesExpanded ? "recolher" : "ver todos (" + total + ")";
+        this.textContent = changesExpanded
+          ? (this.getAttribute("data-collapse-label") || "recolher")
+          : t("agora.action.showAll", { n: total });
         this.setAttribute("aria-expanded", changesExpanded ? "true" : "false");
       };
     }
-    var cells = document.querySelectorAll(".rail-cell");
+    var decExpandBtn = document.getElementById("decisions-expand-btn");
+    if (decExpandBtn) {
+      decExpandBtn.onclick = function () {
+        decisionsExpanded = !decisionsExpanded;
+        syncDecisionsExpand();
+      };
+    }
+    var ovButtons = typeof document.querySelectorAll === "function" ? document.querySelectorAll("[data-overflow-toggle]") : [];
+    for (var ov = 0; ov < ovButtons.length; ov++) {
+      ovButtons[ov].onclick = function () {
+        var key = this.getAttribute("data-overflow-toggle");
+        if (!key) return;
+        expandedOverflowKeys[key] = !Boolean(expandedOverflowKeys[key]);
+        syncOverflowLists();
+      };
+    }
+    var detailToggles = typeof document.querySelectorAll === "function" ? document.querySelectorAll("[data-detail-toggle]") : [];
+    for (var dt = 0; dt < detailToggles.length; dt++) {
+      detailToggles[dt].onclick = function (ev) {
+        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        var key = this.getAttribute("data-detail-toggle");
+        if (!key) return;
+        var nextOpen = !Boolean(expandedDetailKeys[key]);
+        if (nextOpen) expandedDetailKeys[key] = true;
+        else delete expandedDetailKeys[key];
+        var wrap = typeof this.closest === "function" ? this.closest("[data-detail-wrap]") : null;
+        applyDetailWrapState(wrap, nextOpen);
+      };
+    }
+    var agentTriggers = typeof document.querySelectorAll === "function" ? document.querySelectorAll("#agents-list [data-agent-toggle]") : [];
+    for (var a = 0; a < agentTriggers.length; a++) {
+      agentTriggers[a].onclick = function () {
+        var row = typeof this.closest === "function" ? this.closest(".agent-row") : null;
+        if (!row) return;
+        var key = row.getAttribute("data-session-key") || row.id;
+        var nextOpen = !Boolean(expandedAgentKeys[key]);
+        if (nextOpen) expandedAgentKeys[key] = true;
+        else delete expandedAgentKeys[key];
+        row.setAttribute("data-expanded", nextOpen ? "true" : "false");
+        this.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+        var drawer = typeof row.querySelector === "function" ? row.querySelector(".agent-detail-drawer") : null;
+        if (drawer) drawer.hidden = !nextOpen;
+      };
+    }
+    var consumoJumps = typeof document.querySelectorAll === "function" ? document.querySelectorAll("#agents-list [data-jump-consumo]") : [];
+    for (var cj = 0; cj < consumoJumps.length; cj++) {
+      consumoJumps[cj].onclick = function (ev) {
+        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        var sid = this.getAttribute("data-jump-consumo") || "";
+        var cli = this.getAttribute("data-jump-client") || "";
+        if (typeof window.__pathosJumpToConsumoSession === "function") {
+          window.__pathosJumpToConsumoSession(sid, cli);
+        } else {
+          selectTab("consumo", true);
+        }
+      };
+    }
+    var trabalhoJumps = typeof document.querySelectorAll === "function"
+      ? document.querySelectorAll('[data-view="agora"] .change-item[data-record-id], [data-view="agora"] .decision-compact-item[data-decision-id]')
+      : [];
+    for (var tj = 0; tj < trabalhoJumps.length; tj++) {
+      var activateTrabalhoJump = function () {
+        var primaryTarget = this.getAttribute("data-trabalho-target");
+        var fallbackTarget = this.getAttribute("data-fallback-target");
+        if (primaryTarget && document.getElementById(primaryTarget)) {
+          focusTargetInPanel(primaryTarget);
+        } else if (fallbackTarget && document.getElementById(fallbackTarget)) {
+          focusTargetInPanel(fallbackTarget);
+        } else {
+          selectTab("trabalho", true);
+        }
+      };
+      trabalhoJumps[tj].onclick = activateTrabalhoJump;
+      trabalhoJumps[tj].onkeydown = function (ev) {
+        if (ev && (ev.key === "Enter" || ev.key === " ")) {
+          ev.preventDefault();
+          activateTrabalhoJump.call(this);
+        }
+      };
+    }
+    var cells = typeof document.querySelectorAll === "function" ? document.querySelectorAll(".rail-cell") : [];
     for (var k = 0; k < cells.length; k++) {
       (function (cell) {
         var key = cell.getAttribute("data-hover-key");
@@ -1807,6 +2613,10 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
               window.location.href = "/?focus=" + encodeURIComponent(targetId || "mandala-card");
               return;
             }
+            if (typeof window.__pathosCollapseShell === "function") {
+              window.__pathosCollapseShell();
+              return;
+            }
             var shell = document.getElementById("panorama-shell");
             if (shell && !shell.classList.contains("is-collapsed")) {
               shell.classList.add("is-collapsed");
@@ -1819,25 +2629,38 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
     }
   }
 
+  document.addEventListener("toggle", function (ev) {
+    var tgt = ev && ev.target;
+    if (!tgt || tgt.tagName !== "DETAILS") return;
+    var dk = typeof tgt.getAttribute === "function" ? tgt.getAttribute("data-details-key") : "";
+    if (dk) openDetailsKeys[dk] = Boolean(tgt.open);
+  }, true);
+
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") {
       scheduleTooltipClose(true);
     }
   });
 
-  function selectTab(name) {
+  window.__pathosSelectTab = function (name, resetScroll) { selectTab(name, resetScroll); };
+  function selectTab(name, resetScroll) {
     if (!name) return;
     activeTab = name;
-    var buttons = document.querySelectorAll(".tab-btn");
+    var buttons = typeof document.querySelectorAll === "function" ? document.querySelectorAll(".tab-btn") : [];
     for (var i = 0; i < buttons.length; i++) {
       var match = buttons[i].getAttribute("data-tab") === name;
       buttons[i].setAttribute("aria-selected", match ? "true" : "false");
     }
-    var views = document.querySelectorAll(".tab-view");
+    var views = typeof document.querySelectorAll === "function" ? document.querySelectorAll(".tab-view") : [];
     for (var j = 0; j < views.length; j++) {
       var isTarget = views[j].getAttribute("data-view") === name;
       if (isTarget) views[j].classList.add("is-active");
       else views[j].classList.remove("is-active");
+    }
+    if (resetScroll) {
+      var panelBody = typeof document.querySelector === "function" ? document.querySelector(".panel-body") : null;
+      if (panelBody && typeof panelBody.scrollTop === "number") panelBody.scrollTop = 0;
+      if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
     }
   }
 
@@ -1881,15 +2704,36 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
       '<g' + poise + '><polygon points="' + pts + '" fill="' + fillSoft + '" stroke="' + ink + '" stroke-width="1.4"></polygon>' + verts + '</g></svg>';
   }
 
+  var lastSignalPalette = null;
+  function clearSignalPalette() {
+    lastSignalPalette = null;
+    if (!document.documentElement || !document.documentElement.style) return;
+    var root = document.documentElement.style;
+    root.removeProperty("--pathos-signal");
+    root.removeProperty("--pathos-signal-bg");
+    root.removeProperty("--pathos-signal-text");
+  }
   function applySignalPalette(palette) {
-    if (!palette) return;
-    var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    var p = dark ? palette.night : palette.day;
+    if (palette) lastSignalPalette = palette;
+    var active = palette || lastSignalPalette;
+    if (!active) return;
+    var forced = document.documentElement && document.documentElement.dataset ? document.documentElement.dataset.forceTheme : "";
+    var dark = forced === "dark"
+      ? true
+      : forced === "light"
+        ? false
+        : Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    var p = dark ? active.night : active.day;
     if (!p) return;
     var root = document.documentElement.style;
     root.setProperty("--pathos-signal", p.signal);
     root.setProperty("--pathos-signal-bg", p.signalBg);
     root.setProperty("--pathos-signal-text", p.signalText);
+  }
+  if (typeof MutationObserver === "function" && document.documentElement) {
+    new MutationObserver(function () {
+      applySignalPalette(null);
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-force-theme"] });
   }
 
   function agentClass(state) {
@@ -1899,8 +2743,59 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
     return "agent-token is-unknown";
   }
 
+  function isAgentsSnapNewer(candidateAt) {
+    if (!candidateAt) return true;
+    var nextTs = Date.parse(candidateAt);
+    var curTs = Date.parse(latestAgentsAt || 0);
+    if (isFinite(curTs) && isFinite(nextTs) && nextTs < curTs) return false;
+    return true;
+  }
+
+  function applyAgentsSnapshot(agentsData) {
+    if (!agentsData || typeof agentsData !== "object") return;
+    var candAt = agentsData.agentsGeneratedAt || agentsData.generatedAt || "";
+    if (!isAgentsSnapNewer(candAt)) return;
+    if (candAt) latestAgentsAt = candAt;
+
+    if (typeof agentsData.railAgentsHtml === "string") {
+      var railSlot = document.getElementById("rail-agents-slot");
+      if (railSlot) {
+        railSlot.innerHTML = agentsData.railAgentsHtml;
+        if (openHoverKey !== null) setTooltipOpen(openHoverKey, true);
+      }
+    }
+
+    if (!BOOT.isStandaloneTrilho && typeof agentsData.agentsListHtml === "string") {
+      var listEl = document.getElementById("agents-list");
+      if (listEl && agentsData.agentsListHtml !== lastAgentsListHtml) {
+        lastAgentsListHtml = agentsData.agentsListHtml;
+        listEl.innerHTML = agentsData.agentsListHtml;
+        restoreAgentDrawers();
+      }
+    }
+
+    wireInteractions();
+    applyUnseenMarks();
+    syncOverflowLists();
+    restoreActiveHighlight();
+  }
+
   function updateDomFromModel(data) {
     if (data.signalPalette) applySignalPalette(data.signalPalette);
+    else if (data && data.hasSignal === false) clearSignalPalette();
+
+    var incomingAgentsAt = (data && (data.agentsGeneratedAt || data.generatedAt)) || "";
+    var keepFresherAgents = !isAgentsSnapNewer(incomingAgentsAt);
+    var savedRailAgents = null;
+    var savedAgentsList = null;
+    if (keepFresherAgents) {
+      var curRailSlot = document.getElementById("rail-agents-slot");
+      if (curRailSlot) savedRailAgents = curRailSlot.innerHTML;
+      var curAgentsList = document.getElementById("agents-list");
+      if (curAgentsList) savedAgentsList = curAgentsList.innerHTML;
+    } else if (incomingAgentsAt) {
+      latestAgentsAt = incomingAgentsAt;
+    }
 
     var stages = (data.mission && data.mission.stages) || [];
     var sealingIds = {};
@@ -1916,6 +2811,10 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
     var railAside = document.getElementById("rail-aside");
     if (railAside && typeof data.railHtml === "string") {
       railAside.innerHTML = data.railHtml;
+      if (savedRailAgents !== null) {
+        var restoredRail = document.getElementById("rail-agents-slot");
+        if (restoredRail) restoredRail.innerHTML = savedRailAgents;
+      }
       if (openHoverKey) setTooltipOpen(openHoverKey, true);
     }
 
@@ -1925,19 +2824,47 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
     }
 
     var liveEl = document.getElementById("live-clock-label");
-    if (liveEl) liveEl.textContent = "atualiza a cada 15 s · " + esc(data.clockLabel || "");
+    if (liveEl) liveEl.textContent = t("agora.footer.live", { a: 2, p: 15, clock: String(data.clockLabel || "") });
 
     if (typeof data.agoraHtml === "string") {
       var agoraView = document.querySelector('[data-view="agora"]');
-      if (agoraView) agoraView.innerHTML = data.agoraHtml;
+      if (agoraView) {
+        snapshotOpenDetails(agoraView);
+        agoraView.innerHTML = data.agoraHtml;
+        if (savedAgentsList !== null) {
+          var restoredList = document.getElementById("agents-list");
+          if (restoredList) restoredList.innerHTML = savedAgentsList;
+        } else {
+          lastAgentsListHtml = null;
+        }
+        restoreOpenDetails(agoraView);
+        restoreAgentDrawers();
+      }
     }
     if (typeof data.trabalhoHtml === "string") {
       var trabView = document.querySelector('[data-view="trabalho"]');
-      if (trabView) trabView.innerHTML = data.trabalhoHtml;
+      if (trabView) {
+        snapshotOpenDetails(trabView);
+        trabView.innerHTML = data.trabalhoHtml;
+        restoreOpenDetails(trabView);
+        syncDecisionsExpand();
+      }
     }
     if (typeof data.sintoniaHtml === "string") {
       var sintView = document.querySelector('[data-view="sintonia"]');
-      if (sintView) sintView.innerHTML = data.sintoniaHtml;
+      if (sintView) {
+        snapshotOpenDetails(sintView);
+        sintView.innerHTML = data.sintoniaHtml;
+        restoreOpenDetails(sintView);
+      }
+    }
+    if (typeof data.ethosHtml === "string") {
+      var ethosView = document.querySelector('[data-view="ethos"]');
+      if (ethosView) {
+        snapshotOpenDetails(ethosView);
+        ethosView.innerHTML = data.ethosHtml;
+        restoreOpenDetails(ethosView);
+      }
     }
     if (typeof data.ethosHtml === "string") {
       var ethosView = document.querySelector('[data-view="ethos"]');
@@ -1945,7 +2872,11 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
     }
     if (typeof data.consumoHtml === "string") {
       var consView = document.querySelector('[data-view="consumo"]');
-      if (consView) consView.innerHTML = data.consumoHtml;
+      if (consView) {
+        snapshotOpenDetails(consView);
+        consView.innerHTML = data.consumoHtml;
+        restoreOpenDetails(consView);
+      }
     }
 
     var openSlot = document.getElementById("mandala-open-slot");
@@ -1953,10 +2884,17 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
       openSlot.innerHTML = renderMandalaClient(data.mission.mandala, false, sealingIds);
     }
 
+    if (data && data.generatedAt) latestGeneratedAt = data.generatedAt;
     wireInteractions();
-    selectTab(activeTab);
+    selectTab(activeTab, false);
     applyUnseenMarks();
-    scheduleMarkSeen(data.generatedAt);
+    scheduleMarkSeen(latestGeneratedAt);
+    if (window.__pathosGastosSync) window.__pathosGastosSync();
+    restoreOpenDetails(document);
+    restoreExpandedDetails();
+    syncDecisionsExpand();
+    syncOverflowLists();
+    restoreActiveHighlight();
   }
 
   wireInteractions();
@@ -1980,16 +2918,88 @@ function buildClientScript(model, { staticMode = false, isStandaloneTrilho = fal
   } catch (e) {}
 
   if (!BOOT.staticMode) {
-    setInterval(function () {
-      fetch("/data.json", { cache: "no-store" })
+    var panelPollTimer = null;
+    var agentsPollTimer = null;
+    var agentsFetchBusy = false;
+    var panelIsVisible = typeof window.__PATHOS_PANEL_VISIBLE__ === "boolean"
+      ? window.__PATHOS_PANEL_VISIBLE__
+      : (document.visibilityState !== "hidden");
+
+    var fetchAndUpdateAgents = function () {
+      if (agentsFetchBusy) return Promise.resolve();
+      agentsFetchBusy = true;
+      return fetch("/agentes.json", { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+        .then(applyAgentsSnapshot)
+        .catch(function () {})
+        .finally(function () { agentsFetchBusy = false; });
+    };
+
+    var fetchAndUpdatePanel = function () {
+      return fetch("/data.json", { cache: "no-store" })
         .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
         .then(updateDomFromModel)
         .catch(function () {
           var liveEl = document.getElementById("live-clock-label");
-          if (liveEl) liveEl.textContent = "conexão interrompida · mantendo última leitura";
+          if (liveEl) liveEl.textContent = t("agora.connectionLost");
         });
-    }, 15000);
+    };
+
+    var stopPanelPolling = function () {
+      if (panelPollTimer !== null) {
+        clearInterval(panelPollTimer);
+        panelPollTimer = null;
+      }
+      if (agentsPollTimer !== null) {
+        clearInterval(agentsPollTimer);
+        agentsPollTimer = null;
+      }
+    };
+
+    var startPanelPolling = function () {
+      if (!panelIsVisible) return;
+      if (agentsPollTimer === null) {
+        agentsPollTimer = setInterval(fetchAndUpdateAgents, 2000);
+      }
+      if (panelPollTimer === null) {
+        panelPollTimer = setInterval(fetchAndUpdatePanel, 15000);
+      }
+    };
+
+    window.__pathosApplyUnseenMarks = applyUnseenMarks;
+    window.__pathosRefreshPanel = function () {
+      fetchAndUpdateAgents();
+      return fetchAndUpdatePanel();
+    };
+    window.__pathosApplyAgentsSnapshot = applyAgentsSnapshot;
+    window.__pathosSetPanelVisible = function (visible, refreshNow) {
+      var next = Boolean(visible);
+      var becameVisible = next && !panelIsVisible;
+      panelIsVisible = next;
+      if (!panelIsVisible) {
+        stopPanelPolling();
+        clearTimeout(seenTimer);
+        return;
+      }
+      applyUnseenMarks();
+      scheduleMarkSeen(latestGeneratedAt);
+      if (becameVisible || refreshNow) {
+        fetchAndUpdateAgents();
+        fetchAndUpdatePanel();
+      }
+      startPanelPolling();
+    };
+
+    document.addEventListener("visibilitychange", function () {
+      if (typeof window.__PATHOS_PANEL_VISIBLE__ === "boolean") return;
+      window.__pathosSetPanelVisible(document.visibilityState !== "hidden", true);
+    });
+
+    if (panelIsVisible) {
+      startPanelPolling();
+    }
   }
+${gastosTabClientScript()}
 })();
 </script>`;
 }
@@ -2006,6 +3016,13 @@ export function renderAgoraSectionsHtml(model) {
     .join("\n");
 }
 
+export function renderAgentsFragmentFields(model) {
+  return {
+    agentsListHtml: renderAgentsListHtml(model),
+    railAgentsHtml: renderRailAgentsHtml(model),
+  };
+}
+
 export function renderLiveFragmentFields(model) {
   return {
     agoraHtml: renderAgoraSectionsHtml(model),
@@ -2019,27 +3036,29 @@ export function renderLiveFragmentFields(model) {
 
 export function renderPanelHtml(model, options = {}) {
   const staticMode = Boolean(options.staticMode);
+  const config = staticMode ? null : options.config ?? null;
+  const lang = config?.language ?? "pt-BR";
   const north = model.north ?? {};
   const userQuoteHtml = north.userQuote
     ? `<p class="serif north-quote">“${esc(north.userQuote)}”</p>`
-    : `<p class="serif north-quote" style="color:var(--pathos-muted)">Norte do usuário: não definido</p>`;
+    : `<p class="serif north-quote" style="color:var(--pathos-muted)">${t("north.userUndefined")}</p>`;
   const projectNorthHtml = north.projectNorth
-    ? `Norte do projeto: ${esc(north.projectNorth)}`
-    : `Norte do projeto: não definido`;
+    ? `${t("north.projectPrefix")}: ${esc(north.projectNorth)}`
+    : t("north.projectUndefined");
 
   const footerText = staticMode
-    ? `cópia estática · ${esc(model.clockLabel || "")}`
-    : `atualiza a cada 15 s · ${esc(model.clockLabel || "")}`;
+    ? t("agora.footer.static", { clock: model.clockLabel || "" })
+    : t("agora.footer.live", { a: 2, p: 15, clock: model.clockLabel || "" });
 
   return `<!doctype html>
-<html lang="pt-BR">
+<html lang="${esc(lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PATHOS · Panorama (${esc(model.project || "painel")})</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,400&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<style>${buildBaseCss(model.hasSignal)}</style>
+<style>${buildBaseCss(model.hasSignal)}${config ? SETTINGS_CSS : ""}</style>
 </head>
 <body>
 <div class="shell" id="panorama-shell">
@@ -2047,28 +3066,29 @@ export function renderPanelHtml(model, options = {}) {
     <header class="panel-header">
       <div class="brand-row">
         <span class="serif brand-title">PATHOS · Panorama</span>
+        ${renderSettingsButton(config, lang)}
         <span class="mono brand-project">${esc(model.project || "sem projeto")}</span>
       </div>
       <div class="north-card" id="north-card">
         <div class="north-meta">
           <span class="mono north-label">
             <svg width="12" height="12" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2L12.1 7.9L18 10L12.1 12.1L10 18L7.9 12.1L2 10L7.9 7.9L10 2Z" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg>
-            NORTE · DO HUMANO
+            ${t("north.humanLabel")}
           </span>
-          <span class="mono">${esc(north.userConfirmedAt ? "confirmado " + north.userConfirmedAt : "sem data")}</span>
+          <span class="mono">${esc(north.userConfirmedAt ? `${t("north.confirmed")} ${north.userConfirmedAt}` : t("north.noDate"))}</span>
         </div>
-        <button type="button" class="north-trigger" id="north-toggle-btn" aria-expanded="false" title="Expandir Norte">
+        <button type="button" class="north-trigger" id="north-toggle-btn" aria-expanded="false" title="${esc(t("north.expand"))}">
           ${userQuoteHtml}
           <span class="mono north-chevron" aria-hidden="true">+</span>
         </button>
         <span class="north-project">${projectNorthHtml}</span>
       </div>
-      <nav aria-label="Camadas" class="tabs" role="tablist">
-        <button type="button" role="tab" aria-selected="true" class="tab-btn" data-tab="agora">Agora</button>
-        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="trabalho">Trabalho</button>
-        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="sintonia">Sintonia</button>
-        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="ethos">Ethos</button>
-        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="consumo">Consumo</button>
+      <nav aria-label="${esc(t("tabs.label"))}" class="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="tab-btn" data-tab="agora">${t("tabs.agora")}</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="trabalho">${t("tabs.trabalho")}</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="sintonia">${t("tabs.sintonia")}</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="ethos">${t("tabs.ethos")}</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="consumo">${t("tabs.consumo")}</button>
       </nav>
     </header>
     <div class="panel-body">
@@ -2077,15 +3097,17 @@ export function renderPanelHtml(model, options = {}) {
       <div class="tab-view" data-view="sintonia" role="tabpanel">${renderSintoniaTab(model)}</div>
       <div class="tab-view" data-view="ethos" role="tabpanel">${renderEthosTab(model)}</div>
       <div class="tab-view" data-view="consumo" role="tabpanel">${renderConsumoTab(model)}</div>
+      ${renderSettingsView(config)}
     </div>
     <footer class="panel-footer">
-      <span class="mono" id="live-clock-label">${footerText}</span>
+      <span class="mono" id="live-clock-label">${esc(footerText)}</span>
       ${staticMode ? "" : '<a href="/trilho" class="mono" style="font-size:10px">só trilho</a>'}
     </footer>
   </main>
   ${renderRailHtmlInner(model, { isStandaloneTrilho: false })}
 </div>
 ${buildClientScript(model, { staticMode, isStandaloneTrilho: false })}
+${renderSettingsScript(config)}
 </body>
 </html>`;
 }
