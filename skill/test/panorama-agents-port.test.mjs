@@ -244,4 +244,3 @@ test("overlayLatestAgents respeita ordem monotônica de agentsGeneratedAt", { sk
   assert.equal(kept.agents[0].state, "working");
   assert.equal(kept.agentsGeneratedAt, "2026-12-07T20:00:05.000Z");
 });
-
