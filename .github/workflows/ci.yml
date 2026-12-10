@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -17,6 +18,24 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # Fast mode: a pull request always runs Ubuntu (full suite), the docs gate and PR hygiene. Windows and macOS
+  # join only when the change can behave differently there, or when the PR carries the full-ci label.
+  # Pushes to main always run the whole matrix.
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.pick.outputs.full }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: node scripts/ci-scope.mjs
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -37,6 +56,8 @@ jobs:
       - run: npm run build
 
   windows-latest:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -56,6 +77,8 @@ jobs:
       - run: npm run build
 
   macos-latest:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
