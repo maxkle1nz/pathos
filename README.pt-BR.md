@@ -310,7 +310,7 @@ pathos found triage fnd-1 issue
 pathos found triage fnd-2 resolvido --ref '#83'
 ```
 
-Use `resolvido --ref <commit|PR>` para um achado corrigido: a referência é um SHA de commit com pelo menos sete dígitos hexadecimais, um número de PR como `#83` ou uma URL de PR. Ele continua no `found list` com a referência, mas sai dos achados abertos e dos mapas reconstruídos.
+Use `resolvido --ref <commit|PR>` para um achado corrigido (vale também depois de `missao` ou `issue`, não depois de `descartar`): a referência é um SHA de commit com pelo menos sete dígitos hexadecimais, um número de PR como `#83` ou uma URL de PR. Ele continua no `found list` com a referência, mas sai dos achados abertos e dos mapas reconstruídos.
 
 ### System Map
 

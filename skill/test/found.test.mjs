@@ -259,6 +259,27 @@ test("resolved findings require a reference and remain visible outside open list
   assert.doesNotMatch(box.ok(["memory", "resume"]), /fix 1/);
 });
 
+test("a finding already sent to a mission or issue can still be resolved, a discarded one cannot", (t) => {
+  const box = sandbox(t);
+  box.ok(["memory", "init", "demo"]);
+  for (let i = 1; i <= 4; i++) box.ok(["found", `late fix ${i}`, "--severity", "baixa"]);
+  box.ok(["found", "triage", "fnd-1", "missao"]);
+  box.ok(["found", "triage", "fnd-2", "issue"]);
+  box.ok(["found", "triage", "fnd-3", "descartar"]);
+  const blocked = box.run(["found", "triage", "fnd-1", "issue"]);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /already triaged as missao.*resolvido/);
+  assert.equal(box.json(["found", "triage", "fnd-1", "resolvido", "--ref", "17c5254"]).finding.status, "resolvido");
+  assert.equal(box.json(["found", "triage", "fnd-2", "resolvido", "--ref", "#83"]).finding.ref, "#83");
+  const discarded = box.run(["found", "triage", "fnd-3", "resolvido", "--ref", "#83"]);
+  assert.equal(discarded.status, 1);
+  assert.match(discarded.stderr, /already triaged as descartado/);
+  const again = box.run(["found", "triage", "fnd-1", "resolvido", "--ref", "#84"]);
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /already triaged as resolvido/);
+  assert.equal(box.json(["found", "list", "--open"]).total, 1);
+});
+
 test("memory resume lists open findings, highest first, at most 5 lines", (t) => {
   const box = sandbox(t);
   box.ok(["memory", "init", "demo"]);
