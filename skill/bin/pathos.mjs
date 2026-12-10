@@ -1066,6 +1066,12 @@ async function main() {
       else console.log(text);
       return;
     }
+    if (command === "memory" && subcommand === "promises" && args._[2] === "verify") {
+      const { runPromisesVerify } = await import("./promise-verify.mjs");
+      const result = await runPromisesVerify(args, ROOT);
+      console.log(typeof result === "string" ? result : JSON.stringify(result, null, 2));
+      return;
+    }
     if (command === "memory" && subcommand === "assist") {
       const { assertKnownFlags } = await import("./memory.mjs");
       assertKnownFlags(args, ["file", "sendReviewed"], "pathos memory assist --file <notes.json> [--send-reviewed <sha256>]");

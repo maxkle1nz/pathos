@@ -10,6 +10,7 @@ import { antigravityQuota, quotaLine, saveQuota } from "./usage-quota.mjs";
 import { unknownSubcommand } from "./cli-diagnostics.mjs";
 import { isReadOnlyCatalog, mergePendingUsage, queueUsage, QUEUED_USAGE, removeFile } from "./usage-pending.mjs";
 import { northText, projectNorth, userNorth } from "./memory-north.mjs";
+import { promiseEvidence } from "./promise-evidence.mjs";
 
 const VERSION = 1;
 const CHECKPOINT_BUNDLE_VERSION = 2;
@@ -928,7 +929,8 @@ export function promisesNotice(cwd) {
     if (!items.length) return tells;
     const lines = ["# PATHOS · Falado e não feito (" + items.length + " abertos)"];
     const oldest = items.slice(0, 3);
-    const suffixes = oldest.map(({ ageDays, id }) => " (há " + ageDays + " d · " + id + ")");
+    const context = verifyContext(db, cwd);
+    const suffixes = oldest.map((item) => " (há " + item.ageDays + " d · " + item.id + ")" + conferSuffix(item, context));
     let remaining = PROMISE_BYTES - Buffer.byteLength(lines[0] + suffixes.map((suffix) => "\n· " + suffix).join(""));
     for (const [index, { title }] of oldest.entries()) {
       const clipped = clipBytes(title, Math.floor(remaining / (oldest.length - index)));
@@ -936,6 +938,82 @@ export function promisesNotice(cwd) {
       lines.push("· " + clipped + suffixes[index]);
     }
     return [lines.join("\n"), tells].filter(Boolean).join("\n\n");
+  } finally {
+    db.close();
+  }
+}
+
+// Statuses of every finding in the catalog, for promise verification. Empty before the first finding.
+function findingStatuses(db) {
+  if (!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='findings'").get()) return new Map();
+  return new Map(db.prepare("SELECT id, status FROM findings").all().map((row) => [row.id, row.status]));
+}
+
+function verifyContext(db, cwd) {
+  const repos = new Map();
+  return {
+    findings: findingStatuses(db),
+    repoFor(slug) {
+      if (slug === USER_SLUG) return cwd ? git(cwd, ["rev-parse", "--show-toplevel"]) || null : null;
+      if (!repos.has(slug)) repos.set(slug, projectWorkspace(db, slug, cwd ?? process.cwd()) || null);
+      return repos.get(slug);
+    },
+  };
+}
+
+const CONFER_BYTES = 60;
+
+// " (conferir: <evidence>)" for a promise with a local candidate; empty otherwise or on any error.
+function conferSuffix(item, context) {
+  try {
+    const candidate = promiseEvidence(item, { findings: context.findings, repo: context.repoFor(item.project) });
+    return candidate ? " (conferir: " + clipBytes(candidate.evidence.map((e) => e.short).join("; "), CONFER_BYTES) + ")" : "";
+  } catch {
+    return "";
+  }
+}
+
+// Open promises with the evidence each one needs for `promises verify`: findings and the project's repository.
+export function promiseVerifySnapshot(cwd, { project: slugArg, all = false, repo, user = false } = {}) {
+  const db = open(false);
+  if (!db) return { items: [], targets: [] };
+  try {
+    if (all && slugArg !== undefined) fail("Cannot combine --all with --project.");
+    const slug = resolveProject(db, cwd, { project: slugArg });
+    if (!slug && !all && !user) fail(notEnrolled(db, cwd));
+    const targets = all ? [...enrolledProjects(db), USER_SLUG] : [slug, user ? USER_SLUG : null].filter(Boolean);
+    const context = verifyContext(db, cwd);
+    const items = promiseRows(db, targets).map((item) => ({
+      ...item, repo: repo ?? context.repoFor(item.project),
+    }));
+    return { items, targets, findings: context.findings };
+  } finally {
+    db.close();
+  }
+}
+
+const VERDICT_KIND = "promise-verdict";
+
+// Append-only score rows: proposals from the judge and the owner's outcome for any candidate.
+export function recordPromiseVerdict(slug, payload) {
+  const db = open(false);
+  if (!db) fail("Catalog not found.");
+  try {
+    return atomic(db, () => {
+      rotationTable(db);
+      return insertRow(db, slug, VERDICT_KIND, { ...payload, at: payload.at ?? new Date().toISOString() });
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export function promiseVerdicts(slugs) {
+  const db = open(false);
+  if (!db) return [];
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autoclear'").get()) return [];
+    return slugs.flatMap((slug) => rows(db, slug, VERDICT_KIND).map((row) => ({ ...row, project: slug })));
   } finally {
     db.close();
   }
@@ -2579,7 +2657,8 @@ export const MEMORY_FLAG_SPECS = {
     },
     promises: {
       allowed: ["user", "all", "json", "project"],
-      usage: "pathos memory promises [--user | --all] [--project <slug>] [--json]",
+      usage: "pathos memory promises [--user | --all] [--project <slug>] [--json]\n" +
+        "  pathos memory promises verify [--project <slug>|--all] [--repo <dir>] [--json] | --apply <id> | --reject <id> | --judge <id> [--send-reviewed <sha256> | --response <file.json>] | --score",
     },
     sintonia: {
       set: {
@@ -2814,6 +2893,7 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
     "pathos memory promise \"<text>\" [--id <id>] [--user] [--by user|agent] [--quote \"<literal quote>\"]\n" +
     "pathos memory promise --done <id> [--proof \"<proof>\"] [--user] | --drop <id> [--reason \"<reason>\"] [--user]\n" +
     "pathos memory promises [--user | --all] [--json]\n" +
+    "pathos memory promises verify [--project <slug>|--all] [--json] | --apply <id> | --reject <id> | --judge <id> [--send-reviewed <sha256> | --response <file.json>] | --score\n" +
     "pathos memory sintonia set --file <card.md|-> [--source <path>] [--user | --project <slug>] | show [--history] [--user | --project <slug>] | draft [--user] [--since-card] [--card <md>] [--moments <json>]\n" +
     "pathos memory ficha add [--project <slug>] [--mission <m>] [--stage <id>] --title <t> --line <text>... | --file <ficha.md>\n" +
     "pathos memory ficha list [--project <slug>|--all] [--limit N] [--json] | import <file.md> [--project <slug>]\n" +
