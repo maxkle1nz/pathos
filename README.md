@@ -314,6 +314,8 @@ pathos found triage fnd-1 issue
 pathos found triage fnd-2 resolvido --ref '#83'
 ```
 
+`pathos tell <project> "<text>" [--from <agent>]` leaves a message from one delegator for another in the destination project's catalog (`tell list [--project <slug>|--all]` lists open ones, `tell done <id>` closes). SessionStart and PreCompact of the destination project show up to 5 open messages as peer data, never as orders. The text follows the same secret check as promises.
+
 Use `resolvido --ref <commit|PR>` for a fixed finding (also allowed after `missao` or `issue`, not after `descartar`): the reference is a commit SHA of at least seven hex digits, a PR number such as `#83`, or a PR URL. It remains in `found list` with its reference, but leaves open findings and newly built maps.
 
 ### System Map
