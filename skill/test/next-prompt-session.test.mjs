@@ -60,7 +60,7 @@ test("prepareNextPromptSession reads Claude transcript, scrubs local paths, and 
     line({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Checking file." }] } }),
     line({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Read", input: {} }] } }),
     line({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "RAW TOOL" }] } }),
-    line({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Found the issue in C:\\Users\\dev\\file.js." }] } }),
+    line({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Test server at 127.0.0.1:28515. Found the issue in C:\\Users\\dev\\file.js." }] } }),
     line({ type: "assistant", isSidechain: true, message: { role: "assistant", content: [{ type: "text", text: "SIDECHAIN MUST VANISH" }] } }),
   ].join(""), "utf8");
 
@@ -74,7 +74,7 @@ test("prepareNextPromptSession reads Claude transcript, scrubs local paths, and 
   assert.ok(!prepared.memoryIds.includes("r-closed"));
   assert.deepEqual(prepared.input.messages, [
     { role: "user", content: "Inspect [local path] and fix it." },
-    { role: "assistant", content: "Checking file.\nFound the issue in [local path]" },
+    { role: "assistant", content: "Checking file.\nTest server at [ip]:28515. Found the issue in [local path]" },
   ]);
 
   const preview = box.run([
