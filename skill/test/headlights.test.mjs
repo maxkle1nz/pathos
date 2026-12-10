@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import {
   attachFacts, chunkTurns, compactDetail, dedupe, parseTranscript, renderTurn,
-  shouldRollHeadlight, STOP_MIN_AGE_MS, STOP_MIN_BYTES, validateMoments,
+  askedTail, shouldRollHeadlight, sliceSafe, STOP_MIN_AGE_MS, STOP_MIN_BYTES, stripUserText, validateMoments,
 } from "../bin/memory-headlight.mjs";
 
 const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
@@ -1127,4 +1127,14 @@ test("headlight repair --dry-run writes nothing and repair backfills project and
   assert.equal(second.wouldUpdate, 0);
   assert.equal(second.unchanged, 3);
   assert.equal(second.skipped, 1);
+});
+
+test("cuts never leave a lone surrogate for the Cerebras JSON parser", () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  assert.equal(sliceSafe("ab🔄cd", 0, 3), "ab");
+  assert.equal(sliceSafe("ab🔄cd", -3), "cd");
+  const turn = "x".repeat(5999) + "🔄 resto";
+  assert.ok(!lone.test(stripUserText(turn)));
+  assert.ok(!lone.test(askedTail("🔄".repeat(400) + "a", 300)));
+  assert.ok(!lone.test(askedTail("a🔄" + "b".repeat(299), 300)));
 });

@@ -31,6 +31,8 @@ const BOM = new RegExp("^" + String.fromCharCode(0xfeff));
 export const cost = (input, output) => (input * PRICE_IN + output * PRICE_OUT) / 1e6;
 export const estimateTokens = (chars) => Math.ceil(chars / CHARS_PER_TOKEN);
 const ws = (value) => String(value).replace(/\s+/g, " ").trim();
+// A UTF-16 cut can split an emoji into a lone surrogate, which the Cerebras API rejects as invalid JSON.
+export const sliceSafe = (text, start, end) => text.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
 const quoteKey = (value) => ws(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "");
 
 // ---------- transcript parsing ----------
@@ -55,7 +57,7 @@ export function stripUserText(raw) {
   s = s.replace(/<\/?command-args>/gi, "");
   s = s.replace(/```[^\n]*\n([\s\S]*?)(```|$)/g, (block, body) => (body.split("\n").length > 20 ? " [long code block removed] " : block));
   s = s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  return s.length > TURN_CHARS ? s.slice(0, TURN_CHARS) : s;
+  return s.length > TURN_CHARS ? sliceSafe(s, 0, TURN_CHARS) : s;
 }
 
 const injected = (text) => INJECTED.some((re) => re.test(text.trim()));
@@ -90,7 +92,7 @@ const DECISION_LINE = /^.*❓\s*\*\*Decisão sua:?\*\*.*$/m;
 export function askedTail(text, max = ASKED_CHARS) {
   const full = String(text).trim();
   if (!full) return "";
-  const tail = full.length > max ? "…" + full.slice(-max) : full;
+  const tail = full.length > max ? "…" + sliceSafe(full, -max) : full;
   const lines = full.match(new RegExp(DECISION_LINE.source, "gm"));
   const decision = lines ? lines[lines.length - 1].trim() : "";
   return decision && !tail.includes(decision) ? decision + "\n…" + tail.replace(/^…/, "") : tail;
@@ -98,7 +100,7 @@ export function askedTail(text, max = ASKED_CHARS) {
 
 const head = (text, max) => {
   const flat = ws(text);
-  return flat.length > max ? flat.slice(0, max) + "…" : flat;
+  return flat.length > max ? sliceSafe(flat, 0, max) + "…" : flat;
 };
 
 function normalizeIsoTimestamp(value) {
@@ -714,7 +716,7 @@ async function chat({ system, user, schema, maxTokens, meta }) {
   const body = JSON.stringify({
     model: MODEL, reasoning_effort: "none", temperature: 0.7, top_p: 0.8, max_completion_tokens: maxTokens, stream: false,
     response_format: { type: "json_schema", json_schema: { name: schema.name, strict: true, schema: schema.schema } },
-    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    messages: [{ role: "system", content: system.toWellFormed() }, { role: "user", content: user.toWellFormed() }],
   });
   for (let attempt = 0; attempt < 5; attempt++) {
     let response;
