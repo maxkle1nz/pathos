@@ -45,6 +45,8 @@ test("readLiveModel never creates state.sqlite or writes to PATHOS_MEMORY_HOME",
     codexSessionsRoot: codexRoot,
     agyProbe: { status: null, ledger: null, error: "skip" },
     agyQuota: { raw: null, observedAtMs: null, error: "skip" },
+    // Isola o teste: sem isto o modelo dispara `pathos usage report` em segundo plano com cwd=home.
+    gastosProbe: { status: "missing_pathos", source: "sem-pathos", footerLabel: "sem pathos", fetchedAt: 0, durationMs: 0, report: null },
   });
 
   assert.equal(model.schema, "pathos-panorama-v1");
@@ -81,7 +83,7 @@ test("buildModel does not invent metrics when fields are missing", () => {
     assert.equal(agent.state, "unknown");
     assert.match(agent.detail, /estado desconhecido/);
   }
-  assert.equal(model.sessionContext.available, false);
+  assert.equal(model.gastos.context.available, false);
   assert.equal(model.quotas.claude[0].usedPercent, null);
   assert.equal(model.quotas.antigravity[0].usedPercent, null);
   assert.equal(model.promises.total, 0);
@@ -268,7 +270,7 @@ test("buildModel sorts records newest-first and requires matching revision + evi
   assert.equal(model.quotas.claude[0].usedPercent, 92);
   assert.equal(model.quotas.claude[0].label, "Claude · semana usada");
   assert.equal(model.quotas.antigravity[0].usedPercent, null);
-  assert.equal(model.sessionContext.usedPercent, 60);
+  assert.equal(model.gastos.context.usedPercent, 60);
 });
 
 test("buildModel formats quota window labels cleanly", () => {
@@ -524,7 +526,7 @@ test("buildModel extracts weekly and 5h Gemini quota from agy quota --raw", () =
     }
   );
 
-  assert.equal(modelOk.quotas.antigravity.length, 2);
+  assert.equal(modelOk.quotas.antigravity.length, 4);
   const q5h = modelOk.quotas.antigravity.find((m) => m.window === "gemini_5h");
   const qWeekly = modelOk.quotas.antigravity.find((m) => m.window === "gemini_weekly");
   assert.equal(q5h.label, "Gemini (Antigravity) · 5 h usadas");
@@ -624,10 +626,11 @@ test("buildModel populates ethos.items from raw.fichas without score and exclude
   assert.equal(item.mission, "m1");
   assert.equal(item.stage, "etapa-2");
   assert.doesNotMatch(item.title, /supersecret1234/);
-  assert.equal(item.lines.length, 2);
-  assert.equal(item.lines[0].verdict, "right");
-  assert.equal(item.lines[1].verdict, "wrong");
-  assert.doesNotMatch(item.lines[1].text, /sk-ant-api03-/);
+  assert.equal(item.source, "catalog");
+  assert.equal(item.items.length, 2);
+  assert.equal(item.items[0].verdict, "certo");
+  assert.equal(item.items[1].verdict, "errado");
+  assert.doesNotMatch(item.items[1].text, /sk-ant-api03-/);
 });
 
 test("buildModel exposes promise originAt, computes ageDays from originAt, and sorts by origin", () => {

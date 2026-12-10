@@ -1,6 +1,14 @@
 #!/usr/bin/env node
 /**
  * PATHOS PANORAMA — Concise agent summary, JSON model, local server, and static HTML exporter.
+ *
+ * Server routes (pathos panorama serve):
+ *   GET /             -> open panel (360 px + 64 px rail)
+ *   GET /data.json    -> live JSON model (memory + quotas + agents)
+ *   GET /agentes.json -> light, fast (< 100 ms) snapshot of the live agents
+ *   GET /trilho       -> collapsed rail (64 px)
+ *   GET /config.json  -> user settings (needs panorama-config.mjs)
+ *   POST /config.json -> saves validated settings (JSON, same origin)
  */
 
 import { createServer } from "node:http";
@@ -8,17 +16,92 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleClosedPipes } from "./cli-stdio.mjs";
-import { readLiveModel } from "./panorama-model.mjs";
+import { readLiveAgents, readLiveModel } from "./panorama-model.mjs";
 import {
   SIGNAL_PALETTE,
+  renderAgentsFragmentFields,
   renderLiveFragmentFields,
   renderPanelHtml,
   renderTrilhoHtml,
 } from "./panorama-page.mjs";
 
 export const DEFAULT_PORT = 4317;
+const MAX_CONFIG_BODY = 16 * 1024;
+
+// TODO(integração A): panorama-config.mjs e panorama-i18n.mjs chegam pela missão A.
+// Até lá, o painel roda sem ajustes de usuário: os substitutos abaixo não filtram
+// nada, não gravam nada e recusam POST /config.json com um erro explícito.
+const optionalModule = async (name) => {
+  try {
+    return await import(name);
+  } catch (error) {
+    if (error?.code === "ERR_MODULE_NOT_FOUND" && String(error.message).includes(name.slice(2))) return null;
+    throw error;
+  }
+};
+const configModule = await optionalModule("./panorama-config.mjs");
+const i18nModule = await optionalModule("./panorama-i18n.mjs");
+const CONFIG_UNAVAILABLE = "ajustes indisponíveis: panorama-config.mjs ausente";
+const configFallback = {
+  applyClientDirsToEnv: () => {},
+  filterModelByClients: (model) => model,
+  loadConfig: () => ({ port: DEFAULT_PORT }),
+  publicConfig: () => ({ available: false }),
+  resolveConfigPath: () => null,
+  saveConfigPatch: () => {
+    throw Object.assign(new Error(CONFIG_UNAVAILABLE), { status: 501 });
+  },
+  setQuotaAlertPercent: () => {},
+  validateConfigPatch: () => ({ ok: false, errors: [CONFIG_UNAVAILABLE] }),
+};
+const {
+  applyClientDirsToEnv,
+  filterModelByClients,
+  loadConfig,
+  publicConfig,
+  resolveConfigPath,
+  saveConfigPatch,
+  setQuotaAlertPercent,
+  validateConfigPatch,
+} = { ...configFallback, ...(configModule ?? {}) };
+const setLocale = i18nModule?.setLocale ?? (() => {});
+
+/** Lê o config.json e aplica ao processo: idioma, limiar de cota e pastas dos clientes. */
+export function applyRuntimeConfig(configPath) {
+  const config = loadConfig(configPath);
+  setLocale(config.language);
+  setQuotaAlertPercent(config.quotaAlertPercent);
+  applyClientDirsToEnv(config);
+  return config;
+}
+
+function readJsonBody(req) {
+  return new Promise((resolveBody, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_CONFIG_BODY) {
+        reject(Object.assign(new Error("corpo grande demais"), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8") || "null"));
+      } catch {
+        reject(Object.assign(new Error("JSON inválido"), { status: 400 }));
+      }
+    });
+    req.on("error", reject);
+  });
+}
 export const DEFAULT_HOST = "127.0.0.1";
 export const SUMMARY_MAX_BYTES = 1200;
+export const DEFAULT_AGENTS_REFRESH_MS = 2000;
+export const DEFAULT_AGENTS_MAX_AGE_MS = 500;
 
 const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
 const EMOJI_RE = /[\p{Extended_Pictographic}\uFE0F\u200D]/gu;
@@ -37,7 +120,7 @@ const CSP = [
 export function parseCliArgs(argv) {
   const out = {
     _: [],
-    port: DEFAULT_PORT,
+    port: undefined,
     once: false,
     html: false,
     json: false,
@@ -147,7 +230,7 @@ function collectQuotaWarnings(model) {
       }
     }
   }
-  const ctx = model?.sessionContext;
+  const ctx = model?.gastos?.context;
   if (ctx?.available && Number.isFinite(ctx.usedPercent) && ctx.usedPercent > 80) {
     warnings.push(`Contexto sessao: ${Math.round(ctx.usedPercent)}%`);
   }
@@ -252,24 +335,106 @@ export function formatPanoramaSummary(model, options = {}) {
 }
 
 export function buildDataPayload(model) {
+  const agentsGeneratedAt = model.agentsGeneratedAt ?? model.generatedAt ?? null;
   return {
     ...model,
+    agentsGeneratedAt,
     ...renderLiveFragmentFields(model),
     ...(model.hasSignal ? { signalPalette: SIGNAL_PALETTE } : {}),
   };
 }
 
-export function createPanoramaServer({
-  cwd = process.cwd(),
-  port = DEFAULT_PORT,
-  loadModel = (opts) => readLiveModel(opts),
-  cacheMs = 0,
-} = {}) {
+export function buildAgentsPayload(agentsModel) {
+  const agentsGeneratedAt = agentsModel.agentsGeneratedAt ?? agentsModel.generatedAt ?? null;
+  return {
+    ...agentsModel,
+    agentsGeneratedAt,
+    ...renderAgentsFragmentFields(agentsModel),
+  };
+}
+
+function extractMissionContext(model) {
+  if (!model || typeof model !== "object") return {};
+  const agy = Array.isArray(model.agents)
+    ? model.agents.find((a) => a?.client === "antigravity")
+    : null;
+  const pendingClients = [];
+  for (const dec of model.decisionsPending ?? []) {
+    if (dec?.kind === "rotate" && typeof dec.source === "string") {
+      const m = dec.source.match(/\(([^)]+)\)/);
+      if (m) pendingClients.push(m[1]);
+    }
+  }
+  return {
+    project: model.project && model.project !== "sem projeto" ? model.project : null,
+    stageLabel: agy?.stage ?? model.mission?.activeStageId ?? null,
+    latestProofText: agy?.lastProof ?? null,
+    pendingClients,
+  };
+}
+
+export function overlayLatestAgents(heavyModel, agentsSnap) {
+  if (!heavyModel || !agentsSnap) return heavyModel;
+  const heavyTs = Date.parse(heavyModel.agentsGeneratedAt ?? heavyModel.generatedAt ?? 0) || 0;
+  const lightTs = Date.parse(agentsSnap.agentsGeneratedAt ?? agentsSnap.generatedAt ?? 0) || 0;
+  if (lightTs < heavyTs) return heavyModel;
+
+  const heavyAgy = Array.isArray(heavyModel.agents)
+    ? heavyModel.agents.find((a) => a?.client === "antigravity")
+    : null;
+
+  const nextAgents = Array.isArray(agentsSnap.agents)
+    ? agentsSnap.agents.map((a) =>
+        a?.client === "antigravity"
+          ? {
+              ...a,
+              ...(a.stage ?? heavyAgy?.stage ?? heavyModel.mission?.activeStageId
+                ? { stage: a.stage ?? heavyAgy?.stage ?? heavyModel.mission?.activeStageId }
+                : {}),
+              ...(a.lastProof ?? heavyAgy?.lastProof
+                ? { lastProof: a.lastProof ?? heavyAgy?.lastProof }
+                : {}),
+            }
+          : a
+      )
+    : heavyModel.agents;
+
+  return {
+    ...heavyModel,
+    agents: nextAgents,
+    claudeSessionRows: agentsSnap.claudeSessionRows ?? heavyModel.claudeSessionRows,
+    codexSessionRows: agentsSnap.codexSessionRows ?? heavyModel.codexSessionRows,
+    sessionStates: agentsSnap.sessionStates ?? heavyModel.sessionStates,
+    agentsGeneratedAt:
+      agentsSnap.agentsGeneratedAt ?? agentsSnap.generatedAt ?? heavyModel.agentsGeneratedAt ?? heavyModel.generatedAt,
+  };
+}
+
+export function createPanoramaServer(options = {}) {
+  const {
+    cwd = process.cwd(),
+    port = DEFAULT_PORT,
+    cacheMs = 0,
+    agentsRefreshMs = DEFAULT_AGENTS_REFRESH_MS,
+    agentsCacheMs = DEFAULT_AGENTS_MAX_AGE_MS,
+    configPath = resolveConfigPath(),
+  } = options;
+  let currentConfig = applyRuntimeConfig(configPath);
+  const runtimeOpts = () => {
+    currentConfig = applyRuntimeConfig(configPath);
+    return { cwd, timeZone: currentConfig.timeZone };
+  };
+  const hasCustomLoadModel = typeof options.loadModel === "function";
+  const hasCustomLoadAgents = typeof options.loadAgents === "function";
+  const loadModel = options.loadModel ?? ((opts) => readLiveModel(opts));
+
+  // Montar o modelo completo leva segundos (chamadas ao PATHOS). Com cacheMs > 0,
+  // entregamos a última leitura e renovamos em segundo plano sem bloquear a rota leve /agentes.json.
   let cached = null;
   let cachedAt = 0;
   let inflight = null;
   const refresh = () => {
-    inflight ??= Promise.resolve(loadModel({ cwd }))
+    inflight ??= Promise.resolve(loadModel(runtimeOpts()))
       .then((model) => {
         cached = model;
         cachedAt = Date.now();
@@ -280,28 +445,138 @@ export function createPanoramaServer({
       });
     return inflight;
   };
-  const getModel = async () => {
-    if (cacheMs <= 0) return loadModel({ cwd });
+
+  let agentsCached = null;
+  let agentsCachedAt = 0;
+  let agentsInflight = null;
+
+  const refreshAgents = () => {
+    agentsInflight ??= (async () => {
+      if (hasCustomLoadAgents) {
+        return options.loadAgents({ ...runtimeOpts(), missionContext: extractMissionContext(cached) });
+      }
+      if (hasCustomLoadModel) {
+        const m = cached ?? (await getRawModel());
+        const agentsGeneratedAt = m.agentsGeneratedAt ?? m.generatedAt ?? new Date().toISOString();
+        return {
+          schema: "pathos-agents-v1",
+          generatedAt: agentsGeneratedAt,
+          agentsGeneratedAt,
+          clockLabel: m.clockLabel ?? "",
+          project: m.project ?? "sem projeto",
+          agents: m.agents ?? [],
+          claudeSessionRows: m.claudeSessionRows ?? [],
+          codexSessionRows: m.codexSessionRows ?? [],
+          sessionStates: m.sessionStates ?? {},
+          hasWorking: [...(m.agents ?? []), ...(m.claudeSessionRows ?? []), ...(m.codexSessionRows ?? [])].some(
+            (a) => a?.state === "working"
+          ),
+        };
+      }
+      return readLiveAgents({ ...runtimeOpts(), missionContext: extractMissionContext(cached) });
+    })()
+      .then((snap) => {
+        agentsCached = snap;
+        agentsCachedAt = Date.now();
+        return snap;
+      })
+      .finally(() => {
+        agentsInflight = null;
+      });
+    return agentsInflight;
+  };
+
+  const getAgents = async () => {
+    if (hasCustomLoadModel && !hasCustomLoadAgents) {
+      return refreshAgents();
+    }
+    if (!agentsCached || agentsCacheMs <= 0 || Date.now() - agentsCachedAt > agentsCacheMs) {
+      return refreshAgents();
+    }
+    return agentsCached;
+  };
+
+  const getRawModel = async () => {
+    if (cacheMs <= 0) return loadModel(runtimeOpts());
     if (!cached) return refresh();
     if (Date.now() - cachedAt > cacheMs) refresh().catch(() => {});
     return cached;
   };
 
+  const getModel = async () => {
+    const model = await getRawModel();
+    if (hasCustomLoadModel && !hasCustomLoadAgents) return filterModelByClients(model, currentConfig);
+    if (!agentsCached) {
+      await refreshAgents().catch(() => {});
+    }
+    return filterModelByClients(overlayLatestAgents(model, agentsCached), currentConfig);
+  };
+
   const server = createServer(async (req, res) => {
     const activePort = server.address()?.port ?? port;
     const expectedHosts = new Set([`${DEFAULT_HOST}:${activePort}`, `localhost:${activePort}`]);
-    if (req.method !== "GET" || !expectedHosts.has(String(req.headers.host ?? ""))) {
+    const pathname = (req.url ?? "/").split("?")[0];
+    const isConfigPost = req.method === "POST" && pathname === "/config.json";
+    if ((req.method !== "GET" && !isConfigPost) || !expectedHosts.has(String(req.headers.host ?? ""))) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Not found");
       return;
     }
 
-    const pathname = (req.url ?? "/").split("?")[0];
-    if (!["/", "/data.json", "/trilho"].includes(pathname)) {
+    if (pathname === "/config.json") {
+      const sendJson = (status, payload) => {
+        res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(payload, null, 2));
+      };
+      if (req.method === "GET") {
+        currentConfig = applyRuntimeConfig(configPath);
+        sendJson(200, publicConfig(currentConfig, { path: configPath, activePort }));
+        return;
+      }
+      // Gravação: só JSON e só da própria origem (bloqueia formulário de outro site).
+      const origin = req.headers.origin;
+      const contentType = String(req.headers["content-type"] ?? "");
+      if ((origin && !expectedHosts.has(origin.replace(/^https?:\/\//, ""))) || !contentType.includes("application/json")) {
+        sendJson(403, { ok: false, errors: ["origem ou tipo de conteúdo recusado"] });
+        return;
+      }
+      try {
+        const body = await readJsonBody(req);
+        const result = validateConfigPatch(body);
+        if (!result.ok) {
+          sendJson(400, { ok: false, errors: result.errors });
+          return;
+        }
+        saveConfigPatch(result.patch, configPath);
+        currentConfig = applyRuntimeConfig(configPath);
+        // Rótulos e filtros mudam com o ajuste: descarta as leituras em cache.
+        cached = null;
+        cachedAt = 0;
+        agentsCached = null;
+        agentsCachedAt = 0;
+        sendJson(200, { ok: true, config: publicConfig(currentConfig, { path: configPath, activePort }) });
+      } catch (error) {
+        sendJson(error?.status ?? 500, { ok: false, errors: [error?.message ?? "erro desconhecido"] });
+      }
+      return;
+    }
+
+    if (!["/", "/data.json", "/agentes.json", "/trilho"].includes(pathname)) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Not found");
       return;
     }
 
     try {
+      if (pathname === "/agentes.json") {
+        const agentsModel = await getAgents();
+        const body = JSON.stringify(buildAgentsPayload(agentsModel), null, 2);
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(body);
+        return;
+      }
+
       const model = await getModel();
       if (pathname === "/data.json") {
         const body = JSON.stringify(buildDataPayload(model), null, 2);
@@ -313,10 +588,11 @@ export function createPanoramaServer({
         return;
       }
 
+      const pageOpts = { staticMode: false, config: publicConfig(currentConfig, { path: configPath, activePort }) };
       const html =
         pathname === "/trilho"
-          ? renderTrilhoHtml(model, { staticMode: false })
-          : renderPanelHtml(model, { staticMode: false });
+          ? renderTrilhoHtml(model, pageOpts)
+          : renderPanelHtml(model, pageOpts);
 
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
@@ -329,7 +605,22 @@ export function createPanoramaServer({
       res.end(`PATHOS indisponível: ${error?.message ?? "erro desconhecido"}`);
     }
   });
+
+  if (agentsRefreshMs > 0 && !(hasCustomLoadModel && !hasCustomLoadAgents)) {
+    const timer = setInterval(() => {
+      refreshAgents().catch(() => {});
+    }, agentsRefreshMs);
+    timer.unref();
+    server.on("close", () => clearInterval(timer));
+  }
+
   return server;
+}
+
+/** Reads the live model with the user settings applied (time zone, hidden clients). */
+async function readConfiguredModel(cwd) {
+  const cfg = applyRuntimeConfig(resolveConfigPath());
+  return filterModelByClients(await readLiveModel({ cwd, timeZone: cfg.timeZone }), cfg);
 }
 
 export function panoramaHelp() {
@@ -352,11 +643,13 @@ export async function runPanoramaCli(args = {}, subcommand = undefined, rootCwd 
   const cwd = args.cwd && typeof args.cwd === "string" ? resolve(rootCwd, args.cwd) : rootCwd;
 
   if (subcommand === "serve" || args.serve === true) {
-    const port = args.port === undefined ? DEFAULT_PORT : Number(args.port);
+    const port = args.port === undefined || args.port === null
+      ? Number(loadConfig(resolveConfigPath())?.port ?? DEFAULT_PORT)
+      : Number(args.port);
     if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) {
       throw new Error("Specify a valid local port (1024-65535).");
     }
-    const server = createPanoramaServer({ cwd, port, cacheMs: 4000 });
+    const server = createPanoramaServer({ cwd, port, cacheMs: 4000, agentsRefreshMs: DEFAULT_AGENTS_REFRESH_MS });
     await new Promise((resolveListen, rejectListen) => {
       server.once("error", (err) => {
         rejectListen(new Error(`PATHOS PANORAMA unavailable on port ${port}: ${err.message}`));
@@ -377,7 +670,7 @@ export async function runPanoramaCli(args = {}, subcommand = undefined, rootCwd 
     if (!args.out || typeof args.out !== "string") {
       throw new Error("Specify an output file with --out <file.html>.");
     }
-    const model = await readLiveModel({ cwd });
+    const model = await readConfiguredModel(cwd);
     const html = args.trilho
       ? renderTrilhoHtml(model, { staticMode: true })
       : renderPanelHtml(model, { staticMode: true });
@@ -388,7 +681,7 @@ export async function runPanoramaCli(args = {}, subcommand = undefined, rootCwd 
     return;
   }
 
-  const model = await readLiveModel({ cwd });
+  const model = await readConfiguredModel(cwd);
   if (args.json === true) {
     console.log(JSON.stringify(model, null, 2));
     return;

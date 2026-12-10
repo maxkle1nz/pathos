@@ -280,7 +280,7 @@ Selecione Codex, uma sessão e uma rodada. A conferência mostra o relatório hi
 
 ### Panorama
 
-`pathos panorama` imprime um resumo enxuto e somente leitura (<= 1.200 bytes, texto puro) com a etapa da missão, decisões pendentes do usuário, sessões ativas (Claude, Codex e Antigravity), últimas entregas e alertas de cota (`> 80%` ou sem leitura). Use `--json` para o modelo estruturado, `serve [--port 4317]` para o painel local em loopback (`/`, `/data.json`, `/trilho`) ou `--html --out <arquivo>` para gerar um HTML estático. O Panorama nunca altera o SQLite nem o estado da memória.
+`pathos panorama` imprime um resumo enxuto e somente leitura (<= 1.200 bytes, texto puro) com a etapa da missão, decisões pendentes do usuário, sessões ativas (Claude, Codex e Antigravity), últimas entregas e alertas de cota (`> 80%` ou sem leitura). Use `--json` para o modelo estruturado, `serve [--port 4317]` para o painel local em loopback (`/`, `/data.json`, `/agentes.json`, `/trilho`, `/config.json`) ou `--html --out <arquivo>` para gerar um HTML estático. O painel tem a aba Consumo (gasto por dia, sessão e cliente, lido de `pathos usage report`), uma página de ajustes e textos em pt-BR e en. O Panorama nunca altera o SQLite nem o estado da memória; a única gravação é o próprio arquivo de ajustes (`POST /config.json`, só da mesma origem), em `%APPDATA%/pathos-panorama/config.json` ou no caminho de `PANORAMA_CONFIG`.
 
 ```sh
 pathos panorama

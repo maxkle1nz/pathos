@@ -40,3 +40,37 @@ export function projectFromCwd(cwd) {
   if (!trimmed) return "";
   return win32.basename(trimmed) || trimmed.replace(/[\\/]+$/, "");
 }
+
+const WRAPPER_TAG_RE = /^<(local-command-caveat|command-name|command-message|local-command-stdout|system-reminder|task-notification|bash-input|bash-stdout)\b/i;
+
+export function truncateTitle(raw, maxLen = 60) {
+  if (typeof raw !== "string") return "";
+  const collapsed = raw.replace(/\s+/g, " ").trim();
+  if (!collapsed || collapsed === "..." || collapsed === "…") return "";
+  if (collapsed.length <= maxLen) return collapsed;
+  const hard = collapsed.slice(0, maxLen - 1);
+  const lastSpace = hard.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor((maxLen - 1) * 0.6) ? hard.slice(0, lastSpace) : hard;
+  return `${cut.replace(/[\s.,;:!?-]+$/, "") || hard.trimEnd()}…`;
+}
+
+export function extractTextFromClaudeContent(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const parts = [];
+  for (const block of content) {
+    if (block && block.type === "text" && typeof block.text === "string") {
+      parts.push(block.text);
+    }
+  }
+  return parts.join(" ");
+}
+
+export function normalizeClaudeTitleCandidate(raw) {
+  const text = extractTextFromClaudeContent(raw);
+  if (typeof text !== "string") return "";
+  const trimmed = text.trim();
+  if (!trimmed || WRAPPER_TAG_RE.test(trimmed)) return "";
+  const unwrapped = trimmed.replace(/<\/?pasted_content\b[^>]*>/gi, " ");
+  return truncateTitle(unwrapped, 60);
+}
