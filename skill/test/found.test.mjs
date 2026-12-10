@@ -237,6 +237,28 @@ test("triage closes the finding and its inbox item", (t) => {
   assert.equal(box.json(["found", "a", "--severity", "alta"]).duplicate, false);
 });
 
+test("resolved findings require a reference and remain visible outside open lists", (t) => {
+  const box = sandbox(t);
+  box.ok(["memory", "init", "demo"]);
+  for (let i = 1; i <= 3; i++) box.ok(["found", `fix ${i}`, "--severity", i === 1 ? "alta" : "baixa"]);
+  for (const ref of [undefined, "abc123", "#0", "https://example.com/not-a-pr", "--bad"]) {
+    const result = box.run(["found", "triage", "fnd-1", "resolvido", ...(ref === undefined ? [] : ["--ref", ref])]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--ref/);
+    assert.equal(box.json(["found", "list", "--open"]).total, 3);
+  }
+  for (const [id, ref] of [["fnd-1", "abcdef1"], ["fnd-2", "#83"], ["fnd-3", "https://github.com/example/repo/pull/123"]]) {
+    const finding = box.json(["found", "triage", id, "resolvido", "--ref", ref]).finding;
+    assert.equal(finding.status, "resolvido");
+    assert.equal(finding.ref, ref);
+  }
+  assert.equal(box.json(["found", "list", "--open"]).total, 0);
+  assert.deepEqual(box.json(["found", "list"]).findings.map((f) => f.ref), ["abcdef1", "#83", "https://github.com/example/repo/pull/123"]);
+  assert.match(box.ok(["found", "list"]), /resolvido \(#83\)/);
+  assert.equal(box.json(["inbox", "list"]).items.length, 0);
+  assert.doesNotMatch(box.ok(["memory", "resume"]), /fix 1/);
+});
+
 test("memory resume lists open findings, highest first, at most 5 lines", (t) => {
   const box = sandbox(t);
   box.ok(["memory", "init", "demo"]);
