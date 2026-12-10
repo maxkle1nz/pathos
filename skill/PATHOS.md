@@ -105,3 +105,6 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 ## Running `status`
 
 - `pathos status --json` reads the current folder. Run it from a project repository, not from a drive root or a system folder.
+# Validação de texto
+
+`pathos memory promise` aceita até 600 caracteres no texto. `pathos memory record` lista os campos obrigatórios ausentes juntos. Para `promise`, `record` e `found`, erros de texto identificam o campo e o tipo e a posição de trechos sensíveis sem exibir seu conteúdo; remova ou reescreva o trecho e execute novamente o comando.

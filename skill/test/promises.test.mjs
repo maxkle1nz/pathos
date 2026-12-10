@@ -99,7 +99,7 @@ test("promise lifecycle, scope, age, and validation through the CLI", (t) => {
   assert.equal(reopened.parents.length, 1);
   assert.equal(box.raw("promise", "Guardar token=synthetic-secret").status, 1);
   assert.match(box.raw("promise", "Guardar acesso", "--quote", "token=synthetic-secret").stderr, /Invalid or sensitive field: quote/);
-  assert.match(box.raw("promise", "a".repeat(171)).stderr, /Invalid or sensitive field: title/);
+  assert.match(box.raw("promise", "a".repeat(601)).stderr, /Invalid or sensitive field: title/);
   assert.match(box.raw("promise", "Revisar", "--quote", "a".repeat(601)).stderr, /Invalid or sensitive field: quote/);
 });
 
