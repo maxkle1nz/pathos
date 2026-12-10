@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, resolve, extname } from "node:path";
 import { runAgy } from "./agy-bridge.mjs";
 
 export const MISSION_SCHEMA = "pathos-mission-v1";
@@ -956,6 +956,7 @@ function prepareMissionRecord(options, { cwd, env }) {
   }
 
   const agent = parseAgentSpec(options.agent, options.log, workspace, cwd);
+  assertLogAvailable(agent.log, env);
   const reportPath = options.report ? resolveTargetPath(options.report, workspace, cwd, false) : null;
   const reportBaseline = inspectFileSnapshot(reportPath);
   const logBaseline = agent.log ? inspectStatSnapshot(agent.log) : null;
@@ -1027,11 +1028,32 @@ export async function registerMeasuredMission(record, { env = process.env, conve
     record = { ...record, agent, sessionId: conversationId };
   }
   const path = activeMissionPath(record.id, env);
-  return withStateLock(path, () => {
+  return withStateLock(join(missionsDir(env), "log-registration"), () => {
     if (existsSync(path)) throw new Error(`Mission '${record.id}' is already active.`);
+    assertLogAvailable(record.agent?.log, env);
     writeJsonAtomic(path, record);
     return record;
   });
+}
+
+function assertLogAvailable(log, env) {
+  if (!log) return;
+  const key = (p) => process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
+  // Only open missions: an archived one is protected at measurement time (log modified after archivedAt is not reread),
+  // and sequential Codex missions legitimately share the native rollout file.
+  const missions = loadActiveMissions(env);
+  const used = new Set(missions.map((m) => m.log?.path ?? m.agent?.log).filter(Boolean).map(key));
+  const owner = missions.find((m) => {
+    const path = m.log?.path ?? m.agent?.log;
+    return path && key(path) === key(log);
+  });
+  if (!owner) return;
+  const ext = extname(log);
+  const base = ext ? log.slice(0, -ext.length) : log;
+  let n = 2;
+  let suggestion = `${base}-${n}${ext}`;
+  while (used.has(key(suggestion)) || existsSync(suggestion)) suggestion = `${base}-${++n}${ext}`;
+  throw new Error(`Log already belongs to mission '${owner.id}'. Choose a free --log, for example: ${suggestion}`);
 }
 
 // Stores the pool profile on an active mission so mission plan --history can compare lean and full runs.
