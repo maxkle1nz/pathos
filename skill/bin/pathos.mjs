@@ -969,7 +969,8 @@ async function main() {
     }
     if (command === "guard") {
       const { runGuardCli } = await import("./guard.mjs");
-      process.exitCode = runGuardCli(process.argv.slice(3), process.cwd(), process.env);
+      const { scriptScanner } = await import("./guard-scripts.mjs");
+      process.exitCode = runGuardCli(process.argv.slice(3), process.cwd(), process.env, { scanScripts: scriptScanner });
       return;
     }
     if (command === "role") {

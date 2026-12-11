@@ -341,7 +341,7 @@ function isGitCleanX(tokens) {
   return force && /x/i.test(flags);
 }
 
-function isBroadKill(tokens) {
+export function isBroadKill(tokens) {
   const name = baseName(tokens[0]);
   const low = tokens.map((t) => t.toLowerCase());
   if (name === "taskkill") return low.some((t) => t === "/im" || t === "/fi" || t === "-im" || t === "-fi");
@@ -582,7 +582,7 @@ export function classifyCommand(command, {
   return { verdict: "warn", rule: first.rule, reason: first.reason, advice: first.advice, findings };
 }
 
-export { checkTarget, finding, baseName, unwrap, isInside, realResolve, recursiveDeleteTargets, isGitCleanX };
+export { checkTarget, finding, baseName, unwrap, isInside, realResolve, recursiveDeleteTargets, isGitCleanX, globToRegex };
 
 export function gitWorktreeRoot(cwd) {
   const r = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
@@ -595,8 +595,10 @@ export const GUARD_HELP = `  pathos guard check "<comando>" [--worktree <dir>] [
   pathos guard paths [list|add <caminho|nome>|remove <caminho|nome>] [--json]
 
 Fase 1 (modo aviso): check só classifica o texto do comando e sai sempre com 0.
-O worktree padrão é a raiz Git da pasta atual. A lista do usuário fica em
-<home do PATHOS>/guard/paths.json (PATHOS_GUARD_PATHS muda o arquivo).`;
+O worktree padrão é a raiz Git da pasta atual (e segue um cd para outro repositório;
+--worktree fixa). Scripts executados (python x.py, node, bash, pwsh -File, cmd /c x.bat)
+são lidos sem rodar: só confiança alta avisa, média/baixa saem como nota.
+A lista do usuário fica em <home do PATHOS>/guard/paths.json (PATHOS_GUARD_PATHS muda o arquivo).`;
 
 function parseGuardArgs(argv) {
   const out = { _: [] };
@@ -621,7 +623,7 @@ export function formatVerdict(result) {
   return lines.join("\n");
 }
 
-export function runGuardCli(rawArgv, cwd = process.cwd(), env = process.env, { out = console.log } = {}) {
+export function runGuardCli(rawArgv, cwd = process.cwd(), env = process.env, { out = console.log, scanScripts = null } = {}) {
   const [sub, ...rest] = rawArgv;
   const args = parseGuardArgs(rest);
   if (!sub || sub === "help" || sub === "--help" || sub === "-h" || args.help) { out(GUARD_HELP); return 0; }
@@ -629,8 +631,9 @@ export function runGuardCli(rawArgv, cwd = process.cwd(), env = process.env, { o
     const command = args._.join(" ");
     if (!command.trim()) throw new Error(`Faltou o comando.\n${GUARD_HELP}`);
     const base = resolve(cwd, args.cwd ?? ".");
-    const worktreeRoot = args.worktree ? resolve(cwd, args.worktree) : gitWorktreeRoot(base);
-    const result = classifyCommand(command, { cwd: base, worktreeRoot, env, fixedWorktree: Boolean(args.worktree) });
+    // The .git walk gives the same top level as `git rev-parse` without spawning git (latency budget).
+    const worktreeRoot = args.worktree ? resolve(cwd, args.worktree) : findRepoRoot(base);
+    const result = classifyCommand(command, { cwd: base, worktreeRoot, env, fixedWorktree: Boolean(args.worktree), scanScripts });
     out(args.json ? JSON.stringify({ ...result, worktreeRoot, mode: "warn" }, null, 2) : formatVerdict(result));
     return 0;
   }
