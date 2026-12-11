@@ -40,7 +40,7 @@ pathos usage sample opening --client claude
 pathos usage models --task code
 ```
 
-![Saída de terminal do pathos statusline com dados de demonstração: modelo Sonnet, contexto 68k de 200k (34%), cota de cinco horas em 38%, cota semanal em 71% com horários de reinício.](docs/images/statusline.svg)
+![Saída de terminal do pathos statusline com dados de demonstração: modelo Sonnet, contexto 68k de 200k (34%), rótulo de ritmo, cota de cinco horas em 38%, cota semanal em 71% com horários de reinício; segunda linha com o pool de contas inteiro.](docs/images/statusline.svg)
 
 **Sua frota de agentes.** O `pathos agent` despacha e acompanha agentes do Antigravity, com um `--yes` explícito antes de qualquer início, um registro do que rodou e a consulta de cota. Despachos podem registrar uma missão automaticamente com `--mission <id> --report <file>` (ou apenas `--report`, derivando o slug a partir de `--title`). No Claude Code, o [plugin `/proximo`](integrations/claude-code/pathos-proximo/), opcional, rascunha o seu próximo prompt a partir do fim da conversa e da memória do projeto.
 
@@ -113,7 +113,7 @@ Com os hooks instalados, você não precisa lembrar de nenhum desses comandos pa
 - **Fim de cada turno.** Uma amostra de consumo é gravada e aparece uma linha curta de uso. Defina `PATHOS_USAGE_LINE=0` para escondê-la; no Antigravity ela só aparece com `1`.
 - **Varredura na abertura da sessão.** Com chave do Cerebras, o SessionStart lê em segundo plano as sessões que a passada de sintonia ainda não leu. Defina `PATHOS_HEADLIGHT_SWEEP=0` para pular, por exemplo num laboratório com `PATHOS_MEMORY_HOME` novo.
 - **Fim da sessão (Claude Code).** As rotações de sessão pendentes são conferidas e, com chave do Cerebras, roda a passada de sintonia.
-- **Statusline (Claude Code).** Aponte o `statusLine` das configurações do Claude Code para `pathos statusline` e veja contexto e cota do plano; a leitura fica em cache para o `usage sample` e os painéis.
+- **Statusline (Claude Code).** Aponte o `statusLine` das configurações do Claude Code para `pathos statusline` e veja duas linhas. Linha 1: contexto, cota do plano e um rótulo de ritmo da conta atual (`ritmo ok`, `acelerado` ou `vai faltar`). Linha 2: o pool inteiro (`pool · claude/b ⛔ até 01:20 (sem 86%) · claude/a 5h 47% sem 59% · codex a 12% b 3% · agy gemini sem 94% ⚠`), em que todos os percentuais indicam cota usada. ⛔ é conta esgotada com a hora de volta e ⚠ é menos de 10% restante. A linha 2 só lê um cache na pasta de dados do PATHOS (`statusline/pool.json`); quando ele passa de 2 minutos, um processo destacado o atualiza a partir do `pool status` (com trava, para renders paralelos dispararem uma só atualização) e lê o `agy quota` no máximo a cada 10 minutos. Cache com mais de 5 minutos mostra a idade (`há 7 min`); sem cache ainda, a linha diz `pool · atualizando…`. `PATHOS_STATUSLINE_REFRESH=off` desliga a atualização. A leitura da cota também fica em cache para o `usage sample` e os painéis.
 
 Os hooks rodam no Claude Code, no Codex e no Antigravity, com os eventos que cada cliente oferece. O PATHOS não tem agendador próprio.
 
