@@ -588,11 +588,64 @@ export function storeFacts() {
   }
 }
 
+// One git resolution per distinct cwd: a hit is kept for the life of the process (a folder does not change project),
+// a miss only briefly, because `pathos memory init` can enroll it at any moment from another process.
+const PROJECT_MISS_TTL_MS = 30_000;
+const projectCwdCache = new Map();
+
+export function clearProjectForCwdCache() {
+  projectCwdCache.clear();
+}
+
 export function projectForCwd(...cwds) {
+  const home = dataHome();
+  const now = Date.now();
+  const pending = [];
+  for (const cwd of cwds) {
+    if (typeof cwd !== "string" || !cwd.trim()) continue;
+    const hit = projectCwdCache.get(home + " " + cwd);
+    if (hit?.slug) return hit.slug;
+    if (!hit || now - hit.at >= PROJECT_MISS_TTL_MS) pending.push(cwd);
+  }
+  if (!pending.length) return null;
   const db = open(false);
   if (!db) return null;
   try {
-    return resolveProjectByCwd(db, ...cwds);
+    for (const cwd of pending) {
+      const slug = resolveProjectByCwd(db, cwd);
+      projectCwdCache.set(home + " " + cwd, { slug, at: now });
+      if (slug) return slug;
+    }
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+// Read-only listing of the catalog for `pathos projects list`: one row per enrolled project (the user scope is not a
+// project). Opened readOnly so a status screen can poll it without ever writing to state.sqlite.
+export function listProjects() {
+  const filename = join(dataHome(), "state.sqlite");
+  if (!existsSync(filename)) return [];
+  const db = new DatabaseSync(filename, { readOnly: true });
+  db.exec("PRAGMA busy_timeout=5000;");
+  try {
+    const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name));
+    if (!tables.has("projects")) return [];
+    const aliases = tables.has("workspaces") ? db.prepare("SELECT locator, project FROM workspaces ORDER BY rowid").all() : [];
+    const rootOf = (locator) => (basename(locator).toLowerCase() === ".git" ? dirname(locator) : locator);
+    return db.prepare("SELECT slug, locator FROM projects WHERE slug != ? ORDER BY slug").all(USER_SLUG).map(({ slug, locator }) => {
+      const roots = [...new Set([locator, ...aliases.filter((row) => row.project === slug).map((row) => row.locator)]
+        .filter((value) => value && value !== USER_LOCATOR).map(rootOf))];
+      let all = [];
+      if (tables.has("events")) all = db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((row) => JSON.parse(row.payload));
+      const stamps = all.map((event) => Date.parse(event.at)).filter(Number.isFinite);
+      return {
+        slug, roots, enrolled: true,
+        lastEventAt: stamps.length ? new Date(Math.max(...stamps)).toISOString() : null,
+        records: heads(all).length,
+      };
+    });
   } finally {
     db.close();
   }
@@ -2952,12 +3005,14 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
         if (current === slug) return { project: slug, existing: true };
         if (!current && existing && args.attach === true) {
           db.prepare("INSERT INTO workspaces VALUES (?, ?)").run(locator, slug);
+          clearProjectForCwdCache();
           return { project: slug, attached: true };
         }
         if (current || existing || args.attach) {
           fail("This project ID or workspace is already registered.");
         }
         db.prepare("INSERT INTO projects VALUES (?, ?)").run(slug, locator);
+        clearProjectForCwdCache();
         const docs = ["PATHOS.md", "docs/PATHOS.md", "docs/internal/PATHOS.md"];
         const original = docs.map((name) => join(root, name)).find((path) => existsSync(path) && statSync(path).isFile());
         if (original) add(db, slug, normalize({
