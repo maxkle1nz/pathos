@@ -210,7 +210,8 @@ writeFileSync(fixtureBin, `
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-const args = process.argv.slice(2);
+// The pool appends the guard block to the prompt, so match prompts by their first line.
+const args = process.argv.slice(2).map((arg) => arg.split(String.fromCharCode(10))[0]);
 if (args.includes("--version")) {
   console.log("fixture 1.0");
   process.exit(0);
