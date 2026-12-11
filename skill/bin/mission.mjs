@@ -182,7 +182,7 @@ JSON schema: pathos-mission-plan-v1
 Example:
   pathos mission plan ./BRIEF.md --task review --json`,
   start: `Usage:
-  pathos mission start --id <slug> --workspace <dir> --agent <codex:<pid|log>|claude:<pid|log>|agy:<conversationId>> --report <file> [--log <file>] [--account <name>] [--session <id>] [--model <id>] [--plan <id>] [--json]
+  pathos mission start --id <slug> --workspace <dir> --agent <codex:<pid|log>|claude:<pid|log>|agy:<conversationId>> --report <file> [--log <file>] [--account <name>] [--session <id>] [--model <id>] [--plan <id>] [--task <text>] [--risk low|med|high] [--rework-of <id>] [--json]
 
 Registers an external agent mission and records the initial report hash/mtime (or "ausente"), git HEAD, and agent target.
 
@@ -195,6 +195,10 @@ Registers an external agent mission and records the initial report hash/mtime (o
   --session <id>      Exact telemetry session ID if the log name does not identify it
   --model <id>        Model for the recorded plan option and failure history
   --plan <id>         Link a saved plan to this mission
+  --task <text>       Task class for the mission ledger (defaults to the plan task)
+  --risk <level>      low, med or high
+  --rework-of <id>    Mission this one redoes; the earlier delivery counts as rework
+The archived mission carries verification.status = "unverified": the agent finishing is not an approval.
   --json              Machine-readable output (schema: "${MISSION_SCHEMA}")
 
 Example:
@@ -937,6 +941,27 @@ export function isMissionActive(id, env = process.env) {
   return existsSync(activeMissionPath(slug, env));
 }
 
+export const MISSION_RISKS = ["low", "med", "high"];
+export const VERIFICATION_STATUSES = ["unverified", "passed", "edited", "rejected"];
+
+// The agent finishing is never an approval: every mission starts and is archived as "unverified"
+// until an independent check or the owner says otherwise.
+export function unverifiedVerification() {
+  return { status: "unverified", checkExit: null, proofRevision: null, ownerVerdict: null };
+}
+
+function missionLedgerFields(options) {
+  const task = options.task === undefined || options.task === null ? null : String(options.task).trim();
+  if (options.task !== undefined && options.task !== null && (!task || task.length > 200)) {
+    throw new Error("--task precisa de um texto curto (até 200 caracteres).");
+  }
+  const risk = options.risk ?? null;
+  if (risk !== null && !MISSION_RISKS.includes(risk)) throw new Error("--risk precisa ser low, med ou high.");
+  const reworkOf = options.reworkOf ?? null;
+  if (reworkOf !== null) assertSlug(reworkOf, "rework-of");
+  return { task: task || null, risk, reworkOf, verification: unverifiedVerification() };
+}
+
 function prepareMissionRecord(options, { cwd, env }) {
   const id = assertSlug(options.id, "id");
   if (!options.workspace || typeof options.workspace !== "string") {
@@ -994,6 +1019,7 @@ function prepareMissionRecord(options, { cwd, env }) {
     },
     startedAt: new Date(nowMs).toISOString(),
     startedAtMs: nowMs,
+    ...missionLedgerFields(options),
     lastKnownState: "RUNNING",
     archivedAt: null,
   };
@@ -1019,7 +1045,10 @@ export async function prepareMeasuredMission(options, { cwd = process.cwd(), env
   const prediction = missionPrediction(missionDataHome(env), options.plan, client, account.name, model);
   const sessionId = missionSession(record.agent, options.session);
   const quotaStart = await captureMissionQuota(client, account, { env, cwd: record.workspace, runAgyFn });
-  return { ...record, account, model: model ?? prediction?.model ?? null, sessionId, quotaStart, prediction };
+  return {
+    ...record, task: record.task ?? prediction?.task ?? null,
+    account, model: model ?? prediction?.model ?? null, sessionId, quotaStart, prediction,
+  };
 }
 
 export async function registerMeasuredMission(record, { env = process.env, conversationId } = {}) {
@@ -1753,6 +1782,11 @@ export async function archiveMission(id, {
     account, sessionId, quotaStart: mission.quotaStart ?? null, quotaEnd, quotaDelta, usage, usageStatus,
     failures: failures === undefined ? evaluated?.agentState?.failures ?? null : Number(failures),
     calibration: missionCalibration(mission.prediction, usage, quotaDelta),
+    task: mission.task ?? mission.prediction?.task ?? null,
+    risk: mission.risk ?? null,
+    reworkOf: mission.reworkOf ?? null,
+    // Archiving records that the agent stopped, not that the work passed: a pool exit is always unverified.
+    verification: exitCode !== undefined || !mission.verification ? unverifiedVerification() : mission.verification,
     ...(incomplete.length ? { measurementIncomplete: incomplete } : {}),
   };
 
@@ -1869,7 +1903,7 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
   }
 
   if (subcommand === "start") {
-    assertKnownFlags(args, ["id", "workspace", "agent", "report", "log", "account", "model", "session", "plan", "json"], SUBCOMMAND_HELP.start);
+    assertKnownFlags(args, ["id", "workspace", "agent", "report", "log", "account", "model", "session", "plan", "task", "risk", "reworkOf", "json"], SUBCOMMAND_HELP.start);
     const id = args.id ?? args._[2];
     const record = await registerMeasuredMission(await prepareMeasuredMission({ ...args, id }, { cwd }));
     if (args.json) {

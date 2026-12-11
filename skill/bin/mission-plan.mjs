@@ -169,7 +169,7 @@ export function missionPrediction(home, id, client, account, model) {
     throw new Error("O plano precisa de uma opção correspondente. Confira o motor, --account e --model no JSON do plano.");
   }
   const option = options[0];
-  return { planId: id, model: option.model, estimate: option.estimate, quota: option.quota };
+  return { planId: id, task: plan.task ?? null, model: option.model, estimate: option.estimate, quota: option.quota };
 }
 
 export function missionCalibration(predicted, usage, quotaDelta) {
