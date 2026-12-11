@@ -369,7 +369,7 @@ function unwrap(tokens) {
   if (!t.length) return { tokens: t };
   const name = baseName(t[0]);
   if (name === "cmd") {
-    const ci = t.findIndex((x) => /^\/[ck]$/i.test(x));
+    const ci = t.findIndex((x) => /^\/\/?[ck]$/i.test(x));
     if (ci >= 0) return { inner: t.slice(ci + 1).join(" ") };
   }
   if (["bash", "sh", "zsh", "dash"].includes(name)) {
@@ -387,10 +387,56 @@ function finding(rule, target, extra = "") {
   return { rule, target: target ?? null, reason: REASON[rule] + (extra ? ` (${extra})` : ""), advice: ADVICE[rule] };
 }
 
+// The agent's own scratch: names mb-*, tmp-*, scratch/scratchpad, a drive-root tmp folder (D:\\tmp) or the OS temp
+// folder. A repository under an mb-*/tmp-* name is not scratch (another worktree may be named so).
+const SCRATCH_NAME_RX = /^(mb-.+|tmp-.+|scratch|scratchpad)$/i;
+function scratchReason(path, platform, env, worktreeRoot = null) {
+  if (tempRoots(env, platform).some((t) => norm(t, platform) === norm(path, platform))) return null; // the temp root itself
+  const parts = String(path).split(/[\\/]+/).filter(Boolean);
+  const named = parts.find((p) => SCRATCH_NAME_RX.test(p));
+  const driveTmp = platform === "win32" && /^[a-z]:$/i.test(parts[0] ?? "") && /^(tmp|temp)$/i.test(parts[1] ?? "");
+  // TEMP counts only when the worktree itself is not in TEMP (tests and fixtures live there).
+  const inTemp = isAbsolute(path) && tempRoots(env, platform).some((t) => isInside(t, path, platform) && norm(t, platform) !== norm(path, platform)
+    && !(worktreeRoot && isInside(t, realResolve(resolve(worktreeRoot)), platform)));
+  if (!named && !driveTmp && !inTemp) return null;
+  // A repository under a scratch name may be another agent's worktree; under tmp/TEMP it is a test fixture.
+  if (!driveTmp && !inTemp && isAbsolute(path) && (existsSync(join(path, ".git")) || findRepoRoot(path))) return null;
+  return named ? `rascunho do agente (${named})` : driveTmp ? "rascunho do agente (pasta tmp na raiz do disco)" : "rascunho do agente (pasta TEMP)";
+}
+
+function protectedNameIn(path, protectedPaths) {
+  const parts = String(path).split(/[\\/]+/).filter(Boolean);
+  return protectedPaths.some((e) => e.kind === "name" && parts.some((part) => globToRegex(e.pattern).test(part)));
+}
+
+// Loop variables (for x in a b; foreach($x in 'a','b')) expand to each listed value, at most 16 combinations.
+function loopVariants(text, loops) {
+  let variants = [text];
+  for (const [name, values] of Object.entries(loops ?? {})) {
+    if (!new RegExp(`\\$\\{?${name}\\b`).test(text)) continue;
+    variants = variants.flatMap((v) => values.map((value) => expandVars(v, { [name]: value }, {})));
+    if (variants.length > 16) return null;
+  }
+  return variants.length > 1 || variants[0] !== text ? variants : null;
+}
+
 function checkTarget(raw, ctx) {
   const { cwd, worktreeRoot, protectedPaths, platform, env } = ctx;
   const substituted = expandVars(raw, ctx.vars ?? {}, env);
-  if (/[$%`]|^~[^\\/]|\$\(/.test(substituted)) return [finding("unresolved", raw)];
+  const variants = loopVariants(substituted, ctx.loops);
+  if (variants) {
+    const seen = new Set();
+    return variants.flatMap((v) => checkTarget(v, { ...ctx, loops: {} }).map((f) => ({ ...f, target: raw })))
+      .filter((f) => { const k = `${f.rule}|${f.level ?? "warn"}|${f.reason}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+  if (/[$%`]|^~[^\\/]|\$\(/.test(substituted)) {
+    if (ctx.linkSweeps?.some((s) => s.raw === raw)) {
+      return [{ ...finding("unresolved", raw, "o mesmo comando remove antes as junções deste alvo"), level: "note", confidence: "baixo" }];
+    }
+    const literalPart = substituted.replace(/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?.*$/s, "x");
+    const why = !protectedNameIn(substituted, protectedPaths) && scratchReason(resolve(cwd, translatePath(literalPart, platform, env)), platform, env, worktreeRoot);
+    return [why ? { ...finding("unresolved", raw, why), level: "note", confidence: "baixo" } : finding("unresolved", raw)];
+  }
   const home = env.USERPROFILE || env.HOME || homedir();
   const expanded = translatePath(substituted === "~" ? home : substituted.replace(/^~(?=[\\/])/, home), platform, env);
   const literal = resolve(cwd, expanded.replace(/[*?].*$/, "") || ".");
@@ -411,7 +457,10 @@ function checkTarget(raw, ctx) {
       if (ctx.scratchRoot && isInside(ctx.scratchRoot, literal, platform) && isInside(realResolve(ctx.scratchRoot), real, platform)
         && norm(ctx.scratchRoot, platform) !== norm(literal, platform)) {
         out.push({ ...finding("outside-worktree", raw, `${real}; dentro da pasta de rascunho do cd`), level: "note", confidence: "baixo" });
-      } else out.push(finding("outside-worktree", raw, real));
+      } else {
+        const why = scratchReason(literal, platform, env, worktreeRoot);
+        out.push(why ? { ...finding("outside-worktree", raw, `${real}; ${why}`), level: "note", confidence: "baixo" } : finding("outside-worktree", raw, real));
+      }
     }
   }
 
@@ -433,7 +482,9 @@ function checkTarget(raw, ctx) {
 
   if (!link) {
     const scan = scanForLinks(literal, nameMatchers);
-    if (scan.link) out.push(finding("contains-link", raw, scan.link));
+    const swept = scan.link && (ctx.linkSweeps ?? []).some((s) => s.raw === raw || (s.path && isInside(s.path, scan.link, platform)));
+    if (swept) out.push({ ...finding("contains-link", raw, `${scan.link}; o mesmo comando remove antes esta junção sem seguir`), level: "note", confidence: "baixo" });
+    else if (scan.link) out.push(finding("contains-link", raw, scan.link));
     else if (scan.protectedName && !out.some((f) => f.rule === "protected")) out.push(finding("protected", raw, scan.protectedName));
   }
   return out;
@@ -459,6 +510,8 @@ function recordAssignments(tokens, ctx) {
     ctx.vars[tokens[0].slice(1)] = expandVars(tokens.slice(2).join(" "), ctx.vars, ctx.env);
     return true;
   }
+  const ps = /^\$([A-Za-z_][A-Za-z0-9_]*)=(.+)$/s.exec(tokens[0] ?? "");
+  if (ps && tokens.length === 1) { ctx.vars[ps[1]] = expandVars(ps[2], ctx.vars, ctx.env); return true; }
   let i = 0;
   while (i < tokens.length) {
     const m = ASSIGN_RX.exec(tokens[i]);
@@ -501,11 +554,49 @@ function isScratchDir(dir, ctx) {
   return !entries.some((e) => e.isDirectory() && existsSync(join(dir, e.name, ".git")));
 }
 
+const LITERAL_VALUE_RX = /^[^$`*?%(){}]+$/;
+// `for x in a b c` (bash) and `foreach($x in 'a','b'){ ...` (PowerShell): keeps the literal values; returns the rest.
+function recordLoop(seg, ctx) {
+  if (seg[0] === "for" && seg[2] === "in" && seg.length > 3) {
+    const values = seg.slice(3);
+    if (values.every((v) => LITERAL_VALUE_RX.test(v))) ctx.loops = { ...ctx.loops, [seg[1]]: values };
+    return [];
+  }
+  const m = /^foreach\s*\(\$([A-Za-z_][A-Za-z0-9_]*)$/i.exec(seg[0] ?? "");
+  if (m && seg[1]?.toLowerCase() === "in" && seg[2]) {
+    const end = seg.findIndex((t, i) => i >= 2 && /\)\s*\{?$/.test(t));
+    const list = seg.slice(2, end < 0 ? 3 : end + 1).join("").replace(/\)\s*\{?$/, "").split(",").filter(Boolean);
+    if (list.length && list.every((v) => LITERAL_VALUE_RX.test(v))) ctx.loops = { ...ctx.loops, [m[1]]: list };
+    return seg.slice((end < 0 ? 2 : end) + 1);
+  }
+  return seg;
+}
+
+// Removing links without following them is the safe form the guard asks for: `rmdir <link>` (no /s),
+// `fsutil reparsepoint delete <link>`, `unlink <link>`, or a ReparsePoint listing piped to [IO.Directory]::Delete.
+function recordLinkSweep(seg, ctx) {
+  const name = baseName(seg[0]);
+  const args = seg.slice(1).filter((a) => !a.startsWith("-") && !/^\/[qQ]$/.test(a));
+  let raw = null;
+  if ((name === "rmdir" || name === "rd") && !seg.some((a) => /^\/s$/i.test(a))) raw = args[0];
+  else if (name === "unlink") raw = args[0];
+  else if (name === "fsutil" && seg[1]?.toLowerCase() === "reparsepoint" && seg[2]?.toLowerCase() === "delete") raw = seg[3];
+  else if (/^(get-childitem|gci|ls|dir)$/.test(name) && seg.some((a) => /reparsepoint/i.test(a)) && /Directory\]::Delete|\.Delete\(\)/i.test(ctx.fullText ?? "")) {
+    raw = seg.slice(1).find((a, i, all) => !a.startsWith("-") && !/^-/.test(all[i - 1] ?? "") );
+  }
+  if (!raw) return;
+  const value = translatePath(expandVars(raw, ctx.vars, ctx.env), ctx.platform, ctx.env);
+  const path = /[$%`]/.test(value) ? null : resolve(ctx.cwd, value);
+  (ctx.linkSweeps ??= []).push({ raw, path }); // shared with nested cmd /c and bash -c contexts
+}
+
 function classifySegments(segments, ctx, depth) {
   const findings = [];
   for (const rawSeg of segments) {
-    const seg = stripKeywords(rawSeg);
+    let seg = stripKeywords(rawSeg);
+    seg = recordLoop(seg, ctx);
     if (!seg.length) continue;
+    recordLinkSweep(seg, ctx);
     recordAssignments(seg, ctx);
     if (applyCd(seg, ctx)) continue;
     const u = unwrap(seg);
@@ -569,6 +660,9 @@ export function classifyCommand(command, {
     platform,
     env,
     vars: {},
+    loops: {},
+    linkSweeps: [],
+    fullText: String(command ?? ""),
     fixedWorktree,
     scanScripts,
   };

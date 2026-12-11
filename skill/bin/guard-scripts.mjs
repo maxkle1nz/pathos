@@ -37,6 +37,8 @@ function heredocIndex(tokens) {
 // Returns { file, lang } for a script path, { heredoc, lang } for a body fed on stdin, or null.
 export function detectScript(tokens) {
   if (!tokens.length) return null;
+  // `x.py --help` / `x.py run -h` only prints usage: the script is not run for real.
+  if (tokens.slice(1).some((t) => t === "--help" || t === "-h")) return null;
   const name = baseName(tokens[0]);
   const args = tokens.slice(1);
   if (/^(python[0-9.]*|py|pythonw)$/.test(name)) {
