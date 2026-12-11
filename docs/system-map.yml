@@ -17,6 +17,8 @@ unidades:
   scripts: { papel: verificacoes de CI e benchmarks }
   skill: { papel: skill, CLI, hooks e testes do PATHOS }
   skill/bin: { papel: codigo do CLI e dos hooks }
+  skill/bin/statusline.mjs: { papel: linha de contexto e cota da sessao Claude Code }
+  skill/bin/statusline-pool.mjs: { papel: leitura e atualizacao do cache de cota usada do pool }
   skill/test: { papel: suite de testes do CLI }
   skill/references: { papel: regras de agente e modelos de handoff }
   src: { papel: site e painel web }
