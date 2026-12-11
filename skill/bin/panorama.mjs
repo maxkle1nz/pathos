@@ -617,10 +617,14 @@ export function createPanoramaServer(options = {}) {
   return server;
 }
 
-/** Reads the live model with the user settings applied (time zone, hidden clients). */
+/**
+ * Reads the live model with the user settings applied (time zone, hidden clients).
+ * One-shot CLI reads never start the Gastos refresh: its first answer is always
+ * "loading", so waiting for the usage-report children only held the exit.
+ */
 async function readConfiguredModel(cwd) {
   const cfg = applyRuntimeConfig(resolveConfigPath());
-  return filterModelByClients(await readLiveModel({ cwd, timeZone: cfg.timeZone }), cfg);
+  return filterModelByClients(await readLiveModel({ cwd, timeZone: cfg.timeZone, gastosRefresh: false }), cfg);
 }
 
 export function panoramaHelp() {

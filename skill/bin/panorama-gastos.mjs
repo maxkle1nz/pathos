@@ -745,7 +745,9 @@ export function getGastosProbe(options = {}) {
   if (gastosCache.value && now - gastosCache.at <= GASTOS_CACHE_MS) {
     return gastosCache.value;
   }
-  refreshGastosProbe(options).catch(() => {});
+  // A one-shot reader (pathos panorama --json/--html) exits right after it
+  // prints; starting the four usage-report children there only delays the exit.
+  if (options.refresh !== false) refreshGastosProbe(options).catch(() => {});
   if (gastosCache.value) return gastosCache.value;
   return {
     status: "loading",

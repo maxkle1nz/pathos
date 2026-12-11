@@ -2953,7 +2953,7 @@ function validateMemoryFlags(args) {
   if (subSpec) assertKnownFlags(args, subSpec.allowed, subSpec.usage);
 }
 
-export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFromHead, sampleOnce } = {}) {
+export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFromHead, sampleOnce, showIds } = {}) {
   const [, command, arg] = args._;
   if (!command || args.help) return (
     "pathos memory init <project> [--attach] | record --file <json|-> | checkpoint --file <json|->\n" +
@@ -3159,9 +3159,16 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
         ? resume(groups, slug, resumeCwd, text(args.mission, "mission", 200, true), args.excludeRevisions, args.excludePromises)
         : resumeStage(groups, all, resumeCwd, slug, args.mission, args.stage);
     }
-    if (command === "show") return all.filter((event) => event.id === arg).map((event) => ({
-      ...event, evidence: { label: event.evidence.label, ...evidenceStatus(event, cwd) },
-    }));
+    const shown = (event) => ({ ...event, evidence: { label: event.evidence.label, ...evidenceStatus(event, cwd) } });
+    // In-process batch (panorama): showIds lists record ids and the answer maps each id to
+    // what `memory show <id>` returns, reading the events once. The CLI never passes it.
+    if (command === "show" && Array.isArray(showIds)) {
+      const wanted = new Set(showIds);
+      const byId = Object.fromEntries(showIds.map((id) => [id, []]));
+      for (const event of all) if (wanted.has(event.id)) byId[event.id].push(shown(event));
+      return byId;
+    }
+    if (command === "show") return all.filter((event) => event.id === arg).map(shown);
     // Read-only: the rotation table exists only after the first stage-closed or rotation write.
     const hasRotation = command === "status"
       && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autoclear'").get());

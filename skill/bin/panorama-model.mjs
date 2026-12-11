@@ -2192,72 +2192,18 @@ export function readLiveAgents(options = {}) {
 }
 
 /**
- * Reads live PATHOS sources (strictly read-only) and returns the assembled model.
+ * Reads the sources every project shares (strictly read-only): agent sessions,
+ * quotas, inbox, the user sintonia card, Antigravity and the Gastos probe.
+ * Read once per cycle, however many project slices are built from it.
  */
-export async function readLiveModel(options = {}) {
+export async function readSharedProbes(options = {}) {
   const cwd = resolve(options.cwd ?? process.cwd());
   const binDir = options.binDir ?? DEFAULT_PATHOS_BIN;
   const now = Number.isFinite(options.now) ? options.now : Date.now();
   const mods = options.modules ?? (await loadPathosModules(binDir));
-  const claudeProbe = options.claudeProbe ?? readClaudeSessions({ root: options.claudeProjectsRoot, now });
-  const codexProbe = options.codexProbe ?? readCodexSessions({
-    root: options.codexSessionsRoot,
-    sessionIndexPath: options.codexSessionIndexPath,
-    now,
-  });
-
-  const safeRun = (args) => {
-    try {
-      return mods.runMemory(args, cwd);
-    } catch {
-      return null;
-    }
-  };
-
-  const status = safeRun({ _: ["memory", "status"] }) ?? { enrolled: false, project: null, records: [] };
-  const decisions = safeRun({ _: ["memory", "decisions"], all: true, json: true }) ?? { decisions: [] };
-  const rotateStatus = safeRun({ _: ["memory", "rotate", "status"] }) ?? { bindings: [], pending: [] };
-  const usageReport = safeRun({ _: ["usage", "report"] }) ?? [];
-  const promisesJson = safeRun({ _: ["memory", "promises"], all: true, json: true }) ?? [];
-  const promiseOrigins = options.promiseOrigins ?? resolvePromiseSessionOrigins(promisesJson, {
-    codexSessionsRoot: options.codexSessionsRoot,
-    claudeProjectsRoot: options.claudeProjectsRoot,
-  });
-  const userSintoniaText = safeRun({ _: ["memory", "sintonia", "show"], user: true }) ?? "";
-  const projectSintoniaText = safeRun({ _: ["memory", "sintonia", "show"] }) ?? "";
-  const fichaList = safeRun({
-    _: ["memory", "ficha", "list"],
-    ...(status.enrolled ? {} : { all: true }),
-    json: true,
-  }) ?? { fichas: [] };
-  const inboxList = (() => {
-    try {
-      return mods.listInbox ? mods.listInbox({ all: false, now }) : { items: [] };
-    } catch {
-      return { items: [] };
-    }
-  })();
-
-  const showsById = {};
-  for (const rec of status.records ?? []) {
-    const shown = safeRun({ _: ["memory", "show", rec.id] });
-    if (Array.isArray(shown)) showsById[rec.id] = shown;
-  }
-
-  let headlightError = "";
-  try {
-    headlightError = mods.headlightErrorNotice();
-  } catch {
-    headlightError = "";
-  }
-
-  const quotas = {
-    claude: (() => { try { return mods.loadQuota("claude", now); } catch { return undefined; } })(),
-    antigravity: undefined,
-    codex: (() => { try { return mods.loadQuota("codex", now); } catch { return undefined; } })(),
-  };
-
-  const [agyProbe, agyQuota] = await Promise.all([
+  // Started first: the Antigravity quota runs in a child process while the
+  // synchronous reads below (and the caller's project slice) proceed.
+  const agyPending = Promise.all([
     options.agyProbe !== undefined
       ? Promise.resolve(options.agyProbe)
       : options.useLegacyAgyCli || !readAgyFastState
@@ -2283,10 +2229,41 @@ export async function readLiveModel(options = {}) {
     }),
   ]);
 
-  const ethosCatalog =
-    options.ethosCatalog !== undefined
-      ? options.ethosCatalog
-      : Array.isArray(fichaList?.fichas) ? fichaList.fichas : null;
+  const claudeProbe = options.claudeProbe ?? readClaudeSessions({ root: options.claudeProjectsRoot, now });
+  const codexProbe = options.codexProbe ?? readCodexSessions({
+    root: options.codexSessionsRoot,
+    sessionIndexPath: options.codexSessionIndexPath,
+    now,
+  });
+
+  let userSintoniaText = "";
+  try {
+    userSintoniaText = mods.runMemory({ _: ["memory", "sintonia", "show"], user: true }, cwd) ?? "";
+  } catch {
+    userSintoniaText = "";
+  }
+  const inboxList = (() => {
+    try {
+      return mods.listInbox ? mods.listInbox({ all: false, now }) : { items: [] };
+    } catch {
+      return { items: [] };
+    }
+  })();
+
+  let headlightError = "";
+  try {
+    headlightError = mods.headlightErrorNotice();
+  } catch {
+    headlightError = "";
+  }
+
+  const quotas = {
+    claude: (() => { try { return mods.loadQuota("claude", now); } catch { return undefined; } })(),
+    antigravity: undefined,
+    codex: (() => { try { return mods.loadQuota("codex", now); } catch { return undefined; } })(),
+  };
+
+  const [agyProbe, agyQuota] = await agyPending;
 
   const gastosProbe =
     options.gastosProbe ??
@@ -2300,6 +2277,7 @@ export async function readLiveModel(options = {}) {
           timeZone: options.timeZone ?? DEFAULT_TIMEZONE,
         })
       : getGastosProbe({
+          refresh: options.gastosRefresh,
           cwd,
           pathosCli: options.pathosCli ?? mods?.pathosCli,
           headlightBudgetFn: mods.headlightBudget,
@@ -2308,6 +2286,75 @@ export async function readLiveModel(options = {}) {
           timeZone: options.timeZone ?? DEFAULT_TIMEZONE,
         }));
 
+  return {
+    mods,
+    now,
+    claudeProbe,
+    codexProbe,
+    userSintoniaText,
+    inbox: inboxList,
+    headlightError,
+    quotas,
+    agyProbe,
+    agyQuota,
+    gastosProbe,
+  };
+}
+
+/**
+ * Builds one project's model from the shared probes. With a slug every catalog
+ * read names the project, so none of them asks git where the folder belongs.
+ * A null slug keeps the cwd lookup (used for the folder's own project).
+ */
+export async function readProjectSlice(slug, sharedOrPending, options = {}) {
+  const cwd = resolve(options.cwd ?? process.cwd());
+  const mods = options.modules ?? (await sharedOrPending).mods;
+  const scope = slug ? { project: slug } : {};
+
+  const safeRun = (args, runOptions) => {
+    try {
+      return mods.runMemory(args, cwd, runOptions);
+    } catch {
+      return null;
+    }
+  };
+
+  const status = options.status ?? safeRun({ _: ["memory", "status"], ...scope }) ?? { enrolled: false, project: null, records: [] };
+  const decisions = safeRun({ _: ["memory", "decisions"], all: true, json: true, ...scope }) ?? { decisions: [] };
+  const rotateStatus = safeRun({ _: ["memory", "rotate", "status"], ...scope }) ?? { bindings: [], pending: [] };
+  const usageReport = safeRun({ _: ["usage", "report"], ...scope }) ?? [];
+  const promisesJson = safeRun({ _: ["memory", "promises"], all: true, json: true, ...scope }) ?? [];
+  const promiseOrigins = options.promiseOrigins ?? resolvePromiseSessionOrigins(promisesJson, {
+    codexSessionsRoot: options.codexSessionsRoot,
+    claudeProjectsRoot: options.claudeProjectsRoot,
+  });
+  const projectSintoniaText = safeRun({ _: ["memory", "sintonia", "show"], ...scope }) ?? "";
+  const fichaList = safeRun({
+    _: ["memory", "ficha", "list"],
+    ...(status.enrolled ? scope : { all: true }),
+    json: true,
+  }) ?? { fichas: [] };
+
+  const showsById = {};
+  const recordIds = (status.records ?? []).map((rec) => rec.id);
+  // One catalog read for every record when the memory module knows the batch;
+  // an older module answers with a list (or fails), so it falls back to one read per id.
+  const batch = recordIds.length && slug ? safeRun({ _: ["memory", "show"], ...scope }, { showIds: recordIds }) : null;
+  const batched = batch && !Array.isArray(batch) && typeof batch === "object";
+  for (const id of recordIds) {
+    const shown = batched ? batch[id] : safeRun({ _: ["memory", "show", id], ...scope });
+    if (Array.isArray(shown)) showsById[id] = shown;
+  }
+
+  const ethosCatalog =
+    options.ethosCatalog !== undefined
+      ? options.ethosCatalog
+      : Array.isArray(fichaList?.fichas) ? fichaList.fichas : null;
+
+  // The catalog reads above are synchronous; the shared probes may still be
+  // finishing their child processes, so they are awaited only here.
+  const shared = await sharedOrPending;
+  const now = shared.now;
   return buildModel(
     {
       status,
@@ -2317,17 +2364,17 @@ export async function readLiveModel(options = {}) {
       usageReport,
       promises: promisesJson,
       promiseOrigins,
-      userSintoniaText,
+      userSintoniaText: shared.userSintoniaText,
       projectSintoniaText,
       fichas: fichaList,
-      inbox: inboxList,
-      headlightError,
-      quotas,
-      agyProbe,
-      agyQuota,
-      claudeProbe,
-      codexProbe,
-      gastosProbe,
+      inbox: shared.inbox,
+      headlightError: shared.headlightError,
+      quotas: shared.quotas,
+      agyProbe: shared.agyProbe,
+      agyQuota: shared.agyQuota,
+      claudeProbe: shared.claudeProbe,
+      codexProbe: shared.codexProbe,
+      gastosProbe: shared.gastosProbe,
       ethosCatalog,
     },
     {
@@ -2342,4 +2389,24 @@ export async function readLiveModel(options = {}) {
       resetLabel: mods.resetLabel,
     }
   );
+}
+
+/**
+ * Reads live PATHOS sources (strictly read-only) and returns the assembled model
+ * for the cwd's project: the shared probes plus that project's slice. The cwd is
+ * resolved to a project once; every later catalog read names the slug.
+ */
+export async function readLiveModel(options = {}) {
+  const cwd = resolve(options.cwd ?? process.cwd());
+  const binDir = options.binDir ?? DEFAULT_PATHOS_BIN;
+  const modules = options.modules ?? (await loadPathosModules(binDir));
+  const sharedPending = readSharedProbes({ ...options, cwd, modules });
+  let status = null;
+  try {
+    status = modules.runMemory({ _: ["memory", "status"] }, cwd);
+  } catch {
+    status = null;
+  }
+  const slug = status && status.enrolled !== false && typeof status.project === "string" ? status.project : null;
+  return readProjectSlice(slug, sharedPending, { ...options, cwd, modules, ...(status ? { status } : {}) });
 }
