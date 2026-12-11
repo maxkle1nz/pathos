@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { claudeQuota, loadQuota, quotaEntries, resetLabel, saveQuota, windowLabel } from "./usage-quota.mjs";
+import { claudeQuota, loadQuota, quotaEntries, refreshClaudeQuota, resetLabel, saveQuota, windowLabel } from "./usage-quota.mjs";
 import { computePace, paceLabel } from "./usage-pace.mjs";
 import { poolLine } from "./statusline-pool.mjs";
 
@@ -79,15 +79,22 @@ export function renderStatusline(payload, { quota, now = Date.now(), color = fal
   return parts.join(" · ");
 }
 
+function parseInput(input) {
+  try { return JSON.parse(input || "{}"); } catch { return {}; }
+}
+
 export function statusline(input, options = {}) {
-  let payload = {};
-  try { payload = JSON.parse(input || "{}"); } catch { payload = {}; }
+  return formatStatusline(parseInput(input), options);
+}
+
+function formatStatusline(payload, options) {
   const now = options.now ?? Date.now();
-  const live = claudeQuota(payload, now);
+  const live = claudeQuota(payload, now) ?? options.refreshed;
   if (live) {
     try { saveQuota("claude", live); } catch { /* the line still renders without the cache */ }
   }
-  const quota = live ?? loadQuota("claude", now, undefined, { account: true });
+  const quota = live ?? (payload?.rate_limits_available !== false
+    ? loadQuota("claude", now, undefined, { account: true }) : undefined);
   const first = renderStatusline(payload, { ...options, now, quota });
   if (options.pool === false) return first;
   let second = "";
@@ -95,14 +102,20 @@ export function statusline(input, options = {}) {
   return second ? [first, paint(second, undefined, options.color)].join(String.fromCharCode(10)) : first;
 }
 
-export function runStatusline() {
+export async function runStatusline() {
   let input = "";
   try { input = readFileSync(0, "utf8"); } catch { input = ""; }
   try {
-    process.stdout.write(statusline(input, { color: !process.env.NO_COLOR }) + "\n");
+    const payload = parseInput(input);
+    const now = Date.now();
+    const cached = loadQuota("claude", now, 60_000, { account: true });
+    const shouldRefresh = (payload?.session_id || payload?.model) && payload.rate_limits_available !== false &&
+      !claudeQuota(payload, now) && !(cached?.five_hour && cached?.seven_day);
+    const refreshed = shouldRefresh ? await refreshClaudeQuota({ now }) : undefined;
+    process.stdout.write(formatStatusline(payload, { now, refreshed, color: !process.env.NO_COLOR }) + "\n");
   } catch {
     process.stdout.write("PATHOS\n");
   }
 }
 
-if (/statusline\.mjs$/.test(process.argv[1] ?? "")) runStatusline();
+if (/statusline\.mjs$/.test(process.argv[1] ?? "")) await runStatusline();

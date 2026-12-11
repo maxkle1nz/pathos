@@ -1115,7 +1115,7 @@ ${GUARD_REPORT_HELP}`);
     }
     if (command === "statusline") {
       const { runStatusline } = await import("./statusline.mjs");
-      runStatusline();
+      await runStatusline();
       return;
     }
     if (command === "usage" && subcommand === "dashboard") {

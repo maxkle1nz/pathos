@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -16,8 +16,12 @@ export function quotaHome(env = process.env) {
   return join(resolve(env.PATHOS_MEMORY_HOME || join(env.LOCALAPPDATA || homedir(), ".pathos", "memory")), "quota");
 }
 
+function claudeConfigDir(configDir, env) {
+  return resolve(configDir || env.CLAUDE_CONFIG_DIR || join(env.USERPROFILE || env.HOME || homedir(), ".claude"));
+}
+
 function claudeAccountQuotaFile(configDir, env) {
-  const dir = resolve(configDir || env.CLAUDE_CONFIG_DIR || join(env.USERPROFILE || env.HOME || homedir(), ".claude"));
+  const dir = claudeConfigDir(configDir, env);
   const normalized = process.platform === "win32" ? dir.toLowerCase() : dir;
   const id = createHash("sha1").update(normalized).digest("hex").slice(0, 12);
   return join(quotaHome(env), `claude@${id}.json`);
@@ -45,6 +49,44 @@ export function claudeQuota(payload, now = Date.now()) {
     quota[name] = { usedPercent, windowMinutes: minutes, ...(resetsAt ? { resetsAt } : {}), observedAt: Math.round(now / 1000) };
   }
   return Object.keys(quota).length ? quota : undefined;
+}
+
+// Claude Code omits native limits until the first model response. For file-backed
+// OAuth profiles, read the same first-party usage service as the native /usage pane.
+export async function refreshClaudeQuota({ env = process.env, now = Date.now(), fetchUsage = fetch } = {}) {
+  if (env.PATHOS_STATUSLINE_REFRESH === "off" || env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN ||
+      env.ANTHROPIC_BASE_URL || env.CLAUDE_CODE_OAUTH_TOKEN || env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR ||
+      env.CLAUDE_CODE_USE_BEDROCK === "1" || env.CLAUDE_CODE_USE_VERTEX === "1" ||
+      env.CLAUDE_CODE_USE_FOUNDRY === "1") return undefined;
+  try {
+    const credentials = JSON.parse(readFileSync(join(claudeConfigDir(undefined, env), ".credentials.json"), "utf8"));
+    const oauth = credentials?.claudeAiOauth;
+    if (typeof oauth?.accessToken !== "string" || !oauth.accessToken || oauth.expiresAt <= now) return undefined;
+
+    // Bound concurrent calls and retries after failures, independently for each account.
+    const marker = claudeAccountQuotaFile(undefined, env) + ".refresh";
+    mkdirSync(quotaHome(env), { recursive: true, mode: 0o700 });
+    const previous = statSync(marker, { throwIfNoEntry: false });
+    if (previous && now - previous.mtimeMs < 60_000) return undefined;
+    if (previous) {
+      try { unlinkSync(marker); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+    writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
+
+    const response = await fetchUsage("https://api.anthropic.com/api/oauth/usage", {
+      headers: { Authorization: "Bearer " + oauth.accessToken, "anthropic-beta": "oauth-2025-04-20" },
+      redirect: "error",
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return undefined;
+    const usage = await response.json();
+    const rate_limits = Object.fromEntries(Object.keys(WINDOWS).map((name) => [name, {
+      used_percentage: usage?.[name]?.utilization, resets_at: usage?.[name]?.resets_at,
+    }]));
+    return claudeQuota({ rate_limits }, now);
+  } catch {
+    return undefined;
+  }
 }
 
 // Antigravity (`agy quota --raw`) -> { name: { usedPercent, windowMinutes, resetsAt?, observedAt } }.
