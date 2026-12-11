@@ -8,6 +8,7 @@ const HELP = `Usage:
   pathos usage pace [--client claude|codex|antigravity] [--json]
 
 Compare quota use with elapsed time in each renewal window. Without --client, all three engines are shown.
+Pool accounts (Claude, Codex) get their own lines; one without a reading shows "sem leitura".
 Any engine with less than 15% quota left is flagged: "cota baixa: <engine> X%".
 JSON schema: pathos-usage-pace-v1`;
 
@@ -52,6 +53,25 @@ export async function readQuotaLive(client, now = Date.now()) {
   }
 }
 
+// One pace report per pool account (Claude and Codex). An account without a cached reading stays "sem leitura".
+export async function readAccountPaces(clients, { now = Date.now(), timeZone, env = process.env, readQuotaFn } = {}) {
+  const { loadPoolConfig, readAccountQuota } = await import("./pool.mjs");
+  const read = readQuotaFn ?? readAccountQuota;
+  let config = { claude: [], codex: [] };
+  try { config = loadPoolConfig(env); } catch { /* unreadable pool config: no per-account rows */ }
+  const out = [];
+  for (const client of clients.filter((name) => name === "claude" || name === "codex")) {
+    for (const account of config[client] ?? []) {
+      if (account.paid) continue;
+      let quota = null;
+      try { quota = read(client, account.home, now, env, { ignoreExpired: true })?.quota ?? null; } catch { /* keep sem leitura */ }
+      const windows = quota ? buildPaceReport(quota, { now, timeZone }).windows : [];
+      out.push({ client, account: account.name, status: windows.length ? "lida" : "sem leitura", windows });
+    }
+  }
+  return out;
+}
+
 export async function readQuotas(now = Date.now()) {
   const quotas = {};
   const reasons = {};
@@ -89,7 +109,8 @@ export async function runUsagePaceCli(args = {}, { now = Date.now(), timeZone } 
   const { quotas, reasons } = await readQuotas(now);
   const windows = clients.flatMap((name) =>
     buildPaceReport(quotas[name], { now, timeZone }).windows.map((item) => ({ client: name, ...item })));
-  const report = { schema: "pathos-usage-pace-v1", client: args.client ?? null, windows, lowQuota: lowQuotaAlerts(quotas), reasons };
+  const accounts = await readAccountPaces(clients, { now, timeZone });
+  const report = { schema: "pathos-usage-pace-v1", client: args.client ?? null, windows, accounts, lowQuota: lowQuotaAlerts(quotas), reasons };
   if (args.json) {
     console.log(JSON.stringify(report, null, 2));
     return report;
@@ -103,6 +124,13 @@ export async function runUsagePaceCli(args = {}, { now = Date.now(), timeZone } 
       return name + " " + item.label + ": " + item.state + " (ritmo " + pace + ")" + (item.marker ? " · " + item.marker : "");
     });
   });
+  const accountLines = accounts.flatMap((item) => {
+    const name = item.client + "/" + item.account;
+    if (!item.windows.length) return [name + ": sem leitura"];
+    return item.windows.map((w) => w.state === "sem leitura" ? name + " " + w.label + ": sem leitura"
+      : name + " " + w.label + ": " + w.state + " (ritmo " + (w.pace >= 0 ? "+" : "") + Math.round(w.pace) + "%)");
+  });
+  if (accountLines.length) lines.push("Por conta do pool:", ...accountLines);
   console.log([...lines, ...report.lowQuota.map((alert) => alert.line)].join("\n"));
   return report;
 }

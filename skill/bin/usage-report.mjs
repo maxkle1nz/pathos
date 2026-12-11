@@ -386,11 +386,13 @@ export function buildUsageReport(options = {}) {
   }
 
   const now = options.now ?? Date.now();
-  const { events, warnings, catalog } = readAllUsageEvents({
+  const { events, warnings, catalog, accounts: accountsRead } = readAllUsageEvents({
     clients,
     sinceMs,
     untilMs,
     roots: options.roots,
+    env: options.env,
+    pool: options.pool,
     catalog: options.catalog,
     sessionId: mode === "session" && options.exactSession ? options.id : undefined,
   });
@@ -399,8 +401,30 @@ export function buildUsageReport(options = {}) {
   const clientMap = new Map();
   const modelMap = new Map();
   const modelClients = new Map();
+  // Per pool account, split into the main session and in-session subagents (Agent tool).
+  const accountMap = new Map();
+  const roleMap = new Map();
+  const roleOf = (ev) => ev.isSubagent ? "subagente" : "principal";
+  const bump = (map, key) => {
+    let acc = map.get(key);
+    if (!acc) map.set(key, acc = createAccumulator());
+    return acc;
+  };
+  for (const item of accountsRead ?? []) {
+    if (!accountMap.has(`${item.client}/${item.account}`)) {
+      accountMap.set(`${item.client}/${item.account}`, { client: item.client, account: item.account, readable: item.readable, roles: new Map() });
+    }
+  }
 
   for (const ev of events) {
+    addEventToAccumulator(bump(roleMap, roleOf(ev)), ev);
+    const accountKey = `${ev.client}/${ev.account ?? "-"}`;
+    if (ev.client !== "antigravity") {
+      let entry = accountMap.get(accountKey);
+      if (!entry) accountMap.set(accountKey, entry = { client: ev.client, account: ev.account ?? null, readable: true, roles: new Map() });
+      addEventToAccumulator(bump(entry.roles, "total"), ev);
+      addEventToAccumulator(bump(entry.roles, roleOf(ev)), ev);
+    }
     addEventToAccumulator(totalsAcc, ev);
     let cAcc = clientMap.get(ev.client);
     if (!cAcc) {
@@ -446,6 +470,20 @@ export function buildUsageReport(options = {}) {
     };
   }
 
+  const accountSummary = {};
+  for (const key of [...accountMap.keys()].sort()) {
+    const entry = accountMap.get(key);
+    const roles = Object.fromEntries([...entry.roles].map(([role, acc]) => [role, finalizeAccumulator(acc)]));
+    accountSummary[key] = {
+      client: entry.client,
+      account: entry.account,
+      status: entry.readable ? "lida" : "sem leitura",
+      ...(roles.total ?? finalizeAccumulator(createAccumulator())),
+      principal: roles.principal ?? null,
+      subagente: roles.subagente ?? null,
+    };
+  }
+
   return {
     schema: REPORT_SCHEMA,
     generatedAt: new Date(now).toISOString(),
@@ -469,6 +507,8 @@ export function buildUsageReport(options = {}) {
     unpricedModels: totals.unpricedModels,
     totals,
     clients: clientSummary,
+    accounts: accountSummary,
+    agents: finalizeBucketMap(roleMap),
     models: modelSummary,
     rows,
   };
@@ -567,6 +607,28 @@ export function formatUsageReport(report) {
         fmtUsd(s),
       ]),
       ["l", "r", "r", "r", "r", "r", "r", "r"],
+    ));
+  }
+
+  const accountEntries = Object.entries(report.accounts ?? {});
+  if (accountEntries.length) {
+    out.push("");
+    out.push("Por conta (principal vs subagente):");
+    const share = (part, whole) => whole > 0
+      ? `${(Math.round((part / whole) * 1000) / 10).toLocaleString("pt-BR")}%` : "—";
+    out.push(renderTable(
+      ["Conta", "Status", "Total Tok", "Est. API", "Principal Tok", "Subagente Tok", "Subagente API", "% Sub."],
+      accountEntries.map(([key, s]) => [
+        key,
+        s.status,
+        fmtInt(s.totalTokens),
+        fmtUsd(s),
+        s.principal ? fmtInt(s.principal.totalTokens) : "—",
+        s.subagente ? fmtInt(s.subagente.totalTokens) : "—",
+        s.subagente ? fmtUsd(s.subagente) : "—",
+        share(s.subagente?.totalTokens ?? 0, s.totalTokens),
+      ]),
+      ["l", "l", "r", "r", "r", "r", "r", "r"],
     ));
   }
 

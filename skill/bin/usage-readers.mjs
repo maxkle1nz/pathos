@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { codexUsage } from "./usage-codex.mjs";
 import { codexEntries, lines, sessionRoots, tokenFields, usageByMessage } from "./usage-native.mjs";
 import { loadRatesCatalog, priceUsageEvent } from "./usage-prices.mjs";
+import { defaultAccountHome, loadPoolConfig } from "./pool.mjs";
 
 const ALL_CLIENTS = ["claude", "codex", "antigravity"];
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -120,9 +121,9 @@ function parseProtoTimestampMs(buf) {
 function parseClaudeEvents({ roots, sinceMs, untilMs, catalog, sessionId, warnings }) {
   const events = [];
   const messages = new Map(); // Cross-file deduplication for message.id (streaming chunks / subagents).
-  const rootList = roots ?? sessionRoots("claude");
+  const rootList = normalizeRoots(roots ?? sessionRoots("claude"));
 
-  for (const root of rootList) {
+  for (const { root, account } of rootList) {
     const files = walkFiles(root, (name) => name.endsWith(".jsonl"));
     for (const file of files) {
       const st = safeStat(file);
@@ -162,6 +163,8 @@ function parseClaudeEvents({ roots, sinceMs, untilMs, catalog, sessionId, warnin
             cwd: item.cwd ?? prev?.cwd,
             projectDir: projectDir ?? prev?.projectDir,
             isSubagent: prev?.isSubagent ?? isSubagent,
+            // A session copied between pool homes keeps its message ids: the first home read owns it.
+            account: prev ? prev.account : account,
           });
         }
       } catch (err) {
@@ -190,6 +193,7 @@ function parseClaudeEvents({ roots, sinceMs, untilMs, catalog, sessionId, warnin
       project: rec.cwd ? basename(rec.cwd) : rec.projectDir,
       projectPath: rec.cwd ?? rec.projectDir,
       isSubagent: rec.isSubagent,
+      account: rec.account ?? null,
       timestamp: new Date(timestampMs).toISOString(),
       timestampMs,
       model: rec.model,
@@ -208,6 +212,34 @@ function parseClaudeEvents({ roots, sinceMs, untilMs, catalog, sessionId, warnin
     });
   }
   return events;
+}
+
+// Roots may be plain paths (no account) or { root, account } entries from the pool.
+function normalizeRoots(roots) {
+  return roots.map((item) => typeof item === "string" ? { root: item, account: null } : item);
+}
+
+function samePath(a, b) {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+// Every pool account of the client plus the default home, so usage report covers every account.
+// Returns [{ account, home, roots, readable }]; an account whose session folders are missing is "sem leitura".
+export function poolUsageAccounts(client, env = process.env) {
+  if (client !== "claude" && client !== "codex") return [];
+  const out = [];
+  const push = (account, home) => {
+    if (!home || out.some((item) => samePath(item.home, home))) return;
+    const roots = client === "codex" ? [join(home, "sessions"), join(home, "archived_sessions")] : [join(home, "projects")];
+    out.push({ account, home, roots, readable: roots.some((root) => existsSync(root)) });
+  };
+  let accounts = [];
+  try { accounts = loadPoolConfig(env)[client] ?? []; } catch { /* unreadable pool config: default home only */ }
+  for (const item of accounts) push(item.name, item.home);
+  const envHome = env[client === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"];
+  const fallback = envHome || defaultAccountHome(client, "a", env);
+  push(accounts.length ? "padrão" : "a", fallback);
+  return out;
 }
 
 function defaultCodexRoots() {
@@ -236,9 +268,12 @@ function codexSessionMeta(file, entries) {
 function parseCodexEvents({ roots, sinceMs, untilMs, catalog, sessionId: expectedSession, warnings }) {
   const events = [];
   const seenFiles = new Set();
-  const rootList = roots ?? defaultCodexRoots();
+  // copySessionToAccount() copies a rollout into the next pool home: the same event then exists in two
+  // files. Dedupe by session + event (timestamp and counters), not only by path.
+  const seenEvents = new Set();
+  const rootList = normalizeRoots(roots ?? defaultCodexRoots());
 
-  for (const root of rootList) {
+  for (const { root, account } of rootList) {
     const files = walkFiles(root, (name) => name.endsWith(".jsonl") || name.endsWith(".jsonl.zst"));
     for (const file of files) {
       if (seenFiles.has(file)) continue;
@@ -259,12 +294,17 @@ function parseCodexEvents({ roots, sinceMs, untilMs, catalog, sessionId: expecte
           if (!Number.isFinite(timestampMs)) continue;
           if (sinceMs !== undefined && timestampMs < sinceMs) continue;
           if (untilMs !== undefined && timestampMs > untilMs) continue;
+          const eventKey = [sessionId, timestampMs, ev.model, ev.inputTokens, ev.cacheReadTokens,
+            ev.cacheCreationTokens, ev.outputTokens, ev.reasoningOutputTokens, ev.totalTokens].join("|");
+          if (seenEvents.has(eventKey)) continue;
+          seenEvents.add(eventKey);
           events.push({
             client: "codex",
             sessionId,
             project: cwd ? basename(cwd) : undefined,
             projectPath: cwd,
             isSubagent: false,
+            account: account ?? null,
             timestamp: new Date(timestampMs).toISOString(),
             timestampMs,
             model: ev.model,
@@ -594,11 +634,19 @@ export function readAllUsageEvents(options = {}) {
     throw new Error("Invalid exact telemetry session ID.");
   }
 
+  const accounts = [];
+  const clientRoots = (client) => {
+    if (options.roots?.[client]) return options.roots[client];
+    if (options.roots || options.pool === false) return undefined;
+    const list = poolUsageAccounts(client, options.env ?? process.env);
+    for (const item of list) accounts.push({ client, account: item.account, readable: item.readable });
+    return list.flatMap((item) => item.roots.map((root) => ({ root, account: item.account })));
+  };
   for (const client of clients) {
     if (client === "claude") {
-      all.push(...parseClaudeEvents({ ...filters, roots: options.roots?.claude }));
+      all.push(...parseClaudeEvents({ ...filters, roots: clientRoots("claude") }));
     } else if (client === "codex") {
-      all.push(...parseCodexEvents({ ...filters, roots: options.roots?.codex }));
+      all.push(...parseCodexEvents({ ...filters, roots: clientRoots("codex") }));
     } else if (client === "antigravity") {
       all.push(...parseAntigravityEvents({ ...filters, roots: options.roots?.antigravity }));
     } else {
@@ -607,5 +655,5 @@ export function readAllUsageEvents(options = {}) {
   }
 
   all.sort((a, b) => a.timestampMs - b.timestampMs);
-  return { events: all, warnings, catalog };
+  return { events: all, warnings, catalog, accounts };
 }
