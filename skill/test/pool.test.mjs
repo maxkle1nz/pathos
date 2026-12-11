@@ -382,7 +382,7 @@ const home = process.env.CODEX_HOME;
 const argv = process.argv.slice(2);
 appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify({ home, argv }) + "\\n");
 
-if (argv.includes("fail-non-quota")) {
+if (argv.some((a) => a.startsWith("fail-non-quota"))) {
   process.stderr.write("syntax error in prompt\\n");
   process.exit(2);
 }
@@ -911,7 +911,10 @@ process.stdout.write("ok\\n");
   rmSync(callsLog);
   const full = box.runCli(["pool", "run", "claude", "--profile", "full", "--account", "b", "--", "-p", "ok"], { env: { NO_EXHAUST: "1" } });
   assert.equal(full.status, 0, full.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(callsLog, "utf8").trim()).argv, ["-p", "ok"]);
+  const fullArgv = JSON.parse(readFileSync(callsLog, "utf8").trim()).argv;
+  assert.equal(fullArgv.length, 2);
+  assert.equal(fullArgv[0], "-p");
+  assert.match(fullArgv[1], /^ok\n\n---\nO que o agente pode apagar ou matar/, "full profile adds only the guard block to the prompt");
   assert.notEqual(box.runCli(["pool", "run", "claude", "--profile", "turbo", "--", "-p", "ok"]).status, 0);
 });
 

@@ -587,6 +587,7 @@ Usage:
   pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
   pathos pool <status|add|import|setup|login|env|run>
   pathos inbox <add|list|open|done|drop>
+  pathos guard check "<command>" [--worktree <dir>] [--json] | guard paths [list|add|remove] <path|name> | guard report --log <file>
   pathos projects list [--json]
   pathos role <set|list|clear> [delegador] [--project <slug>] [--session <id>] [--client claude|codex|agy]
   pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]
@@ -965,6 +966,28 @@ async function main() {
     if (command === "pool") {
       const { runPoolCli } = await import("./pool.mjs");
       process.exitCode = await runPoolCli(process.argv.slice(3), process.cwd(), process.env);
+      return;
+    }
+    if (command === "guard") {
+      const guardArgv = process.argv.slice(3);
+      if (guardArgv[0] === "report") {
+        const { runGuardReport, GUARD_REPORT_HELP } = await import("./guard-report.mjs");
+        const opts = {};
+        for (let i = 1; i < guardArgv.length; i += 1) {
+          const a = guardArgv[i];
+          if (a === "--help" || a === "-h") { console.log(GUARD_REPORT_HELP); return; }
+          if (a === "--json" || a === "--dry-run") opts[a.slice(2)] = true;
+          else if (/^--(log|cwd|worktree|agent|project)$/.test(a) && guardArgv[i + 1] !== undefined) { opts[a.slice(2)] = guardArgv[i + 1]; i += 1; }
+          else if (/^--(log|cwd|worktree|agent|project)=/.test(a)) { const [k, ...v] = a.slice(2).split("="); opts[k] = v.join("="); }
+          else throw new Error(`Opção desconhecida: ${a}
+${GUARD_REPORT_HELP}`);
+        }
+        process.exitCode = await runGuardReport(opts, process.cwd(), process.env);
+        return;
+      }
+      const { runGuardCli } = await import("./guard.mjs");
+      const { scriptScanner } = await import("./guard-scripts.mjs");
+      process.exitCode = runGuardCli(process.argv.slice(3), process.cwd(), process.env, { scanScripts: scriptScanner });
       return;
     }
     if (command === "role") {
