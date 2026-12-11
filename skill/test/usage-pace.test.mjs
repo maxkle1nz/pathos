@@ -64,19 +64,26 @@ test("pace report uses quota window readers and exposes the versioned JSON schem
   assert.deepEqual(buildPaceReport(undefined, { now }), { schema: "pathos-usage-pace-v1", windows: [] });
 });
 
-test("status line adds the exhaustion marker only", () => {
+test("status line adds one pace label and the exhaustion marker", () => {
   const above = renderStatusline({}, { now: START, timeZone: "UTC", quota: {
     five_hour: { usedPercent: 15, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
   } });
-  assert.doesNotMatch(above, /ritmo|estoura/);
+  assert.doesNotMatch(above, /estoura/);
+  assert.match(above, /· ritmo ok ·/);
   const exhausts = renderStatusline({}, { now: START + WINDOW / 10, timeZone: "UTC", quota: {
     five_hour: { usedPercent: 20, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
   } });
   assert.match(exhausts, /estoura ~/);
+  assert.match(exhausts, /· vai faltar ·/);
   const onPace = renderStatusline({}, { now: START + WINDOW / 2, quota: {
     five_hour: { usedPercent: 50, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
   } });
-  assert.doesNotMatch(onPace, /ritmo|estoura/);
+  assert.doesNotMatch(onPace, /estoura/);
+  assert.match(onPace, /· ritmo ok ·/);
+  const ahead = renderStatusline({}, { now: START + WINDOW / 2, quota: {
+    five_hour: { usedPercent: 55, windowMinutes: 300, resetsAt: (START + WINDOW) / 1000 },
+  } });
+  assert.match(ahead, /· acelerado ·/);
 });
 
 test("usage pace CLI provides its own help and JSON output", (t) => {

@@ -25,10 +25,15 @@ const payload = (extra = {}) => ({
 function home(t) {
   const folder = mkdtempSync(join(tmpdir(), "pathos-quota-"));
   const previous = process.env.PATHOS_MEMORY_HOME;
+  const previousRefresh = process.env.PATHOS_STATUSLINE_REFRESH;
   process.env.PATHOS_MEMORY_HOME = folder;
+  // The pool line would start a detached refresh into this temp folder.
+  process.env.PATHOS_STATUSLINE_REFRESH = "off";
   t.after(() => {
     if (previous === undefined) delete process.env.PATHOS_MEMORY_HOME;
     else process.env.PATHOS_MEMORY_HOME = previous;
+    if (previousRefresh === undefined) delete process.env.PATHOS_STATUSLINE_REFRESH;
+    else process.env.PATHOS_STATUSLINE_REFRESH = previousRefresh;
     rmSync(folder, { recursive: true, force: true });
   });
   return folder;
@@ -84,7 +89,7 @@ test("saveQuota retains the global cache and writes Claude readings by normalize
 test("Status line shows model, context and plan quota without dollars", (t) => {
   home(t);
   const line = statusline(JSON.stringify(payload()), { now: NOW, timeZone: "UTC" });
-  assert.match(line, /^PATHOS · Opus 5\.5 · ctx 68k\/1M 7% · 5h 42% até 23:00 · sem 18% até /);
+  assert.match(line, /^PATHOS · Opus 5\.5 · ctx 68k\/1M 7% · ritmo ok · 5h 42% até 23:00 · sem 18% até /);
   assert.doesNotMatch(line, /\$|US\$/);
   // The reading was cached for the next sample.
   assert.equal(loadQuota("claude", NOW).seven_day.usedPercent, 18);
@@ -95,7 +100,7 @@ test("Status line shows model, context and plan quota without dollars", (t) => {
 test("Status line explains missing quota and survives bad input", (t) => {
   home(t);
   assert.match(renderStatusline({ rate_limits_available: false }), /não se aplica \(API\)/);
-  assert.match(statusline("not json"), /^PATHOS · cota: aguardando leitura$/);
+  assert.deepEqual(statusline("not json").split(/\r?\n/), ["PATHOS · cota: aguardando leitura", "pool · atualizando…"]);
   assert.match(renderStatusline(payload(), { quota: claudeQuota(payload(), NOW), now: NOW, color: true }), /\x1b\[32m5h 42%/);
 });
 
@@ -105,7 +110,7 @@ test("Status line runs as a Claude Code command", (t) => {
   const result = spawnSync(process.execPath, [script], { input: JSON.stringify(payload()),
     env: { ...process.env, PATHOS_MEMORY_HOME: folder, NO_COLOR: "1" }, encoding: "utf8" });
   assert.equal(result.status, 0);
-  assert.match(result.stdout, /^PATHOS · Opus 5\.5 · ctx 68k\/1M 7% · 5h 42%/);
+  assert.match(result.stdout, /^PATHOS · Opus 5\.5 · ctx 68k\/1M 7% · (?:[a-z ]+ · )?5h 42%/);
 });
 
 test("Status line reuses only a reading from its current Claude account", (t) => {
