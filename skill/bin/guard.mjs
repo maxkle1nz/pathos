@@ -50,16 +50,18 @@ export function splitSegments(command, platform = process.platform) {
   const s = String(command ?? "");
   const push = () => { if (has) tokens.push(cur); cur = ""; has = false; };
   const endSegment = () => { push(); if (tokens.length) segments.push(tokens); tokens = []; };
+  // cmd /c is Windows syntax on any host: its backslashes are path separators, not escapes.
+  const posixEscapes = () => platform !== "win32" && !/^cmd(\.exe)?$/i.test(tokens[0] ?? "");
   for (let i = 0; i < s.length; i += 1) {
     const ch = s[i];
     if (quote) {
       if (ch === quote) quote = null;
-      else if (ch === "\\" && quote === '"' && platform !== "win32" && i + 1 < s.length && (s[i + 1] === '"' || s[i + 1] === "\\")) cur += s[++i];
+      else if (ch === "\\" && quote === '"' && posixEscapes() && i + 1 < s.length && (s[i + 1] === '"' || s[i + 1] === "\\")) cur += s[++i];
       else cur += ch;
       continue;
     }
     if (ch === "'" || ch === '"') { quote = ch; has = true; continue; }
-    if (ch === "\\" && platform !== "win32" && i + 1 < s.length) { cur += s[++i]; has = true; continue; }
+    if (ch === "\\" && posixEscapes() && i + 1 < s.length) { cur += s[++i]; has = true; continue; }
     if (ch === ";" || ch === "\n" || ch === "\r" || ch === "|" || ch === "&") {
       endSegment();
       continue;
@@ -85,7 +87,8 @@ export function tempBase(env = process.env) {
 
 export function translatePath(p, platform = process.platform, env = process.env) {
   const v = String(p ?? "");
-  if (platform !== "win32") return v;
+  // POSIX: /tmp is the OS temp too; read it as the configured temp (TMPDIR/os.tmpdir()) so both name the same scratch.
+  if (platform !== "win32") return /^\/tmp(\/|$)/.test(v) ? tempBase(env).replace(/\/+$/, "") + v.slice(4) : v;
   const m = /^\/([a-zA-Z])(\/.*)?$/.exec(v);
   if (m) return `${m[1].toUpperCase()}:${m[2] ?? "/"}`;
   if (/^\/tmp(\/|$)/i.test(v)) return tempBase(env) + v.slice(4);
@@ -370,7 +373,7 @@ function unwrap(tokens) {
   const name = baseName(t[0]);
   if (name === "cmd") {
     const ci = t.findIndex((x) => /^\/\/?[ck]$/i.test(x));
-    if (ci >= 0) return { inner: t.slice(ci + 1).join(" ") };
+    if (ci >= 0) return { inner: t.slice(ci + 1).join(" "), windows: true };
   }
   if (["bash", "sh", "zsh", "dash"].includes(name)) {
     const ci = t.findIndex((x) => /^-[a-z]*c$/.test(x));
@@ -601,7 +604,7 @@ function classifySegments(segments, ctx, depth) {
     if (applyCd(seg, ctx)) continue;
     const u = unwrap(seg);
     if (u.inner !== undefined) {
-      if (depth < 4) findings.push(...classifySegments(splitSegments(u.inner, ctx.platform), { ...ctx, vars: { ...ctx.vars } }, depth + 1));
+      if (depth < 4) findings.push(...classifySegments(splitSegments(u.windows && ctx.platform !== "win32" ? u.inner.replace(/\\/g, "/") : u.inner, ctx.platform), { ...ctx, vars: { ...ctx.vars } }, depth + 1));
       continue;
     }
     const tokens = u.tokens;

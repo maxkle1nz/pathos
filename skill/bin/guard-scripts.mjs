@@ -317,7 +317,9 @@ function evaluateSink(sink, info, ctx) {
   if (sink.kind === "temp") return null;
   if (sink.rule === "unlink-loop") return note(sink.kind === "argument" || sink.kind === "dynamic" ? "baixo" : "medio", "apaga arquivos em laço");
   if (sink.kind === "constant") {
-    const value = translatePath(expandVars(sink.value, {}, ctx.env), ctx.platform, ctx.env);
+    // A .bat/.cmd path uses backslashes on any host; on POSIX they would be part of the file name.
+    const text = info.lang === "bat" && ctx.platform !== "win32" ? sink.value.replace(/\\/g, "/") : sink.value;
+    const value = translatePath(expandVars(text, {}, ctx.env), ctx.platform, ctx.env);
     const found = checkTarget(value, { ...ctx, cwd: ctx.cwd }).filter((f) => f.rule !== "unresolved");
     return found.length ? warn(found.map((f) => `${f.rule}: ${f.reason}`).join("; ")) : null;
   }
@@ -364,7 +366,7 @@ export function scriptScanner(tokens, ctx) {
   if (info.tooLarge) return [{ rule: "script-too-large", level: "note", confidence: "baixo", target: info.tooLarge, reason: `script acima de ${SCRIPT_MAX_BYTES} bytes não foi lido`, advice: ADVICE.note }];
   const lang = found.lang === "sh" && /\.(bat|cmd)$/i.test(info.path) ? "bat" : found.lang;
   const { sinks } = cachedScan(info.text, lang, ctx.env);
-  return sinks.map((s) => evaluateSink(s, info, ctx)).filter(Boolean);
+  return sinks.map((s) => evaluateSink(s, { ...info, lang }, ctx)).filter(Boolean);
 }
 
 export function classifyWithScripts(command, opts = {}) {

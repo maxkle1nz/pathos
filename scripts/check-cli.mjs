@@ -340,7 +340,7 @@ if (process.platform === "win32") {
   'pathos pool run codex --account b -- exec --json -m gpt-6.2-sol "Descreva a tarefa"',
   "Cota do pool · codex/b · 76% livres na janela mais apertada (leitura local)",
 ]);
-const guarded = spawnSync(process.execPath, [cli, "pool", "run", "codex", "--account", "b", "--no-mission", "--", ...args, "guard-fixture"], {
+const guarded = spawnSync(process.execPath, [cli, "pool", "run", "codex", ...(process.platform === "win32" ? ["--allow-windows-uac"] : []), "--account", "b", "--no-mission", "--", ...args, "guard-fixture"], {
   cwd: root, env, encoding: "utf8", timeout: 20_000,
 });
 assert.equal(guarded.status, 0, guarded.stderr);
