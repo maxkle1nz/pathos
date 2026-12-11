@@ -333,6 +333,24 @@ test("getGastosProbe usa cache assíncrono de 60s e nunca bloqueia no primeiro h
   clearGastosCache();
 });
 
+test("getGastosProbe com refresh: false não dispara o usage report (leitura única do CLI)", async () => {
+  clearGastosCache();
+  await withTempDir(async (dir) => {
+    const fakeCli = join(dir, "pathos.mjs");
+    writeFileSync(fakeCli, "// fake pathos");
+    let runs = 0;
+    const execRunner = async () => {
+      runs += 1;
+      return { stdout: "" };
+    };
+    const probe = getGastosProbe({ pathosCli: fakeCli, execRunner, refresh: false });
+    assert.equal(probe.status, "loading");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(runs, 0);
+  });
+  clearGastosCache();
+});
+
 test("sanitizeSessionCandidate nunca permite nome da pasta do usuário nem letras de drive", () => {
   const opts = { forbiddenNames: new Set(["alice"]) };
   assert.equal(sanitizeSessionCandidate("alice", opts), null);

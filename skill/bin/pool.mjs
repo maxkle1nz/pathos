@@ -128,7 +128,7 @@ Usage:
   pathos pool setup codex|claude <nome> [--json]
   pathos pool login codex|claude <nome>
   pathos pool env codex|claude [--account <nome>] [--json]
-  pathos pool run codex|claude [--account <nome>] [--allow-paid] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--allow-paid] [--allow-windows-uac] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
   pathos pool rules [path|show|init [--force]]
   pathos pool watch set --project <slug> --silence <s>
   pathos pool watch show
@@ -175,7 +175,7 @@ Executa o login do próprio CLI com o ambiente isolado da conta.`,
 Mostra a variável de ambiente da conta escolhida.`,
 
   run: `Usage:
-  pathos pool run codex|claude [--account <nome>] [--allow-paid] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
+  pathos pool run codex|claude [--account <nome>] [--allow-paid] [--allow-windows-uac] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
 
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
 Por padrão, registra uma missão e arquiva o uso na saída. --mission <id> vincula uma missão existente para fechamento manual. --no-mission dispensa o registro.
@@ -257,6 +257,39 @@ export function resolveStatePath(env = process.env) {
     return resolve(String(env.PATHOS_POOL_STATE).trim());
   }
   return join(dirname(resolveConfigPath(env)), "state.json");
+}
+
+export const WINDOWS_UAC_FLAG = "--allow-windows-uac";
+
+// Decision codex-windows-pool (2026-12-10): on Windows the Codex sandbox either asks for UAC (elevated)
+// or fails every command (unelevated, error 5), so the pool does not dispatch Codex there unless asked.
+export function codexBlockedByPlatform(tool, { platform = process.platform, allowWindowsUac = false } = {}) {
+  return tool === "codex" && platform === "win32" && !allowWindowsUac;
+}
+
+export function windowsCodexRefusal() {
+  return `pool: o pool nao despacha Codex no Windows por padrao. O sandbox do Codex no Windows ou abre a janela de UAC (modo elevated) ou falha todo comando com erro 5 (modo unelevated), e o pedido de UAC aparece na tela do dono. Use "pathos pool run claude -- -p <prompt> --model <modelo>". Se voce aceita a janela de UAC, relance com ${WINDOWS_UAC_FLAG}.`;
+}
+
+// Reads only [windows] sandbox from <home>/config.toml. Never writes.
+export function readWindowsSandbox(home) {
+  if (!home) return null;
+  let text;
+  try {
+    text = readFileSync(join(home, "config.toml"), "utf8");
+  } catch {
+    return null;
+  }
+  let inWindows = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const table = /^\[\s*([^\]]+?)\s*\]\s*(?:#.*)?$/.exec(line);
+    if (table) { inWindows = table[1] === "windows"; continue; }
+    if (!inWindows) continue;
+    const m = /^sandbox\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(line);
+    if (m) return m[1] ?? m[2];
+  }
+  return null;
 }
 
 function assertTool(tool) {
@@ -1547,6 +1580,8 @@ function poolWorkspace(tool, args, cwd) {
 export async function runPool(tool, rawChildArgs, {
   account = null,
   allowPaid = false,
+  allowWindowsUac = false,
+  platform = process.platform,
   mission = null,
   noMission = false,
   profile = null,
@@ -1563,6 +1598,7 @@ export async function runPool(tool, rawChildArgs, {
   guardInbox = env === process.env && env.PATHOS_GUARD_INBOX !== "0" ? defaultGuardInbox : null,
 } = {}) {
   assertTool(tool);
+  if (codexBlockedByPlatform(tool, { platform, allowWindowsUac })) throw new Error(windowsCodexRefusal());
   if (noMission && mission !== null) throw new Error("Use --mission ou --no-mission.");
   if (mission !== null) assertSlug(mission, "mission");
   const config = loadPoolConfig(env);
@@ -1887,6 +1923,7 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now(), quota
         models: acc.models ?? null,
         teto: acc.teto ?? null,
         key: acc.key ?? null,
+        windowsSandbox: tool === "codex" ? readWindowsSandbox(acc.home) : null,
         plan: reading?.plan ?? null,
         quota: reading?.quota ?? null,
         quotaStatus: reading ? "ok" : "sem leitura",
@@ -1905,11 +1942,12 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now(), quota
   };
 }
 
-export function poolDispatchNotice({ env = process.env, nowMs = Date.now() } = {}) {
+export function poolDispatchNotice({ env = process.env, nowMs = Date.now(), platform = process.platform } = {}) {
   const { accounts } = collectPoolStatus({ env, nowMs, quotaOptions: { ignoreExpired: true, tailBytes: 256 * 1024 } });
   if (!accounts.length) return "";
   const eligible = accounts
     .filter((acc) => acc.loggedIn && !acc.manual && !acc.paid && !acc.exhaustedUntil)
+    .filter((acc) => !codexBlockedByPlatform(acc.tool, { platform }))
     .map((acc) => ({ ...acc, used: maxQuotaPercent(acc.quota) }))
     .filter((acc) => acc.used === null || acc.used < (acc.tool === "codex" ? acc.teto ?? 100 : 100))
     .sort((a, b) => Number(a.reserve) - Number(b.reserve) || (a.used ?? Infinity) - (b.used ?? Infinity));
@@ -1979,6 +2017,7 @@ export function formatPoolStatus(report) {
     if (a.models?.length) parts.push(`[models=${a.models.join(",")}]`);
     if (a.teto !== null) parts.push(`[teto=${a.teto}%]`);
     if (a.exhaustedUntil) parts.push(`[esgotada até ${formatReset(a.exhaustedUntil)}]`);
+    if (a.windowsSandbox === "elevated") parts.push(`[AVISO: sandbox="elevated" no config.toml; no Windows o Codex abre a janela de UAC]`);
     lines.push(parts.join("  "));
   }
   return lines.join("\n");
@@ -2023,6 +2062,7 @@ function parseRunInvocation(rest) {
   let tool = null;
   let account = null;
   let allowPaid = false;
+  let allowWindowsUac = false;
   let mission = null;
   let noMission = false;
   let profile = null;
@@ -2044,6 +2084,7 @@ function parseRunInvocation(rest) {
       continue;
     }
     if (arg === "--allow-paid") { allowPaid = true; continue; }
+    if (arg === WINDOWS_UAC_FLAG) { allowWindowsUac = true; continue; }
     if (arg === "--account") {
       if (i + 1 >= rest.length) throw new Error("Faltou valor para --account.");
       account = rest[++i];
@@ -2113,7 +2154,7 @@ function parseRunInvocation(rest) {
     break;
   }
 
-  return { tool, account, allowPaid, mission, noMission, profile, watch, watchSilenceSec, readOnly, report, help, childArgs };
+  return { tool, account, allowPaid, allowWindowsUac, mission, noMission, profile, watch, watchSilenceSec, readOnly, report, help, childArgs };
 }
 
 export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env, {
@@ -2325,11 +2366,12 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
       return 0;
     }
     if (!parsed.tool) {
-      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--allow-paid] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>`);
+      throw new Error(`Uso: pathos pool run codex|claude [--account <nome>] [--allow-paid] [--allow-windows-uac] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>`);
     }
     return runPool(parsed.tool, parsed.childArgs, {
       account: parsed.account,
       allowPaid: parsed.allowPaid,
+      allowWindowsUac: parsed.allowWindowsUac,
       mission: parsed.mission,
       noMission: parsed.noMission,
       profile: parsed.profile,

@@ -157,7 +157,7 @@ function isConversationIdleOrFinished(show, ledgerEntry) {
 
 export const MISSION_HELP = `Usage:
   pathos mission <start|status|wait|done|handoff> [options]
-  pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
+  pathos mission plan <brief-or-file> [--task code|review|summary] [--allow-windows-uac] [--json]
 
 Commands:
   start    Register an external agent mission and capture report/git baselines
@@ -172,10 +172,11 @@ Example:
 
 const SUBCOMMAND_HELP = {
   plan: `Usage:
-  pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
+  pathos mission plan <brief-or-file> [--task code|review|summary] [--allow-windows-uac] [--json]
   pathos mission plan --history [--json]
 
 Saves a plan ID for mission start or agent new --plan <id>. Paid accounts require owner approval.
+On Windows, Codex accounts stay out of the plan (UAC prompt or sandbox error); --allow-windows-uac includes them.
 JSON schema: pathos-mission-plan-v1
 
 Example:
@@ -1850,7 +1851,7 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
   }
 
   if (subcommand === "plan") {
-    assertKnownFlags(args, ["task", "history", "json"], SUBCOMMAND_HELP.plan);
+    assertKnownFlags(args, ["task", "history", "json", "allowWindowsUac"], SUBCOMMAND_HELP.plan);
     const { buildMissionPlan, formatMissionPlan, formatMissionPlanHistory, missionPlanHistory, saveMissionPlan } =
       await import("./mission-plan.mjs");
     const history = loadArchivedMissions();
@@ -1860,7 +1861,7 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
       out(args.json ? JSON.stringify(result, null, 2) : formatMissionPlanHistory(result));
     } else {
       if (args._.length !== 3) throw new Error(SUBCOMMAND_HELP.plan);
-      const result = await buildMissionPlan(args._[2], { task: args.task, cwd, env: process.env, history });
+      const result = await buildMissionPlan(args._[2], { task: args.task, cwd, env: process.env, history, allowWindowsUac: Boolean(args.allowWindowsUac) });
       saveMissionPlan(missionDataHome(), result);
       out(args.json ? JSON.stringify(result, null, 2) : formatMissionPlan(result));
     }

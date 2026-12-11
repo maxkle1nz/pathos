@@ -14,6 +14,10 @@ const model = "gpt-6.2-sol";
 const sessionId = "00000000-0000-4000-8000-000000000001";
 const future = Math.floor(Date.now() / 1000) + 3600;
 
+// The pool refuses Codex on Windows without the UAC flag; these tests use a fake CLI, so pass it there.
+const withUac = (args) => process.platform === "win32" && args[0] === "pool" && args[1] === "run" && args[2] === "codex"
+  ? [...args.slice(0, 3), "--allow-windows-uac", ...args.slice(3)] : args;
+
 function sandbox(t) {
   const temp = mkdtempSync(join(tmpdir(), "pathos-pool-registro-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
@@ -105,7 +109,7 @@ if (args.some((a) => a.startsWith("fail-fixture"))) process.exitCode = 7;
   };
   const run = (args) => execFileSync(process.execPath, [cli, ...args], { env, encoding: "utf8", timeout: 20_000 });
   function runPool(tool, flags, args, status = 0) {
-    const result = spawnSync(process.execPath, [cli, "pool", "run", tool, "--account", tool === "codex" ? "b" : "fixture", ...flags, "--", ...args], {
+    const result = spawnSync(process.execPath, [cli, ...withUac(["pool", "run", tool, "--account", tool === "codex" ? "b" : "fixture", ...flags, "--", ...args])], {
       cwd: workspace, env, encoding: "utf8", timeout: 20_000,
     });
     if (result.error) throw result.error;
@@ -148,7 +152,7 @@ test("pool run --no-mission skips the registration and drops the inherited missi
 
 test("pool run rejects --mission together with --no-mission", (t) => {
   const s = sandbox(t);
-  const result = spawnSync(process.execPath, [cli, "pool", "run", "codex", "--mission", "x", "--no-mission", "--", "exec"], {
+  const result = spawnSync(process.execPath, [cli, ...withUac(["pool", "run", "codex", "--mission", "x", "--no-mission", "--", "exec"])], {
     cwd: s.workspace, env: s.env, encoding: "utf8", timeout: 20_000,
   });
   assert.notEqual(result.status, 0);
@@ -211,7 +215,12 @@ test("SessionStart shows the pool card only to a delegador session", (t) => {
     return out ? JSON.parse(out).hookSpecificOutput?.additionalContext ?? "" : "";
   };
   const card = start(sessionId).split("\n").filter((l) => /^(PATHOS · Despache|pathos pool run|Cota do pool)/.test(l));
-  assert.deepEqual(card, [
+  // On Windows the pool does not suggest Codex, so the card falls to the Claude account.
+  assert.deepEqual(card, process.platform === "win32" ? [
+    "PATHOS · Despache por pathos pool run",
+    'pathos pool run claude --account fixture -- -p --output-format stream-json --verbose "Descreva a tarefa"',
+    "Cota do pool · claude/fixture · sem leitura de cota local",
+  ] : [
     "PATHOS · Despache por pathos pool run",
     'pathos pool run codex --account b -- exec --json -m gpt-6.2-sol "Descreva a tarefa"',
     "Cota do pool · codex/b · 88% livres na janela mais apertada (leitura local)",
