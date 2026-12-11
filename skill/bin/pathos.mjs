@@ -50,7 +50,7 @@ function run(command, args, options = {}) {
 }
 
 const BOOLEAN_FLAGS = new Set([
-  "active", "all", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "weekly", "yes",
+  "active", "all", "allowWindowsUac", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "weekly", "yes",
 ]);
 const REPEATABLE_FLAGS = new Set(["closes", "fichaLine", "line", "next", "nonClaim"]);
 
@@ -587,6 +587,7 @@ Usage:
   pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
   pathos pool <status|add|import|setup|login|env|run>
   pathos inbox <add|list|open|done|drop>
+  pathos projects list [--json]
   pathos role <set|list|clear> [delegador] [--project <slug>] [--session <id>] [--client claude|codex|agy]
   pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]
   pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar|resolvido [--ref <commit|PR>]
@@ -980,6 +981,11 @@ async function main() {
     if (command === "found") {
       const { runFoundCli } = await import("./found.mjs");
       process.exitCode = await runFoundCli(args, process.cwd());
+      return;
+    }
+    if (command === "projects") {
+      const { runProjectsCli } = await import("./projects.mjs");
+      process.exitCode = runProjectsCli(args, subcommand);
       return;
     }
     if (command === "inbox") {

@@ -68,6 +68,8 @@ pathos mission done feat-x
 
 **Revezamento de contas para agentes headless.** O `pathos pool` (`status`, `add`, `import`, `setup`, `login`, `env`, `run`, `rules`, `watch`, `doctor`) isola contas Codex (`CODEX_HOME`) e Claude (`CLAUDE_CONFIG_DIR`), escolhe a conta com mais folga (mantendo contas `manual` só por nome e contas `paid` excluídas, salvo com `--allow-paid` e OK do dono) e troca sozinho ao esgotar a cota — copiando o arquivo da sessão para a conta nova e retomando (`codex exec resume` / `claude -p --resume`), ou recomeçando com o `mission handoff` quando `--mission <id>` é passado e não há sessão. O pool serve a agentes headless (`codex exec`, `claude -p`); a sessão interativa troca de conta abrindo uma sessão nova com `pathos mission handoff`.
 
+**Codex no Windows.** O sandbox do Codex no Windows ou abre a janela de UAC na sua tela (`elevated`) ou falha todo comando (`unelevated`, erro 5); por isso o `pathos pool run codex` recusa no Windows e aponta para o `pathos pool run claude`. Passe `--allow-windows-uac` para aceitar a janela. O `pathos mission plan` deixa as contas Codex fora do plano no Windows (e diz o motivo), salvo com a mesma flag, e o `pathos pool status` avisa por conta Codex cujo `config.toml` tenha `[windows] sandbox = "elevated"` (o PATHOS só lê essa chave).
+
 Cada execução mostra no stderr contas disponíveis e renovações; sem conta elegível, informa alternativas de outros clientes.
 
 Use `pathos pool add claude a --reserve` para deixar a conta A como reserva automática antes das contas pagas e `--no-reserve` para restaurar sua prioridade. A linha de status do Claude guarda a cota por diretório da conta para `pool status` e `pool run`. Execuções headless com `--output-format stream-json` também gravam a cota da conta a partir da linha `rate_limit_event`. Quando o perfil enxuto vem do `defaultProfile`, o pool avisa o agente que lança o que falta ao filho, para ele relançar com `--profile completo` se precisar.
@@ -287,6 +289,14 @@ pathos panorama
 pathos panorama --json
 pathos panorama serve --port 4317
 pathos panorama --html --out .pathos/panorama.html
+```
+
+### Catálogo de projetos
+
+`pathos projects list [--json]` é uma visão somente leitura do catálogo de memória (abre em modo leitura, nunca escreve no `state.sqlite`). Cada projeto matriculado sai como `{slug, roots[], enrolled, lastEventAt, records}`: onde ele mora (o checkout principal e os apelidos de workspace anexados), quando registrou o último evento e quantos registros vigentes tem. O Panorama e outras telas de estado usam o comando, junto com uma busca de projeto por pasta que resolve cada pasta (ou worktree) distinta com git uma única vez, para decidir a que projeto uma sessão pertence.
+
+```sh
+pathos projects list --json
 ```
 
 ### Fila de revisão (inbox)

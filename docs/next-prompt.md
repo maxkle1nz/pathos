@@ -71,6 +71,23 @@ node bin/pathos.mjs next-prompt prepare --client claude --transcript <path> [--m
 node bin/pathos.mjs next-prompt prepare --client codex [--mission <scope>]
 ```
 
+What `prepare` builds:
+
+- **Size**: the engine refuses more than 8 KB (8192 bytes) of messages and
+  memory together. The 12 KB figure belongs to the privacy filter, not to
+  this payload. Each message keeps at most 2000 characters.
+- **Scrubbing**: local paths become `[local path]` and real IPv4 addresses
+  `[ip]`. A URL keeps its host and path; the scheme, credentials, query and
+  fragment are dropped. A four-part version such as `0.16.5.1` is written
+  `v0.16.5.1` so the filter does not read it as an address.
+- **Cut replies**: when the last assistant reply is too long, it keeps its
+  start, the `❓` decision line and the closing footer, and drops the middle.
+- **Memory**: up to three records of at most 700 characters each. The project
+  `norte` is pinned first (from the mission scope, or else the project
+  scope). The rest are ranked by word overlap with the last three messages,
+  the latest weighing most, plus open work and recency; ties go to the newer
+  record, then the id.
+
 ### Claude Code (`/proximo` mod)
 
 The plugin in `integrations/claude-code/pathos-proximo/` registers `/proximo [mission]`
@@ -78,7 +95,8 @@ using Claude Code's mods API (`$.command.register`).
 
 1. Reads the current session transcript via `$.session.info()` and PATHOS's
    Claude reader (`next-prompt prepare --client claude`), plus up to three
-   records in the exact mission scope.
+   records in the exact mission scope (the project `norte` may come from the
+   project scope).
 2. Runs `pathos next-prompt --file -` for the hash and immediately
    `--send-reviewed <hash>`, with no dialog.
 4. Calls `$.prompt.fill` with `mode: "replace"` when `$.prompt.read` is empty,

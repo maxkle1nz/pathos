@@ -195,6 +195,10 @@ test("childExpectsWrites: Codex read-only sandbox or no sandbox is read-only; Cl
 
 // ---------- integração com CLI falso ----------
 
+// The pool refuses Codex on Windows without the UAC flag; these tests use a fake CLI, so pass it there.
+const withUac = (args) => process.platform === "win32" && args[0] === "pool" && args[1] === "run" && args[2] === "codex"
+  ? [...args.slice(0, 3), "--allow-windows-uac", ...args.slice(3)] : args;
+
 function createSandbox(t) {
   const base = mkdtempSync(join(tmpdir(), "pathos-watch-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -213,7 +217,7 @@ function createSandbox(t) {
   };
   for (const key of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "POOL_CONTA", "PATHOS_POOL_CODEX_BIN", "PATHOS_POOL_CLAUDE_BIN"]) delete env[key];
   const runCli = (args, extraEnv = {}, cwd = workDir) =>
-    spawnSync(node, [...nodeArgs, cli, ...args], { cwd, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 60_000 });
+    spawnSync(node, [...nodeArgs, cli, ...withUac(args)], { cwd, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 60_000 });
   const addAccount = (tool, name) => {
     const home = join(base, `${tool}-${name}`);
     mkdirSync(home, { recursive: true });

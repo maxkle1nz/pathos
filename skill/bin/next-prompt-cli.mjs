@@ -43,7 +43,9 @@ function withProjectMemory(input, { mission, memoryIds }, cwd) {
   }
   const status = runMemory({ _: ["memory", "status"] }, cwd);
   const memory = ids.map(id => {
-    const matches = status.records?.filter(record => record.id === id && record.scope === mission);
+    // The project north may come from the project scope when the mission scope has none.
+    let matches = status.records?.filter(record => record.id === id && record.scope === mission);
+    if (!matches?.length && id === "norte") matches = status.records?.filter(record => record.id === id && record.scope === "project");
     if (matches?.length !== 1 || matches[0].conflict) {
       throw Error("A selected record is missing or conflicted in this project scope.");
     }
