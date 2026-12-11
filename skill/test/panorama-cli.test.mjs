@@ -232,6 +232,7 @@ test("CLI pathos panorama serve binds 127.0.0.1 and serves /data.json", async (t
         PATHOS_MEMORY_HOME: home,
         CLAUDE_CONFIG_DIR: join(root, "claude"),
         CODEX_HOME: join(root, "codex"),
+        PATHOS_POOL_CONFIG: join(root, "no-pool.json"),
         PATHOS_PYTHON: "nonexistent-python-for-isolated-test",
       },
       stdio: ["ignore", "pipe", "pipe"],

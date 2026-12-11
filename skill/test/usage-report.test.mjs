@@ -278,6 +278,7 @@ test("CLI runs usage report --daily --json cleanly without breaking bare SQLite 
     CLAUDE_CONFIG_DIR: claudeRoot,
     CODEX_HOME: codexHome,
     PATHOS_MEMORY_HOME: memoryHome,
+    PATHOS_POOL_CONFIG: join(box, "no-pool.json"),
     NO_COLOR: "1",
   };
 
