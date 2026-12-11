@@ -21,6 +21,10 @@ const poolModUrl = pathToFileURL(fileURLToPath(new URL("../bin/pool.mjs", import
 const node = process.execPath;
 const nodeArgs = ["--disable-warning=ExperimentalWarning"];
 
+// The pool refuses Codex on Windows without the UAC flag; these tests use a fake CLI, so pass it there.
+const withUac = (args) => process.platform === "win32" && args[0] === "pool" && args[1] === "run" && args[2] === "codex"
+  ? [...args.slice(0, 3), "--allow-windows-uac", ...args.slice(3)] : args;
+
 function createSandbox(t, prefix = "pathos-pool-") {
   const base = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -50,7 +54,7 @@ function createSandbox(t, prefix = "pathos-pool-") {
   }
 
   const runCli = (args, opts = {}) =>
-    spawnSync(node, [...nodeArgs, cli, ...args], {
+    spawnSync(node, [...nodeArgs, cli, ...withUac(args)], {
       cwd: opts.cwd ?? workDir,
       env: { ...env, ...(opts.env ?? {}) },
       encoding: opts.encoding ?? "utf8",
@@ -1011,4 +1015,64 @@ test("an exhausted block follows the login, not the account name (fnd-37)", asyn
   // Legacy numeric blocks keep working.
   await pool.markAccountExhausted("claude", "a", far, { env: box.env });
   assert.equal(pool.rankAccounts("claude", config, pool.loadPoolState(box.env), { env: box.env }).length, 0);
+});
+
+test("pool refuses Codex on win32 with a message that teaches, and the explicit flag lifts it", async (t) => {
+  const box = createSandbox(t);
+  const { runPool, codexBlockedByPlatform, WINDOWS_UAC_FLAG, poolDispatchNotice } = await import("../bin/pool.mjs");
+  assert.equal(WINDOWS_UAC_FLAG, "--allow-windows-uac");
+  assert.equal(codexBlockedByPlatform("codex", { platform: "win32" }), true);
+  assert.equal(codexBlockedByPlatform("codex", { platform: "win32", allowWindowsUac: true }), false);
+  assert.equal(codexBlockedByPlatform("codex", { platform: "linux" }), false);
+  assert.equal(codexBlockedByPlatform("claude", { platform: "win32" }), false);
+
+  await assert.rejects(
+    runPool("codex", ["exec", "x"], { platform: "win32", env: box.env, cwd: box.workDir }),
+    (error) => /UAC/.test(error.message) && /pool run claude/.test(error.message) && error.message.includes("--allow-windows-uac"),
+  );
+  // With the flag the run proceeds past the platform gate; no account is configured, so it stops before spawning anything.
+  await assert.rejects(
+    runPool("codex", ["exec", "x"], { platform: "win32", allowWindowsUac: true, env: box.env, cwd: box.workDir }),
+    /nenhuma conta codex disponivel/,
+  );
+  await assert.rejects(
+    runPool("claude", ["-p", "x"], { platform: "win32", env: box.env, cwd: box.workDir }),
+    /nenhuma conta claude disponivel/,
+  );
+
+  // The dispatch hint never recommends a Codex account on win32.
+  for (const [tool, name] of [["codex", "a"], ["claude", "b"]]) {
+    const home = join(box.base, `${tool}-${name}`);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, tool === "codex" ? "auth.json" : ".credentials.json"), "x", "utf8");
+    assert.equal(box.runCli(["pool", "add", tool, name, "--home", home]).status, 0);
+  }
+  assert.match(poolDispatchNotice({ env: box.env, platform: "win32" }), /pool run claude --account b/);
+  assert.doesNotMatch(poolDispatchNotice({ env: box.env, platform: "win32" }), /codex/);
+});
+
+test("pool status warns per account when config.toml has windows sandbox elevated, reading only", async (t) => {
+  const box = createSandbox(t);
+  const { readWindowsSandbox, collectPoolStatus, formatPoolStatus } = await import("../bin/pool.mjs");
+  const make = (name, toml) => {
+    const home = join(box.base, `codex-${name}`);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "auth.json"), "x", "utf8");
+    if (toml !== null) writeFileSync(join(home, "config.toml"), toml, "utf8");
+    assert.equal(box.runCli(["pool", "add", "codex", name, "--home", home]).status, 0);
+    return home;
+  };
+  const homeA = make("a", 'model = "x"\n[windows]\nsandbox = "elevated"  # UAC\n');
+  make("b", '[windows]\nsandbox = "unelevated"\n');
+  make("c", 'sandbox = "elevated"\n[other]\nsandbox = "elevated"\n');
+  make("d", null);
+  assert.equal(readWindowsSandbox(homeA), "elevated");
+  const before = readFileSync(join(homeA, "config.toml"), "utf8");
+  const report = collectPoolStatus({ env: box.env });
+  const by = Object.fromEntries(report.accounts.map((a) => [a.name, a.windowsSandbox]));
+  assert.deepEqual(by, { a: "elevated", b: "unelevated", c: null, d: null });
+  const lines = formatPoolStatus(report).split("\n");
+  assert.match(lines.find((l) => l.startsWith("codex/a:")), /AVISO: sandbox="elevated"/);
+  for (const name of ["b", "c", "d"]) assert.doesNotMatch(lines.find((l) => l.startsWith(`codex/${name}:`)), /AVISO/);
+  assert.equal(readFileSync(join(homeA, "config.toml"), "utf8"), before);
 });
