@@ -66,9 +66,9 @@ for (let i = 0; activePath && !existsSync(activePath) && i < 100; i++) await set
 const active = activePath && existsSync(activePath) ? JSON.parse(readFileSync(activePath, "utf8")) : null;
 const session = ${JSON.stringify(sessionId)};
 console.log(JSON.stringify({ pid: process.pid, activePid: active?.agent.pid ?? null, mission }));
-if (args.includes("claude-fixture")) {
+if (args.some((a) => a.startsWith("claude-fixture"))) {
   console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session }));
-  if (args.includes("early-fixture")) {
+  if (args.some((a) => a.startsWith("early-fixture"))) {
     // The session must reach the mission while the child is still running.
     let seen = null;
     for (let i = 0; !seen && i < 250; i++) {
@@ -90,7 +90,7 @@ if (args.includes("claude-fixture")) {
   console.log(JSON.stringify({ type: "thread.started", thread_id: session }));
   process.stdout.write(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1000, cached_input_tokens: 500, output_tokens: 200 } }));
 }
-if (args.includes("fail-fixture")) process.exitCode = 7;
+if (args.some((a) => a.startsWith("fail-fixture"))) process.exitCode = 7;
 `);
 
   const env = {

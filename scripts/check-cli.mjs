@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
@@ -210,7 +210,8 @@ writeFileSync(fixtureBin, `
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-const args = process.argv.slice(2);
+// The pool appends the guard block to the prompt, so match prompts by their first line.
+const args = process.argv.slice(2).map((arg) => arg.split(String.fromCharCode(10))[0]);
 if (args.includes("--version")) {
   console.log("fixture 1.0");
   process.exit(0);
@@ -234,6 +235,10 @@ if (args.includes("claude-fixture")) {
   quota.payload.rate_limits.primary.used_percent += 3;
   appendFileSync(quotaPath, JSON.stringify(quota) + "\\n");
   console.log(JSON.stringify({ type: "thread.started", thread_id: session }));
+  if (args.includes("guard-fixture")) {
+    // A destructive command the agent "ran": the pool must file it in the inbox (nothing is executed here).
+    console.log(JSON.stringify({ type: "item.started", item: { id: "item_1", type: "command_execution", command: ${JSON.stringify(`git worktree remove --force ${JSON.stringify(join(parse(root).root, "pathos-guard-fixture-elsewhere"))}`)} } }));
+  }
   const usage = { input_tokens: 1000, cached_input_tokens: 500, output_tokens: 200 };
   if (args.includes("native-fixture")) {
     const tokenCount = {
@@ -335,6 +340,16 @@ if (process.platform === "win32") {
   'pathos pool run codex --account b -- exec --json -m gpt-6.2-sol "Descreva a tarefa"',
   "Cota do pool · codex/b · 76% livres na janela mais apertada (leitura local)",
 ]);
+const guarded = spawnSync(process.execPath, [cli, "pool", "run", "codex", ...(process.platform === "win32" ? ["--allow-windows-uac"] : []), "--account", "b", "--no-mission", "--", ...args, "guard-fixture"], {
+  cwd: root, env, encoding: "utf8", timeout: 20_000,
+});
+assert.equal(guarded.status, 0, guarded.stderr);
+assert.match(guarded.stderr, /\[guarda\] 1 aviso\(s\) alto\(s\)/);
+const guardItems = JSON.parse(run(["inbox", "list", "--all", "--json"], env)).items.filter((item) => /^guarda \[outside-worktree\]/.test(item.title));
+assert.equal(guardItems.length, 1, JSON.stringify(guardItems));
+assert.match(guardItems[0].title, /worktree remove --force/);
+assert.equal(guardItems[0].kind, "review");
+
 assert.doesNotMatch(sessionStart("another-session"), /Cota do pool/);
 assert.doesNotMatch(sessionStart(sessionId, { ...env, PATHOS_POOL_CONFIG: join(temp, "unconfigured.json") }), /Cota do pool/);
 

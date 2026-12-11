@@ -32,6 +32,8 @@ import {
   recordMissionProfile, recordMissionRun, registerMeasuredMission,
 } from "./mission.mjs";
 import { createMissionStream } from "./mission-measurement.mjs";
+import { GUARD_PROMPT_BLOCK } from "./guard.mjs";
+import { extractAgentCommands, guardWarnings, reportGuardWarnings } from "./guard-report.mjs";
 import {
   childExpectsWrites,
   createWatch,
@@ -1269,9 +1271,7 @@ export function buildResumeArgs(tool, originalArgs, sessionId, continuation) {
   return { args: ["-p", "--resume", sessionId, ...flags, continuation], cwdOverride: null };
 }
 
-export function injectMissionRestartArgs(tool, originalArgs, handoffMarkdown) {
-  const block = `Retomada após esgotamento da conta anterior (sem sessão anterior para retomar).\n\n${handoffMarkdown}`;
-  const out = [...originalArgs];
+function findPromptIndex(tool, out) {
   let promptIdx = -1;
   let afterDash = false;
   const valueFlags = tool === "codex"
@@ -1292,7 +1292,42 @@ export function injectMissionRestartArgs(tool, originalArgs, handoffMarkdown) {
     if (!afterDash && arg.startsWith("-")) continue;
     promptIdx = i;
   }
+  return promptIdx;
+}
 
+// Phase 1 of the destructive guard: every mission prompt carries the delete/kill rules. Stdin prompts ("-") are left alone.
+export function injectGuardBlock(tool, args) {
+  const out = [...args];
+  const promptIdx = findPromptIndex(tool, out);
+  if (promptIdx === -1 || out[promptIdx] === "-") return { args: out, injected: false };
+  if (!out[promptIdx].includes(GUARD_PROMPT_BLOCK)) out[promptIdx] = `${out[promptIdx]}\n\n---\n${GUARD_PROMPT_BLOCK}`;
+  return { args: out, injected: true };
+}
+
+function defaultGuardInbox(warnings, info) {
+  return reportGuardWarnings(warnings, info);
+}
+
+// Guard notice: only warns the delegator through the inbox; never changes the run or its exit code.
+export async function noticeGuardWarnings(commands, guardInbox, { cwd, agent, env, stderr }) {
+  try {
+    const warnings = guardWarnings(commands, { cwd, env });
+    if (!warnings.length) return [];
+    const items = await guardInbox(warnings, { agent, cwd });
+    stderr.write(`[guarda] ${warnings.length} aviso(s) alto(s) nos comandos do agente; ${items?.length ?? 0} no inbox do delegador (pathos inbox list).
+`);
+    return items ?? [];
+  } catch (err) {
+    stderr.write(`[guarda] aviso ao inbox falhou: ${err?.message ?? err}
+`);
+    return [];
+  }
+}
+
+export function injectMissionRestartArgs(tool, originalArgs, handoffMarkdown) {
+  const block = `Retomada após esgotamento da conta anterior (sem sessão anterior para retomar).\n\n${handoffMarkdown}`;
+  const out = [...originalArgs];
+  const promptIdx = findPromptIndex(tool, out);
   if (promptIdx !== -1 && out[promptIdx] !== "-") {
     out[promptIdx] = `${out[promptIdx]}\n\n---\n${block}`;
   } else {
@@ -1559,6 +1594,8 @@ export async function runPool(tool, rawChildArgs, {
   stdout = process.stdout,
   stderr = process.stderr,
   nowFn = () => Date.now(),
+  // (warnings, info) => items. Default: write to the real inbox only for the real environment (tests pass their own env).
+  guardInbox = env === process.env && env.PATHOS_GUARD_INBOX !== "0" ? defaultGuardInbox : null,
 } = {}) {
   assertTool(tool);
   if (codexBlockedByPlatform(tool, { platform, allowWindowsUac })) throw new Error(windowsCodexRefusal());
@@ -1591,7 +1628,9 @@ export async function runPool(tool, rawChildArgs, {
     throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual). ${formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid)}`);
   }
 
-  const childArgs = applyProfileArgs(tool, selectedArgs, activeProfile);
+  const guarded = injectGuardBlock(tool, applyProfileArgs(tool, selectedArgs, activeProfile));
+  const childArgs = guarded.args;
+  if (!guarded.injected) stderr.write("[pool] guarda: prompt via stdin ou ausente; bloco de apagar/matar não injetado.\n");
   const workspace = poolWorkspace(tool, childArgs, cwd);
   // Decided once from the launch args: resume args carry the sandbox differently but keep the same intent.
   const expectWrites = !readOnly && childExpectsWrites(tool, childArgs);
@@ -1724,7 +1763,9 @@ export async function runPool(tool, rawChildArgs, {
       let streamSessionId = null;
       const earlyNotes = [];
       let lastMessage = "";
+      const agentCommands = new Set();
       const onStdoutLine = (line) => {
+        if (guardInbox) for (const cmd of extractAgentCommands(line)) if (agentCommands.size < 2000) agentCommands.add(cmd);
         if (tool === "claude") {
           captureClaudeQuotaLine(line, acc, env, nowFn);
           if (captureReport) {
@@ -1752,6 +1793,9 @@ export async function runPool(tool, rawChildArgs, {
         cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
       });
       await Promise.allSettled(earlyNotes);
+      if (guardInbox && agentCommands.size) await noticeGuardWarnings([...agentCommands], guardInbox, {
+        cwd: workspace ?? currentCwd, agent: `${tool}/${acc.name}${mission ? ` (${mission})` : ""}`, env, stderr,
+      });
       if (mission) {
         const sessionId = watcher?.sessionId ?? streamSessionId ?? (autoRegistered ? locateSessionForCopy(tool, acc.home, {
           outputText: res.tailText, previousSessionId: activeSessionId, preRunSnapshot, exact: true,
