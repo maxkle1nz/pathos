@@ -289,6 +289,14 @@ pathos panorama serve --port 4317
 pathos panorama --html --out .pathos/panorama.html
 ```
 
+### Project catalog
+
+`pathos projects list [--json]` is a read-only view of the memory catalog (opened read-only, it never writes `state.sqlite`). Each enrolled project prints `{slug, roots[], enrolled, lastEventAt, records}`: where it lives (the main checkout plus any attached workspace aliases), when it last recorded an event, and how many current records it holds. Panorama and other status surfaces use it, together with a per-folder project lookup that resolves each distinct folder (or worktree) with git once, to decide which project a session belongs to.
+
+```sh
+pathos projects list --json
+```
+
 ### Human inbox
 
 `pathos inbox` keeps a single queue in local SQLite (`schema: "pathos-inbox-v1"`) for items that need human testing, decisions, or review (`--kind test|decide|review`), listed oldest first and surfaced in Panorama under **Precisa de você** (`/data.json` and `pathos panorama --json`). `open <id>` opens files and URLs with the OS opener (`start`/`open`/`xdg-open`) while command targets are printed only and never executed.
