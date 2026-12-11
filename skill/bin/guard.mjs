@@ -174,18 +174,36 @@ function realResolve(p) {
   return p;
 }
 
-// First link found walking from the root down to the target itself.
-function linkInChain(target) {
-  const parts = [];
-  let cur = target;
+function ancestorsOf(p) {
+  const out = [];
+  let cur = p;
   for (;;) {
-    parts.push(cur);
+    out.push(cur);
     const parent = dirname(cur);
     if (parent === cur) break;
     cur = parent;
   }
-  for (const p of parts.reverse()) {
-    if (safeLstat(p)?.isSymbolicLink()) return p;
+  return out;
+}
+
+// System links above the temp and home roots (macOS /var -> /private/var, /tmp -> /private/tmp)
+// are part of every path under those roots; they do not redirect a delete to somewhere unexpected.
+let systemLinks = null;
+function isSystemLink(p) {
+  if (!systemLinks) {
+    systemLinks = new Set();
+    for (const root of [tmpdir(), homedir(), process.platform === "win32" ? null : "/tmp"]) {
+      if (!root) continue;
+      for (const a of ancestorsOf(resolve(root))) if (safeLstat(a)?.isSymbolicLink()) systemLinks.add(a);
+    }
+  }
+  return systemLinks.has(p);
+}
+
+// First link found walking from the root down to the target itself, skipping system links above temp/home.
+function linkInChain(target) {
+  for (const p of ancestorsOf(target).reverse()) {
+    if (safeLstat(p)?.isSymbolicLink() && !isSystemLink(p)) return p;
   }
   return null;
 }
