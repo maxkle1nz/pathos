@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { antigravityQuota, claudeQuota, loadQuota, quotaEntries, responseLine, saveQuota, windowLabel } from "../bin/usage-quota.mjs";
 import { renderStatusline, statusline } from "../bin/statusline.mjs";
 import { renderDashboard } from "../bin/usage-dashboard.mjs";
@@ -112,6 +112,37 @@ test("Status line runs as a Claude Code command", (t) => {
   assert.equal(result.status, 0);
   assert.match(result.stdout, /^PATHOS · Opus 5\.5 · ctx 68k\/1M 7% · (?:[a-z ]+ · )?5h 42%/);
 });
+
+test("Cold Claude Code status line reads current OAuth quota and caches it by account", (t) => {
+  const folder = home(t);
+  const configDir = join(folder, "active-account");
+  mkdirSync(configDir);
+  writeFileSync(join(configDir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "fixture" } }));
+  const preload = join(folder, "mock-usage.mjs");
+  writeFileSync(preload, [
+    'globalThis.fetch = async (url, options) => {',
+    '  if (url !== "https://api.anthropic.com/api/oauth/usage" || options.redirect !== "error" ||',
+    '      options.headers.Authorization !== "Bearer fixture") throw Error("Unexpected request");',
+    '  return new Response(JSON.stringify({ five_hour: { utilization: 0 }, seven_day: { utilization: 65 } }));',
+    '};',
+  ].join("\n"));
+  const script = fileURLToPath(new URL("../bin/statusline.mjs", import.meta.url));
+  const env = { PATHOS_MEMORY_HOME: folder, CLAUDE_CONFIG_DIR: configDir, PATHOS_STATUSLINE_REFRESH: "", NO_COLOR: "1" };
+  const run = (input, overrides = {}) => {
+    const result = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, script], {
+      input: JSON.stringify(input), env: { ...env, ...overrides }, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const input = { session_id: "s1", model: { display_name: "Sonnet" } };
+  assert.match(run(input, { ANTHROPIC_API_KEY: "fixture-key" }), /aguardando leitura/);
+  assert.match(run(input), /^PATHOS · Sonnet · 5h 0% · sem 65%/);
+  assert.equal(loadQuota("claude", Date.now(), undefined, { account: true, env }).seven_day.usedPercent, 65);
+  assert.match(run({ ...input, rate_limits_available: false }), /não se aplica \(API\)/);
+});
+
+
 
 test("Status line reuses only a reading from its current Claude account", (t) => {
   const folder = home(t);
