@@ -87,8 +87,7 @@ export function tempBase(env = process.env) {
 
 export function translatePath(p, platform = process.platform, env = process.env) {
   const v = String(p ?? "");
-  // POSIX: /tmp is the OS temp too; read it as the configured temp (TMPDIR/os.tmpdir()) so both name the same scratch.
-  if (platform !== "win32") return /^\/tmp(\/|$)/.test(v) ? tempBase(env).replace(/\/+$/, "") + v.slice(4) : v;
+  if (platform !== "win32") return v;
   const m = /^\/([a-zA-Z])(\/.*)?$/.exec(v);
   if (m) return `${m[1].toUpperCase()}:${m[2] ?? "/"}`;
   if (/^\/tmp(\/|$)/i.test(v)) return tempBase(env) + v.slice(4);
@@ -113,8 +112,20 @@ export function expandVars(raw, vars = {}, env = process.env) {
 }
 
 function tempRoots(env, platform) {
-  const list = [tempBase(env), env.TMP, env.TMPDIR, platform === "win32" ? null : "/tmp"].filter(Boolean);
+  const list = [tempBase(env), env.TMP, env.TMPDIR, tmpdir(), platform === "win32" ? null : "/tmp"].filter(Boolean);
   return [...new Set(list.map((p) => realResolve(resolve(p))))];
+}
+
+// A path strictly under temp root t is scratch, unless the worktree also lives in t under the same top folder
+// (a test fixture: its siblings belong to it). On POSIX /tmp holds both fixtures and agent scratch.
+function inTempScratch(t, path, worktreeRoot, platform) {
+  if (!isInside(t, path, platform) || norm(t, platform) === norm(path, platform)) return false;
+  if (!worktreeRoot) return true;
+  const wt = realResolve(resolve(worktreeRoot));
+  if (!isInside(t, wt, platform)) return true;
+  const api = pathApi(platform);
+  const top = (p) => { const head = api.relative(t, p).split(/[\\/]+/)[0]; return platform === "win32" ? head.toLowerCase() : head; };
+  return top(wt) !== top(path);
 }
 
 export function findRepoRoot(dir) {
@@ -394,13 +405,13 @@ function finding(rule, target, extra = "") {
 // folder. A repository under an mb-*/tmp-* name is not scratch (another worktree may be named so).
 const SCRATCH_NAME_RX = /^(mb-.+|tmp-.+|scratch|scratchpad)$/i;
 function scratchReason(path, platform, env, worktreeRoot = null) {
-  if (tempRoots(env, platform).some((t) => norm(t, platform) === norm(path, platform))) return null; // the temp root itself
+  const realPath = isAbsolute(path) ? realResolve(path) : path; // 8.3 short names (RUNNER~1) and /var -> /private/var
+  if (tempRoots(env, platform).some((t) => norm(t, platform) === norm(path, platform) || norm(t, platform) === norm(realPath, platform))) return null; // the temp root itself
   const parts = String(path).split(/[\\/]+/).filter(Boolean);
   const named = parts.find((p) => SCRATCH_NAME_RX.test(p));
   const driveTmp = platform === "win32" && /^[a-z]:$/i.test(parts[0] ?? "") && /^(tmp|temp)$/i.test(parts[1] ?? "");
   // TEMP counts only when the worktree itself is not in TEMP (tests and fixtures live there).
-  const inTemp = isAbsolute(path) && tempRoots(env, platform).some((t) => isInside(t, path, platform) && norm(t, platform) !== norm(path, platform)
-    && !(worktreeRoot && isInside(t, realResolve(resolve(worktreeRoot)), platform)));
+  const inTemp = isAbsolute(path) && tempRoots(env, platform).some((t) => inTempScratch(t, realPath, worktreeRoot, platform));
   if (!named && !driveTmp && !inTemp) return null;
   // A repository under a scratch name may be another agent's worktree; under tmp/TEMP it is a test fixture.
   if (!driveTmp && !inTemp && isAbsolute(path) && (existsSync(join(path, ".git")) || findRepoRoot(path))) return null;
@@ -451,8 +462,7 @@ function checkTarget(raw, ctx) {
 
   // Scratch space under the OS temp folder belongs to nobody's worktree, unless the worktree itself lives there.
   const temps = tempRoots(env, platform);
-  const inTemp = temps.some((t) => isInside(t, real, platform) && norm(t, platform) !== norm(real, platform)
-    && !(worktreeRoot && isInside(t, realResolve(resolve(worktreeRoot)), platform)));
+  const inTemp = temps.some((t) => inTempScratch(t, real, worktreeRoot, platform));
 
   if (worktreeRoot && !inTemp) {
     const realRoot = realResolve(resolve(worktreeRoot));
@@ -476,7 +486,7 @@ function checkTarget(raw, ctx) {
       const rel = insideRoot ? real.slice(realResolve(resolve(worktreeRoot)).length) : real;
       if (rel.split(/[\\/]+/).filter(Boolean).some((part) => rx.test(part))) { out.push(finding("protected", raw, entry.pattern)); break; }
     } else if (entry.kind === "root") {
-      if (isInside(real, entry.pattern, platform)) { out.push(finding("protected", raw, entry.source)); break; }
+      if (isInside(real, entry.pattern, platform) || isInside(real, realResolve(resolve(entry.pattern)), platform)) { out.push(finding("protected", raw, entry.source)); break; }
     } else if (entry.kind === "path") {
       const p = realResolve(resolve(entry.pattern));
       if (isInside(p, real, platform) || isInside(real, p, platform)) { out.push(finding("protected", raw, entry.source)); break; }
