@@ -687,11 +687,14 @@ export function gitWorktreeRoot(cwd) {
 
 export const GUARD_HELP = `  pathos guard check "<comando>" [--worktree <dir>] [--cwd <dir>] [--json]
   pathos guard paths [list|add <caminho|nome>|remove <caminho|nome>] [--json]
+  pathos guard report --log <arquivo> [--cwd <dir>] [--worktree <dir>] [--agent <nome>] [--project <slug>] [--dry-run] [--json]
 
 Fase 1 (modo aviso): check só classifica o texto do comando e sai sempre com 0.
 O worktree padrão é a raiz Git da pasta atual (e segue um cd para outro repositório;
 --worktree fixa). Scripts executados (python x.py, node, bash, pwsh -File, cmd /c x.bat)
 são lidos sem rodar: só confiança alta avisa, média/baixa saem como nota.
+report lê o log de um agente e grava cada aviso alto no inbox do delegador (só aviso).
+O pool faz isso sozinho ao fim de cada rodada (PATHOS_GUARD_INBOX=0 desliga).
 A lista do usuário fica em <home do PATHOS>/guard/paths.json (PATHOS_GUARD_PATHS muda o arquivo).`;
 
 function parseGuardArgs(argv) {
