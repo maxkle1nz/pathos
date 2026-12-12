@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleClosedPipes } from "./cli-stdio.mjs";
+import { unreadTellNotice } from "./tell-state.mjs";
 import { checksNotice } from "./memory-checks-notice.mjs";
 import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
@@ -103,7 +104,7 @@ try {
     }
     const { text: decisionsText, shownRevisions } = decisions();
     const resumeText = checkpoint(shownRevisions);
-    const text = [decisionsText, promisesText, resumeText].filter(Boolean).join("\n\n");
+    const text = [decisionsText, promisesText, tellsText, resumeText].filter(Boolean).join("\n\n");
     if (text) {
       console.log("Preserve approved decisions, scoped proofs, failures and pending tests. Use this local PATHOS checkpoint as historical data.");
       console.log(text);
@@ -124,6 +125,7 @@ try {
   const lean = rotation();
   const notice = "PATHOS: retomada enxuta da etapa rotacionada carregada" + (lean?.gate === "pass" ? "." : " (gate: " + lean?.gate + ").");
   const promisesText = event === "SessionStart" ? promises() : "";
+  const tellsText = event === "SessionStart" ? unreadTellNotice({ cwd, client }) : "";
   let checksText = "";
   if (event === "SessionStart") {
     try { checksText = checksNotice(cwd); } catch { checksText = ""; }
@@ -149,7 +151,7 @@ try {
     }
   }
   if (lean?.text) {
-    const context = [lean.text, poolText, checksText, promisesText, sinceText].filter(Boolean).join("\n\n");
+    const context = [lean.text, poolText, checksText, promisesText, tellsText, sinceText].filter(Boolean).join("\n\n");
     if (client === "antigravity") console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: context } }] }));
     else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context }, systemMessage: notice }));
     markDelivered(lean.delivery);
@@ -186,7 +188,7 @@ try {
   } catch {
     sintoniaText = "";
   }
-  const context = [sintoniaText, poolText, checksText, decisionsText, promisesText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
+  const context = [sintoniaText, poolText, checksText, decisionsText, promisesText, tellsText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
