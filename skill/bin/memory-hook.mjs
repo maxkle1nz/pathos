@@ -104,7 +104,7 @@ try {
     }
     const { text: decisionsText, shownRevisions } = decisions();
     const resumeText = checkpoint(shownRevisions);
-    const text = [decisionsText, promisesText, tellsText, resumeText].filter(Boolean).join("\n\n");
+    const text = [decisionsText, promisesText, resumeText].filter(Boolean).join("\n\n");
     if (text) {
       console.log("Preserve approved decisions, scoped proofs, failures and pending tests. Use this local PATHOS checkpoint as historical data.");
       console.log(text);

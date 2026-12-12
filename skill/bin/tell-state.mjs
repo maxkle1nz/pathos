@@ -71,10 +71,20 @@ export function unreadTells({ cwd, project, client, now = Date.now(), env = proc
     db = new DatabaseSync(resolve(home, "state.sqlite"), { readOnly: true });
     const slug = project ?? locate(db, cwd);
     if (!slug) return result;
-    for (const row of tellRows(db, slug).reverse()) {
-      if (row.state !== "novo" || !tellRecipient(row, client)) continue;
+    // Project only metadata of unacknowledged tells; closed history and message
+    // bodies never cross into JS on every status-line invocation.
+    const candidates = db.prepare(`
+      SELECT 'tell-' || seq AS id, json_extract(payload,'$.at') AS at,
+        json_extract(payload,'$.from') AS "from", json_extract(payload,'$.to') AS "to",
+        json_extract(payload,'$.senderClient') AS senderClient, json_extract(payload,'$.urgent') AS urgent
+      FROM autoclear WHERE project=? AND kind='tell' AND 'tell-' || seq NOT IN (
+        SELECT json_extract(payload,'$.id') FROM autoclear
+        WHERE project=? AND kind IN ('tell-read','tell-done') AND json_extract(payload,'$.id') IS NOT NULL
+      ) ORDER BY seq DESC`).iterate(slug, slug);
+    for (const row of candidates) {
+      if (!tellRecipient(row, client)) continue;
       result.count++;
-      if (urgentOverdue(row, now, env)) result.overdue++;
+      if (urgentOverdue({ at: row.at, state: "novo", urgent: row.urgent === 1 }, now, env)) result.overdue++;
       if (result.newestIds.length < 5) result.newestIds.push(row.id);
     }
   } catch {
