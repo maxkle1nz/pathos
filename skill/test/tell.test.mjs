@@ -15,7 +15,8 @@ function sandbox(t) {
   const base = mkdtempSync(join(tmpdir(), "pathos-tell-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, PATHOS_MEMORY_HOME: join(base, "memory"), LOCALAPPDATA: join(base, "appdata"),
-    PATHOS_TELL_CLIENT: "cli", PATHOS_TELL_URGENT_HOURS: "", PATHOS_HEADLIGHT_SWEEP: "0", NO_COLOR: "1" };
+    PATHOS_TELL_CLIENT: "cli", PATHOS_TELL_URGENT_HOURS: "", PATHOS_HEADLIGHT_SWEEP: "0",
+    PATHOS_STATUSLINE_REFRESH: "off", NO_COLOR: "1" };
   const dirs = { alfa: join(base, "alfa"), beta: join(base, "beta") };
   for (const dir of Object.values(dirs)) mkdirSync(dir);
   const run = (name, args, cwd, input) => {
