@@ -52,7 +52,9 @@ test("verify lists finding, PR, commit, branch and keyword candidates without cl
   const box = sandbox(t);
   box.pathos("found", "primeiro achado de teste", "--severity", "baixa");
   box.pathos("found", "segundo achado de teste", "--severity", "baixa");
-  const fix = box.commit("a.txt", "a\n", "fix: corrige leitura do arquivo");
+  // The evidence scanner ignores all-digit or all-letter hex tokens, so retry until the short sha mixes both.
+  let fix = box.commit("a.txt", "a\n", "fix: corrige leitura do arquivo");
+  for (let n = 1; !(/\d/.test(fix) && /[a-f]/.test(fix)); n++) fix = box.commit("a.txt", `a${n}\n`, "fix: corrige leitura do arquivo");
   box.pathos("found", "triage", "fnd-1", "resolvido", "--ref", fix);
   box.pathos("memory", "promise", "marcar fnd-1 como resolvido", "--id", "p-finding");
   box.pathos("memory", "promise", "marcar fnd-1 e fnd-2 como resolvidos", "--id", "p-partial");

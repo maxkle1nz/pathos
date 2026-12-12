@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { claudeQuota, loadQuota, quotaEntries, refreshClaudeQuota, resetLabel, saveQuota, windowLabel } from "./usage-quota.mjs";
+import { unreadTells } from "./tell-state.mjs";
 import { computePace, paceLabel } from "./usage-pace.mjs";
 import { poolLine } from "./statusline-pool.mjs";
 
@@ -47,7 +48,7 @@ export function rhythmLabel(entries, now = Date.now()) {
   return ["ritmo ok", "acelerado", "vai faltar"][worst] ?? "";
 }
 
-export function renderStatusline(payload, { quota, now = Date.now(), color = false, timeZone } = {}) {
+export function renderStatusline(payload, { quota, now = Date.now(), color = false, timeZone, tells } = {}) {
   const parts = [paint("PATHOS", undefined, color)];
   const model = payload?.model?.display_name ?? payload?.model?.id;
   if (typeof model === "string" && model) parts.push(model);
@@ -76,6 +77,7 @@ export function renderStatusline(payload, { quota, now = Date.now(), color = fal
   } else {
     parts.push(paint("cota: aguardando leitura", undefined, color));
   }
+  if (tells?.count) parts.push(tells.overdue ? `✉! ${tells.overdue}${tells.count > tells.overdue ? `/${tells.count}` : ""}` : `✉ ${tells.count}`);
   return parts.join(" · ");
 }
 
@@ -95,7 +97,9 @@ function formatStatusline(payload, options) {
   }
   const quota = live ?? (payload?.rate_limits_available !== false
     ? loadQuota("claude", now, undefined, { account: true }) : undefined);
-  const first = renderStatusline(payload, { ...options, now, quota });
+  const cwd = payload?.workspace?.current_dir || payload?.cwd || payload?.workspace?.project_dir;
+  const tells = unreadTells({ cwd, client: "claude", now });
+  const first = renderStatusline(payload, { ...options, now, quota, tells });
   if (options.pool === false) return first;
   let second = "";
   try { second = poolLine({ now, timeZone: options.timeZone, spawnFn: options.spawnFn }); } catch { second = ""; }

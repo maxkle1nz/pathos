@@ -50,7 +50,7 @@ function run(command, args, options = {}) {
 }
 
 const BOOLEAN_FLAGS = new Set([
-  "active", "all", "allowWindowsUac", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "user", "weekly", "yes",
+  "active", "all", "allowWindowsUac", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "urgent", "user", "weekly", "yes",
 ]);
 const REPEATABLE_FLAGS = new Set(["closes", "fichaLine", "line", "next", "nonClaim"]);
 
@@ -570,7 +570,7 @@ Usage:
   pathos handoff --write docs/PATHOS.md [--json]
   pathos session close [--project <slug>] [--next <action>] [--dry-run]
   pathos map <build|show|context> [--help]
-  pathos tell <project> "<text>" | tell list | tell done <id>   (recado de um delegador para outro)
+  pathos tell <project> "<text>" | tell list | tell read <id> | tell done <id>   (recado de um delegador para outro)
   pathos memory <init|decide|decisions|checks|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
   pathos credentials status <provider>

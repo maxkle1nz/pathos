@@ -19,6 +19,7 @@ unidades:
   skill/bin: { papel: codigo do CLI e dos hooks }
   skill/bin/statusline.mjs: { papel: linha de contexto e cota da sessao Claude Code com leitura OAuth na abertura }
   skill/bin/statusline-pool.mjs: { papel: leitura e atualizacao do cache de cota usada do pool }
+  skill/bin/tell-state.mjs: { papel: estados dos recados e leitura local dos nao lidos para SessionStart e barra do Claude }
   skill/test: { papel: suite de testes do CLI }
   skill/references: { papel: regras de agente e modelos de handoff }
   src: { papel: site e painel web }
