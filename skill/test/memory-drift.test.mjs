@@ -48,6 +48,7 @@ function contains(rows, id) {
 }
 
 try {
+  let previous, checkpoint;
   for (const project of [a, b]) {
     const cwd = join(base, project);
     mkdirSync(cwd);
@@ -60,11 +61,15 @@ try {
       title: "Smoke", environment: "offline", build: "abc1234", detail: "private-fixture",
       evidence: { label: "Smoke log", path: "proof.log" },
     });
-    memory(project, ["checkpoint", "--file", "-"], {
+    const stage = memory(project, ["checkpoint", "--file", "-"], {
       id: "stage", scope: "cli/drift", origin: "cli", title: "Smoke checkpoint",
       next: "Read log", run: "fixture", ifUnavailable: "Repeat smoke",
       build: "abc1234", environment: "offline", proof: proof.revision,
     });
+    if (project === b) {
+      previous = proof.revision;
+      checkpoint = stage.revision;
+    }
     assert.equal(drift(project).pinned, false);
     assert.equal(drift(project, { pin: true }).pinned, true);
     assert.equal(drift(project).pinned, true);
@@ -100,6 +105,25 @@ try {
   memory(a, ["decide", "Changed private-fixture rule", "--supersedes", "local-rule"]);
   contains(drift(a, { expected: 1 }).issues, "local-rule");
   assert.deepEqual(drift(b).review, []);
+  // Same path, bytes, scope and build. Only the proof revision changes.
+  const renewed = memory(b, ["record", "--file", "-"], {
+    id: "smoke", kind: "test", state: "pass", scope: "cli/drift", origin: "cli",
+    title: "Repeat smoke", environment: "offline", build: "abc1234", detail: "new run",
+    parents: [previous], evidence: { label: "Smoke log", path: "proof.log" },
+  });
+  const resume = () => memory(b, ["resume", "--mission", "cli/drift", "--stage", "stage"]);
+  assert.equal(resume().proof.status, "superseded");
+  for (const pin of [false, true, false]) {
+    const result = drift(b, { pin, expected: 1 });
+    assert.deepEqual(result.issues, [{ kind: "checkpoint-proof-broken", id: "stage" }]);
+  }
+  memory(b, ["checkpoint", "--file", "-"], {
+    id: "stage", scope: "cli/drift", origin: "cli", title: "Renewed checkpoint",
+    next: "Read log", run: "fixture", ifUnavailable: "Repeat smoke", parents: [checkpoint],
+    build: "abc1234", environment: "offline", proof: renewed.revision,
+  });
+  assert.equal(resume().proof.status, "present");
+  assert.deepEqual(drift(b).issues, []);
   for (const project of [a, b]) assert.ok(!existsSync(join(base, project, "ran-check")));
   console.log("PASS memory drift CLI: pins, evidence, revisions, promises, isolation and passive checks");
 } finally {

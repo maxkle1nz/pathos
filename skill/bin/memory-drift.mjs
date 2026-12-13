@@ -126,7 +126,9 @@ export async function runDrift({ cwd = process.cwd(), project, pin = false } = {
   const ctx = loadProjectChecksContext(cwd, project === undefined ? {} : { project });
   const { events: all, roots } = readEvents(ctx.project);
   const groups = heads(all);
-  const byRevision = new Map(all.map((event) => [event.revision, event]));
+  // Match resumeStage. A historical or conflicted revision cannot validate a handoff.
+  const byRevision = new Map(groups.filter(group => group.length === 1)
+    .map(([event]) => [event.revision, event]));
   const issues = [];
   const review = [];
   const skipped = [];

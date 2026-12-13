@@ -262,14 +262,15 @@ test("CLI usage quota antigravity round-trips JSON to cache and rejects invalid 
   const folder = home(t);
   const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
   const payloadFile = join(folder, "agy-quota.json");
+  const now = Date.now();
   const payload = {
     response: {
       groups: [
         {
           displayName: "Gemini Models",
           buckets: [
-            { bucketId: "gemini-weekly", window: "weekly", remainingFraction: 0.750186, resetTime: "2026-12-12T21:57:42Z" },
-            { bucketId: "gemini-5h", window: "5h", remainingFraction: 1, resetTime: "2026-12-07T05:41:27Z" },
+            { bucketId: "gemini-weekly", window: "weekly", remainingFraction: 0.750186, resetTime: new Date(now + 7 * 86400000).toISOString() },
+            { bucketId: "gemini-5h", window: "5h", remainingFraction: 1, resetTime: new Date(now + 5 * 3600000).toISOString() },
           ],
         },
         {
@@ -291,6 +292,11 @@ test("CLI usage quota antigravity round-trips JSON to cache and rejects invalid 
   assert.match(ok.stdout, /^5h·gemini 0% até .+ · 5h·3p 0% · sem·gemini 25% até .+ · sem·3p 0%\r?\n$/);
   const cached = loadQuota("antigravity", Date.now(), 60 * 1000);
   assert.equal(cached.gemini_weekly.usedPercent, 25);
+  // Freshness alone cannot keep a reset window alive.
+  const afterReset = loadQuota("antigravity", now + 8 * 86400000, 9 * 86400000);
+  assert.equal(afterReset.gemini_weekly, undefined);
+  assert.equal(afterReset.gemini_5h, undefined);
+  assert.equal(afterReset["3p_5h"].usedPercent, 0);
   assert.equal(cached["3p_5h"].windowMinutes, 300);
 
   const emptyFolder = home(t);

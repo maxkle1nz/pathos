@@ -279,7 +279,7 @@ function scanCandidates() {
     const name = basename(file);
     const relFile = rel(file);
     const pathosSessionArtifact =
-      name.startsWith("pathos-") && !relFile.startsWith("skill/references/");
+      name.startsWith("pathos-") && !relFile.startsWith(join("skill", "references") + sep);
     if (
       name.endsWith(".log") ||
       name.endsWith(".tsbuildinfo") ||

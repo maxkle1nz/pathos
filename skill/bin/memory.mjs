@@ -153,7 +153,17 @@ function canonicalLocator(path) {
 // supplies the primary checkout's path, even when that directory isn't named .git.
 function mainWorktree({ root, rootLocator, locator, common }) {
   if (!common || locator === join(rootLocator, ".git")) return null;
-  const [first, ...fields] = git(root, ["worktree", "list", "--porcelain", "-z"]).split("\0");
+  const listing = git(root, ["worktree", "list", "--porcelain", "-z"]);
+  if (!listing) {
+    // Older Git lacks -z. Only infer a conventional primary checkout after
+    // verifying its root and common directory. Never parse quoted paths.
+    if (basename(locator) !== ".git") return null;
+    const main = dirname(locator);
+    const primary = location(main);
+    if (!primary.common || primary.rootLocator !== main || primary.locator !== locator) return null;
+    return main === rootLocator ? null : { root: main, fallbackLocator: main };
+  }
+  const [first, ...fields] = listing.split("\0");
   if (!first.startsWith("worktree ") || fields[0] === "bare") return null;
   const listed = first.slice("worktree ".length);
   // With --separate-git-dir, Git can list the metadata directory in place of

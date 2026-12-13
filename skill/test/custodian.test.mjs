@@ -38,6 +38,15 @@ function scan(root) {
   return JSON.parse(result.stdout);
 }
 
+test('scan keeps bundled references out of session artifacts on every platform', (t) => {
+  const { root } = fixture(t);
+  write(root, join('skill', 'references', 'pathos-template.md'));
+  write(root, join('skill', 'references', 'nested', 'pathos-one.md'));
+  const other = join('skill', 'references-local', 'pathos-session.md');
+  write(root, other);
+  assert.deepEqual(scan(root).candidates.map(item => item.path), [other]);
+});
+
 function link(t, target, path) {
   try { symlinkSync(target, path, 'dir'); }
   catch (error) {
