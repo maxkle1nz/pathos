@@ -11,6 +11,7 @@ const bin = fileURLToPath(new URL(".", import.meta.url));
 const help = [
   "pathos n1nd route <batch.jobs.json>",
   "pathos n1nd accept <batch.jobs.json> <verified.json>",
+  "  Jobs may use id and request, or a returned ref and ordered string args; verify proposals before accept.",
   "pathos n1nd retire <operation>",
   "pathos n1nd --root <dir> [--write] <action> [json]  (including stitch, plan, apply, undo, mcp)",
   "pathos agent route <batch.jobs.json>  |  pathos mission plan <batch.jobs.json>",
@@ -81,7 +82,7 @@ export function dispatchJobs(file, cwd, env, stdout, stderr) {
   else {
     if (Buffer.byteLength(prompt) > 24000) throw new Error("Split this batch or use pathos agent route.");
     // Keep local proposals out of logs and the model's prompt.
-    receipt.local = local.map(({ id, sha, operation }) => ({ id, sha, operation }));
+    receipt.local = local.map(({ id, sha, operation, ref }) => ({ id, sha, operation, ...(ref ? { ref } : {}) }));
     stderr.write("[n1nd] " + JSON.stringify(receipt) + "\n");
   }
   return prompt;

@@ -25,6 +25,21 @@ pathos agent route work.jobs.json
 
 The plan needs no provider for a fully covered batch. The route returns a proposal of `export const MODE = "offline";` with its digest, no pending jobs and a null prompt. Check every result in its destination context. To deactivate an operation, run `pathos n1nd retire <operation>`. The proposal stops being available on subsequent routes.
 
+## Automatic jobs and references
+
+A job can contain only `id` and `request`. For automatic learning, identify changing ASCII identifiers with backticks and use simple nonnegative integers, for example:
+
+```json
+{"schema":"pathos-jobs-v1","jobs":[{"id":"one","request":"export const `STATE` = 42"}]}
+```
+
+After a miss, independently verify the answer (for this example, `export const STATE = 42;`), then accept it with the exact batch digest as above. Learning is conservative: every argument must appear in the answer and its literal words must come from the fixed request. Unsupported or ambiguous cases remain pending or are skipped. Successful acceptance returns a `ref` of `t` followed by 12 hexadecimal digits. A later job may use that returned reference and string arguments in their original appearance order:
+
+```json
+{"schema":"pathos-jobs-v1","jobs":[{"id":"two","ref":"<returned ref>","args":["MODE","17"]}]}
+```
+
+The reference is scoped to the catalog; retirement, ambiguity or mismatched argument shape blocks its use. A capitalization change may require review. Validate proposals externally in their destination context. Automatic routing covers only explicit jobs; it does not intercept ordinary prompts. In mixed batches only pending jobs are sent for generation, and `accept` rejects answers for currently local jobs in these new formats. This is not a guarantee of deduplication across processes.
 ## Decide what to delegate
 
 - Use ordinary prompts for exploratory work. For repeated tasks, build batches with stable instructions and explicit changing values. The batch format is opt-in. The CLI never reads chat transcripts or guesses a contract from a plain prompt.
@@ -36,7 +51,7 @@ The plan needs no provider for a fully covered batch. The route returns a propos
 
 ## Contracts and safeguards
 
-A batch contains 1 to 32 jobs and is limited to 512 KiB. IDs and field names have 1 to 100 ASCII letters, digits, underscores or hyphens. Each text job takes a request up to 2,000 characters and 1 to 32 fields of 3 to 512 characters each. Values use letters, numbers, spaces and `_./+-` with no outer whitespace. The optional output `limit` is 1 to 8,192 characters. The engine also supports flat JSON documents with `base`, `changes` and optional field `limits` in place of `fields`.
+A batch contains 1 to 32 jobs and is limited to 512 KiB. IDs and field names have 1 to 100 ASCII letters, digits, underscores or hyphens. An explicit-field text job takes a request up to 2,000 characters and 1 to 32 fields of 3 to 512 characters each. Automatic jobs can instead use only a request, or a returned reference and arguments as described above. Values use letters, numbers, spaces and `_./+-` with no outer whitespace. The optional output `limit` is 1 to 8,192 characters. The engine also supports flat JSON documents with `base`, `changes` and optional field `limits` in place of `fields`.
 
 Acceptance pins the original bytes, accepts a subset of IDs and infers only reproducible transformations. The caller owns validation. The engine cannot infer semantic correctness from a digest. Operations store literal fragments and field references. Do not include secrets. Ambiguous origins, an unchanged single copy or unexplained literals can prevent learning. The router requires the same contract and a single active operation. Changes in capitalization may require fresh validation. Competing recipes stay pending until a curator retires the unwanted IDs. Writes to the shared catalog use SQLite transactions.
 

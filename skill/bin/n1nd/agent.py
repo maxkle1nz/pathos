@@ -4,6 +4,7 @@ import json
 import sys
 import sqlite3
 from .collective import TeamCatalog
+from . import automatic
 from .operations import (Operations, _op_check_cases, _op_doc_render, _op_parse,
                          _op_render, _op_unique)
 from .storage import check, clean, digest, encode, fields, name_ok, regular
@@ -29,7 +30,12 @@ def jobs(path):
         check(isinstance(job, dict), 'invalid job')
         ident = job.pop('id', None)
         check(name_ok(ident) and ident not in rows, 'invalid or duplicate id')
-        _op_parse(encode(job).encode())
+        if set(job) == {'request'}:
+            check(type(job['request']) is str and 1 <= len(job['request'].strip()) <= 2000, 'invalid request')
+        elif set(job) == {'ref', 'args'}:
+            check(isinstance(job['ref'], str) and isinstance(job['args'], list), 'invalid reference job')
+        else:
+            _op_parse(encode(job).encode())
         rows[ident] = job
     return rows, sha
 
@@ -37,6 +43,26 @@ def jobs(path):
 def select(team, rows):
     result = dict(local=[], pending=[])
     for ident, job in rows.items():
+        if set(job) == {'ref', 'args'}:
+            token, text = automatic.resolve(team, job['ref'], job['args'])
+            result['local'].append(dict(id=ident, operation=token, ref=automatic.short(token), text=text, sha=digest(text.encode())))
+            continue
+        if set(job) == {'request'}:
+            try:
+                route, values, types, _ = automatic.parse(job['request'])
+                choices = team.choices(route) if team else []
+                reason = 'conflict' if len(choices) > 1 else 'unseen'
+                if len(choices) == 1:
+                    token, item = choices[0]
+                    text = automatic.render(item, values, types)
+                    resolved, verified = automatic.resolve(team, automatic.short(token), list(values.values()))
+                    check(resolved == token and verified == text, 'ambiguous automatic reference')
+                    result['local'].append(dict(id=ident, operation=token, ref=automatic.short(token), text=text, sha=digest(text.encode())))
+                    continue
+            except ValueError:
+                reason = 'guard'
+            result['pending'].append(dict(id=ident, reason=reason, **job))
+            continue
         route, values, _, limit, document = _op_parse(encode(job).encode())
         choices = team.choices(route) if team else []
         reason = 'conflict' if choices else 'unseen'
@@ -67,14 +93,27 @@ def checked_answers(rows, sha, proof):
 
 def accept(team, rows, answers):
     learned, skipped = {}, []
+    # Recheck under the write lock before publishing any answer.
+    automatic_rows = {ident: job for ident, job in rows.items() if set(job) in ({'request'}, {'ref', 'args'})}
+    current = select(team, automatic_rows)
+    local_ids = {item['id'] for item in current['local']}
+    check(not (answers.keys() & local_ids), 'answer supplied for local job')
     for ident, text in answers.items():
         check(isinstance(text, str), 'expected text answer')
         try:
-            item, *_ = Operations.infer_operation(encode(rows[ident]).encode(), text.encode())
+            if set(rows[ident]) == {'request'}:
+                item = automatic.infer(rows[ident]['request'], text)
+            else:
+                item, *_ = Operations.infer_operation(encode(rows[ident]).encode(), text.encode())
         except ValueError:
             skipped.append(ident)
             continue
         learned[ident] = team.publish(item)
+        if set(rows[ident]) == {'request'}:
+            ref = automatic.short(learned[ident]['operation'])
+            matches = team.db.execute('SELECT token FROM recipes WHERE token>=? AND token<? AND active=1 LIMIT 2', (ref, ref + 'g')).fetchall()
+            check(len(matches) == 1 and matches[0][0] == learned[ident]['operation'], 'ambiguous automatic reference')
+            learned[ident]['ref'] = ref
     return dict(learned=learned, skipped=skipped)
 
 

@@ -192,3 +192,67 @@ test("stitch uses accepted project operations, refuses a revoked preview and nev
   assert.equal(builder.json(cli, args, spec).status, "review");
   assert.throws(() => readFileSync(join(builder.cwd, "second.md")), { code: "ENOENT" });
 });
+
+const automaticJob = (request, id = "one") => ({ id, request });
+
+test("automatic requests learn cold, resolve changed numbers and short references, and retire", () => {
+  const workspace = fixture();
+  const w = workspace("auto"), other = workspace("isolated-auto");
+  w.batch(automaticJob("Atualize ticket 410"));
+  assert.equal(w.route().pending[0].reason, "unseen");
+  const learned = w.learn({ one: "ticket 410" }).learned.one;
+  assert.match(learned.ref, /^t[0-9a-f]{12}$/);
+  w.batch(automaticJob("Atualize ticket 411"));
+  assert.equal(w.route().local[0].text, "ticket 411");
+  w.batch({ id: "one", ref: learned.ref, args: ["412"] });
+  assert.equal(w.route().local[0].text, "ticket 412");
+  other.batch(automaticJob("Atualize ticket 411"));
+  assert.equal(other.route().pending[0].reason, "unseen");
+  w.ok("n1nd", "retire", learned.operation);
+  w.batch(automaticJob("Atualize ticket 411"));
+  assert.equal(w.route().pending[0].reason, "unseen");
+});
+
+test("automatic ambiguity and semantic changes remain pending or are not learned", () => {
+  const w = fixture()();
+  w.batch(automaticJob("Atualize ticket 410"));
+  assert.deepEqual(w.learn({ one: "ticket 410 inventado" }).skipped, ["one"]);
+  w.learn({ one: "ticket 410" });
+  for (const request of ["Atualize ticket 410 e 410", "Atualize ticket 0411", "Atualize ticket -411", "Atualize outro ticket 411"]) {
+    w.batch(automaticJob(request));
+    assert.equal(w.route().local.length, 0, request);
+  }
+  w.batch(automaticJob("Exporte `Alpha`"));
+  w.learn({ one: "Exporte Alpha" });
+  w.batch(automaticJob("Exporte `alpha`"));
+  assert.equal(w.route().pending[0].reason, "guard");
+  w.batch(automaticJob("Exporte `Exporte`"));
+  assert.equal(w.route().pending[0].reason, "guard");
+});
+
+test("automatic conflicting recipes block implicit and explicit reuse", () => {
+  const w = fixture()();
+  w.batch(automaticJob("Atualize ticket 410", "first"), automaticJob("Atualize ticket 411", "second"));
+  const result = w.learn({ first: "ticket 410", second: "Atualize ticket 411" });
+  assert.ok(result.learned.second.conflict);
+  w.batch(automaticJob("Atualize ticket 412"));
+  assert.equal(w.route().pending[0].reason, "conflict");
+  w.batch({ id: "one", ref: result.learned.first.ref, args: ["412"] });
+  assert.notEqual(w.run(cli, ["agent", "route", file]).status, 0);
+});
+
+test("automatic mixed batches omit local data and duplicate answers cannot write", () => {
+  const w = fixture()();
+  w.batch(automaticJob("Exporte `PrivateValue`"));
+  w.learn({ one: "Exporte PrivateValue" });
+  w.batch(automaticJob("Exporte `SecretValue`", "local"), automaticJob("Atualize ticket 410", "pending"));
+  const route = w.route();
+  assert.equal(route.local[0].text, "Exporte SecretValue");
+  assert.doesNotMatch(route.prompt, /SecretValue/);
+  writeFileSync(join(w.cwd, "proof.json"), `{"batch":"${route.batch}","answers":{"pending":"ticket 410","pending":"ticket 410"}}`);
+  assert.notEqual(w.run(cli, ["n1nd", "accept", file, "proof.json"]).status, 0);
+  assert.equal(w.route().pending[0].reason, "unseen");
+  w.proof({ pending: "ticket 410", local: "Exporte SecretValue" }, route.batch);
+  assert.notEqual(w.run(cli, ["n1nd", "accept", file, "proof.json"]).status, 0);
+  assert.equal(w.route().pending[0].reason, "unseen");
+});
