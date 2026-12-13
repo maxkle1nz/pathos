@@ -11,6 +11,7 @@ const temp = mkdtempSync(join(root, ".pathos/test-"));
 
 function run(args, env = process.env) {
   return execFileSync(process.execPath, [cli, ...args], {
+    windowsHide: true,
     cwd: root,
     env,
     encoding: "utf8",
@@ -48,6 +49,7 @@ if (!existsSync(join(backupDir, "manifest.json"))) throw new Error("backup manif
 const memoryEnv = { ...process.env, PATHOS_MEMORY_HOME: join(temp, "memory") };
 function memory(args, input) {
   return spawnSync(process.execPath, [cli, "memory", ...args], {
+    windowsHide: true,
     cwd: root, env: memoryEnv, encoding: "utf8", input: JSON.stringify(input),
   });
 }
@@ -87,7 +89,7 @@ function propose(fixture, ...flags) {
   writeFileSync(responsePath, JSON.stringify(fixture));
   return spawnSync(process.execPath, [
     cli, "memory", "propose", "--file", excerptPath, "--response", responsePath, ...flags,
-  ], { cwd: root, encoding: "utf8" });
+  ], { windowsHide: true, cwd: root, encoding: "utf8" });
 }
 
 for (const message of [{}, { content: null }, { content: "" }, { content: "  " }]) {
@@ -260,6 +262,7 @@ function runPool(tool, flags, args, status = 0) {
   // The fake Codex here is not the real sandbox; the pool refuses Codex on Windows without this flag.
   const uac = tool === "codex" && process.platform === "win32" ? ["--allow-windows-uac"] : [];
   const result = spawnSync(process.execPath, [cli, "pool", "run", tool, ...uac, "--account", tool === "codex" ? "b" : "fixture", ...flags, "--", ...args], {
+    windowsHide: true,
     cwd: root, env, encoding: "utf8", timeout: 20_000,
   });
   if (result.error) throw result.error;
@@ -324,6 +327,7 @@ run(["role", "set", "delegador", "--session", sessionId, "--client", "codex"], e
 function sessionStart(session, hookEnv = env) {
   const hook = join(root, "skill/bin/memory-hook.mjs");
   const output = execFileSync(process.execPath, [hook, "codex"], {
+    windowsHide: true,
     cwd: root, env: hookEnv, encoding: "utf8", timeout: 10_000, stdio: ["pipe", "pipe", "pipe"],
     input: JSON.stringify({ hook_event_name: "SessionStart", cwd: root, session_id: session }),
   }).trim();
@@ -341,6 +345,7 @@ if (process.platform === "win32") {
   "Cota do pool · codex/b · 76% livres na janela mais apertada (leitura local)",
 ]);
 const guarded = spawnSync(process.execPath, [cli, "pool", "run", "codex", ...(process.platform === "win32" ? ["--allow-windows-uac"] : []), "--account", "b", "--no-mission", "--", ...args, "guard-fixture"], {
+  windowsHide: true,
   cwd: root, env, encoding: "utf8", timeout: 20_000,
 });
 assert.equal(guarded.status, 0, guarded.stderr);
@@ -371,4 +376,4 @@ assert.equal(nativeMission.usage.reasoningOutputTokens, 30);
 
 rmSync(temp, { recursive: true, force: true });
 console.log("PATHOS CLI ok (including memory record and checkpoint diagnostics)");
-execFileSync(process.execPath, ["--test", "skill/test/session-close.test.mjs"], { cwd: root, stdio: "inherit" });
+execFileSync(process.execPath, ["--test", "skill/test/session-close.test.mjs"], { windowsHide: true, cwd: root, stdio: "inherit" });

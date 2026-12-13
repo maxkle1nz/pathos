@@ -549,10 +549,50 @@ export async function markAccountExhausted(tool, name, untilSec, options = {}) {
       codex: current.codex && typeof current.codex === "object" ? { ...current.codex } : {},
       claude: current.claude && typeof current.claude === "object" ? { ...current.claude } : {},
     };
-    next[tool][name] = options.login ? { until: untilSec, login: options.login } : untilSec;
+    const refusal = next[tool][name]?.providerRefusal;
+    next[tool][name] = options.login || refusal
+      ? { until: untilSec, ...(options.login && { login: options.login }), ...(refusal && { providerRefusal: refusal }) }
+      : untilSec;
     writeJsonAtomic(statePath, next);
     return next;
   }, options);
+}
+
+// Recognize provider diagnostics from a failed process, never general conversation text.
+export function providerRefusal(stderrText, stdoutText = "") {
+  for (const line of String(stderrText ?? "").split(/\r?\n/)) {
+    const text = line.trim();
+    if (/^Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at [^\r\n]+$/i.test(text)) return "assinatura indisponível no provedor";
+    if (/^(?:error:\s*)?(?:authentication_error|invalid_api_key|invalid authentication credentials|authentication failed|unauthorized)(?:[.:]|$)/i.test(text)) return "autenticação recusada pelo provedor";
+    if (/^(?:error:\s*)?(?:subscription (?:is )?(?:inactive|expired|unavailable)|no active subscription|your subscription (?:is )?(?:inactive|expired))(?:[.:]|$)/i.test(text)) return "assinatura indisponível no provedor";
+  }
+  // Claude emits this CLI diagnostic as plain stdout in -p mode. Require a single
+  // unquoted line, never JSON events or an agent's multi-line response.
+  const output = String(stdoutText ?? "").trim();
+  if (/^Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at [^\r\n]+$/i.test(output)) return "assinatura indisponível no provedor";
+  return null;
+}
+
+export function accountRefusal(entry) {
+  return typeof entry?.providerRefusal?.reason === "string" ? entry.providerRefusal.reason : null;
+}
+
+export async function setAccountRefusal(tool, name, reason, { env = process.env, nowMs = Date.now(), startedAtMs = Infinity } = {}) {
+  const statePath = resolveStatePath(env);
+  return withStateLock(statePath, () => {
+    const state = loadPoolState(env);
+    const previous = state[tool][name];
+    if (!reason && !previous?.providerRefusal) return;
+    const entry = previous && typeof previous === "object" ? { ...previous } : Number.isFinite(previous) ? { until: previous } : {};
+    if (reason) entry.providerRefusal = { reason, observedAt: new Date(nowMs).toISOString() };
+    else if (!entry.providerRefusal?.observedAt || Date.parse(entry.providerRefusal.observedAt) <= startedAtMs) delete entry.providerRefusal;
+    state[tool][name] = entry;
+    writeJsonAtomic(statePath, state);
+  });
+}
+
+export function refusalRecovery(tool, name, reason) {
+  return `${reason}. Confira o login e a assinatura. Para confirmar, use pathos pool doctor --live ou pathos pool run ${tool} --account ${name}`;
 }
 
 // Checks credential existence ONLY; never opens or reads credential contents.
@@ -683,12 +723,13 @@ function maxQuotaPercent(quota) {
   return vals.length ? Math.max(...vals) : null;
 }
 
-export function rankAccounts(tool, config, state, { nowMs = Date.now(), env = process.env } = {}) {
+export function rankAccounts(tool, config, state, { nowMs = Date.now(), env = process.env, retry = null } = {}) {
   const nowSec = nowMs / 1000;
   const blocked = state?.[tool] ?? {};
   const logged = (config[tool] ?? []).filter((acc) => isAccountLoggedIn(tool, acc, env));
 
   const scored = logged.map((acc, index) => {
+    if (acc.name !== retry && accountRefusal(blocked[acc.name])) return { acc, tier: 4, score: 0, index };
     if (activeBlockUntil(blocked[acc.name], tool, acc, env) > nowSec) return { acc, tier: 4, score: 0, index };
     if (acc.paid) return { acc, tier: 2, score: 0, index };
     const reading = readAccountQuota(tool, acc.home, nowMs, env);
@@ -761,7 +802,8 @@ export function selectAccountOrder(tool, rawChildArgs, {
     return { order: [wantedAccountObj], childArgs, model };
   }
 
-  let order = rankAccounts(tool, config, state, { nowMs, env });
+  // An explicit retry only lifts the refusal. Quota and account restrictions still apply.
+  let order = rankAccounts(tool, config, state, { nowMs, env, retry: wantAccount });
   order = order.filter((acc) => {
     if (acc.paid && !allowPaid) return false;
     if (acc.manual && acc.name !== wantAccount) return false;
@@ -1376,6 +1418,8 @@ function spawnAttempt(resolvedBin, args, {
     }
 
     const tailLines = [];
+    const stdoutLines = [];
+    const stderrLines = [];
     const outDecoder = new StringDecoder("utf8");
     const errDecoder = new StringDecoder("utf8");
     let outPartial = "";
@@ -1386,6 +1430,8 @@ function spawnAttempt(resolvedBin, args, {
       const parts = combined.split(/\r?\n/);
       partialRef.value = parts.pop() ?? "";
       for (const line of parts) {
+        if (partialRef === errRef) { stderrLines.push(line); if (stderrLines.length > 60) stderrLines.shift(); }
+        if (partialRef === outRef && stdoutLines.length < 2) stdoutLines.push(line);
         if (partialRef === outRef && onStdoutLine) onStdoutLine(line);
         if (partialRef === outRef && watch) handleSignals(watch.line(line, nowFn()));
         tailLines.push(line);
@@ -1414,10 +1460,12 @@ function spawnAttempt(resolvedBin, args, {
       const remErr = errRef.value + errDecoder.end();
       if (remOut) onStdoutLine?.(remOut);
       if (remOut) tailLines.push(...remOut.split(/\r?\n/));
+      if (remOut && stdoutLines.length < 2) stdoutLines.push(...remOut.split(/\r?\n/).slice(0, 2 - stdoutLines.length));
       if (remErr) tailLines.push(...remErr.split(/\r?\n/));
+      if (remErr) stderrLines.push(...remErr.split(/\r?\n/));
       const finalTail = tailLines.slice(-60).join("\n");
       Promise.resolve(registration).then(() => {
-        resolvePromise({ exitCode: typeof code === "number" ? code : 1, tailText: finalTail, watchStop });
+        resolvePromise({ exitCode: typeof code === "number" ? code : 1, tailText: finalTail, stdoutText: stdoutLines.join("\n"), stderrText: stderrLines.slice(-60).join("\n"), watchStop });
       }, rejectPromise);
     });
   });
@@ -1822,7 +1870,15 @@ export async function runPool(tool, rawChildArgs, {
         continue;
       }
 
-      const isExhausted = res.exitCode !== 0 && EXHAUSTED_RE.test(res.tailText);
+      const refusal = res.exitCode !== 0 && !res.watchStop ? providerRefusal(res.stderrText, tool === "claude" ? res.stdoutText : "") : null;
+      if (refusal) {
+        await setAccountRefusal(tool, acc.name, refusal, { env, nowMs: nowFn() });
+        stderr.write(`[pool] ${tool}/${acc.name}: ${refusalRecovery(tool, acc.name, refusal)}\n`);
+      } else if (res.exitCode === 0 && !res.watchStop && wantAccount === acc.name && accountRefusal(state[tool]?.[acc.name])
+        && (tool === "codex" ? rawChildArgs[0] === "exec" : rawChildArgs.includes("-p") || rawChildArgs.includes("--print"))) {
+        await setAccountRefusal(tool, acc.name, null, { env, nowMs: nowFn(), startedAtMs: attemptStartMs });
+      }
+      const isExhausted = !refusal && res.exitCode !== 0 && EXHAUSTED_RE.test(res.tailText);
 
       if (!isExhausted) {
         if (res.exitCode === 0 && captureReport) {
@@ -1928,6 +1984,7 @@ export function collectPoolStatus({ env = process.env, nowMs = Date.now(), quota
         quota: reading?.quota ?? null,
         quotaStatus: reading ? "ok" : "sem leitura",
         exhaustedUntil,
+        providerRefusal: accountRefusal(state[tool]?.[acc.name]),
       });
     }
   }
@@ -1946,7 +2003,7 @@ export function poolDispatchNotice({ env = process.env, nowMs = Date.now(), plat
   const { accounts } = collectPoolStatus({ env, nowMs, quotaOptions: { ignoreExpired: true, tailBytes: 256 * 1024 } });
   if (!accounts.length) return "";
   const eligible = accounts
-    .filter((acc) => acc.loggedIn && !acc.manual && !acc.paid && !acc.exhaustedUntil)
+    .filter((acc) => acc.loggedIn && !acc.manual && !acc.paid && !acc.exhaustedUntil && !acc.providerRefusal)
     .filter((acc) => !codexBlockedByPlatform(acc.tool, { platform }))
     .map((acc) => ({ ...acc, used: maxQuotaPercent(acc.quota) }))
     .filter((acc) => acc.used === null || acc.used < (acc.tool === "codex" ? acc.teto ?? 100 : 100))
@@ -1977,6 +2034,7 @@ function formatRunAvailability(report, allowPaid) {
   const free = [], exhausted = [];
   for (const a of report.accounts) {
     if (!a.loggedIn || a.paid || a.manual) continue;
+    if (a.providerRefusal) { exhausted.push(`${a.tool}/${a.name}: ${refusalRecovery(a.tool, a.name, a.providerRefusal)}`); continue; }
     const windows = [["5h", a.quota?.primary], ["semana", a.quota?.secondary]];
     const used = maxQuotaPercent(a.quota);
     const blocked = a.exhaustedUntil || (used !== null && used >= (a.tool === "codex" ? a.teto ?? 100 : 100));
@@ -2017,6 +2075,7 @@ export function formatPoolStatus(report) {
     if (a.models?.length) parts.push(`[models=${a.models.join(",")}]`);
     if (a.teto !== null) parts.push(`[teto=${a.teto}%]`);
     if (a.exhaustedUntil) parts.push(`[esgotada até ${formatReset(a.exhaustedUntil)}]`);
+    if (a.providerRefusal) parts.push(`[${refusalRecovery(a.tool, a.name, a.providerRefusal)}]`);
     if (a.windowsSandbox === "elevated") parts.push(`[AVISO: sandbox="elevated" no config.toml; no Windows o Codex abre a janela de UAC]`);
     lines.push(parts.join("  "));
   }
@@ -2307,6 +2366,7 @@ export async function runPoolCli(rawArgv, cwd = process.cwd(), env = process.env
     const resolvedBin = resolveCliBinary(tool, childEnv);
     const loginArgs = tool === "codex" ? ["login", ...args._.slice(2)] : ["auth", "login", ...args._.slice(2)];
     const res = spawnSync(resolvedBin.command, [...resolvedBin.prefixArgs, ...loginArgs], {
+      windowsHide: true,
       cwd,
       env: childEnv,
       shell: false,

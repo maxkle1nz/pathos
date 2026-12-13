@@ -14,6 +14,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { runAgy } from "./agy-bridge.mjs";
 import { listInbox } from "./inbox.mjs";
 import { promisesNotice, runMemory } from "./memory.mjs";
+import { promiseAsksHuman } from "./promise-priority.mjs";
 import { northText, projectNorth, userNorth } from "./memory-north.mjs";
 import { headlightBudget, headlightCost, headlightErrorNotice } from "./memory-headlight.mjs";
 import { readClaudeSessions } from "./panorama-claude.mjs";
@@ -1756,7 +1757,7 @@ export function buildModel(raw, options = {}) {
       const originLabel = originDateLabel ? `${originDateLabel} · ${ageDays} d` : `${ageDays} d`;
       const by = p.by ?? "agent";
       const title = sanitizeText(p.title);
-      const asksHuman = by === "user" || /\(decis[aã]o do usu[aá]rio\)/i.test(title);
+      const asksHuman = promiseAsksHuman({ by, title });
       const actorLabelKey = by === "user" ? "work.promise.you" : asksHuman ? "work.promise.asksYou" : "work.promise.agent";
       const originCwd = originMeta?.cwd ?? p.originCwd ?? null;
       const resolvedProject = inferPromiseProject(p, { currentProject: project, originCwd });

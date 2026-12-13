@@ -188,7 +188,7 @@ try {
   } catch {
     sintoniaText = "";
   }
-  const context = [sintoniaText, poolText, checksText, decisionsText, promisesText, tellsText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
+  const context = [sintoniaText, poolText, decisionsText, checksText, promisesText, tellsText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));

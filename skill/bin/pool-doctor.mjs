@@ -26,6 +26,9 @@ import {
   sendPoolInbox,
   TOOLS,
   activeBlockUntil,
+  providerRefusal,
+  refusalRecovery,
+  setAccountRefusal,
 } from "./pool.mjs";
 
 export const DOCTOR_PROMPT = "responda so: ok";
@@ -82,6 +85,8 @@ function runProbe(tool, acc, { env, cwd, timeoutMs, nowFn }) {
     }
     const seen = { rateLimit: false, resultUsage: false, turnUsage: false, lines: 0, known: 0 };
     const tail = [];
+    const stdoutLines = [];
+    const stderrChunks = [];
     let child;
     try {
       child = spawn(bin.command, [...bin.prefixArgs, ...doctorArgs(tool, acc, env)], {
@@ -103,6 +108,7 @@ function runProbe(tool, acc, { env, cwd, timeoutMs, nowFn }) {
     const onLine = (text) => {
       const raw = text.trim();
       if (!raw) return;
+      if (stdoutLines.length < 2) stdoutLines.push(raw);
       seen.lines += 1;
       tail.push(raw);
       if (tail.length > 20) tail.shift();
@@ -123,6 +129,8 @@ function runProbe(tool, acc, { env, cwd, timeoutMs, nowFn }) {
       parts.forEach(onLine);
     });
     child.stderr.on("data", (chunk) => {
+      stderrChunks.push(String(chunk));
+      if (stderrChunks.length > 20) stderrChunks.shift();
       tail.push(String(chunk).trim());
       if (tail.length > 20) tail.shift();
     });
@@ -133,7 +141,7 @@ function runProbe(tool, acc, { env, cwd, timeoutMs, nowFn }) {
     child.on("close", (code) => {
       clearTimeout(timer);
       onLine(partial + decoder.end());
-      resolvePromise({ exitCode: typeof code === "number" ? code : 1, timedOut, seen, tail: tail.join("\n") });
+      resolvePromise({ exitCode: typeof code === "number" ? code : 1, timedOut, seen, tail: tail.join("\n"), stdoutText: stdoutLines.join("\n"), stderrText: stderrChunks.join("") });
     });
   });
 }
@@ -153,6 +161,11 @@ export async function probeAccountLive(tool, acc, { env = process.env, cwd = pro
   if (res.error) return { ok: false, reason: `não rodou: ${res.error}` };
   if (res.timedOut) return { ok: false, reason: `sem resposta em ${Math.round(timeoutMs / 1000)} s` };
   if (res.exitCode !== 0) {
+    const refusal = providerRefusal(res.stderrText, tool === "claude" ? res.stdoutText : "");
+    if (refusal) {
+      await setAccountRefusal(tool, acc.name, refusal, { env, nowMs: nowFn() });
+      return { ok: false, reason: refusalRecovery(tool, acc.name, refusal) };
+    }
     if (EXHAUSTED_RE.test(res.tail)) return { ok: false, skipped: true, reason: "esgotada (a conta recusou por cota)" };
     const why = EXHAUSTED_RE.test(res.tail) ? "cota esgotada" : res.tail.split("\n").filter(Boolean).at(-1)?.slice(0, 160) ?? "";
     return { ok: false, reason: `saiu com código ${res.exitCode}${why ? `: ${why}` : ""}` };
@@ -164,6 +177,7 @@ export async function probeAccountLive(tool, acc, { env = process.env, cwd = pro
     return { ok: false, reason: `formato mudou: faltou ${missing.join(" e ")} (${res.seen.lines} linhas, ${res.seen.known} eventos com type)` };
   }
   if (!quotaRecorded(tool, acc, env, startMs, nowFn())) return { ok: false, reason: "stream ok, mas a cota não foi gravada" };
+  await setAccountRefusal(tool, acc.name, null, { env, nowMs: nowFn(), startedAtMs: startMs });
   return { ok: true, reason: tool === "claude" ? "stream ok (rate_limit_event, result com usage), cota gravada" : "stream ok (turn.completed com usage), cota gravada" };
 }
 

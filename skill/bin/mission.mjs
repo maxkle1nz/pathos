@@ -17,6 +17,7 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, extname } from "node:path";
 import { runAgy } from "./agy-bridge.mjs";
+import { acceptanceFromCheckpoint } from "./mission-acceptance.mjs";
 
 export const MISSION_SCHEMA = "pathos-mission-v1";
 export const DEFAULT_STALE_MINUTES = 20;
@@ -156,14 +157,15 @@ function isConversationIdleOrFinished(show, ledgerEntry) {
 }
 
 export const MISSION_HELP = `Usage:
-  pathos mission <start|status|wait|done|handoff> [options]
-  pathos mission plan <brief-or-file> [--task code|review|summary] [--allow-windows-uac] [--json]
+  pathos mission <start|status|wait|done|verify|handoff> [options]
+  pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--allow-windows-uac] [--json]
 
 Commands:
   start    Register an external agent mission and capture report/git baselines
   status   Show current state (RUNNING, DONE, STALE, DEAD) and new commits
   wait     Block until any watched mission changes state
   done     Archive a mission
+  verify   Link the archived build to a passing checkpoint and its evidence
   handoff  Write a concise handoff package (<missions>/<id>.handoff.md)
   plan     Compare account headroom, projected cost, and prior forecast accuracy
 
@@ -172,7 +174,7 @@ Example:
 
 const SUBCOMMAND_HELP = {
   plan: `Usage:
-  pathos mission plan <brief-or-file> [--task code|review|summary] [--allow-windows-uac] [--json]
+  pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--allow-windows-uac] [--json]
   pathos mission plan --history [--json]
 
 Saves a plan ID for mission start or agent new --plan <id>. Paid accounts require owner approval.
@@ -261,6 +263,13 @@ Writes a compact handoff package (<missions>/<id>.handoff.md) with mission, work
 
 Example:
   pathos mission handoff feat-x --to codex:b`,
+  verify: `Usage:
+  pathos mission verify <id> --project <slug> --mission <scope> --stage <id> [--json]
+
+Links a completed mission to a passing checkpoint for the exact archived commit.
+
+Example:
+  pathos mission verify feat-x --project demo --mission release/x --stage smoke`,
 };
 
 export function missionHelp(subcommand) {
@@ -1884,18 +1893,59 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
     return 0;
   }
 
+  if (subcommand === "verify") {
+    assertKnownFlags(args, ["project", "mission", "stage", "json"], SUBCOMMAND_HELP.verify);
+    const id = assertSlug(args._[2], "id");
+    if (args._.length !== 3 || !args.project || !args.mission || !args.stage) throw new Error(SUBCOMMAND_HELP.verify);
+    const { runMemory, projectForCwd } = await import("./memory.mjs");
+    const { withStateLock } = await import("./pool.mjs");
+    const dir = archiveDir();
+    const matches = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".json"))
+      .map((name) => ({ path: join(dir, name), mission: readJsonFile(join(dir, name)) }))
+      .filter((row) => row.mission?.id === id) : [];
+    if (matches.length !== 1 || isMissionActive(id)) throw new Error("Missão arquivada ambígua, ausente ou reaberta.");
+    const target = matches[0];
+    if (target.mission.finalState !== "DONE" || target.mission.forcedWhileAlive) throw new Error("Aceite exige missão concluída (DONE).");
+    if (!target.mission.workspace || projectForCwd(target.mission.workspace) !== args.project) throw new Error("Projeto da prova difere do projeto da missão.");
+    const checkpoint = runMemory({ _: ["memory", "resume"], project: args.project, mission: args.mission, stage: args.stage }, cwd);
+    const verification = acceptanceFromCheckpoint(checkpoint, { project: args.project, scope: args.mission, stage: args.stage });
+    if (!verification) throw new Error("Aceite exige checkpoint atual sem conflito, teste pass e arquivo de prova disponível.");
+    if (!target.mission.endCommit || checkpoint.build !== target.mission.endCommit) throw new Error("Build da prova deve ser o commit final registrado da missão.");
+    await withStateLock(target.path, () => {
+      const current = readJsonFile(target.path);
+      if (!current || JSON.stringify(current) !== JSON.stringify(target.mission) || isMissionActive(id)) throw new Error("Missão mudou durante a verificação.");
+      const fresh = runMemory({ _: ["memory", "resume"], project: args.project, mission: args.mission, stage: args.stage }, cwd);
+      if (!acceptanceFromCheckpoint(fresh, verification)) throw new Error("A prova mudou durante a verificação.");
+      writeJsonAtomic(target.path, { ...current, verification });
+    });
+    out(args.json ? JSON.stringify({ id, verification }, null, 2) : `mission ${id}: prova vinculada (${verification.proofRevision})`);
+    return 0;
+  }
+
   if (subcommand === "plan") {
-    assertKnownFlags(args, ["task", "history", "json", "allowWindowsUac"], SUBCOMMAND_HELP.plan);
+    assertKnownFlags(args, ["task", "risk", "history", "json", "allowWindowsUac"], SUBCOMMAND_HELP.plan);
     const { buildMissionPlan, formatMissionPlan, formatMissionPlanHistory, missionPlanHistory, saveMissionPlan } =
       await import("./mission-plan.mjs");
-    const history = loadArchivedMissions();
+    const { runMemory, projectForCwd } = await import("./memory.mjs");
+    const history = loadArchivedMissions().map((mission) => {
+      if (!args.risk || args.history) return mission;
+      const v = mission.verification;
+      if (isMissionActive(mission.id)) return { ...mission, reopened: true };
+      if (mission.finalState !== "DONE" || mission.forcedWhileAlive || mission.risk !== args.risk || mission.task !== (args.task ?? "code") ||
+          v?.status !== "passed" || !v.checkpointRevision || !v.proofRevision || !v.environment || !v.build || !v.project || !v.scope || !v.stage || !v.proofHash) return { ...mission, verification: { ...v, proofCurrent: false } };
+      try {
+        if (!mission.workspace || projectForCwd(mission.workspace) !== v.project || mission.endCommit !== v.build) return { ...mission, verification: { ...v, proofCurrent: false } };
+        const checkpoint = runMemory({ _: ["memory", "resume"], project: v.project, mission: v.scope, stage: v.stage }, cwd);
+        return { ...mission, verification: { ...v, proofCurrent: Boolean(acceptanceFromCheckpoint(checkpoint, v)) } };
+      } catch { return { ...mission, verification: { ...v, proofCurrent: false } }; }
+    });
     if (args.history) {
-      if (args._.length !== 2 || args.task !== undefined) throw new Error(SUBCOMMAND_HELP.plan);
+      if (args._.length !== 2 || args.task !== undefined || args.risk !== undefined) throw new Error(SUBCOMMAND_HELP.plan);
       const result = missionPlanHistory(history);
       out(args.json ? JSON.stringify(result, null, 2) : formatMissionPlanHistory(result));
     } else {
       if (args._.length !== 3) throw new Error(SUBCOMMAND_HELP.plan);
-      const result = await buildMissionPlan(args._[2], { task: args.task, cwd, env: process.env, history, allowWindowsUac: Boolean(args.allowWindowsUac) });
+      const result = await buildMissionPlan(args._[2], { task: args.task, risk: args.risk, cwd, env: process.env, history, allowWindowsUac: Boolean(args.allowWindowsUac) });
       saveMissionPlan(missionDataHome(), result);
       out(args.json ? JSON.stringify(result, null, 2) : formatMissionPlan(result));
     }

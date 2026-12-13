@@ -10,6 +10,15 @@ const cli = fileURLToPath(new URL("../bin/pathos.mjs", import.meta.url));
 const notice = fileURLToPath(new URL("../bin/memory-checks-notice.mjs", import.meta.url));
 const nodeArgs = ["--disable-warning=ExperimentalWarning"];
 
+test("drift notice reports incomplete and legacy coverage without leaking evidence", async () => {
+  const { formatDriftNotice } = await import("../bin/memory-checks-notice.mjs");
+  assert.match(formatDriftNotice({ pinned: false, skipped: 0, count: 0, review: 0, first: [] }), /sem baseline: não checado/);
+  assert.match(formatDriftNotice({ pinned: true, skipped: 2, count: 0, review: 0, first: [] }), /cobertura parcial: 2 prova/);
+  assert.match(formatDriftNotice({ count: 0, review: 0, first: [] }), /cobertura desconhecida/);
+  assert.match(formatDriftNotice({ count: 1, review: 0, first: [{ kind: "evidence-changed", id: "proof" }] }), /evidence-changed proof.*cobertura desconhecida/);
+  assert.equal(formatDriftNotice({ pinned: true, skipped: 0, count: 0, review: 0, first: [] }), "");
+});
+
 function box(t) {
   // On macOS the temporary directory can be an alias of the registered physical root.
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "pathos-checks-notice-")));

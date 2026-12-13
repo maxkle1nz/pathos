@@ -23,6 +23,7 @@ const FORBIDDEN_PATTERNS = [
 function git(args, cwd, options = {}) {
   try {
     return execFileSync("git", ["-c", "core.quotepath=false", ...args], {
+      windowsHide: true,
       cwd,
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,

@@ -60,6 +60,7 @@ function createPromptReader() {
 
 function runCli(cliPath, args, { cwd, stdin } = {}) {
   const res = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cliPath, ...args], {
+    windowsHide: true,
     cwd,
     input: stdin,
     encoding: "utf8",
@@ -83,11 +84,11 @@ function launchRealEditor(rawEditor, filePath) {
   const fullArgs = [...args, filePath];
   const needsShellOnWin = process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd);
   let res = needsShellOnWin
-    ? spawnSync([cmd, ...fullArgs].map(quoteWinArg).join(" "), { stdio: "inherit", shell: true })
-    : spawnSync(cmd, fullArgs, { stdio: "inherit", shell: false });
+    ? spawnSync([cmd, ...fullArgs].map(quoteWinArg).join(" "), { windowsHide: true, stdio: "inherit", shell: true })
+    : spawnSync(cmd, fullArgs, { windowsHide: true, stdio: "inherit", shell: false });
 
   if (process.platform === "win32" && !needsShellOnWin && res.error && ["ENOENT", "EINVAL"].includes(res.error.code)) {
-    res = spawnSync([cmd, ...fullArgs].map(quoteWinArg).join(" "), { stdio: "inherit", shell: true });
+    res = spawnSync([cmd, ...fullArgs].map(quoteWinArg).join(" "), { windowsHide: true, stdio: "inherit", shell: true });
   }
   if (res.error) return { ok: false, reason: res.error.message };
   if (res.status !== 0) return { ok: false, reason: `editor exited with status ${res.status}` };

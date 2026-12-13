@@ -79,8 +79,11 @@ proof instead of loading the full transcript.
 
 Record unfinished commitments with `pathos memory promise "<text>"` (`--user`
 across projects), list them with `pathos memory promises --all`, and close them
-with `promise --done <id>` or `promise --drop <id>` in the same scope. The oldest
-open commitments appear at session start and before compaction.
+with `promise --done <id>` or `promise --drop <id>` in the same scope. Session start and
+pre-compaction show up to three commitments. The current project comes first,
+then human decisions and age within each scope. An unknown project limits the
+notice to general commitments. Check `proofCoverage` before using a stage as
+evidence. See `PATHOS.md` for installation and `pathos mission verify`.
 
 On a mission that spans sessions or has independently verifiable stages, use
 `pathos memory checkpoint --file checkpoint.json` after meaningful changes.

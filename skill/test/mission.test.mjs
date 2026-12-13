@@ -82,10 +82,11 @@ function sandbox(t) {
 test("mission --help and subcommand --help/-h print own usage and example without root help leak", (t) => {
   const { runCli } = sandbox(t);
   for (const [cmd, needle] of [
-    [["mission", "--help"], "pathos mission <start|status|wait|done|handoff>"],
+    [["mission", "--help"], "pathos mission <start|status|wait|done|verify|handoff>"],
     [["mission", "start", "--help"], "pathos mission start --id <slug>"],
     [["mission", "status", "-h"], "pathos mission status [<id>...]"],
     [["mission", "wait", "--help"], "pathos mission wait <id>..."],
+    [["mission", "verify", "--help"], "pathos mission verify <id>"],
     [["mission", "done", "-h"], "pathos mission done <id>"],
     [["mission", "handoff", "-h"], "pathos mission handoff <id>"],
   ]) {

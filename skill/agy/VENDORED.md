@@ -13,6 +13,7 @@
 
 ## Local changes
 - `agy.py`:
+  - Prevent a console window when running the Windows hook self-test.
   - Added `--json` structured stdout output (warnings stay on stderr) to `ls`, `show`, `ledger` (including `adopt`, `reconcile`, `keep`, `unkeep`), and `models` (catalog and `--api`).
   - Windows hook fix: `_wingman_hooks` generates `<python> <abs path>/hook.py <event>` on `win32` while keeping `./hook.sh <event>` on macOS/Linux; `_wingman_selftest` reads and executes the exact command written to `hooks.json` (and `_wingman_install_drift` passes `installed_dir`/`python_target` when hashing `hooks.json`).
   - `_doctor_m1nd`: skip POSIX `0o700` mode check on Windows (`os.name == "nt"`).

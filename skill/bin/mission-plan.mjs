@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { codexBlockedByPlatform, collectPoolStatus, WINDOWS_UAC_FLAG } from "./pool.mjs";
+import { codexBlockedByPlatform, collectPoolStatus, refusalRecovery, WINDOWS_UAC_FLAG } from "./pool.mjs";
 import { listModels } from "./usage-models.mjs";
 import { loadRatesCatalog, lookupRate } from "./usage-prices.mjs";
 import { captureMissionQuota, CURRENT_WINDOWS, missionModel } from "./mission-measurement.mjs";
+import { acceptanceCosts } from "./mission-acceptance.mjs";
 
 export const MISSION_PLAN_SCHEMA = "pathos-mission-plan-v1";
 const TASKS = ["code", "review", "summary"];
@@ -90,11 +91,12 @@ function briefFingerprint(input, cwd) {
 }
 
 export async function buildMissionPlan(input, {
-  task = "code", cwd, env, history = [], now = Date.now(), runAgyFn,
+  task = "code", risk = null, cwd, env, history = [], now = Date.now(), runAgyFn,
   platform = process.platform, allowWindowsUac = false,
   catalog = loadRatesCatalog(env.PATHOS_USAGE_RATES),
 }) {
   if (!TASKS.includes(task)) throw new Error("--task aceita code, review ou summary.");
+  if (risk !== null && !["low", "med", "high"].includes(risk)) throw new Error("--risk aceita low, med ou high.");
   const brief = briefFingerprint(input, cwd);
   const pool = collectPoolStatus({ env, nowMs: now, quotaOptions: CURRENT_WINDOWS });
   const agy = await captureMissionQuota("antigravity", { name: "agy" }, { cwd, env, now, runAgyFn });
@@ -116,6 +118,10 @@ export async function buildMissionPlan(input, {
   const excluded = [];
   for (const account of accounts) {
     const { tool: client, name } = account;
+    if (account.providerRefusal) {
+      excluded.push({ client, account: name, reason: refusalRecovery(client, name, account.providerRefusal) });
+      continue;
+    }
     if (account.exhaustedUntil || Object.values(account.quota ?? {}).some((window) => window.usedPercent >= 100)) {
       excluded.push({ client, account: name, reason: "cota esgotada", blockedUntil: account.exhaustedUntil ?? null });
       continue;
@@ -130,21 +136,26 @@ export async function buildMissionPlan(input, {
     for (const model of new Set(models)) {
       const runs = byModel.get(`${client}:${model}`) ?? [];
       const comparable = runs.filter((run) => run.finalState === "DONE" && run.quotaEnd?.account === name);
+      const acceptedCosts = risk === null ? [] : acceptanceCosts(history, task, risk, (run) =>
+        run.quotaEnd?.client === client && missionModel(client, run.usage?.model ?? run.model, catalog) === model &&
+        !(run.usage?.models?.length > 1));
       options.push({
         client, account: name, model, paid: Boolean(account.paid), reserve: Boolean(account.reserve),
         manual: Boolean(account.manual), approval: account.paid ? "pedir OK do dono" : null,
         estimate: estimateModel(client, model, runs, lookupRate(client, model, {}, catalog)?.rates),
+        costUntilAcceptance: { usd: median(acceptedCosts), samples: acceptedCosts.length, task, risk,
+          source: acceptedCosts.length ? "missões aceitas com retrabalho medido" : "desconhecido" },
         quota: quotaForecast(account, comparable),
       });
     }
   }
   const tier = (option) => option.paid ? 3 : option.reserve ? 2 : option.manual ? 1 : 0;
-  const cost = ({ estimate }) => (estimate.usd ?? estimate.usdRange?.max ?? Infinity) * (1 + estimate.penalty);
+  const cost = ({ estimate, costUntilAcceptance }) => costUntilAcceptance.usd ?? (estimate.usd ?? estimate.usdRange?.max ?? Infinity) * (1 + estimate.penalty);
   options.sort((a, b) => tier(a) - tier(b)
     || FIT.indexOf(a.quota.verdict) - FIT.indexOf(b.quota.verdict)
     || cost(a) - cost(b)
     || (b.quota.headroomPercent ?? -1) - (a.quota.headroomPercent ?? -1));
-  return { schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(), createdAt: new Date(now).toISOString(), task, brief, options, excluded };
+  return { schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(), createdAt: new Date(now).toISOString(), task, risk, brief, options, excluded };
 }
 
 export function saveMissionPlan(home, plan) {
@@ -221,15 +232,16 @@ export function formatMissionPlan(plan) {
     .filter((option, i, all) => all.findIndex((row) => row.client === option.client && row.account === option.account) === i)
     .slice(0, 3);
   if (paid) shown.push(paid);
-  const lines = shown.map(({ client, account, model, approval, estimate, quota }) => {
+  const lines = shown.map(({ client, account, model, approval, estimate, quota, costUntilAcceptance }) => {
     const tokens = range(estimate.tokens, estimate.tokensRange, numbers);
     const usd = range(estimate.usd, estimate.usdRange, money);
     const quotaText = quota.projectedPercent !== null ? `${numbers.format(quota.projectedPercent)}%`
       : quota.headroomPercent !== null ? `${numbers.format(quota.headroomPercent)}% livre, projeção incerta` : "cota sem leitura";
     const fit = approval ?? `${quota.verdict} · ${quotaText}`;
-    return `${client}/${account} ${model} · ${fit} · ${tokens} tok, US$ ${usd}${estimate.usdEstimated || estimate.source === ESTIMATE_LABEL ? ` · ${ESTIMATE_LABEL}` : ""}`;
+    const accepted = costUntilAcceptance?.usd == null ? "aceite: custo desconhecido" : `até aceite: US$ ${money.format(costUntilAcceptance.usd)} (${costUntilAcceptance.samples} amostras)`;
+    return `${client}/${account} ${model} · ${fit} · ${tokens} tok, US$ ${usd}${estimate.usdEstimated || estimate.source === ESTIMATE_LABEL ? ` · ${ESTIMATE_LABEL}` : ""} · ${accepted}`;
   });
-  const windows = plan.excluded.filter((item) => item.reason.startsWith("Windows:"))
+  const windows = plan.excluded.filter((item) => item.reason.startsWith("Windows:") || item.reason.includes("recusada pelo provedor") || item.reason.includes("indisponível no provedor"))
     .map((item) => `${item.client}/${item.account} fora do plano · ${item.reason}`);
   return [`Plano ${plan.id} · ${plan.task} · detalhes em --json`, ...(lines.length ? lines : ["Nenhuma conta disponível."]), ...windows].join("\n");
 }

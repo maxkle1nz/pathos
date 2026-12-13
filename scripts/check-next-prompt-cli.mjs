@@ -16,6 +16,7 @@ const input = {
 
 function call(args, data) {
   return spawnSync(process.execPath, [cli, ...args], {
+    windowsHide: true,
     env: { ...process.env, PATHOS_MEMORY_HOME: home },
     input: data === undefined ? undefined : JSON.stringify(data),
     encoding: "utf8",

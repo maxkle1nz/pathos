@@ -9,7 +9,8 @@ export const SENSITIVE = [
   /^windows\//, /^\.github\//, /^bin\//, /^integrations\//, /^package(-lock)?\.json$/,
   /^scripts\/ci-scope\.mjs$/,
   /^skill\/bin\/(pool|credentials|custodian|memory-hook|memory-install|usage|statusline|panorama)[\w.-]*\.mjs$/,
-  /^skill\/bin\/pathos\.mjs$/,
+  /^skill\/bin\/(pathos|hook-config)\.mjs$/,
+  /^bin\/install\.mjs$/,
 ];
 
 export function decide({ event, labels = "", files = [] }) {
@@ -23,7 +24,7 @@ if (import.meta.url === new URL(process.argv[1], "file://").href || process.argv
   const { EVENT: event, BASE: base, LABELS: labels = "" } = process.env;
   let files = [];
   try {
-    files = execFileSync("git", ["diff", "--name-only", `origin/${base}...HEAD`], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+    files = execFileSync("git", ["diff", "--name-only", `origin/${base}...HEAD`], { windowsHide: true, encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
   } catch {
     files = ["<diff unavailable>", ".github/forced-full"];
   }

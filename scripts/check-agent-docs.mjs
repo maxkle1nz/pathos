@@ -13,7 +13,7 @@ const read = (file) => readFileSync(join(root, file), "utf8");
 const problems = [];
 
 const help = execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "skill/bin/pathos.mjs", "--help"],
-  { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  { windowsHide: true, cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 const groups = [...new Set([...help.matchAll(/^\s+pathos ([a-z][a-z0-9-]*)/gm)].map((match) => match[1]))].sort();
 if (groups.length < 10) problems.push("could not read the command groups from `pathos --help` (" + groups.length + " found)");
 
@@ -32,7 +32,7 @@ const parsed = parseManifest(read("docs/system-map.yml"));
 const mapProblems = [...parsed.problems];
 const manifest = validateManifest(parsed.manifest, mapProblems);
 for (const issue of mapProblems) problems.push("docs/system-map.yml: " + issue);
-const tracked = execFileSync("git", ["ls-tree", "-d", "--name-only", "HEAD"], { cwd: root, encoding: "utf8" })
+const tracked = execFileSync("git", ["ls-tree", "-d", "--name-only", "HEAD"], { windowsHide: true, cwd: root, encoding: "utf8" })
   .split(/\r?\n/).filter(Boolean);
 for (const dir of tracked) {
   if (!Object.hasOwn(manifest.unidades, dir)) problems.push("docs/system-map.yml has no unit for the top-level folder " + dir);

@@ -37,6 +37,8 @@ export async function refreshChecksCache(cwd, now = () => Date.now(), passivePro
     const result = readProjectDrift(report.project);
     if (result.project === report.project) {
       drift = {
+        pinned: result.pinned,
+        skipped: result.skipped.length,
         review: result.review.filter(item => item.kind !== "promise-open").length,
         count: result.issues.length,
         first: result.issues.slice(0, 2).map(({ kind, id }) => ({ kind, id })),
@@ -72,10 +74,14 @@ export function formatChecksNotice(cache, now = Date.now()) {
 
 export function formatDriftNotice(drift) {
   if (drift?.unavailable) return "PATHOS drift · última leitura indisponível · pathos memory drift";
+  const legacy = drift && (drift.pinned === undefined || drift.skipped === undefined);
+  const coverage = legacy ? "cobertura desconhecida" : drift && (!drift.pinned || drift.skipped) ?
+    [!drift.pinned ? "sem baseline: não checado" : "", drift.skipped ? `${drift.skipped} prova(s) ignorada(s)` : ""].filter(Boolean).join(", ") : "";
+  if (coverage && !drift.count && !drift.review) return "PATHOS drift · cobertura parcial: " + coverage + " · pathos memory drift";
   if (!drift?.count && !drift?.review) return "";
-  const examples = drift.first.map(({ kind, id }) => kind + " " + id).join(", ");
+  const examples = (drift.first ?? []).map(({ kind, id }) => kind + " " + id).join(", ");
   return "PATHOS drift · última leitura · " + drift.count + " divergência(s), " + drift.review + " para revisar" +
-    (examples ? " · " + examples : "") + " · pathos memory drift";
+    (examples ? " · " + examples : "") + (coverage ? " · cobertura parcial: " + coverage : "") + " · pathos memory drift";
 }
 
 export function checksNotice(cwd, { now = Date.now(), spawnRefresh = true } = {}) {

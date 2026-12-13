@@ -4802,6 +4802,7 @@ def _wingman_selftest(plugin_dir: Path, profile: str = "default", python_exe: st
                     text=True,
                     timeout=5,
                     cwd=str(pdir),
+                    creationflags=subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0,
                     env=env,
                 )
             except (OSError, subprocess.SubprocessError) as e:
