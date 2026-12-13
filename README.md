@@ -22,6 +22,8 @@ pathos memory ideas
 pathos memory resume --mission main --stage restart-check
 ```
 
+**Check a handoff.** Run `pathos memory drift [--project <slug> | --all] [--json]` to find broken checkpoint references, conflicting revisions and missing local evidence. It reads the catalog without running stored commands. After review, use `pathos memory drift --pin` to save a private project baseline of active decision revisions and local evidence hashes. Later runs flag changed or removed decisions and changed files. New decisions, new evidence and open promises go to `review`. SessionStart shows cached warnings and refreshes them in the background.
+
 **Promises.** When an agent says it will do something, record it. Open promises show up at the start of every session and before compaction until someone closes them with proof or drops them with a reason.
 
 ```sh

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,4 +56,29 @@ test("no cache and no project: the notice is empty and never throws", (t) => {
   const shown = spawnSync(process.execPath, [...nodeArgs, "--input-type=module", "-e", script], { env, cwd, encoding: "utf8" });
   assert.equal(shown.status, 0, shown.stderr);
   assert.equal(shown.stdout, "[]");
+});
+
+test("drift refresh works without any executable decision and clears on correction", t => {
+  const { cwd, env, run } = box(t);
+
+  assert.equal(run(["memory", "init", "demo"]).status, 0);
+  const proof = join(cwd, "proof.txt");
+  writeFileSync(proof, "first");
+  const record = { kind:"test", state:"pass", scope:"qa", origin:"cli", id:"proof-id", title:"Example",
+    evidence:{label:"local",path:proof}, build:"b", environment:"demo", detail:"demo" };
+  writeFileSync(join(cwd,"input.json"), JSON.stringify(record));
+  assert.equal(run(["memory","record","--file","input.json"]).status, 0);
+  assert.equal(run(["memory","drift","--pin"]).status, 0);
+  const show = () => {
+    const refresh = spawnSync(process.execPath, [...nodeArgs, notice, "--refresh", cwd], { env, cwd });
+    assert.equal(refresh.status, 0);
+    const script = `import { checksNotice } from ${JSON.stringify(new URL("../bin/memory-checks-notice.mjs", import.meta.url).href)}; process.stdout.write(checksNotice(process.cwd(), {spawnRefresh:false}));`;
+    const result = spawnSync(process.execPath, [...nodeArgs,"--input-type=module","-e",script], { env, cwd, encoding:"utf8" });
+    assert.equal(result.status, 0);
+    return result.stdout;
+  };
+  writeFileSync(proof, "second");
+  assert.match(show(), /evidence-changed proof-id/);
+  writeFileSync(proof, "first");
+  assert.equal(show(), "");
 });

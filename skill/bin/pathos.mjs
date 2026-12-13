@@ -1034,6 +1034,16 @@ ${GUARD_REPORT_HELP}`);
       else printStatus(status);
       return;
     }
+    if (command === "memory" && subcommand === "drift") {
+      try {
+        const { runDriftCli } = await import("./memory-drift-cli.mjs");
+        process.exitCode = await runDriftCli(args, ROOT);
+      } catch (error) {
+        console.error("PATHOS drift: " + error.message);
+        process.exitCode = 2;
+      }
+      return;
+    }
     if (command === "memory" && subcommand === "checks") {
       const { runMemoryChecksCli } = await import("./memory-checks.mjs");
       process.exitCode = await runMemoryChecksCli(args, ROOT);

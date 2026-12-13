@@ -2718,6 +2718,10 @@ export const MEMORY_FLAG_SPECS = {
       allowed: ["project", "id", "timeout", "dryRun", "json"],
       usage: "pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]",
     },
+    drift: {
+      allowed: ["project", "all", "pin", "json"],
+      usage: "pathos memory drift [--project <slug> | --all] [--pin] [--json]",
+    },
     idea: {
       allowed: ["id", "project", "client", "origin", "scope", "fromDecision"],
       usage: 'pathos memory idea "<text>" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]',
@@ -2884,6 +2888,7 @@ const HELP_EXAMPLES = {
   "memory decide": 'pathos memory decide "Use SQLite for the catalog" --id catalog-store --project my-project',
   "memory decisions": "pathos memory decisions --all --project my-project",
   "memory norte": 'pathos memory norte set "Keep every approved handoff recoverable" --project my-project',
+  "memory drift": "pathos memory drift --project my-project --json",
   "memory checks": "pathos memory checks --project my-project --dry-run",
   "memory idea": 'pathos memory idea "Add dark mode toggle later" --id dark-mode --project my-project',
   "memory ideas": "pathos memory ideas --project my-project",
@@ -2967,6 +2972,7 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
     "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--check \"<cmd>\" [--check-cwd <dir>]] [--project <slug>] [--client <c>]\n" +
     "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
     NORTE_SHOW_USAGE + "\n" + NORTE_SET_USAGE + "\n" +
+    "pathos memory drift [--project <slug> | --all] [--pin] [--json]\n" +
     "pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]\n" +
     "pathos memory idea \"<text>\" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]\n" +
     "pathos memory ideas [--project <slug>|--all] [--json]\n" +
