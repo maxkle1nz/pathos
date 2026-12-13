@@ -40,6 +40,7 @@ function color(text, tone) {
 function run(command, args, options = {}) {
   try {
     return execFileSync(command, args, {
+      windowsHide: true,
       cwd: options.cwd ?? ROOT,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -583,9 +584,9 @@ Usage:
   pathos next-prompt --file <json|-> [--mission <scope> --memory-ids <id,id>] [--send-reviewed <hash>]
   pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]
   pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor>
-  pathos mission <start|status|wait|done|handoff>
-  pathos mission plan <brief-or-file> [--task code|review|summary] [--json]
-  pathos pool <status|add|import|setup|login|env|run>
+  pathos mission <start|status|wait|done|verify|handoff>
+  pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--json]
+  pathos pool <status|add|import|setup|login|env|run|doctor>
   pathos inbox <add|list|open|done|drop>
   pathos guard check "<command>" [--worktree <dir>] [--json] | guard paths [list|add|remove] <path|name> | guard report --log <file>
   pathos projects list [--json]
