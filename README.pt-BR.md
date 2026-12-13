@@ -80,6 +80,8 @@ No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Regi
 
 ## Reaproveite trabalho com o N1ND
 
+O instalador local confere os arquivos do N1ND e informa a versão do motor na prévia. Adicione `--hooks` para sugestões no Codex ou Claude Code. Defina `PATHOS_PYTHON` se o Python 3.10+ estiver fora do PATH.
+
 Use `pathos n1nd advise "Copie linhas de dois arquivos"` para obter uma recomendação local. Hooks de prompt e planos de missão em texto podem sugerir uma rota. Após validar, envie as medições a `pathos n1nd observe` para aprender quando um script ou o trabalho direto custa menos.
 
 [Escolha a operação](docs/n1nd.md#system-map) antes de delegar trabalho repetitivo. O [mapa do sistema](docs/system-map.yml) inclui o N1ND como produto do PATHOS. Gere o mapa na raiz do checkout e use `pathos map context --project pathos --files skill/bin/n1nd/agent.py` para consultar o papel de um módulo.

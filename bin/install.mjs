@@ -9,7 +9,7 @@ import { profiles, planHooks } from "../skill/bin/hook-config.mjs";
 import { shimBodies } from "../skill/bin/pathos-shims.mjs";
 
 const usage = `Usage: node bin/install.mjs codex|claude [options]
-  Default      Preview the skill, CLI and launchers. Writes nothing.
+  Default      Preview the skill, N1ND, CLI and launchers. Writes nothing.
   --apply      Install into the selected client profile
   --hooks      Also merge PATHOS session hooks into that client's configuration
   --bin-dir    Launcher folder (default ~/.local/bin). PATH is never edited.
@@ -91,9 +91,18 @@ function install() {
     if (!/^name:\s*pathos\s*$/m.test(descriptor?.toString() ?? "")) throw new Error("Unrecognized skill at " + target);
   }
   const files = [...runtime()];
-  for (const required of ["SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
+  const modules = [
+    "__init__", "__main__", "agent", "anchors", "automatic", "build", "collective", "discovery", "engine",
+    "intent", "learning", "multi", "operations", "parts", "rpc", "select_text", "selective", "storage", "transfer",
+  ];
+  const engine = ["bin/n1nd.mjs", "bin/n1nd-policy.mjs", ...modules.map(name => "bin/n1nd/" + name + ".py")];
+  for (const required of [...engine, "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
     if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);
   }
+  const version = read(join(source, "bin", "n1nd", "__init__.py")).toString()
+    .match(/^__version__ = ["']([a-zA-Z0-9.+-]+)["']/m)?.[1];
+  if (!version) throw new Error("Missing N1ND version.");
+  const n1nd = { version, python: "3.10+", modules: modules.length, promptHookRequested: !!values.hooks };
   const license = read(join(source, "..", "LICENSE"));
   if (!license) throw new Error("Missing PATHOS license.");
   for (const name of files) add(join(target, name), read(join(source, name)), "skill/" + name, name.endsWith(".sh") ? 0o700 : 0o600);
@@ -140,12 +149,13 @@ function install() {
   }
   const onPath = bin && (process.env.PATH ?? "").split(delimiter).some(dir => dir && relative(resolve(dir), bin) === "");
   const report = { mode: values.apply ? "applied" : "preview", client, target, cli, bin, onPath,
-    config: values.hooks ? configFile : null, addedEvents: events, count: changes.length,
+    n1nd, config: values.hooks ? configFile : null, addedEvents: events, count: changes.length,
     backups: changes.some(item => item.backup) ? backupRoot : null,
     files: changes.map(({ file, backup }) => ({ file, backup })) };
   if (values.json) return console.log(JSON.stringify(report, null, 2));
   console.log("PATHOS · " + client + " · " + report.mode + " · " + changes.length + " file(s) to change");
   console.log("Skill   " + target);
+  console.log("N1ND    " + version + " (requires Python " + n1nd.python + ", optional PATHOS_PYTHON override)");
   if (bin) console.log("CLI     " + bin + (onPath ? "" : " (outside PATH)"));
   if (values.hooks) console.log("Hooks   " + configFile + " (" + events.length + " event changes)");
   if (report.backups) console.log("Backups " + backupRoot);
