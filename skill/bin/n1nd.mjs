@@ -13,19 +13,15 @@ import { DatabaseSync } from "node:sqlite";
 
 const bin = fileURLToPath(new URL(".", import.meta.url));
 const help = [
-  "pathos n1nd advise <request>",
-  "pathos n1nd observe   (JSON on stdin with id, request, sources, output, method, verified, tokens)",
-  "pathos n1nd route <batch.jobs.json>",
-  "pathos n1nd queue <a.jobs.json> [b.jobs.json ...]",
-  "pathos n1nd dispatch <manifest.json>",
-  "pathos n1nd accept <batch.jobs.json> <verified.json>",
+  "  pathos n1nd advise <request>",
+  "  pathos n1nd observe   (JSON on stdin with id, request, sources, output, method, verified, tokens)",
+  "  pathos n1nd route <batch.jobs.json>",
+  "  pathos n1nd queue <a.jobs.json> [b.jobs.json ...]",
+  "  pathos n1nd dispatch <manifest.json>",
+  "  pathos n1nd accept <batch.jobs.json> <verified.json>",
   "  Jobs may use id and request, or a returned ref and ordered string args; verify proposals before accept.",
-  "pathos n1nd retire <operation>",
-  "pathos n1nd --root <dir> [--write] <action> [json]  (including stitch, plan, apply, undo, mcp)",
-  "pathos agent route <batch.jobs.json>  |  pathos mission plan <batch.jobs.json>",
-  "pathos pool run codex -- exec -m <model> @jobs:<batch.jobs.json>",
-  "pathos pool run claude -- -p --model <model> @jobs:<batch.jobs.json>",
-  "pathos agent new --yes --here --model <model> @jobs:<batch.jobs.json>",
+  "  pathos n1nd retire <operation>",
+  "  pathos n1nd --root <dir> [--write] <action> [json]  (including stitch, plan, apply, undo, mcp)",
   "Use a trusted working directory. Outputs are proposals. Only accept independently checked answers.",
 ].join("\n");
 
