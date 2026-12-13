@@ -155,13 +155,17 @@ function mainWorktree({ root, rootLocator, locator, common }) {
   if (!common || locator === join(rootLocator, ".git")) return null;
   const listing = git(root, ["worktree", "list", "--porcelain", "-z"]);
   if (!listing) {
-    // Older Git lacks -z. Only infer a conventional primary checkout after
-    // verifying its root and common directory. Never parse quoted paths.
-    if (basename(locator) !== ".git") return null;
-    const main = dirname(locator);
-    const primary = location(main);
-    if (!primary.common || primary.rootLocator !== main || primary.locator !== locator) return null;
-    return main === rootLocator ? null : { root: main, fallbackLocator: main };
+    // Older Git lacks -z. Verify the candidate checkout and common directory
+    // instead of parsing a potentially quoted, newline-delimited path.
+    const configured = git(root, ["config", "--path", "--get", "core.worktree"]);
+    if (!configured && basename(locator) !== ".git") return null;
+    const main = configured ? resolve(common, configured) : dirname(locator);
+    if (!statSync(main, { throwIfNoEntry: false })?.isDirectory()) return null;
+    const fallbackLocator = canonicalLocator(main);
+    if (fallbackLocator === rootLocator) return null;
+    const primary = locateUncached(main);
+    if (!primary.common || primary.rootLocator !== fallbackLocator || primary.locator !== locator) return null;
+    return { root: main, fallbackLocator };
   }
   const [first, ...fields] = listing.split("\0");
   if (!first.startsWith("worktree ") || fields[0] === "bare") return null;
