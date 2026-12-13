@@ -33,7 +33,7 @@ Send one JSON object on stdin (4 MiB maximum) for each attempt, including failur
 
 Choose direct, script, plan, route or dispatch. Only submit trusted measurements. The last 512 observations in the project's policy.sqlite inform suggestions for the same family and half to twice the request byte length. Comparable failure rates can veto automation. Cost per verified result uses billionths of a US dollar when all measurements supply them, otherwise total tokens. A direct recommendation leaves the agent free to use a script.
 
-The detector reports `missed` for verified direct output with at least 128 bytes and half its bytes in exact adjacent nonblank source lines, excluding script and judgment requests. This flags potential reuse, without proving savings. The database stores counters, categories and hashed ids. It never stores the texts. Prompt hints alone neither execute work nor record feedback.
+The detector reports `missed` for verified direct output with at least 128 bytes and half its bytes in pairs of successive nonblank source lines, including exact intervening whitespace, excluding script and judgment requests. This flags potential reuse, without proving savings. The database stores counters, categories and hashed ids. It never stores the texts. Prompt hints alone neither execute work nor record feedback.
 
 Use Python 3.10+ or set `PATHOS_PYTHON` to its executable. The engine ships under `bin/n1nd`. No separate checkout or package installation is needed.
 

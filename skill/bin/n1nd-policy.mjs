@@ -62,21 +62,24 @@ export function advise(request, history = []) {
 // Include line terminators in equality. Each output line is counted at most
 // once, even when adjacent pairs overlap or the sources contain duplicates.
 function matchingBytes(sources, output) {
-  const lines = text => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-  const pairs = new Set();
-  for (const source of sources) {
-    const rows = lines(source);
-    for (let i = 1; i < rows.length; i++) {
-      if (rows[i - 1].trim() && rows[i].trim()) pairs.add(rows[i - 1] + rows[i]);
+  function* pairsOf(text) {
+    let previous;
+    for (const row of text.matchAll(/[^\n]*\n|[^\n]+$/g)) {
+      if (!row[0].trim()) continue;
+      const end = row.index + row[0].length;
+      if (previous !== undefined) yield { start: previous, end, span: text.slice(previous, end) };
+      previous = row.index;
     }
   }
-  const rows = lines(output);
-  let bytes = 0, last = -1;
-  for (let i = 1; i < rows.length; i++) {
-    if (!pairs.has(rows[i - 1] + rows[i])) continue;
-    if (last !== i - 1) bytes += Buffer.byteLength(rows[i - 1]);
-    bytes += Buffer.byteLength(rows[i]);
-    last = i;
+  const pairs = new Set();
+  for (const source of sources) {
+    for (const { span } of pairsOf(source)) pairs.add(span);
+  }
+  let bytes = 0, last = 0;
+  for (const { start, end, span } of pairsOf(output)) {
+    if (!pairs.has(span)) continue;
+    bytes += Buffer.byteLength(output.slice(Math.max(start, last), end));
+    last = end;
   }
   return bytes;
 }

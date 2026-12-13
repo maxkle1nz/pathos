@@ -50,3 +50,12 @@ test("compare full cost within family and size, avoid duplicate evidence and pen
   for (const changes of [{ id: "some text" }, { tokens: -1 }, { method: "other" }, { verified: "false" }])
     assert.throws(() => observe({ ...job, ...changes }));
 });
+
+test("paragraph pairs preserve every intervening blank line and require two content lines", () => {
+  const text = rows.join("\n");
+  const check = output => observe({ ...job, output, sources: [text] }).matchedBytes;
+  assert.equal(check(text), Buffer.byteLength(text));
+  assert.equal(check(output), 0);
+  assert.equal(check(rows[0] + "\n"), 0);
+  assert.equal(check(text.replaceAll("\n\n", "\n \n")), 0);
+});
