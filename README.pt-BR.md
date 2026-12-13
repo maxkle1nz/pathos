@@ -78,6 +78,18 @@ Confira a solicitação de confiança do cliente e verifique se a próxima sess�
 
 No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Registre uma decisão com `pathos memory decide "Usar SQLite no catálogo" --id catalog-store`. Abra outro terminal na mesma pasta e rode `pathos memory resume`. Use um identificador estável por projeto.
 
+## Reaproveite trabalho com o N1ND
+
+Use `pathos n1nd advise "Copie linhas de dois arquivos"` para obter uma recomendação local. Hooks de prompt e planos de missão em texto podem sugerir uma rota. Após validar, envie as medições a `pathos n1nd observe` para aprender quando um script ou o trabalho direto custa menos.
+
+[Escolha a operação](docs/n1nd.md#system-map) antes de delegar trabalho repetitivo. O [mapa do sistema](docs/system-map.yml) inclui o N1ND como produto do PATHOS. Gere o mapa na raiz do checkout e use `pathos map context --project pathos --files skill/bin/n1nd/agent.py` para consultar o papel de um módulo.
+
+O PATHOS inclui o [N1ND](docs/n1nd.md) para agentes que montam textos ou repetem edições estruturadas. Use `pathos agent route work.jobs.json` para separar propostas locais das tarefas que precisam de um modelo. Depois de conferir o resultado, ensine a operação com `pathos n1nd accept work.jobs.json verified.json`. Agentes vinculados ao mesmo projeto PATHOS podem reutilizá-la. Quando o N1ND cobre o lote `@jobs:` inteiro, o PATHOS dispensa o provedor. Jobs também podem conter apenas ID e pedido; resultados elegíveis e conferidos de forma independente podem ser aprendidos e reutilizados por referência. Pedidos comuns seguem o fluxo habitual.
+
+Para agentes confiáveis do mesmo projeto, `pathos n1nd dispatch manifest.json` intercala seus lotes independentes preparados e agrupa somente pendências para envio manual. Valide as propostas e aceite respostas verificadas por lote original. Para lotes independentes já preparados, `pathos n1nd queue a.jobs.json b.jobs.json` agrupa pendências para envio manual. Valide as propostas locais à parte e aceite respostas conferidas independentemente por arquivo original. Dois exemplos aprovados podem confirmar um padrão limitado de sintaxe JavaScript quando um exemplo não comprova suas palavras fixas. Consulte o guia para os limites e mapeamentos.
+
+O motor incluído requer Python 3.10+ quando usado. A CLI e o servidor MCP por entrada e saída padrão permitem montar arquivos com referências e texto novo, conferir a prévia e desfazer a escrita pelo recibo. O roteador nunca aplica a edição proposta.
+
 ## O que o PATHOS registra
 
 | Pergunta | Onde procurar |

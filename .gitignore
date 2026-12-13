@@ -15,6 +15,7 @@ DESIGN.md
 vendor/
 rounds-tmp/
 __pycache__/
+.n1nd/
 .venv/
 *.sqlite
 *.sqlite-*

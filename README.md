@@ -78,6 +78,18 @@ Review the client's trust prompt and confirm the next session receives the expec
 
 In your working repository, run `pathos memory init my-project` once. Record a decision with `pathos memory decide "Use SQLite for the catalog" --id catalog-store`. Start another shell there and run `pathos memory resume`. Give each project its own stable ID.
 
+## Reuse work with N1ND
+
+Run `pathos n1nd advise "Copy lines from two files"` for a local recommendation. Prompt hooks and inline mission plans can suggest a route. After validation, feed measured outcomes to `pathos n1nd observe` to learn when a script or direct work costs less.
+
+[Choose a route](docs/n1nd.md#system-map) before delegating repeated work. The [system map](docs/system-map.yml) lists N1ND as a PATHOS product. Build it from the checkout root and use `pathos map context --project pathos --files skill/bin/n1nd/agent.py` to see a module's role.
+
+PATHOS includes [N1ND](docs/n1nd.md) for agents that assemble text or repeat structured edits. Run `pathos agent route work.jobs.json` to separate local proposals from tasks that need a model. After checking a result, teach it with `pathos n1nd accept work.jobs.json verified.json`. Agents attached to the same PATHOS project can reuse the operation. A fully covered `@jobs:` dispatch skips the provider. Jobs can also contain only an ID and request; eligible independently verified results can be learned and reused by reference. Ordinary prompts keep their usual behavior.
+
+For trusted agents in the same project, `pathos n1nd dispatch manifest.json` interleaves their prepared independent batches and groups only pending jobs for manual dispatch. Validate proposals and accept verified answers by original batch. For independent prepared batches, `pathos n1nd queue a.jobs.json b.jobs.json` groups pending jobs for manual dispatch. Validate local proposals separately and accept independently verified answers per original batch. Two approved examples can confirm a limited JavaScript syntax pattern when one example cannot establish its fixed keywords. See the guide for limits and mappings.
+
+The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server can compose files from references and literal text, preview changes and undo a write by receipt. The router never applies a proposed edit.
+
 ## What PATHOS Captures
 
 | When you ask… | Where to look |

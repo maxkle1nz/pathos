@@ -19,7 +19,7 @@ let base, shared, mainChange, sideChange, empty, merge, closedFinding, newFindin
 
 function run(program, args, cwd = main, extraEnv = {}) {
   return execFileSync(program, args, {
-    cwd, env: { ...env, ...extraEnv }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true, cwd, env: { ...env, ...extraEnv }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }
 

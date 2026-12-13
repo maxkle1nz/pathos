@@ -59,6 +59,18 @@ the shared truth surface that keeps them coherent:
   about the user; the PATHOS handoff is project-local and about *this* work's
   state, doctrine, and next moves.
 
+## Repeated agent work
+
+Before delegating, check for exact source spans (plan or stitch), repeated verifiable edits (agent route), or independent batches from trusted agents in the same project (dispatch). Skip batching for one-off judgment or a cheaper verified script. A cold catalog can still compose by reference. Validate each result at its destination. Never learn from an unchecked proposal.
+
+Run `pathos n1nd advise "Copy lines from two files"` for a local recommendation. Prompt hooks and inline mission plans can suggest a route. After validation, feed measured outcomes to `pathos n1nd observe` to learn when a script or direct work costs less.
+
+Use the bundled N1ND engine for repeated operations. Keep a stable request and put changing values in separate fields, or use eligible request-only jobs with backticked ASCII identifiers and simple integers. Before delegating a structured batch, run `pathos agent route work.jobs.json`. Check local proposals, delegate just the pending jobs and verify those results. Use `pathos n1nd accept work.jobs.json verified.json` only for independently accepted answers. See PATHOS.md for the contract, automatic dispatch, revocation and project scope. Keep ordinary briefs and required reports on the normal path.
+
+For trusted agents in the same project, `pathos n1nd dispatch manifest.json` interleaves independent prepared batches by agent and groups only pending jobs. Its `pathos-dispatch-v1` manifest lists `agents` with `agent` and `files` relative to the working directory; its queue-like result adds `agent` to batches and job mappings. Validate proposals and accept independently verified answers by original batch. It sends nothing and runs no daemon.
+
+For 1 to 32 independent prepared batches use `pathos n1nd queue a.jobs.json b.jobs.json` and validate local proposals separately. Send grouped pending prompts manually, map answers back using `jobs` and accept independently verified answers per original batch. The guide describes the limited two-example JavaScript syntax learning and its safeguards.
+
 ## Continuous memory
 
 For an enrolled project, read `pathos memory resume` at the start of a mission

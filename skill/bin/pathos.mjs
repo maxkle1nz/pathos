@@ -583,7 +583,8 @@ Usage:
   pathos usage report [--daily|--weekly|--monthly|--session|--blocks] [--since AAAAMMDD] [--until AAAAMMDD] [--client claude|codex|antigravity] [--json]
   pathos next-prompt --file <json|-> [--mission <scope> --memory-ids <id,id>] [--send-reviewed <hash>]
   pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]
-  pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor>
+  pathos n1nd <advise|observe|route|queue|dispatch|accept|retire> | --root <dir> <action> [json]
+  pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor|route>
   pathos mission <start|status|wait|done|verify|handoff>
   pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--json]
   pathos pool <status|add|import|setup|login|env|run|doctor>
@@ -647,6 +648,7 @@ function agentHelp() {
 const AGENT_HELP = `PATHOS agent (Antigravity bridge)
 
 Usage:
+  pathos agent route <batch.jobs.json>
   pathos agent status
   pathos agent quota [--raw]
   pathos agent models [--filter <text>] [--all] [--json]
@@ -791,6 +793,27 @@ function parseAgentNewArgs(argv) {
 async function handleAgentNew(rawArgs, { cwd = process.cwd(), env = process.env } = {}) {
   const parsed = parseAgentNewArgs(rawArgs);
   const wantsJson = parsed.json;
+  const { jobsFile, dispatchJobs } = await import("./n1nd.mjs");
+  if (rawArgs.some(arg => arg.startsWith("@jobs:"))) {
+    const batch = jobsFile(parsed.prompt);
+    const seen = new Set();
+    const usage = "Use agent new --yes (--here | --workspace dir) --model id [--json] @jobs:<file.jobs.json> without mission/report.";
+    for (let i = 0; i < rawArgs.length - 1; i++) {
+      const arg = rawArgs[i];
+      if (!["--yes", "--here", "--workspace", "--model", "--json"].includes(arg) || seen.has(arg))
+        throw new Error(usage);
+      seen.add(arg);
+      if (arg === "--workspace" || arg === "--model") {
+        const value = rawArgs[++i];
+        if (!value?.trim() || /^(?:-|@jobs:)/.test(value)) throw new Error(usage);
+      }
+    }
+    if (!batch || !seen.has("--yes") || !parsed.model || parsed.here === Boolean(parsed.workspace)
+        || parsed.prompt !== rawArgs.at(-1)) throw new Error(usage);
+    const prompt = dispatchJobs(batch, resolve(cwd, parsed.workspace ?? "."), env, process.stdout, process.stderr);
+    if (!prompt) return;
+    parsed.restForAgy[parsed.restForAgy.length - 1] = prompt;
+  }
 
   let pendingMission = null;
 
@@ -888,6 +911,11 @@ async function main() {
       const { assertProjectFlag } = await import("./memory.mjs");
       assertProjectFlag(args, { cli: true });
     }
+    if (command === "n1nd") {
+      const { runN1nd } = await import("./n1nd.mjs");
+      process.exitCode = await runN1nd(process.argv.slice(3));
+      return;
+    }
     if (command === "agent") {
       const raw = process.argv.slice(3);
       const agentSub = raw[0];
@@ -896,6 +924,13 @@ async function main() {
         return;
       }
       const rest = raw.slice(1);
+      if (agentSub === "route") {
+        const { prepareJobs, runN1nd } = await import("./n1nd.mjs");
+        if (rest.includes("--help") || rest.includes("-h")) return runN1nd([]);
+        if (rest.length !== 1) throw new Error("Usage: pathos agent route <batch.jobs.json>");
+        console.log(JSON.stringify(prepareJobs(rest[0], ROOT, process.env)));
+        return;
+      }
       if (rest.includes("--help") || rest.includes("-h")) {
         const text = agentSubHelp(agentSub);
         if (text) console.log(text);

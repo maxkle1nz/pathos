@@ -8,6 +8,7 @@ import { checksNotice } from "./memory-checks-notice.mjs";
 import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
 import { foundNoticeForCwd, renewRoleForSession } from "./found.mjs";
+import { n1ndNotice, policyHint } from "./n1nd.mjs";
 import { poolDispatchNotice } from "./pool.mjs";
 import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight, spawnSweep } from "./memory-headlight.mjs";
 
@@ -150,8 +151,14 @@ try {
       // Skip the optional Git summary when it cannot fit in SessionStart.
     }
   }
+  const toolsText = event === "SessionStart" ? n1ndNotice(cwd)
+    : event === "UserPromptSubmit" && ["codex", "claude"].includes(client) ? policyHint(cwd, process.env, payload.prompt) : "";
+  if (!lean?.text && toolsText && event === "UserPromptSubmit") {
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: toolsText } }));
+    process.exit(0);
+  }
   if (lean?.text) {
-    const context = [lean.text, poolText, checksText, promisesText, tellsText, sinceText].filter(Boolean).join("\n\n");
+    const context = [lean.text, poolText, toolsText, checksText, promisesText, tellsText, sinceText].filter(Boolean).join("\n\n");
     if (client === "antigravity") console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: context } }] }));
     else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context }, systemMessage: notice }));
     markDelivered(lean.delivery);
@@ -188,7 +195,7 @@ try {
   } catch {
     sintoniaText = "";
   }
-  const context = [sintoniaText, poolText, decisionsText, checksText, promisesText, tellsText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
+  const context = [sintoniaText, poolText, toolsText, decisionsText, checksText, promisesText, tellsText, resumeText, sinceText, foundText, pending].filter(Boolean).join("\n\n");
   if (!context) process.exit(0);
   if (["codex", "claude"].includes(client)) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));

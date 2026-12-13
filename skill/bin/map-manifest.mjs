@@ -156,7 +156,8 @@ export function validateManifest(raw, problems) {
     // Keep private output on ambiguous privacy declarations.
     privado: Object.hasOwn(raw, "privacidade") && !["publico", "público"].includes(root.privacidade),
     upstream: fields(root.upstream, { nome: TEXT, repo: TEXT, ref: TEXT }, "upstream"),
-    linhas: entries(root.linhas, { ramo: TEXT, estado: TEXT, papel: TEXT, destino: TEXT }, "linhas"),
+    linhas: entries(root.linhas, { ramo: TEXT, estado: TEXT, papel: TEXT, destino: TEXT }, "linhas",
+      (key) => key === "." || manifestPath(key)),
     fora_do_git: entries(root.fora_do_git, { papel: TEXT, acao: TEXT }, "fora_do_git"),
     unidades: entries(root.unidades, { papel: TEXT }, "unidades"),
     produtos: (root.produtos ?? []).map((item, i) => fields(item, {

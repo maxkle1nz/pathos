@@ -53,6 +53,8 @@ jobs:
       - run: npm run test:cli
       - run: node --test skill/test/*.test.mjs
       - run: python -m unittest skill/agy/tests/test_offline.py
+      - run: python -B -m unittest discover -s ../test/n1nd
+        working-directory: skill/bin
       - run: npm run build
 
   windows-latest:
@@ -74,6 +76,8 @@ jobs:
       - run: npm run test:cli
       - run: node --test skill/test/*.test.mjs
       - run: python -m unittest skill/agy/tests/test_offline.py
+      - run: python -B -m unittest discover -s ../test/n1nd
+        working-directory: skill/bin
       - run: npm run build
 
   macos-latest:
@@ -95,6 +99,8 @@ jobs:
       - run: npm run test:cli
       - run: node --test skill/test/*.test.mjs
       - run: python -m unittest skill/agy/tests/test_offline.py
+      - run: python -B -m unittest discover -s ../test/n1nd
+        working-directory: skill/bin
       - run: npm run build
 
   pr-hygiene:

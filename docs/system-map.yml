@@ -6,11 +6,12 @@ projeto: pathos
 privacidade: publico
 upstream: { nome: PATHOS, repo: maxkle1nz/pathos, ref: origin/main }
 linhas:
-  main: { ramo: main, estado: viva, papel: tronco publico }
+  .: { papel: tronco do checkout analisado }
 unidades:
   .github: { papel: CI e publicacao das paginas }
   bin: { papel: entrada do CLI e instalação local }
   bin/install.mjs: { papel: prévia e instalação da skill e dos lançadores com backup e hooks opcionais }
+  docs/n1nd.md: { papel: guia de uso do N1ND e contratos dos lotes de trabalho }
   docs: { papel: especificacao, exemplos, imagens e este mapa }
   integrations: { papel: integracoes com Codex e outros clientes }
   pilot: { papel: pilotos e fixtures de transferencia }
@@ -18,6 +19,35 @@ unidades:
   scripts: { papel: verificacoes de CI e benchmarks }
   skill: { papel: skill, CLI, hooks e testes do PATHOS }
   skill/bin: { papel: codigo do CLI e dos hooks }
+  skill/bin/n1nd-policy.mjs: { papel: Sugerir rotas por custo e qualidade e detectar cópia em resultados verificados }
+  skill/test/n1nd-policy.test.mjs: { papel: Conferir sinais e limites da recomendação }
+  skill/bin/n1nd.mjs: { papel: N1ND → route para um lote / queue para lotes independentes / dispatch para intercalar agentes confiáveis. Só gerar pendências e validar por destino }
+  skill/bin/n1nd: { papel: composição por referência e aprendizado de operações aceitas, incluindo jobs automáticos, candidatos de dois exemplos e referências de catálogo }
+  skill/bin/n1nd/__init__.py: { papel: Versão do motor local }
+  skill/bin/n1nd/__main__.py: { papel: Entrada Python e permissões explícitas de escrita e curadoria }
+  skill/bin/n1nd/agent.py: { papel: Lote repetível → pathos agent route antes de delegar. Validar propostas e aceitar somente respostas verificadas pelo digest do lote }
+  skill/bin/n1nd/automatic.py: { papel: Pedido parametrizado ou ref curta → conferir argumentos e ambiguidade. Em caso de dúvida manter pendente }
+  skill/bin/n1nd/multi.py: { papel: Modelos JS restritos → aprender só após duas aprovações independentes }
+  skill/bin/n1nd/operations.py: { papel: Inferir e revogar operações a partir de exemplo aprovado }
+  skill/bin/n1nd/collective.py: { papel: Catálogo SQLite de operações da equipe separado do diário local }
+  skill/bin/n1nd/engine.py: { papel: Composição local → plan e prévia antes de apply. Conferir recibo para undo }
+  skill/bin/n1nd/build.py: { papel: Montar artefato novo de seleções e texto literal }
+  skill/bin/n1nd/selective.py: { papel: Repetir montagem por recibo com again ou completar campos aprovados com auto. Parar para revisão se necessário }
+  skill/bin/n1nd/select_text.py: { papel: Selecionar seções por cabeçalho ou intervalos UTF-8 }
+  skill/bin/n1nd/anchors.py: { papel: Relocalizar seção Markdown após alteração da fonte }
+  skill/bin/n1nd/parts.py: { papel: Renderizar partes literais e referências com campos variáveis }
+  skill/bin/n1nd/storage.py: { papel: Validar entradas e registrar hashes e recibos locais }
+  skill/bin/n1nd/learning.py: { papel: Inferir transformações de exemplos e prever valores }
+  skill/bin/n1nd/transfer.py: { papel: Transferência limitada de resultados CSV declarados }
+  skill/bin/n1nd/discovery.py: { papel: Descobrir declarações Python para transformações suportadas }
+  skill/bin/n1nd/intent.py: { papel: Resolver enumeração explícita de nomes de declarações Python }
+  skill/bin/n1nd/rpc.py: { papel: Servidor MCP por stdio para ações do motor }
+  skill/bin/memory-hook.mjs: { papel: Aviso de início de sessão quando o catálogo do projeto já existe }
+  skill/bin/mission-plan.mjs: { papel: Planejar lote .jobs.json e dispensar provedor se houver cobertura integral }
+  skill/test/n1nd: { papel: Provas de montagem e aprendizado do motor }
+  skill/test/n1nd.test.mjs: { papel: Provas de integração do agente }
+  skill/test/n1nd-queue.test.mjs: { papel: Provas de agrupamento dos pendentes }
+  skill/test/n1nd-dispatch.test.mjs: { papel: Provas de distribuição entre agentes confiáveis }
   skill/bin/hook-config.mjs: { papel: configuração compartilhada de hooks por cliente }
   skill/bin/mission-acceptance.mjs: { papel: validação das provas e custo até o aceite com retrabalho }
   skill/bin/promise-priority.mjs: { papel: identificação de pedidos de decisão humana no Panorama e no início da sessão }
@@ -35,3 +65,4 @@ unidades:
 produtos:
   - { nome: cli, de: [bin, skill/bin, skill/test] }
   - { nome: site, de: [src, public] }
+  - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
