@@ -49,6 +49,10 @@ The reference is scoped to the catalog; retirement, ambiguity or mismatched argu
 - For required mission reports, custom provider flags, long prompts or extra instructions, route separately. Send the pending prompt through your normal measured workflow. A request for text-only answers is advisory. Treat all inputs and clients as trusted and verify outputs before use.
 - The catalog lives under `PATHOS_MEMORY_HOME/n1nd` in the local PATHOS memory store. Agents attached to a common PATHOS project and memory home share it across worktrees. An unenrolled workspace uses its real directory as a separate scope. Register the project first. Existing independent catalogs stay separate. A startup hint appears if a catalog exists.
 
+## Dispatch batches from trusted agents
+
+Save a manifest such as `{"schema":"pathos-dispatch-v1","agents":[{"agent":"a","files":["a.jobs.json"]},{"agent":"b","files":["b.jobs.json"]}]}` and run `pathos n1nd dispatch manifest.json` from the working directory. File paths are relative to that directory. Use only independent prepared batches from trusted agents in the same project. Dispatch interleaves files by agent through the queue and groups only pending jobs; it does not send prompts, apply edits or run a daemon. The `pathos-dispatch-v1` result follows the queue contract and includes `agent` in each batch and in `groups[].jobs`. Validate local proposals in their destination and independently verify and accept answers per original batch, using the mappings to restore their origin.
+
 ## Queue independent batches
 
 Run `pathos n1nd queue a.jobs.json b.jobs.json` for 1 to 32 independent batches that are already prepared. The result has `batches` with each route and `groups` with prompts for pending jobs only. Validate every local proposal separately in its destination context. Queue does not send prompts or apply edits.

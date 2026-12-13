@@ -19,7 +19,7 @@ unidades:
   scripts: { papel: verificacoes de CI e benchmarks }
   skill: { papel: skill, CLI, hooks e testes do PATHOS }
   skill/bin: { papel: codigo do CLI e dos hooks }
-  skill/bin/n1nd.mjs: { papel: roteamento e agrupamento dos lotes de agentes e execução local do N1ND }
+  skill/bin/n1nd.mjs: { papel: roteamento, fila e dispatch intercalado de lotes de agentes e execução local do N1ND }
   skill/bin/n1nd: { papel: composição por referência e aprendizado de operações aceitas, incluindo jobs automáticos, candidatos de dois exemplos e referências de catálogo }
   skill/bin/hook-config.mjs: { papel: configuração compartilhada de hooks por cliente }
   skill/bin/mission-acceptance.mjs: { papel: validação das provas e custo até o aceite com retrabalho }

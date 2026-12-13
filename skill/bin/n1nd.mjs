@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync, statSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBridgeEnv } from "./agy-bridge.mjs";
 import { projectForHome } from "./memory.mjs";
@@ -11,6 +11,7 @@ const bin = fileURLToPath(new URL(".", import.meta.url));
 const help = [
   "pathos n1nd route <batch.jobs.json>",
   "pathos n1nd queue <a.jobs.json> [b.jobs.json ...]",
+  "pathos n1nd dispatch <manifest.json>",
   "pathos n1nd accept <batch.jobs.json> <verified.json>",
   "  Jobs may use id and request, or a returned ref and ordered string args; verify proposals before accept.",
   "pathos n1nd retire <operation>",
@@ -114,6 +115,50 @@ export function queueBatches(files, cwd = process.cwd(), env = process.env) {
   flush();
   return { schema: "pathos-queue-v1", batches, groups };
 }
+// Dispatch interleaves trusted agents' batches; acceptance remains per original batch.
+export function dispatchBatches(file, cwd = process.cwd(), env = process.env) {
+  if (typeof file !== "string" || !file || isAbsolute(file)) throw new Error("Expected a relative manifest path.");
+  const root = realpathSync(cwd);
+  const inside = path => {
+    const rel = relative(root, path);
+    return rel && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+  };
+  const manifestPath = realpathSync(resolve(cwd, file));
+  const stat = statSync(manifestPath);
+  if (!inside(manifestPath) || !stat.isFile() || stat.size > 524288) throw new Error("Invalid dispatch manifest.");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const exact = (value, keys) => value && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+  if (!exact(manifest, ["schema", "agents"]) || manifest.schema !== "pathos-dispatch-v1" ||
+      !Array.isArray(manifest.agents) || !manifest.agents.length || manifest.agents.length > 32)
+    throw new Error("Invalid dispatch manifest.");
+  const names = new Set();
+  for (const entry of manifest.agents) {
+    if (!exact(entry, ["agent", "files"]) || typeof entry.agent !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(entry.agent) ||
+        names.has(entry.agent.toLowerCase()) || !Array.isArray(entry.files) || !entry.files.length)
+      throw new Error("Invalid or duplicate dispatch agent.");
+    names.add(entry.agent.toLowerCase());
+    for (const name of entry.files) {
+      if (typeof name !== "string" || !name || isAbsolute(name) || !name.endsWith(".jobs.json"))
+        throw new Error("Expected relative .jobs.json files.");
+      if (!inside(realpathSync(resolve(cwd, name)))) throw new Error("Batch outside working directory.");
+    }
+  }
+  const ordered = [];
+  const max = Math.max(...manifest.agents.map(entry => entry.files.length));
+  for (let i = 0; i < max; i++) for (const entry of manifest.agents)
+    if (i < entry.files.length) ordered.push({ agent: entry.agent, file: entry.files[i] });
+  const result = queueBatches(ordered.map(entry => entry.file), cwd, env);
+  const owners = new Map();
+  result.batches = result.batches.map((batch, i) => {
+    owners.set(batch.source, ordered[i].agent);
+    return { ...batch, agent: ordered[i].agent };
+  });
+  result.groups = result.groups.map(group => ({ ...group, jobs: group.jobs.map(job => ({ ...job, agent: owners.get(job.source) })) }));
+  result.schema = "pathos-dispatch-v1";
+  return result;
+}
 export function prepareJobs(file, cwd, env) {
   const result = routeBatch("route", [file], cwd, env);
   const pending = result.pending.map(({ reason, ...job }) => job);
@@ -142,6 +187,11 @@ export async function runN1nd(argv, cwd = process.cwd(), env = process.env) {
   const [action, ...args] = argv;
   if (!action || ["help", "-h", "--help"].includes(action)) {
     console.log(help);
+    return 0;
+  }
+  if (action === "dispatch") {
+    if (args.length !== 1) throw new Error(help);
+    console.log(JSON.stringify(dispatchBatches(args[0], cwd, env)));
     return 0;
   }
   if (action === "queue") {
