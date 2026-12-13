@@ -22,6 +22,8 @@ pathos memory ideas
 pathos memory resume --mission main --stage restart-check
 ```
 
+**Confira a passagem de trabalho.** Rode `pathos memory drift [--project <slug> | --all] [--json]` para localizar referências quebradas em checkpoints, revisões em conflito e provas locais ausentes. Se o checkpoint ainda citar uma prova substituída, o comando bloqueia `--pin` até que o checkpoint seja atualizado. A consulta lê o catálogo sem executar comandos gravados. Após a revisão, use `pathos memory drift --pin` para salvar uma referência privada do projeto com as revisões das decisões ativas e os hashes das provas locais. As consultas seguintes apontam decisões alteradas ou removidas e arquivos modificados. Novas decisões, novas provas e promessas abertas entram em `review`. O SessionStart mostra os avisos em cache e os atualiza em segundo plano.
+
 **Promessas.** Quando um agente diz que vai fazer algo, registre. As promessas em aberto aparecem no início de cada sessão e antes da compactação até alguém fechá-las com prova ou descartá-las com um motivo.
 
 ```sh

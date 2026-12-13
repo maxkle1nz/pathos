@@ -331,6 +331,9 @@ test("resume and hook contracts, UTF-8 byte budget and unenrolled project", (t) 
   const box = sandbox(t);
   box.json(["memory", "init", "hook-test"]);
   box.record(decision("sentinel", "Marcador compartilhado 42"));
+  // Warm the real cache synchronously so detached refreshes cannot race sandbox teardown.
+  const refresh = fileURLToPath(new URL("../bin/memory-checks-notice.mjs", import.meta.url));
+  execFileSync(node, [...args, refresh, "--refresh", box.cwd], { env: box.env });
   const send = (client, event, cwd = box.cwd) => execFileSync(node, [...args, hook, client], {
     env: box.env, encoding: "utf8", input: JSON.stringify({ cwd, hook_event_name: event }),
   });

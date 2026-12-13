@@ -122,7 +122,7 @@ function assertProjectPath(path) {
 
 function trackedPaths() {
   try {
-    const output = execFileSync("git", ["ls-files", "-z", "--cached", "--", "."], {
+    const output = execFileSync("git", ["ls-files", "-z", "--cached", "--", "."], { windowsHide: true,
       cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
     });
     return { verified: true, reason: "Git tracking verified.", files: output.split("\0").filter(Boolean).map((file) => resolve(ROOT, file)) };
@@ -279,7 +279,7 @@ function scanCandidates() {
     const name = basename(file);
     const relFile = rel(file);
     const pathosSessionArtifact =
-      name.startsWith("pathos-") && !relFile.startsWith("skill/references/");
+      name.startsWith("pathos-") && !relFile.startsWith(join("skill", "references") + sep);
     if (
       name.endsWith(".log") ||
       name.endsWith(".tsbuildinfo") ||
@@ -1032,6 +1032,16 @@ ${GUARD_REPORT_HELP}`);
       const status = collectStatus();
       if (args.json) console.log(JSON.stringify(status, null, 2));
       else printStatus(status);
+      return;
+    }
+    if (command === "memory" && subcommand === "drift") {
+      try {
+        const { runDriftCli } = await import("./memory-drift-cli.mjs");
+        process.exitCode = await runDriftCli(args, ROOT);
+      } catch (error) {
+        console.error("PATHOS drift: " + error.message);
+        process.exitCode = 2;
+      }
       return;
     }
     if (command === "memory" && subcommand === "checks") {

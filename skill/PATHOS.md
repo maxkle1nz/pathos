@@ -44,6 +44,13 @@ Short operating notes for agents that call the `pathos` CLI. Each line comes fro
 {"id":"smoke","kind":"test","state":"pass","scope":"demo/manual","environment":"win-local","origin":"claude","title":"Smoke","build":"abc1234","detail":"All commands answered.","evidence":{"label":"log","path":"proof.log"}}
 ```
 
+## Check a handoff (`memory drift`)
+
+- `pathos memory drift [--project <slug> | --all] [--pin] [--json]` is read-only by default and never executes stored commands. It reports broken checkpoint proof references, conflicting heads and missing local evidence in `issues`. A checkpoint must cite the unique current proof revision. If `resume` reports `superseded` or `conflict`, `drift` reports `checkpoint-proof-broken` and refuses to replace the baseline. Review the proof and update the checkpoint with its previous revision in `parents`. Open promises appear in `review`.
+- Use `--all` for a read-only summary across registered projects. It cannot be combined with `--project` or `--pin`. Only files inside registered local roots are eligible. Relative paths use the primary root. Links, special files and URLs are skipped. Limits per project are 512 files, 8 MiB per file and 64 MiB total. A previously pinned file that becomes unverifiable is an issue.
+- After verifying the project state, use `--pin` to save or replace the private baseline of active decision revisions and local evidence hashes. Changed or removed decisions and evidence become issues. New decisions and evidence need review. SessionStart shows cached issues and refreshes them asynchronously without updating the baseline.
+- JSON schema `pathos-memory-drift-v1` includes `project`, `pinned`, `tracked` and `{kind, id}` lists for `issues`, `review` and `skipped`. Check `skipped` for evidence that could not be verified. Exit 0 means no issues, even with items in `review`. Exit 1 means issues and exit 2 means an error.
+
 ## Stage checkpoint (`memory checkpoint`)
 
 - JSON only, all fields flat at the top level. Do not nest them under `checkpoint: {}`, and do not pass markdown.

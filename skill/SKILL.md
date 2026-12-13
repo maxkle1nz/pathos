@@ -34,9 +34,10 @@ In Claude Code a project is rarely one chat. Several sessions, background agents
 (the Agent tool), and git worktrees can touch the same repo at once. PATHOS is
 the shared truth surface that keeps them coherent:
 
-- The durable handoff file (`PATHOS.md` / `docs/PATHOS.md`) is the single source
-  every new chat reads first before acting, so parallel sessions do not re-derive
-  state or contradict each other.
+- Read the project's `PATHOS.md` or `docs/PATHOS.md` for durable agreements.
+  For the current state, use the enrolled project's checkpoint and inspect its
+  evidence. If the file disagrees with the checkpoint, flag the discrepancy
+  and verify the work before relying on either source.
 - When spawning a subagent, hand it the relevant slice of the handoff (north
   star, access map, proof standard, do-not-do) in its prompt instead of letting
   it rediscover the project cold.
@@ -61,8 +62,8 @@ the shared truth surface that keeps them coherent:
 ## Continuous memory
 
 For an enrolled project, read `pathos memory resume` at the start of a mission
-when the client has not provided the checkpoint. Keep `PATHOS.md` for durable
-working agreements. When the user decides something, run `pathos memory decide`
+when the client has not provided the checkpoint. Read `pathos memory norte`
+and the relevant active decisions before planning or delegating work. When the user decides something, run `pathos memory decide`
 in the same turn (`--user` for cross-project user preferences, `--supersedes <id>`
 to replace an earlier decision, `--closes <rotate:seq|id>` to dismiss a pending
 rotation request or close an open `pending`/`next` record, `--project <slug>`
@@ -86,7 +87,12 @@ On a mission that spans sessions or has independently verifiable stages, use
 Give each stage a stable ID and bind any test proof to the revision, build and
 environment it covers. Write the first action and what to do if the proof is
 unavailable. Resume with `pathos memory resume --mission <scope> --stage <id>`.
-Open the proof before using it and resolve conflicting revisions explicitly.
+Open the proof before using it. A `present` file may have changed. Before a
+handoff, run `pathos memory drift --json` and inspect `issues`, `review` and
+`skipped`. Exit code 0 can still include unverified evidence. If `resume` says
+`check-proof`, follow the recovery action and ask the stage owner to reconcile
+any conflict. Never use `--pin` to silence a warning. See the [CLI field
+manual](PATHOS.md) for baseline limits and how to review a replacement.
 The local workflow handles confirmed checkpoints, conflicts and missing proof.
 When a project opts in to assisted writing, use `pathos memory assist --file
 <excerpt.json>` for a missing checkpoint that needs interpretation. The file has `mission`, `stage`, optional

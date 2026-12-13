@@ -111,7 +111,7 @@ export function gitSpawnCount() {
 function git(cwd, args) {
   gitSpawns += 1;
   try {
-    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", args, { windowsHide: true, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return "";
   }
@@ -153,7 +153,21 @@ function canonicalLocator(path) {
 // supplies the primary checkout's path, even when that directory isn't named .git.
 function mainWorktree({ root, rootLocator, locator, common }) {
   if (!common || locator === join(rootLocator, ".git")) return null;
-  const [first, ...fields] = git(root, ["worktree", "list", "--porcelain", "-z"]).split("\0");
+  const listing = git(root, ["worktree", "list", "--porcelain", "-z"]);
+  if (!listing) {
+    // Older Git lacks -z. Verify the candidate checkout and common directory
+    // instead of parsing a potentially quoted, newline-delimited path.
+    const configured = git(root, ["config", "--path", "--get", "core.worktree"]);
+    if (!configured && basename(locator) !== ".git") return null;
+    const main = configured ? resolve(common, configured) : dirname(locator);
+    if (!statSync(main, { throwIfNoEntry: false })?.isDirectory()) return null;
+    const fallbackLocator = canonicalLocator(main);
+    if (fallbackLocator === rootLocator) return null;
+    const primary = locateUncached(main);
+    if (!primary.common || primary.rootLocator !== fallbackLocator || primary.locator !== locator) return null;
+    return { root: main, fallbackLocator };
+  }
+  const [first, ...fields] = listing.split("\0");
   if (!first.startsWith("worktree ") || fields[0] === "bare") return null;
   const listed = first.slice("worktree ".length);
   // With --separate-git-dir, Git can list the metadata directory in place of
@@ -2718,6 +2732,10 @@ export const MEMORY_FLAG_SPECS = {
       allowed: ["project", "id", "timeout", "dryRun", "json"],
       usage: "pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]",
     },
+    drift: {
+      allowed: ["project", "all", "pin", "json"],
+      usage: "pathos memory drift [--project <slug> | --all] [--pin] [--json]",
+    },
     idea: {
       allowed: ["id", "project", "client", "origin", "scope", "fromDecision"],
       usage: 'pathos memory idea "<text>" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]',
@@ -2884,6 +2902,7 @@ const HELP_EXAMPLES = {
   "memory decide": 'pathos memory decide "Use SQLite for the catalog" --id catalog-store --project my-project',
   "memory decisions": "pathos memory decisions --all --project my-project",
   "memory norte": 'pathos memory norte set "Keep every approved handoff recoverable" --project my-project',
+  "memory drift": "pathos memory drift --project my-project --json",
   "memory checks": "pathos memory checks --project my-project --dry-run",
   "memory idea": 'pathos memory idea "Add dark mode toggle later" --id dark-mode --project my-project',
   "memory ideas": "pathos memory ideas --project my-project",
@@ -2967,6 +2986,7 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
     "pathos memory decide \"<text>\" [--user] [--id <key>] [--supersedes <id>] [--closes <rotate:seq|id>] [--check \"<cmd>\" [--check-cwd <dir>]] [--project <slug>] [--client <c>]\n" +
     "pathos memory decisions [--user | --all] [--project <slug>] [--json]\n" +
     NORTE_SHOW_USAGE + "\n" + NORTE_SET_USAGE + "\n" +
+    "pathos memory drift [--project <slug> | --all] [--pin] [--json]\n" +
     "pathos memory checks [--project <slug>] [--id <slug>] [--timeout <s>] [--dry-run] [--json]\n" +
     "pathos memory idea \"<text>\" [--id <slug>] [--project <slug>] | --from-decision <id> [--id <slug>] [--project <slug>]\n" +
     "pathos memory ideas [--project <slug>|--all] [--json]\n" +
@@ -3099,7 +3119,13 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
           ...entry, kind: "next", state: "open",
           checkpoint: { version: 1, run: entry.run, next: entry.next, proof: entry.proof, ifUnavailable: entry.ifUnavailable },
         } : entry);
-        if (record.evidence.path) record.evidence.path = resolve(cwd, record.evidence.path);
+        if (record.evidence.path) {
+          // Windows can supply an 8.3 working directory while the catalog uses its long name.
+          // Expand only the working directory. Drift must still inspect links in the evidence path.
+          const base = process.platform === "win32" && !isAbsolute(record.evidence.path)
+            ? realpathSync.native(cwd) : cwd;
+          record.evidence.path = resolve(base, record.evidence.path);
+        }
         return record;
       });
       return atomic(db, () => {
