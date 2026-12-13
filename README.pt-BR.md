@@ -120,6 +120,10 @@ O CLI funciona com os hooks desligados. A integração varia por versão e siste
 
 O catálogo fica em SQLite local. Mantenha segredos e transcrições brutas fora dos registros. Revise exportações e comandos de verificação. Com uma chave da Cerebras configurada, recursos opcionais e hooks podem enviar trechos à Cerebras. Despachar agentes e consultar contas ao vivo envolve comunicação com os provedores. Leia a [política de segurança](SECURITY.md) e os [detalhes de privacidade](docs/guide.pt-BR.md#privacidade-e-o-que-fica-local) antes de habilitar integrações.
 
+## Apoie o PATHOS
+
+O PATHOS te poupou de explicar o projeto de novo? [Apoie o desenvolvimento pelo GitHub Sponsors](https://github.com/sponsors/maxkle1nz). Um apoio único de US$ 10 ajuda a manter os testes de retomada entre agentes. O PATHOS continua gratuito sob a MIT.
+
 ## Repositório e contribuição
 
 Comece pelo [CLI](skill/bin/), pelos [testes](skill/test/) ou pelo [mapa do sistema](docs/system-map.yml). O [site](src/) usa exemplos. Ao contribuir, atualize os dois READMEs e o manual, rode as [verificações](docs/install.md#contributing) e informe quantos testes passaram, falharam e foram pulados.

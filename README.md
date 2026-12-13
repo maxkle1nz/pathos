@@ -120,6 +120,10 @@ The CLI works with hooks disabled. Client support varies by version and OS. Live
 
 The catalog lives in local SQLite. Keep secrets and raw transcripts out of records. Review exports and executable decision checks. With a Cerebras key configured, optional helpers and session hooks can send excerpts to Cerebras. Agent dispatch and live account checks contact providers. Read the [security policy](SECURITY.md) and [privacy details](docs/guide.md#privacy-and-what-stays-local) before enabling integrations.
 
+## Support PATHOS
+
+Did PATHOS save you from explaining your project all over again? [Support development on GitHub Sponsors](https://github.com/sponsors/maxkle1nz). A one-time $10 contribution helps maintain cross-agent handoff tests. PATHOS stays free under MIT.
+
 ## Repository and contributing
 
 Start in [the CLI](skill/bin/), [tests](skill/test/) or [system map](docs/system-map.yml). The [site](src/) uses examples. For a change, update both READMEs and the manual, run the [checks](docs/install.md#contributing), and include passing, failing and skipped counts.
