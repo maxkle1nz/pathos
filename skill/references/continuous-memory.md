@@ -51,7 +51,9 @@ convert an existing decision into an idea while marking the decision superseded.
 
 Use `promise` for a commitment still owed and `--user` to carry it across
 projects. `promises` lists open commitments oldest first, and `SessionStart`
-and `PreCompact` surface the three oldest across the current project and user.
+and `PreCompact` surface up to three, prioritizing the current project, then human
+decisions and age within each scope. Without a recognized project they label the
+scope and show only user commitments. See `../PATHOS.md` for stage proof coverage.
 
 ## Fechamento Delegador (sintonia)
 

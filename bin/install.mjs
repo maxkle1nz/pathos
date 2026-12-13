@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+import { randomUUID } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { profiles, planHooks } from "../skill/bin/hook-config.mjs";
+import { shimBodies } from "../skill/bin/pathos-shims.mjs";
+
+const usage = `Usage: node bin/install.mjs codex|claude [options]
+  Default      Preview the skill, CLI and launchers. Writes nothing.
+  --apply      Install into the selected client profile
+  --hooks      Also merge PATHOS session hooks into that client's configuration
+  --bin-dir    Launcher folder (default ~/.local/bin). PATH is never edited.
+  --no-shim    Keep the current launchers, e.g. when adding a second client
+  --upgrade    Back up and replace differing PATHOS skill files
+  --json       Print the plan or installation result as JSON`;
+
+const source = fileURLToPath(new URL("../skill", import.meta.url));
+function inside(root, file) {
+  const rel = relative(root, file);
+  return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+}
+
+// Check every component, including dangling links and Windows junctions.
+function inspect(file) {
+  const parent = dirname(file);
+  if (parent !== file) {
+    const dir = inspect(parent);
+    if (dir && !dir.isDirectory()) throw new Error("Expected a directory at " + parent);
+  }
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) throw new Error("Refusing to follow a link at " + file);
+  return stat;
+}
+function read(file) {
+  const info = inspect(file);
+  if (!info) return null;
+  if (!info.isFile()) throw new Error("Expected a regular file at " + file);
+  return readFileSync(file);
+}
+
+// Enumerate the runtime only. Ignore local tests, caches and credentials.
+function* runtime(folder = source) {
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (entry.isSymbolicLink()) throw new Error("Linked source file at " + path);
+    if (entry.name.startsWith(".") || ["test", "tests", "__pycache__", "node_modules"].includes(entry.name)) continue;
+    if (entry.isDirectory()) {
+      if (folder !== source || ["agents", "agy", "bin", "references", "autorefresh"].includes(entry.name)) yield* runtime(path);
+    } else if (entry.isFile() && (folder === source ? ["SKILL.md", "PATHOS.md"].includes(entry.name)
+      : /^(LICENSE|.+\.(m?js|md|sh|py|toml|ya?ml))$/.test(entry.name) ||
+        ["plugin.json", "hooks.json", "en.json", "pt-BR.json", "openai-rates.json", "usage-rates.json"].includes(entry.name))) {
+      yield relative(source, path);
+    }
+  }
+}
+
+function install() {
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: {
+    hooks: { type: "boolean" }, apply: { type: "boolean" }, upgrade: { type: "boolean" },
+    "bin-dir": { type: "string" }, "no-shim": { type: "boolean" }, json: { type: "boolean" },
+    help: { type: "boolean", short: "h" },
+  } });
+  const [client] = positionals;
+  if (values.help) return console.log(usage);
+  if (positionals.length !== 1 || !["codex", "claude"].includes(client)) throw new Error(usage);
+  if (Number(process.versions.node.split(".")[0]) !== 24) throw new Error("PATHOS requires Node.js 24.");
+  if (values["bin-dir"] !== undefined && (!values["bin-dir"].trim() || values["no-shim"])) throw new Error(usage);
+  const configFile = resolve(profiles[client].file);
+  const profile = dirname(configFile);
+  const target = join(profile, "skills", "pathos");
+  const cli = join(target, "bin", "pathos.mjs");
+  const bin = values["no-shim"] ? null : resolve(values["bin-dir"] ?? join(homedir(), ".local", "bin"));
+  if (inside(source, target) || inside(target, source) || (bin && (inside(target, bin) || inside(source, bin)))) {
+    throw new Error("Choose separate source, skill and launcher directories.");
+  }
+  const backupRoot = join(profile, ".pathos-backups", randomUUID());
+  const changes = [];
+  const add = (file, data, key, mode = 0o600, old = read(file)) => {
+    if (old?.equals(data)) return;
+    if (old && key.startsWith("launchers/")) throw new Error("Different launcher at " + file + ". Use --no-shim or --bin-dir.");
+    if (old && key.startsWith("skill/") && !values.upgrade) throw new Error("Existing PATHOS files differ. Review with --upgrade before applying.");
+    const backup = old ? join(backupRoot, key + ".bak") : null;
+    if (backup && inspect(backup)) throw new Error("Backup already exists.");
+    changes.push({ file, data, mode, old, backup });
+  };
+  if (inspect(target) && readdirSync(target).length) {
+    const descriptor = read(join(target, "SKILL.md"));
+    if (!/^name:\s*pathos\s*$/m.test(descriptor?.toString() ?? "")) throw new Error("Unrecognized skill at " + target);
+  }
+  const files = [...runtime()];
+  for (const required of ["SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
+    if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);
+  }
+  const license = read(join(source, "..", "LICENSE"));
+  if (!license) throw new Error("Missing PATHOS license.");
+  for (const name of files) add(join(target, name), read(join(source, name)), "skill/" + name, name.endsWith(".sh") ? 0o700 : 0o600);
+  add(join(target, "LICENSE"), license, "skill/LICENSE");
+  if (bin) {
+    for (const [name, body] of Object.entries(shimBodies(cli))) {
+      add(join(bin, name), Buffer.from(body), "launchers/" + name, name === "pathos" ? 0o755 : 0o600);
+    }
+  }
+  let events = [];
+  if (values.hooks) {
+    const old = read(configFile);
+    if (old && !old.toString().trim()) throw new Error("Empty configuration at " + configFile);
+    const { added, config } = planHooks(client, join(target, "bin", "memory-hook.mjs"), old?.toString() ?? null);
+    events = Object.keys(added);
+    for (const event of events) {
+      const handlers = config.hooks[event].flatMap(group => group?.hooks ?? []);
+      if (handlers.filter(item => /memory-hook\.mjs/.test(item?.command ?? "")).length > 1) {
+        throw new Error("Existing PATHOS hook at " + event + ". Review the old configuration or omit --hooks.");
+      }
+    }
+    if (events.length) add(configFile, Buffer.from(JSON.stringify(config, null, 2) + "\n"), basename(configFile), 0o600, old);
+  }
+  // Preflight the entire plan before writing. Back up originals first, install hooks last.
+  if (values.apply) {
+    for (const { old, backup } of changes) {
+      if (!backup) continue;
+      mkdirSync(dirname(backup), { recursive: true, mode: 0o700 });
+      writeFileSync(backup, old, { mode: 0o600, flag: "wx" });
+    }
+    for (const { file, data, old, mode } of changes) {
+      const current = read(file);
+      if (old ? !current?.equals(old) : current !== null) throw new Error("File changed during install at " + file);
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+      if (old) {
+        const temp = file + "." + randomUUID() + ".tmp";
+        writeFileSync(temp, data, { mode, flag: "wx" });
+        renameSync(temp, file);
+      } else {
+        writeFileSync(file, data, { mode, flag: "wx" });
+      }
+      if (mode & 0o100) chmodSync(file, mode);
+    }
+  }
+  const onPath = bin && (process.env.PATH ?? "").split(delimiter).some(dir => dir && relative(resolve(dir), bin) === "");
+  const report = { mode: values.apply ? "applied" : "preview", client, target, cli, bin, onPath,
+    config: values.hooks ? configFile : null, addedEvents: events, count: changes.length,
+    backups: changes.some(item => item.backup) ? backupRoot : null,
+    files: changes.map(({ file, backup }) => ({ file, backup })) };
+  if (values.json) return console.log(JSON.stringify(report, null, 2));
+  console.log("PATHOS · " + client + " · " + report.mode + " · " + changes.length + " file(s) to change");
+  console.log("Skill   " + target);
+  if (bin) console.log("CLI     " + bin + (onPath ? "" : " (outside PATH)"));
+  if (values.hooks) console.log("Hooks   " + configFile + " (" + events.length + " event changes)");
+  if (report.backups) console.log("Backups " + backupRoot);
+  if (!values.apply) console.log("No files written. Add --apply to install. Use --json for the complete file list.");
+  else console.log("Check   " + (onPath ? "pathos --help" : 'node "' + cli + '" --help'));
+}
+
+try { install(); } catch (error) {
+  console.error("PATHOS install failed. " + error.message);
+  process.exitCode = 1;
+}

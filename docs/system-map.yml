@@ -9,7 +9,8 @@ linhas:
   main: { ramo: main, estado: viva, papel: tronco publico }
 unidades:
   .github: { papel: CI e publicacao das paginas }
-  bin: { papel: ponto de entrada do pacote npm }
+  bin: { papel: entrada do CLI e instalação local }
+  bin/install.mjs: { papel: prévia e instalação da skill e dos lançadores com backup e hooks opcionais }
   docs: { papel: especificacao, exemplos, imagens e este mapa }
   integrations: { papel: integracoes com Codex e outros clientes }
   pilot: { papel: pilotos e fixtures de transferencia }
@@ -17,6 +18,11 @@ unidades:
   scripts: { papel: verificacoes de CI e benchmarks }
   skill: { papel: skill, CLI, hooks e testes do PATHOS }
   skill/bin: { papel: codigo do CLI e dos hooks }
+  skill/bin/hook-config.mjs: { papel: configuração compartilhada de hooks por cliente }
+  skill/bin/mission-acceptance.mjs: { papel: validação das provas e custo até o aceite com retrabalho }
+  skill/bin/promise-priority.mjs: { papel: identificação de pedidos de decisão humana no Panorama e no início da sessão }
+  skill/bin/pool.mjs: { papel: seleção de contas e registro local de recusas do provedor }
+  skill/bin/memory-drift-evidence.mjs: { papel: limites de leitura e hashes da prova na retomada e no drift }
   skill/bin/memory-drift-cli.mjs: { papel: organiza divergencias e revisoes de um projeto ou de todos os projetos cadastrados }
   skill/bin/memory-drift.mjs: { papel: verifica conflitos e a validade da revisão de prova dos checkpoints e compara decisoes e evidencias com a referencia privada do projeto }
   skill/bin/statusline.mjs: { papel: linha de contexto e cota da sessao Claude Code com leitura OAuth na abertura }
