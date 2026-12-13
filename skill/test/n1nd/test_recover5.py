@@ -95,7 +95,8 @@ class RecoveryTests(unittest.TestCase):
 
     def test_t08_junction_reparse_flag_is_rejected(self):
         original_lstat = Path.lstat
-        destination = self.root / 'doc.txt'
+        # Store resolves ancestors such as /var -> /private/var on macOS.
+        destination = self.root.resolve(strict=True) / 'doc.txt'
         def simulated_reparse(path, *args, **kwargs):
             info = original_lstat(path, *args, **kwargs)
             if path == destination:
@@ -103,6 +104,6 @@ class RecoveryTests(unittest.TestCase):
                                        st_nlink=info.st_nlink)
             return info
         with patch.object(Path, 'lstat', simulated_reparse):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "unsafe file"):
                 self.engine.dispatch('map', {'path': 'doc.txt'})
         self.assertEqual(destination.read_bytes(), self.original)
