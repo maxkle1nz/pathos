@@ -4,7 +4,7 @@ import json
 import sys
 import sqlite3
 from .collective import TeamCatalog
-from . import automatic
+from . import automatic, multi
 from .operations import (Operations, _op_check_cases, _op_doc_render, _op_parse,
                          _op_render, _op_unique)
 from .storage import check, clean, digest, encode, fields, name_ok, regular
@@ -92,7 +92,7 @@ def checked_answers(rows, sha, proof):
 
 
 def accept(team, rows, answers):
-    learned, skipped = {}, []
+    learned, skipped, candidates = {}, [], {}
     # Recheck under the write lock before publishing any answer.
     automatic_rows = {ident: job for ident, job in rows.items() if set(job) in ({'request'}, {'ref', 'args'})}
     current = select(team, automatic_rows)
@@ -106,15 +106,32 @@ def accept(team, rows, answers):
             else:
                 item, *_ = Operations.infer_operation(encode(rows[ident]).encode(), text.encode())
         except ValueError:
-            skipped.append(ident)
-            continue
-        learned[ident] = team.publish(item)
+            if set(rows[ident]) != {'request'}:
+                skipped.append(ident)
+                continue
+            try:
+                result = multi.approve(team, ident, rows[ident]['request'], text)
+            except ValueError:
+                skipped.append(ident)
+                continue
+            if result['status'] == 'pending':
+                candidates[ident] = result['candidate']
+                continue
+            learned[ident] = result
+        else:
+            if 'automatic' in item and multi.blocks_single(team, item['route']):
+                skipped.append(ident)
+                continue
+            learned[ident] = team.publish(item)
         if set(rows[ident]) == {'request'}:
             ref = automatic.short(learned[ident]['operation'])
             matches = team.db.execute('SELECT token FROM recipes WHERE token>=? AND token<? AND active=1 LIMIT 2', (ref, ref + 'g')).fetchall()
             check(len(matches) == 1 and matches[0][0] == learned[ident]['operation'], 'ambiguous automatic reference')
             learned[ident]['ref'] = ref
-    return dict(learned=learned, skipped=skipped)
+    result = dict(learned=learned, skipped=skipped)
+    if candidates:
+        result['candidates'] = candidates
+    return result
 
 
 def run(action, directory, path, *extra):

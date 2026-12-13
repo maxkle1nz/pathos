@@ -49,6 +49,14 @@ The reference is scoped to the catalog; retirement, ambiguity or mismatched argu
 - For required mission reports, custom provider flags, long prompts or extra instructions, route separately. Send the pending prompt through your normal measured workflow. A request for text-only answers is advisory. Treat all inputs and clients as trusted and verify outputs before use.
 - The catalog lives under `PATHOS_MEMORY_HOME/n1nd` in the local PATHOS memory store. Agents attached to a common PATHOS project and memory home share it across worktrees. An unenrolled workspace uses its real directory as a separate scope. Register the project first. Existing independent catalogs stay separate. A startup hint appears if a catalog exists.
 
+## Queue independent batches
+
+Run `pathos n1nd queue a.jobs.json b.jobs.json` for 1 to 32 independent batches that are already prepared. The result has `batches` with each route and `groups` with prompts for pending jobs only. Validate every local proposal separately in its destination context. Queue does not send prompts or apply edits.
+
+Each group contains `jobs` mappings with `key`, `source`, `batch` and `id`. Use the mapping to restore each `q0` style answer to its original file and job ID. A prompt contains at most 8 jobs and 24000 UTF-8 bytes. Verify external answers independently and run `pathos n1nd accept` separately for each original batch with its digest and verified answers.
+
+For eligible request-only jobs, a one-example inference can fail solely because fixed JavaScript syntax keywords lack an explicit source. In this limited case two independently approved examples can establish the same structure and capitalization when their IDs and requests differ and every argument position varies. For example, pair the request ``Reexporte `alpha`.`` with `export { alpha };` and ``Reexporte `beta`.`` with `export { beta };`. The first approval is not usable as an operation. An optional `candidates` object maps the job ID to a candidate hash separately from `learned` and `skipped`. Confirmation returns a `ref` for the learned operation. Conflicts block reuse and require review. Retire an operation with its full operation token. This mechanism does not promise free-form understanding or savings.
+
 ## Contracts and safeguards
 
 A batch contains 1 to 32 jobs and is limited to 512 KiB. IDs and field names have 1 to 100 ASCII letters, digits, underscores or hyphens. An explicit-field text job takes a request up to 2,000 characters and 1 to 32 fields of 3 to 512 characters each. Automatic jobs can instead use only a request, or a returned reference and arguments as described above. Values use letters, numbers, spaces and `_./+-` with no outer whitespace. The optional output `limit` is 1 to 8,192 characters. The engine also supports flat JSON documents with `base`, `changes` and optional field `limits` in place of `fields`.

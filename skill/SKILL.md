@@ -63,6 +63,8 @@ the shared truth surface that keeps them coherent:
 
 Use the bundled N1ND engine for repeated operations. Keep a stable request and put changing values in separate fields, or use eligible request-only jobs with backticked ASCII identifiers and simple integers. Before delegating a structured batch, run `pathos agent route work.jobs.json`. Check local proposals, delegate just the pending jobs and verify those results. Use `pathos n1nd accept work.jobs.json verified.json` only for independently accepted answers. See PATHOS.md for the contract, automatic dispatch, revocation and project scope. Keep ordinary briefs and required reports on the normal path.
 
+For 1 to 32 independent prepared batches use `pathos n1nd queue a.jobs.json b.jobs.json` and validate local proposals separately. Send grouped pending prompts manually, map answers back using `jobs` and accept independently verified answers per original batch. The guide describes the limited two-example JavaScript syntax learning and its safeguards.
+
 ## Continuous memory
 
 For an enrolled project, read `pathos memory resume` at the start of a mission

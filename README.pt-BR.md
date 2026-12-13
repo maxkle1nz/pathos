@@ -82,6 +82,8 @@ No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Regi
 
 O PATHOS inclui o [N1ND](docs/n1nd.md) para agentes que montam textos ou repetem edições estruturadas. Use `pathos agent route work.jobs.json` para separar propostas locais das tarefas que precisam de um modelo. Depois de conferir o resultado, ensine a operação com `pathos n1nd accept work.jobs.json verified.json`. Agentes vinculados ao mesmo projeto PATHOS podem reutilizá-la. Quando o N1ND cobre o lote `@jobs:` inteiro, o PATHOS dispensa o provedor. Jobs também podem conter apenas ID e pedido; resultados elegíveis e conferidos de forma independente podem ser aprendidos e reutilizados por referência. Pedidos comuns seguem o fluxo habitual.
 
+Para lotes independentes já preparados, `pathos n1nd queue a.jobs.json b.jobs.json` agrupa pendências para envio manual. Valide as propostas locais à parte e aceite respostas conferidas independentemente por arquivo original. Dois exemplos aprovados podem confirmar um padrão limitado de sintaxe JavaScript quando um exemplo não comprova suas palavras fixas. Consulte o guia para os limites e mapeamentos.
+
 O motor incluído requer Python 3.10+ quando usado. A CLI e o servidor MCP por entrada e saída padrão permitem montar arquivos com referências e texto novo, conferir a prévia e desfazer a escrita pelo recibo. O roteador nunca aplica a edição proposta.
 
 ## O que o PATHOS registra

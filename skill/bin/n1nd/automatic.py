@@ -42,7 +42,7 @@ def parse(request):
     return route, values, types, pieces
 
 
-def infer(request, text):
+def infer(request, text, relaxed=False):
     route, values, types, pieces = parse(request)
     check(type(text) is str and 0 < len(text) <= 8192 and
           all(c.isprintable() or c in '\n\r\t' for c in text), 'invalid accepted text')
@@ -64,10 +64,12 @@ def infer(request, text):
     check(not (len(values) == 1 and text == next(iter(values.values()))), 'identity recipe')
     # Literals must originate in the fixed instruction, not from an argument.
     allowed = set(_WORD.findall(' '.join(p for p in pieces if isinstance(p, str))))
-    check(all(set(_WORD.findall(s)) <= allowed for s in slots[::2]), 'unexplained literal')
+    if not relaxed:
+        check(all(set(_WORD.findall(s)) <= allowed for s in slots[::2]), 'unexplained literal')
     allowed_identifiers = set(_IDENTIFIER.findall(' '.join(p for p in pieces if isinstance(p, str))))
-    check(all(set(_IDENTIFIER.findall(s)) <= allowed_identifiers for s in slots[::2]),
-          'unexplained identifier')
+    if not relaxed:
+        check(all(set(_IDENTIFIER.findall(s)) <= allowed_identifiers for s in slots[::2]),
+              'unexplained identifier')
     check(_op_render(slots, values, 8192) == text, 'lossy automatic inference')
     fixed = literal_words(' '.join(p for p in pieces if isinstance(p, str)))
     fixed.update(literal_words(' '.join(slots[::2])))
@@ -83,6 +85,7 @@ def render(item, values, types):
     check(metadata.get('types') == types and isinstance(metadata.get('fixed'), list), 'automatic shape mismatch')
     check(all(digest(value.casefold().encode('utf8')) not in metadata['fixed']
               for value in values.values()), 'argument is a fixed literal')
+    check(not set(values.values()).intersection(metadata.get('reserved', ())), 'ambiguous keyword argument')
     check(all(_op_case(values[key]) == guard for key, guard in item['cases'].items()), 'ambiguous case conversion')
     return _op_render(item['slots'], values, 8192)
 
