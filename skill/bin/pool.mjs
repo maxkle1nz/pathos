@@ -177,6 +177,8 @@ Mostra a variável de ambiente da conta escolhida.`,
   run: `Usage:
   pathos pool run codex|claude [--account <nome>] [--allow-paid] [--allow-windows-uac] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
 
+Com um único pedido @jobs:<arquivo.jobs.json>, PATHOS busca operações aceitas antes de chamar o modelo.
+Use exec -m <modelo> ou -p --model <modelo> sem --mission e --report. Consulte pathos n1nd --help.
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
 Por padrão, registra uma missão e arquiva o uso na saída. --mission <id> vincula uma missão existente para fechamento manual. --no-mission dispensa o registro.
 
@@ -1646,6 +1648,24 @@ export async function runPool(tool, rawChildArgs, {
   guardInbox = env === process.env && env.PATHOS_GUARD_INBOX !== "0" ? defaultGuardInbox : null,
 } = {}) {
   assertTool(tool);
+  // Only a dedicated, complete job prompt may short-circuit model dispatch.
+  // Fail closed on extra prompts, stdin, resume and output/mission obligations.
+  if (rawChildArgs.some(arg => arg.startsWith("@jobs:"))) {
+    const { jobsFile, dispatchJobs } = await import("./n1nd.mjs");
+    const file = jobsFile(rawChildArgs.at(-1));
+    const flags = rawChildArgs.slice(1, -1);
+    const allowed = tool === "codex" ? ["-m", "--model", "-C", "--cd"] : ["--model"];
+    const names = flags.filter((_, i) => i % 2 === 0);
+    const models = names.filter(arg => arg === "-m" || arg === "--model");
+    if (!file || report !== null || mission !== null || models.length !== 1 || names.length > 2 || rawChildArgs[0] !== (tool === "codex" ? "exec" : "-p")
+        || flags.length % 2 || flags.some((arg, i) => i % 2 ? (!arg.trim() || /^(?:-|@jobs:)/.test(arg)) : !allowed.includes(arg)))
+      throw new Error("Use exec -m <model> or -p --model <model> with one @jobs:<file.jobs.json>, without mission/report.");
+    const prompt = dispatchJobs(file, poolWorkspace(tool, rawChildArgs, cwd), env, stdout, stderr);
+    if (!prompt) return 0;
+    const limits = tool === "codex" ? ["-s", "read-only"] : ["--tools", "", "--permission-mode", "plan"];
+    rawChildArgs = [...rawChildArgs.slice(0, -1), ...limits, prompt];
+    readOnly = true;
+  }
   if (codexBlockedByPlatform(tool, { platform, allowWindowsUac })) throw new Error(windowsCodexRefusal());
   if (noMission && mission !== null) throw new Error("Use --mission ou --no-mission.");
   if (mission !== null) assertSlug(mission, "mission");

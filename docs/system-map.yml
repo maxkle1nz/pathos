@@ -11,6 +11,7 @@ unidades:
   .github: { papel: CI e publicacao das paginas }
   bin: { papel: entrada do CLI e instalação local }
   bin/install.mjs: { papel: prévia e instalação da skill e dos lançadores com backup e hooks opcionais }
+  docs/n1nd.md: { papel: guia de uso do N1ND e contratos dos lotes de trabalho }
   docs: { papel: especificacao, exemplos, imagens e este mapa }
   integrations: { papel: integracoes com Codex e outros clientes }
   pilot: { papel: pilotos e fixtures de transferencia }
@@ -18,6 +19,8 @@ unidades:
   scripts: { papel: verificacoes de CI e benchmarks }
   skill: { papel: skill, CLI, hooks e testes do PATHOS }
   skill/bin: { papel: codigo do CLI e dos hooks }
+  skill/bin/n1nd.mjs: { papel: roteamento dos lotes de agentes e execução local do N1ND }
+  skill/bin/n1nd: { papel: composição por referência e aprendizado de operações aceitas }
   skill/bin/hook-config.mjs: { papel: configuração compartilhada de hooks por cliente }
   skill/bin/mission-acceptance.mjs: { papel: validação das provas e custo até o aceite com retrabalho }
   skill/bin/promise-priority.mjs: { papel: identificação de pedidos de decisão humana no Panorama e no início da sessão }

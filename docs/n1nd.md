@@ -1,0 +1,65 @@
+# N1ND in PATHOS
+
+N1ND is the local text engine shipped with PATHOS. Develop the engine in `skill/bin/n1nd/`, the CLI bridge in `skill/bin/n1nd.mjs` and the agent workflow in PATHOS. The installers for Codex and Claude include the Python sources. The engine uses the Python 3.10+ standard library. Set `PATHOS_PYTHON` to a trusted interpreter if needed.
+
+## Try two passes
+
+Save this UTF-8 example as `work.jobs.json` in a trusted workspace.
+
+```json
+{"schema":"pathos-jobs-v1","jobs":[{"id":"one","request":"export const key as string val","fields":{"key":"STATE","val":"ready"}}]}
+```
+
+Run `pathos agent route work.jobs.json`. The first pass returns a SHA-256 digest in `batch`, one pending job and a prompt. Obtain the answer, independently check syntax and intent, then create `verified.json` with the actual digest returned by that pass.
+
+```json
+{"batch":"<digest>","answers":{"one":"export const STATE = \"ready\";"}}
+```
+
+Run `pathos n1nd accept work.jobs.json verified.json` and keep the returned operation ID. Change the field values to `MODE` and `offline` without changing the request. Run the following commands in the same project.
+
+```sh
+pathos mission plan work.jobs.json
+pathos agent route work.jobs.json
+```
+
+The plan needs no provider for a fully covered batch. The route returns a proposal of `export const MODE = "offline";` with its digest, no pending jobs and a null prompt. Check every result in its destination context. To deactivate an operation, run `pathos n1nd retire <operation>`. The proposal stops being available on subsequent routes.
+
+## Decide what to delegate
+
+- Use ordinary prompts for exploratory work. For repeated tasks, build batches with stable instructions and explicit changing values. The batch format is opt-in. The CLI never reads chat transcripts or guesses a contract from a plain prompt.
+- `pathos agent route` prepares the shortest pending task list. `pathos n1nd route` returns the same decisions without building a prompt. Planning and dispatch re-evaluate current operations. Recheck the original batch and each proposal digest if anything changed.
+- The Codex pool accepts `pathos pool run codex -- exec -m MODEL @jobs:work.jobs.json` and optional `-C DIR` before the marker. The Claude pool accepts `pathos pool run claude -- -p --model MODEL @jobs:work.jobs.json`. Antigravity accepts `pathos agent new --yes --here --model MODEL @jobs:work.jobs.json` or an explicit `--workspace DIR`. Paths resolve against the chosen workspace. Keep the marker as one final argument.
+- Full hits print a `pathos-route-v1` receipt with local proposals on stdout. Mixed batches print a compact receipt on stderr with the batch digest, local IDs, operation IDs, text hashes and pending IDs. Retrieve local text through `agent route`. Provider output stays on stdout in the client's usual format. Validate pending IDs and content before combining answers. Windows Codex restrictions and normal provider gates still apply for misses. A receipt alone does not prove the provider returned successfully.
+- For required mission reports, custom provider flags, long prompts or extra instructions, route separately. Send the pending prompt through your normal measured workflow. A request for text-only answers is advisory. Treat all inputs and clients as trusted and verify outputs before use.
+- The catalog lives under `PATHOS_MEMORY_HOME/n1nd` in the local PATHOS memory store. Agents attached to a common PATHOS project and memory home share it across worktrees. An unenrolled workspace uses its real directory as a separate scope. Register the project first. Existing independent catalogs stay separate. A startup hint appears if a catalog exists.
+
+## Contracts and safeguards
+
+A batch contains 1 to 32 jobs and is limited to 512 KiB. IDs and field names have 1 to 100 ASCII letters, digits, underscores or hyphens. Each text job takes a request up to 2,000 characters and 1 to 32 fields of 3 to 512 characters each. Values use letters, numbers, spaces and `_./+-` with no outer whitespace. The optional output `limit` is 1 to 8,192 characters. The engine also supports flat JSON documents with `base`, `changes` and optional field `limits` in place of `fields`.
+
+Acceptance pins the original bytes, accepts a subset of IDs and infers only reproducible transformations. The caller owns validation. The engine cannot infer semantic correctness from a digest. Operations store literal fragments and field references. Do not include secrets. Ambiguous origins, an unchanged single copy or unexplained literals can prevent learning. The router requires the same contract and a single active operation. Changes in capitalization may require fresh validation. Competing recipes stay pending until a curator retires the unwanted IDs. Writes to the shared catalog use SQLite transactions.
+
+## Compose without regenerating source text
+
+Use `pathos n1nd --root DIR plan` and send a JSON object on stdin. For example, `{"out":"combined.md","use":[["intro.md",1,3],"\nNew text\n",["tail.md"]]}` references lines 1 through 3 inclusive, adds literal text and copies another file. A plan creates a preview in the workspace journal. Review the result, then send `{"preview":"ID","key":"apply1"}` to `pathos n1nd --root DIR --write apply`. Use `{"receipt":"ID","key":"undo1"}` with `--write undo` to reverse it. Changes to pinned sources invalidate stale previews.
+
+To reuse the operation from the two-pass example, save the changed job without its ID as `value.json` under the same registered project. Do this before retiring the operation.
+
+```json
+{"request":"export const key as string val","fields":{"key":"MODE","val":"offline"}}
+```
+
+Send this object to `pathos n1nd --root DIR stitch` via stdin.
+
+```json
+{"out":"one.js","use":[{"slot":"line"},"\n"],"auto":{"line":"value.json"}}
+```
+
+The preview identifies the operation used in `automatic.line`. Review and apply it as above. For another file, send `{"out":"two.js","again":"<receipt>","auto":{"line":"value.json"}}` to the same command. Use `repair` to replace individual source selections by their 1-based position in `use`. If a slot needs review, stop and inspect it. If the operation is retired before apply, create a new preview.
+
+Run `pathos n1nd --root DIR --lite mcp` for the compact stdio tool set. File operations use a private `.n1nd/` journal under the trusted root and automatically read the catalog associated with that root when available. Keep the memory home outside the working root. An explicit `--team DIR` selects a separate catalog. File-mode curation requires an explicit team directory, `--curate` and `--write`. Keep journals and catalogs on local storage outside source control.
+
+## Test the integration
+
+From the checkout run `node --test skill/test/n1nd.test.mjs`. From `skill/bin` run `python -B -m unittest discover -s ../test/n1nd`. CI runs both. The tests use temporary workspaces, private catalogs and offline providers. For cost comparisons count planning, validation, failed turns, corrections and cache separately. Report work outside the measured arms explicitly.

@@ -98,6 +98,15 @@ export async function buildMissionPlan(input, {
   if (!TASKS.includes(task)) throw new Error("--task aceita code, review ou summary.");
   if (risk !== null && !["low", "med", "high"].includes(risk)) throw new Error("--risk aceita low, med ou high.");
   const brief = briefFingerprint(input, cwd);
+  let routing;
+  if (brief.kind === "file" && input.endsWith(".jobs.json")) {
+    const { routeBatch } = await import("./n1nd.mjs");
+    const result = routeBatch("route", [input], cwd, env);
+    if (result.batch !== brief.sha256) throw new Error("Batch changed during planning.");
+    routing = { local: result.local.length, pending: result.pending.length };
+    if (!routing.pending) return { schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(),
+      createdAt: new Date(now).toISOString(), task, risk, brief, routing, options: [], excluded: [] };
+  }
   const pool = collectPoolStatus({ env, nowMs: now, quotaOptions: CURRENT_WINDOWS });
   const agy = await captureMissionQuota("antigravity", { name: "agy" }, { cwd, env, now, runAgyFn });
   const accounts = pool.accounts.filter((account) => account.loggedIn);
@@ -155,7 +164,7 @@ export async function buildMissionPlan(input, {
     || FIT.indexOf(a.quota.verdict) - FIT.indexOf(b.quota.verdict)
     || cost(a) - cost(b)
     || (b.quota.headroomPercent ?? -1) - (a.quota.headroomPercent ?? -1));
-  return { schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(), createdAt: new Date(now).toISOString(), task, risk, brief, options, excluded };
+  return { schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(), createdAt: new Date(now).toISOString(), task, risk, brief, ...(routing ? { routing } : {}), options, excluded };
 }
 
 export function saveMissionPlan(home, plan) {
@@ -223,6 +232,8 @@ export function missionPlanHistory(history) {
 }
 
 export function formatMissionPlan(plan) {
+  const label = plan.routing ? "N1ND · " + plan.routing.local + " locais, " + plan.routing.pending + " para o agente. " : "";
+  if (plan.routing?.pending === 0) return label + "Confira com pathos agent route. Plano " + plan.id;
   const numbers = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 2 });
   const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const range = (value, bounds, formatter) => value !== null ? formatter.format(value)
@@ -243,7 +254,7 @@ export function formatMissionPlan(plan) {
   });
   const windows = plan.excluded.filter((item) => item.reason.startsWith("Windows:") || item.reason.includes("recusada pelo provedor") || item.reason.includes("indisponível no provedor"))
     .map((item) => `${item.client}/${item.account} fora do plano · ${item.reason}`);
-  return [`Plano ${plan.id} · ${plan.task} · detalhes em --json`, ...(lines.length ? lines : ["Nenhuma conta disponível."]), ...windows].join("\n");
+  return [label + `Plano ${plan.id} · ${plan.task} · detalhes em --json`, ...(lines.length ? lines : ["Nenhuma conta disponível."]), ...windows].join("\n");
 }
 
 export function formatMissionPlanHistory(history) {

@@ -78,6 +78,12 @@ Confira a solicitação de confiança do cliente e verifique se a próxima sess�
 
 No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Registre uma decisão com `pathos memory decide "Usar SQLite no catálogo" --id catalog-store`. Abra outro terminal na mesma pasta e rode `pathos memory resume`. Use um identificador estável por projeto.
 
+## Reaproveite trabalho com o N1ND
+
+O PATHOS inclui o [N1ND](docs/n1nd.md) para agentes que montam textos ou repetem edições estruturadas. Use `pathos agent route work.jobs.json` para separar propostas locais das tarefas que precisam de um modelo. Depois de conferir o resultado, ensine a operação com `pathos n1nd accept work.jobs.json verified.json`. Agentes vinculados ao mesmo projeto PATHOS podem reutilizá-la. Quando o N1ND cobre o lote `@jobs:` inteiro, o PATHOS dispensa o provedor. Pedidos em texto livre seguem o fluxo habitual.
+
+O motor incluído requer Python 3.10+ quando usado. A CLI e o servidor MCP por entrada e saída padrão permitem montar arquivos com referências e texto novo, conferir a prévia e desfazer a escrita pelo recibo. O roteador nunca aplica a edição proposta.
+
 ## O que o PATHOS registra
 
 | Pergunta | Onde procurar |

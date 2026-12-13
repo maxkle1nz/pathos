@@ -15,6 +15,18 @@ From the source root, run `node bin/install.mjs codex` or `node bin/install.mjs 
 - Use `pathos usage sample <milestone>` to name a reading. With no milestone, the command warns and uses `sample-HHMM` based on local time. A queued sample from a read-only catalog merges on the next successful write to that catalog.
 - Refresh local model rates from LiteLLM with `pathos usage rates update [--dry-run] [--source <url|file>]` (preserves `line` and `bestFor`).
 
+## N1ND in the agent workflow
+
+Use Python 3.10+ or set `PATHOS_PYTHON` to its executable. The engine ships under `bin/n1nd`. No separate checkout or package installation is needed.
+
+1. Write a UTF-8 file named `work.jobs.json` with e.g. `{"schema":"pathos-jobs-v1","jobs":[{"id":"one","request":"export const key as string val","fields":{"key":"STATE","val":"ready"}}]}`. Keep each request stable, including whitespace. Separate changing values. Never put secrets into a batch.
+2. `pathos mission plan work.jobs.json` counts hits and misses. `pathos agent route work.jobs.json` returns the batch digest, local text proposals, pending jobs and a minimal prompt or null. A miss, ambiguous case or conflict stays pending. Verify every proposal before applying it.
+3. For automatic routing use `pathos pool run codex -- exec -m <model> @jobs:work.jobs.json`, `pathos pool run claude -- -p --model <model> @jobs:work.jobs.json` or `pathos agent new --yes --here --model <model> @jobs:work.jobs.json`. A complete hit returns JSON locally. Mixed dispatch writes IDs and digests to stderr, sends only pending jobs to the normal client and preserves that client's stdout. Match digests to the route response. Normal client limits, account and platform gates apply. For missions requiring reports, use route separately and delegate the pending prompt through the measured path.
+4. After independent verification, save `{"batch":"<exact batch digest>","answers":{"one":"export const STATE = \"ready\";"}}` in verified.json. Run `pathos n1nd accept work.jobs.json verified.json`. Only verified answers belong here. Unexplained transformations go to skipped. Resolve competing operations with `pathos n1nd retire <operation>`.
+5. The catalog follows the registered PATHOS project in this memory home. Unregistered directories use separate real-path scopes. Enrollment changes the scope. A SessionStart hint appears when a catalog is present. No prompt scraping or automatic writes to project files.
+
+For local composition use `pathos n1nd --root <dir> plan` on stdin with `{"out":"new.md","use":[["source.md",1,3],"extra text"]}`. Review the preview before passing `{"preview":"<id>","key":"unique1"}` to `pathos n1nd --root <dir> --write apply`. The related undo uses the receipt and a new key. For stdio MCP use `pathos n1nd --root <dir> --lite mcp`. File operations create a local .n1nd journal. Keep the memory home outside the trusted root. Use `pathos n1nd --root <dir> stitch` with `auto` slots to read the root project's accepted operations. An `auto` slot points to a job JSON file without its ID. Use `again` with an applied receipt to reuse selections. Check for review before applying. See docs/n1nd.md in the repository.
+
 ## Decisions
 
 - Give the decision text before its id with `pathos memory decide "<text>" --id <slug>`. Use `--text` or `--title` to pass the same text as a flag.

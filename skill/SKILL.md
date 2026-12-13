@@ -59,6 +59,10 @@ the shared truth surface that keeps them coherent:
   about the user; the PATHOS handoff is project-local and about *this* work's
   state, doctrine, and next moves.
 
+## Repeated agent work
+
+Use the bundled N1ND engine for repeated operations. Keep a stable request and put changing values in separate fields. Before delegating a structured batch, run `pathos agent route work.jobs.json`. Check local proposals, delegate just the pending jobs and verify those results. Use `pathos n1nd accept work.jobs.json verified.json` only for independently accepted answers. See PATHOS.md for the contract, automatic dispatch, revocation and project scope. Keep ordinary briefs and required reports on the normal path.
+
 ## Continuous memory
 
 For an enrolled project, read `pathos memory resume` at the start of a mission

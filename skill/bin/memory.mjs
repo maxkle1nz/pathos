@@ -615,7 +615,11 @@ export function clearProjectForCwdCache() {
 }
 
 export function projectForCwd(...cwds) {
-  const home = dataHome();
+  return projectForHome(dataHome(), ...cwds);
+}
+
+// Explicit home for callers with a private PATHOS_MEMORY_HOME.
+export function projectForHome(home, ...cwds) {
   const now = Date.now();
   const pending = [];
   for (const cwd of cwds) {
@@ -625,7 +629,7 @@ export function projectForCwd(...cwds) {
     if (!hit || now - hit.at >= PROJECT_MISS_TTL_MS) pending.push(cwd);
   }
   if (!pending.length) return null;
-  const db = open(false);
+  const db = open(false, home);
   if (!db) return null;
   try {
     for (const cwd of pending) {
