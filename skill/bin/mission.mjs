@@ -358,7 +358,7 @@ function inspectStatSnapshot(filePath) {
 
 function gitCmd(cwd, args, maxBuffer = 1024 * 1024) {
   try {
-    return execFileSync("git", args, {
+    return execFileSync("git", args, { windowsHide: true,
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],

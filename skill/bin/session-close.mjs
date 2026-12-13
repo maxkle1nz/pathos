@@ -32,7 +32,7 @@ function dateStamp(date) {
 }
 
 function git(cwd, ...args) {
-  return execFileSync("git", ["--no-optional-locks", ...args], {
+  return execFileSync("git", ["--no-optional-locks", ...args], { windowsHide: true,
     cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
   }).trimEnd();
 }

@@ -111,7 +111,7 @@ export function gitSpawnCount() {
 function git(cwd, args) {
   gitSpawns += 1;
   try {
-    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", args, { windowsHide: true, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return "";
   }
@@ -3119,7 +3119,13 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
           ...entry, kind: "next", state: "open",
           checkpoint: { version: 1, run: entry.run, next: entry.next, proof: entry.proof, ifUnavailable: entry.ifUnavailable },
         } : entry);
-        if (record.evidence.path) record.evidence.path = resolve(cwd, record.evidence.path);
+        if (record.evidence.path) {
+          // Windows can supply an 8.3 working directory while the catalog uses its long name.
+          // Expand only the working directory. Drift must still inspect links in the evidence path.
+          const base = process.platform === "win32" && !isAbsolute(record.evidence.path)
+            ? realpathSync.native(cwd) : cwd;
+          record.evidence.path = resolve(base, record.evidence.path);
+        }
         return record;
       });
       return atomic(db, () => {

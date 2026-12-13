@@ -19,7 +19,7 @@ const b = "drift-beta";
 
 function memory(project, args, input, expected = 0) {
   const result = spawnSync(process.execPath, [cli, "memory", ...args], {
-    cwd: join(base, project), env, encoding: "utf8", input: JSON.stringify(input),
+    windowsHide: true, cwd: join(base, project), env, encoding: "utf8", input: JSON.stringify(input),
   });
   assert.ifError(result.error);
   assert.equal(result.status, expected, [project, ...args, result.stderr, result.stdout].join(" "));
@@ -71,14 +71,16 @@ try {
       checkpoint = stage.revision;
     }
     assert.equal(drift(project).pinned, false);
-    assert.equal(drift(project, { pin: true }).pinned, true);
+    const pinned = drift(project, { pin: true });
+    assert.equal(pinned.pinned, true);
+    assert.deepEqual(pinned.skipped, []);
     assert.equal(drift(project).pinned, true);
     assert.deepEqual(drift(project).review, []);
   }
 
   const both = memory(a, ["drift", "--all", "--json"]);
   assert.deepEqual(both.reports.map(r => r.project), [a, b]);
-  const invalid = spawnSync(process.execPath, [cli, "memory", "drift", "--all", "--pin"], { env, cwd: join(base, a) });
+  const invalid = spawnSync(process.execPath, [cli, "memory", "drift", "--all", "--pin"], { windowsHide: true, env, cwd: join(base, a) });
   assert.equal(invalid.status, 2);
   const log = join(base, a, "proof.log");
   writeFileSync(log, Buffer.alloc(8 * 1024 * 1024 + 1));

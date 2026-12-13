@@ -124,7 +124,17 @@ function readEvents(slug) {
 
 export async function runDrift({ cwd = process.cwd(), project, pin = false } = {}) {
   const ctx = loadProjectChecksContext(cwd, project === undefined ? {} : { project });
-  const { events: all, roots } = readEvents(ctx.project);
+  return scanProject(ctx.project, pin);
+}
+
+// A passive SessionStart refresh already has a project. Never reopen its working
+// directory with Git, run decision commands or change the baseline in this path.
+export function readProjectDrift(project) {
+  return scanProject(project, false);
+}
+
+function scanProject(project, pin) {
+  const { events: all, roots } = readEvents(project);
   const groups = heads(all);
   // Match resumeStage. A historical or conflicted revision cannot validate a handoff.
   const byRevision = new Map(groups.filter(group => group.length === 1)
@@ -136,7 +146,6 @@ export async function runDrift({ cwd = process.cwd(), project, pin = false } = {
   if (!roots.length) throw new Error("No registered local workspace");
   // Active decisions: id -> revision.
   const decisions = Object.create(null);
-  for (const event of ctx.decisions) decisions[event.id] = event.revision;
 
   // Structure: conflicts, broken proof references, open promises, local evidence.
   const evidenceRefs = new Map(); // key -> { id, abs, rel }
@@ -146,6 +155,7 @@ export async function runDrift({ cwd = process.cwd(), project, pin = false } = {
       issues.push({ kind: "head-conflict", id: head.id });
       continue;
     }
+    if (head.kind === "decision" && head.state === "approved") decisions[head.id] = head.revision;
     if (head.kind === "pending" && head.scope === PROMISE_SCOPE) {
       if (head.state === "open") review.push({ kind: "promise-open", id: head.id });
       continue;
@@ -184,12 +194,12 @@ export async function runDrift({ cwd = process.cwd(), project, pin = false } = {
   for (const [key, entry] of Object.entries(evidence)) stored[key] = entry.sha256;
 
   let pinned = false;
-  const base = loadBaseline(ctx.project);
+  const base = loadBaseline(project);
   // A re-pin must not hide previously tracked evidence that can no longer be read.
   const inaccessible = new Set(skipped.map(item => item.id));
   const blocked = base && Object.keys(base.evidence).some(key => !(key in stored) && inaccessible.has(key.split("#")[0]));
   if (pin && !issues.length && !blocked) {
-    saveBaseline(ctx.project, decisions, stored);
+    saveBaseline(project, decisions, stored);
     pinned = true;
   } else {
     if (base) {
@@ -223,7 +233,7 @@ export async function runDrift({ cwd = process.cwd(), project, pin = false } = {
 
   return {
     schema: DRIFT_SCHEMA,
-    project: ctx.project,
+    project,
     pinned,
     issues,
     review,

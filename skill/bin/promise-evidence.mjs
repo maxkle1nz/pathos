@@ -16,7 +16,7 @@ const CLOSED_FINDING = new Set(["resolvido", "descartado", "missao", "issue"]);
 
 function git(repo, args) {
   try {
-    return execFileSync("git", ["-C", repo, ...args], {
+    return execFileSync("git", ["-C", repo, ...args], { windowsHide: true,
       encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024,
     }).trimEnd();
   } catch {

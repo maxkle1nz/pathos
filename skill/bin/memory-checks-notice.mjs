@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runMemoryChecks } from "./memory-checks.mjs";
 import { loadProjectChecksContext, memoryDataHome } from "./memory.mjs";
@@ -26,13 +26,15 @@ function readCache(file) {
   }
 }
 
-export async function refreshChecksCache(cwd, now = () => Date.now()) {
-  const report = await runMemoryChecks({ _: ["memory", "checks"], timeout: CHECK_TIMEOUT_SECONDS }, cwd);
+export async function refreshChecksCache(cwd, now = () => Date.now(), passiveProject) {
+  const report = passiveProject
+    ? { project: passiveProject, summary: { passed: 0 }, results: [] }
+    : await runMemoryChecks({ _: ["memory", "checks"], timeout: CHECK_TIMEOUT_SECONDS }, cwd);
   // Share the detached refresh, never hash evidence on the SessionStart path.
   let drift;
   try {
-    const { runDrift } = await import("./memory-drift.mjs");
-    const result = await runDrift({ cwd });
+    const { readProjectDrift } = await import("./memory-drift.mjs");
+    const result = readProjectDrift(report.project);
     if (result.project === report.project) {
       drift = {
         review: result.review.filter(item => item.kind !== "promise-open").length,
@@ -80,14 +82,20 @@ export function checksNotice(cwd, { now = Date.now(), spawnRefresh = true } = {}
   if (!cwd) return "";
   const file = cacheFile(cwd);
   const old = readCache(file);
-  let project;
-  try { project = loadProjectChecksContext(cwd, {}).project; } catch { return ""; }
+  let project, decisions;
+  try { ({ project, decisions } = loadProjectChecksContext(cwd, {})); } catch { return ""; }
   const cache = old?.project === project ? old : null;
   if (spawnRefresh && (!cache || now - cache.at > FRESH_MS)) {
     try {
       const script = fileURLToPath(import.meta.url);
-      spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, "--refresh", resolve(cwd)], {
-        detached: true, stdio: "ignore", windowsHide: true, env: process.env,
+      const args = ["--disable-warning=ExperimentalWarning", script, "--refresh", resolve(cwd)];
+      if (!decisions.some(decision => decision.check)) args.push(project);
+      spawn(process.execPath, args, {
+        // Inheriting the project directory locks it on Windows until the refresh exits.
+        // The project travels as an absolute argument. Resolve the catalog before moving.
+        cwd: dirname(process.execPath),
+        detached: true, stdio: "ignore", windowsHide: true,
+        env: { ...process.env, PATHOS_MEMORY_HOME: memoryDataHome() },
       }).unref();
     } catch {
       // The refresh is advisory.
@@ -98,7 +106,7 @@ export function checksNotice(cwd, { now = Date.now(), spawnRefresh = true } = {}
 
 if (process.argv[2] === "--refresh" && process.argv[3] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   try {
-    await refreshChecksCache(process.argv[3]);
+    await refreshChecksCache(process.argv[3], undefined, process.argv[4]);
   } catch {
     // A project without a catalog or checks leaves no cache.
   }

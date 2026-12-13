@@ -122,7 +122,7 @@ function assertProjectPath(path) {
 
 function trackedPaths() {
   try {
-    const output = execFileSync("git", ["ls-files", "-z", "--cached", "--", "."], {
+    const output = execFileSync("git", ["ls-files", "-z", "--cached", "--", "."], { windowsHide: true,
       cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
     });
     return { verified: true, reason: "Git tracking verified.", files: output.split("\0").filter(Boolean).map((file) => resolve(ROOT, file)) };

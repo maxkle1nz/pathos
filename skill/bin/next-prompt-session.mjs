@@ -231,7 +231,7 @@ export function boundMessages(rawMessages, { limit = 6, maxBytes = 7800 } = {}) 
 
 function gitBranch(cwd) {
   try {
-    return execFileSync("git", ["branch", "--show-current"], {
+    return execFileSync("git", ["branch", "--show-current"], { windowsHide: true,
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
