@@ -21,6 +21,8 @@ Before delegating, check for exact source spans (plan or stitch), repeated verif
 
 In the PATHOS repository, build the checkout map with `pathos map build --manifest docs/system-map.yml --project pathos`. The key `.` in `linhas` marks the checkout root. File units match exact tracked paths. Read roles with `pathos map context --project pathos --files skill/bin/n1nd.mjs,skill/bin/n1nd/agent.py`. See docs/n1nd.md#system-map. This map describes code, independently of the project operations catalog.
 
+The offline installer checks the bundled N1ND files and reports the engine version before writing. Add `--hooks` for prompt suggestions in Codex or Claude Code. Set `PATHOS_PYTHON` if Python 3.10+ is outside PATH.
+
 ### Learning when to use N1ND
 
 Run `pathos n1nd advise "Copy lines from two files"` for a local recommendation. Prompt hooks and inline mission plans can suggest a route. After validation, feed measured outcomes to `pathos n1nd observe` to learn when a script or direct work costs less.

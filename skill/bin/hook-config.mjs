@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const home = homedir();
 export const profiles = {
-  codex: { file: join(process.env.CODEX_HOME || join(home, ".codex"), "hooks.json"), events: ["SessionStart", "PreCompact", "Stop", "SubagentStop"] },
+  codex: { file: join(process.env.CODEX_HOME || join(home, ".codex"), "hooks.json"), events: ["SessionStart", "PreCompact", "Stop", "SubagentStop", "UserPromptSubmit"] },
   claude: { file: join(process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "settings.json"), events: ["SessionStart", "PreCompact", "SessionEnd", "Stop", "SubagentStop", "UserPromptSubmit"] },
   antigravity: { file: join(home, ".gemini", "config", "hooks.json"), events: ["SessionStart", "PreCompact", "Stop"] },
 };

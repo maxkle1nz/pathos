@@ -31,9 +31,19 @@ for (const client of ["codex", "claude"]) {
     const { root, config, exec, ok, home } = fixture(client);
     const preview = ok("--hooks");
     assert.ok(preview.count > 10);
+    assert.match(preview.n1nd.version, /^\d+\./);
+    assert.equal(preview.n1nd.python, "3.10+");
+    assert.equal(preview.n1nd.promptHookRequested, true);
+    assert.ok(preview.addedEvents.includes("UserPromptSubmit"));
+    assert.equal(preview.files.filter(x => x.file.endsWith(".py") && x.file.includes(join("bin", "n1nd"))).length,
+      preview.n1nd.modules);
     assert.ok(!existsSync(root) && !existsSync(preview.bin));
     const first = ok("--apply");
     assert.equal(first.config, null);
+    assert.equal(first.n1nd.promptHookRequested, false);
+    const advice = exec(first.cli, "n1nd", "advise", "Copy lines from two files");
+    assert.equal(advice.status, 0, advice.stderr);
+    assert.equal(JSON.parse(advice.stdout).choice, "plan");
     assert.ok(!existsSync(config));
     assert.match(read(join(first.target, "LICENSE")), /maxkle1nz/);
     assert.match(read(join(first.target, "agy", "LICENSE")), /Max Kle1nz/);
@@ -49,6 +59,7 @@ for (const client of ["codex", "claude"]) {
     assert.equal(read(applied.files[0].backup), before);
     const after = JSON.parse(read(config));
     assert.equal(after.existing, true);
+    assert.equal(after.hooks.UserPromptSubmit.length, 1);
     assert.equal(after.hooks.Stop[0].hooks[0].command, "other");
     assert.match(after.hooks.Stop[1].hooks[0].command, /skills[\\/]pathos[\\/]bin[\\/]memory-hook\.mjs/);
     assert.equal(ok("--apply", "--hooks").count, 0);
@@ -99,4 +110,18 @@ test("even --upgrade refuses linked ancestors and unrelated skills", () => {
   mkdirSync(target, { recursive: true });
   writeFileSync(join(target, "SKILL.md"), "name: other");
   assert.match(other.install("--upgrade", "--apply").stderr, /Unrecognized/);
+});
+
+test("missing N1ND modules block installation before any profile change", () => {
+  const { home, root, exec } = fixture();
+  for (const name of ["bin/install.mjs", "skill/bin/hook-config.mjs", "skill/bin/pathos-shims.mjs",
+    "skill/bin/n1nd.mjs", "skill/bin/n1nd-policy.mjs"]) {
+    const path = join(home, ...name.split("/"));
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, read(fileURLToPath(new URL("../../" + name, import.meta.url))));
+  }
+  const result = exec(join(home, "bin", "install.mjs"), "codex", "--hooks", "--apply");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing runtime file bin\/n1nd\/__init__.py/);
+  assert.ok(!existsSync(root));
 });

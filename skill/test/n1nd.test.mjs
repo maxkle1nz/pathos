@@ -154,7 +154,10 @@ test("never drop extra instructions or required reports", () => {
 test("both offline installers ship the Python engine and the installed CLI can plan and apply", () => {
   for (const client of ["codex", "claude"]) {
     const w = fixture()();
-    const config = w.json(install, [client, "--json", "--apply"]);
+    const config = w.json(install, [client, "--json", "--apply", "--hooks"]);
+    const prompt = { hook_event_name: "UserPromptSubmit", cwd: w.cwd, prompt: "Copy lines from files" };
+    const advice = w.json(join(config.target, "bin", "memory-hook.mjs"), [client], JSON.stringify(prompt));
+    assert.match(advice.hookSpecificOutput.additionalContext, /n1nd/);
     const pathos = join(config.target, "bin", "pathos.mjs");
     assert.equal(w.json(pathos, ["agent", "route", file]).pending[0].id, "one");
     writeFileSync(join(w.cwd, "src.txt"), "old\n");

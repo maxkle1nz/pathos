@@ -2,6 +2,8 @@
 
 N1ND is the local text engine shipped with PATHOS. Develop the engine in `skill/bin/n1nd/`, the CLI bridge in `skill/bin/n1nd.mjs` and the agent workflow in PATHOS. The installers for Codex and Claude include the Python sources. The engine uses the Python 3.10+ standard library. Set `PATHOS_PYTHON` to a trusted interpreter if needed.
 
+The offline installer checks the bundled N1ND files and reports the engine version before writing. Add `--hooks` for prompt suggestions in Codex or Claude Code. Set `PATHOS_PYTHON` if Python 3.10+ is outside PATH.
+
 ### Learning when to use N1ND
 
 Run `pathos n1nd advise "Copy lines from two files"` for a local recommendation. Prompt hooks and inline mission plans can suggest a route. After validation, feed measured outcomes to `pathos n1nd observe` to learn when a script or direct work costs less.
