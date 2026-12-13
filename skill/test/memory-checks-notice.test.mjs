@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,8 @@ const notice = fileURLToPath(new URL("../bin/memory-checks-notice.mjs", import.m
 const nodeArgs = ["--disable-warning=ExperimentalWarning"];
 
 function box(t) {
-  const base = mkdtempSync(join(tmpdir(), "pathos-checks-notice-"));
+  // On macOS the temporary directory can be an alias of the registered physical root.
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "pathos-checks-notice-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const cwd = join(base, "project");
   mkdirSync(cwd);
@@ -68,7 +69,9 @@ test("drift refresh works without any executable decision and clears on correcti
     evidence:{label:"local",path:proof}, build:"b", environment:"demo", detail:"demo" };
   writeFileSync(join(cwd,"input.json"), JSON.stringify(record));
   assert.equal(run(["memory","record","--file","input.json"]).status, 0);
-  assert.equal(run(["memory","drift","--pin"]).status, 0);
+  const pin = run(["memory", "drift", "--pin", "--json"]);
+  assert.equal(pin.status, 0, pin.stderr);
+  assert.deepEqual(JSON.parse(pin.stdout).skipped, []);
   const show = () => {
     const refresh = spawnSync(process.execPath, [...nodeArgs, notice, "--refresh", cwd], { env, cwd });
     assert.equal(refresh.status, 0);
