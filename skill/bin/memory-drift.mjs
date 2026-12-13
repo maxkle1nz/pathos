@@ -1,100 +1,17 @@
 // Memory drift engine: read-only comparison of a project's catalog against a private pinned baseline.
 // Never executes commands, never writes the catalog, never stores text (only ids, revisions and hashes).
-import { createHash } from "node:crypto";
-import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { bucket, heads, loadProjectChecksContext, memoryDataHome, openMemoryDb } from "./memory.mjs";
+import { DRIFT_LIMITS, evidenceRoots, sha, inspectEvidencePath, hashFile, baselineFile, loadBaseline } from "./memory-drift-evidence.mjs";
 
 export const DRIFT_SCHEMA = "pathos-memory-drift-v1";
-export const DRIFT_LIMITS = Object.freeze({
-  maxFileBytes: 8 * 1024 * 1024, // larger files are skipped, never partially hashed
-  maxFiles: 512, // evidence files hashed per run
-  maxTotalBytes: 64 * 1024 * 1024, // total bytes read per run
-});
+export { DRIFT_LIMITS } from "./memory-drift-evidence.mjs";
 const BASELINE_VERSION = 1;
 const PROMISE_SCOPE = "falado";
-const URL_RE = /^[a-z][a-z0-9+.-]{1,}:(\/\/|[^\\/])/i; // scheme:// or scheme:x, but not a drive letter like C:\ or C:/
-
-function sha(text) {
-  return createHash("sha256").update(text).digest("hex");
-}
-
-// Resolve an evidence path to a regular file inside the project root, or say why not.
-function inspectEvidencePath(raw, roots) {
-  if (typeof raw !== "string" || !raw.trim()) return { skip: "empty" };
-  const text = raw.trim();
-  if (URL_RE.test(text) || /[\\/]https?:[\\/]/i.test(text)) return { skip: "url" };
-  if (text.includes("\0")) return { skip: "invalid" };
-  if (/^[\\/]{2}/.test(text)) return { skip: "network" };
-  const abs = resolve(roots[0], text);
-  for (const root of roots) {
-    const rel = relative(root, abs);
-    if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) continue;
-    try {
-      let path = root;
-      for (const part of rel.split(sep)) {
-        path = join(path, part);
-        if (lstatSync(path).isSymbolicLink()) return { skip: "link" };
-      }
-      const stat = lstatSync(abs);
-      if (!stat.isFile()) return { skip: "special" };
-      const real = relative(realpathSync(root), realpathSync(abs));
-      if (real === ".." || real.startsWith(".." + sep) || isAbsolute(real)) return { skip: "outside-root" };
-      return { abs, rel: isAbsolute(text) ? abs : rel.split(sep).join("/") };
-    } catch (error) {
-      return error.code === "ENOENT" ? { missing: true } : { skip: "unreadable" };
-    }
-  }
-  return { skip: "outside-root" };
-}
-
-function hashFile(abs, budget) {
-  let fd;
-  try {
-    fd = openSync(abs, "r");
-    const stat = fstatSync(fd);
-    if (!stat.isFile()) return { skip: "special" };
-    if (stat.size > DRIFT_LIMITS.maxFileBytes) return { skip: "too-large" };
-    if (budget.left < stat.size) return { skip: "budget" };
-    const hash = createHash("sha256");
-    const buffer = Buffer.allocUnsafe(64 * 1024);
-    let total = 0;
-    for (;;) {
-      const read = readSync(fd, buffer, 0, buffer.length, null);
-      if (!read) break;
-      total += read;
-      if (total > DRIFT_LIMITS.maxFileBytes) return { skip: "too-large" };
-      hash.update(buffer.subarray(0, read));
-    }
-    budget.left -= total;
-    return { hash: hash.digest("hex") };
-  } catch {
-    return { skip: "unreadable" };
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
-function baselineFile(slug) {
-  return join(memoryDataHome(), "drift", sha("pathos-drift:" + slug).slice(0, 24) + ".json");
-}
-
-function loadBaseline(slug) {
-  try {
-    const data = JSON.parse(readFileSync(baselineFile(slug), "utf8"));
-    if (data?.version !== BASELINE_VERSION || data.project !== slug || !data.decisions || !data.evidence ||
-        ![data.decisions, data.evidence].every(map => typeof map === "object" && !Array.isArray(map))) {
-      throw new Error("Invalid drift baseline");
-    }
-    return { decisions: data.decisions ?? {}, evidence: data.evidence ?? {} };
-  } catch (error) {
-    if (error.code !== "ENOENT") throw new Error("Cannot read drift baseline for " + slug);
-    return null;
-  }
-}
 
 function saveBaseline(slug, decisions, evidence) {
-  const file = baselineFile(slug);
+  const file = baselineFile(memoryDataHome(), slug);
   mkdirSync(join(memoryDataHome(), "drift"), { recursive: true, mode: 0o700 });
   const temp = file + "." + process.pid + ".tmp";
   try {
@@ -110,11 +27,7 @@ function readEvents(slug) {
   const db = openMemoryDb(false);
   if (!db) throw new Error("Missing memory catalog");
   try {
-    const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").get()
-      ? db.prepare("SELECT locator FROM workspaces WHERE project=? ORDER BY rowid").all(slug) : [];
-    const roots = [db.prepare("SELECT locator FROM projects WHERE slug=?").get(slug), ...aliases]
-      .map(({ locator }) => basename(locator).toLowerCase() === ".git" ? dirname(locator) : locator)
-      .filter(root => isAbsolute(root) && !/^[\\/]{2}/.test(root));
+    const roots = evidenceRoots(db, slug);
     const events = db.prepare("SELECT payload FROM events WHERE project=? ORDER BY rowid").all(slug).map((row) => JSON.parse(row.payload));
     return { events, roots };
   } finally {
@@ -194,7 +107,7 @@ function scanProject(project, pin) {
   for (const [key, entry] of Object.entries(evidence)) stored[key] = entry.sha256;
 
   let pinned = false;
-  const base = loadBaseline(project);
+  const base = loadBaseline(memoryDataHome(), project);
   // A re-pin must not hide previously tracked evidence that can no longer be read.
   const inaccessible = new Set(skipped.map(item => item.id));
   const blocked = base && Object.keys(base.evidence).some(key => !(key in stored) && inaccessible.has(key.split("#")[0]));

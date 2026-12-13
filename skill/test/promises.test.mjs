@@ -27,7 +27,7 @@ function sandbox(t) {
     CODEX_HOME: join(base, "codex-home"),
   };
   const run = (script, args, input) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", script, ...args], {
-    cwd, env, input, encoding: "utf8",
+    cwd, env, input, encoding: "utf8", windowsHide: true,
   });
   const checked = (result) => {
     assert.equal(result.status, 0, result.stderr);
@@ -103,7 +103,7 @@ test("promise lifecycle, scope, age, and validation through the CLI", (t) => {
   assert.match(box.raw("promise", "Revisar", "--quote", "a".repeat(601)).stderr, /Invalid or sensitive field: quote/);
 });
 
-test("hooks show the oldest three promises once, within 600 UTF-8 bytes, across starts and compaction", (t) => {
+test("hooks prioritize current project then age, within 600 UTF-8 bytes, across starts and compaction", (t) => {
   const box = sandbox(t);
   box.json("init", "falado-hooks");
   for (const client of clients) assert.doesNotMatch(box.send(client, "SessionStart"), /Falado e não feito/);
@@ -118,20 +118,20 @@ test("hooks show the oldest three promises once, within 600 UTF-8 bytes, across 
   const [heading, ...lines] = direct.split("\n");
   assert.equal(heading, `${header} (4 abertos)`);
   assert.deepEqual(lines.map((line) => line.match(/^· Promessa (\d).*… \(há (\d) d · p\1x{94}\)$/u)?.slice(1)), [
-    ["2", "4"], ["0", "3"], ["3", "2"],
+    ["3", "2"], ["1", "1"], ["2", "4"],
   ]);
   for (const client of clients) {
     for (const source of ["startup", "resume", "compact", "clear"]) {
       const context = box.send(client, "SessionStart", source);
       assert.equal(block(context), direct);
-      assert.doesNotMatch(context, /Promessa 1/);
+      assert.doesNotMatch(context, /Promessa 0/);
       assert.equal(context.match(/Promessa 3/g)?.length, 1);
     }
     const pre = box.send(client, "PreCompact");
     assert.ok(pre.includes(direct));
     assert.equal(pre.match(/Promessa 3/g)?.length, 1);
   }
-  assert.match(box.send("claude", "SessionStart", "compact", box.base), /Falado e não feito \(2 abertos\)/);
+  assert.match(box.send("claude", "SessionStart", "compact", box.base), /Falado e não feito \(2 abertos\).*projeto indefinido/);
   for (const index of [0, 1, 2, 3]) {
     box.json("promise", "--done", "p" + index + "x".repeat(94), ...(index % 2 === 0 ? ["--user"] : []));
   }
@@ -139,6 +139,23 @@ test("hooks show the oldest three promises once, within 600 UTF-8 bytes, across 
     assert.doesNotMatch(box.send(client, "SessionStart"), /Falado e não feito/);
     assert.doesNotMatch(box.send(client, "PreCompact"), /Falado e não feito/);
   }
+});
+
+test("hook prioritizes human decisions within the project and marks unknown project", (t) => {
+  const box = sandbox(t);
+  box.json("init", "priority-test");
+  const old = box.json("promise", "Tarefa antiga", "--id", "old");
+  box.backdate(old, 10);
+  box.json("promise", "Aguardar (decisão do usuário)", "--id", "decision");
+  box.json("promise", "Pessoa executa", "--id", "person", "--by", "user");
+  box.json("promise", "Global antiga", "--id", "global", "--user");
+  const notice = box.send("codex", "SessionStart");
+  assert.ok(notice.indexOf("decision") < notice.indexOf("old"));
+  assert.ok(notice.indexOf("person") < notice.indexOf("old"));
+  assert.doesNotMatch(notice, /Global antiga/);
+  const unknown = box.send("codex", "SessionStart", "compact", box.base);
+  assert.match(unknown, /projeto indefinido\. Apenas gerais/);
+  assert.match(unknown, /Global antiga/);
 });
 
 test("Antigravity preview registers PreCompact and the hooks survive unreadable memory", (t) => {

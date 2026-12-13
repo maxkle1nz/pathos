@@ -70,12 +70,16 @@ try {
       previous = proof.revision;
       checkpoint = stage.revision;
     }
+    const stageResume = () => memory(project, ["resume", "--mission", "cli/drift", "--stage", "stage"]);
+    assert.equal(stageResume().proofCoverage.status, "no-baseline");
+    assert.match(stageResume().proofCoverage.hash, /^[a-f0-9]{64}$/);
     assert.equal(drift(project).pinned, false);
     const pinned = drift(project, { pin: true });
     assert.equal(pinned.pinned, true);
     assert.deepEqual(pinned.skipped, []);
     assert.equal(drift(project).pinned, true);
     assert.deepEqual(drift(project).review, []);
+    assert.equal(stageResume().proofCoverage.status, "verified");
   }
 
   const both = memory(a, ["drift", "--all", "--json"]);
@@ -88,6 +92,7 @@ try {
   contains(skipped.skipped, "smoke");
   contains(skipped.issues, "smoke");
   writeFileSync(log, "private-fixture drift-omega");
+  assert.equal(memory(a, ["resume", "--mission", "cli/drift", "--stage", "stage"]).proofCoverage.status, "changed");
   contains(drift(a, { expected: 1 }).issues, "smoke");
   contains(drift(a, { expected: 1, from: b }).issues, "smoke");
   assert.deepEqual(drift(b).review, []);
@@ -102,6 +107,7 @@ try {
   assert.deepEqual(drift(b, { from: a }).review, []);
 
   renameSync(log, log + ".away");
+  assert.equal(memory(a, ["resume", "--mission", "cli/drift", "--stage", "stage"]).proofCoverage.status, "missing");
   contains(drift(a, { expected: 1 }).issues, "smoke");
   renameSync(log + ".away", log);
   memory(a, ["decide", "Changed private-fixture rule", "--supersedes", "local-rule"]);
@@ -125,7 +131,38 @@ try {
     build: "abc1234", environment: "offline", proof: renewed.revision,
   });
   assert.equal(resume().proof.status, "present");
+  assert.equal(resume().proofCoverage.status, "verified");
   assert.deepEqual(drift(b).issues, []);
+  const external = join(base, "outside-proof.txt");
+  writeFileSync(external, "private-fixture outside");
+  const outsideProof = memory(b, ["record", "--file", "-"], {
+    id: "outside-proof", kind: "test", state: "pass", scope: "cli/drift", origin: "cli",
+    title: "External proof", environment: "offline", build: "abc1234", detail: "outside",
+    evidence: { label: "External", path: external },
+  });
+  const outside = drift(b);
+  assert.ok(outside.skipped.some(item => item.id === "outside-proof" && item.kind === "evidence-outside-root"));
+  assert.ok(!outside.review.some(item => item.id === "outside-proof"));
+  memory(b, ["checkpoint", "--file", "-"], {
+    id: "outside-stage", scope: "cli/drift", origin: "cli", title: "External checkpoint",
+    next: "Read log", run: "fixture", ifUnavailable: "Repeat smoke", build: "abc1234",
+    environment: "offline", proof: outsideProof.revision,
+  });
+  const outsideCoverage = memory(b, ["resume", "--mission", "cli/drift", "--stage", "outside-stage"]).proofCoverage;
+  assert.equal(outsideCoverage.status, "outside-root");
+  assert.equal(outsideCoverage.hash, undefined);
+  writeFileSync(join(base, b, "new-proof.txt"), "new evidence");
+  const untrackedProof = memory(b, ["record", "--file", "-"], {
+    id: "new-proof", kind: "test", state: "pass", scope: "cli/drift", origin: "cli", title: "New proof",
+    environment: "offline", build: "abc1234", detail: "new", evidence: { label: "New", path: "new-proof.txt" },
+  });
+  memory(b, ["checkpoint", "--file", "-"], {
+    id: "new-stage", scope: "cli/drift", origin: "cli", title: "New checkpoint", next: "Read log", run: "fixture",
+    ifUnavailable: "Repeat smoke", build: "abc1234", environment: "offline", proof: untrackedProof.revision,
+  });
+  const untrackedCoverage = memory(b, ["resume", "--mission", "cli/drift", "--stage", "new-stage"]).proofCoverage;
+  assert.equal(untrackedCoverage.status, "untracked");
+  assert.match(untrackedCoverage.hash, /^[a-f0-9]{64}$/);
   for (const project of [a, b]) assert.ok(!existsSync(join(base, project, "ran-check")));
   console.log("PASS memory drift CLI: pins, evidence, revisions, promises, isolation and passive checks");
 } finally {

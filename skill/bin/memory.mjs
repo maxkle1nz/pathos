@@ -12,6 +12,8 @@ import { isReadOnlyCatalog, mergePendingUsage, queueUsage, QUEUED_USAGE, removeF
 import { northText, projectNorth, userNorth } from "./memory-north.mjs";
 import { tellRecipient, tellRows, unreadTellNotice, urgentOverdue } from "./tell-state.mjs";
 import { promiseEvidence } from "./promise-evidence.mjs";
+import { promiseAsksHuman } from "./promise-priority.mjs";
+import { proofDrift, evidenceRoots } from "./memory-drift-evidence.mjs";
 
 const VERSION = 1;
 const CHECKPOINT_BUNDLE_VERSION = 2;
@@ -991,13 +993,16 @@ export function promisesNotice(cwd) {
     const slug = cwd ? project(db, cwd) : null;
     const items = promiseRows(db, [USER_SLUG, slug].filter(Boolean));
     if (!items.length) return "";
-    const lines = ["# PATHOS · Falado e não feito (" + items.length + " abertos)"];
-    const oldest = items.slice(0, 3);
+    const lines = ["# PATHOS · Falado e não feito (" + items.length + " abertos)" + (slug ? "" : " · projeto indefinido. Apenas gerais")];
+    const prioritized = items.sort((a, b) =>
+      Number(b.project === slug && Boolean(slug)) - Number(a.project === slug && Boolean(slug)) ||
+      Number(promiseAsksHuman(b)) - Number(promiseAsksHuman(a)) ||
+      (a.originAt ?? a.at).localeCompare(b.originAt ?? b.at) || a.id.localeCompare(b.id)).slice(0, 3);
     const context = verifyContext(db, cwd);
-    const suffixes = oldest.map((item) => " (há " + item.ageDays + " d · " + item.id + ")" + conferSuffix(item, context));
+    const suffixes = prioritized.map((item) => " (há " + item.ageDays + " d · " + item.id + ")" + conferSuffix(item, context));
     let remaining = PROMISE_BYTES - Buffer.byteLength(lines[0] + suffixes.map((suffix) => "\n· " + suffix).join(""));
-    for (const [index, { title }] of oldest.entries()) {
-      const clipped = clipBytes(title, Math.floor(remaining / (oldest.length - index)));
+    for (const [index, { title }] of prioritized.entries()) {
+      const clipped = clipBytes(title, Math.floor(remaining / (prioritized.length - index)));
       remaining -= Buffer.byteLength(clipped);
       lines.push("· " + clipped + suffixes[index]);
     }
@@ -1495,7 +1500,7 @@ export function leanResume({ slug, stage, request, client, pending = 1, requests
   const detail = [stage.title, stage.detail].filter(Boolean).join(" · ");
   lines.push("Revisão: " + stage.revision + " · origem: " + stage.origin + " · run: " + stage.run,
     stage.build || stage.environment ? "Build: " + (stage.build || "-") + " · ambiente: " + (stage.environment || "-") : "",
-    stage.proof ? "Prova: " + stage.proof.label + " (" + stage.proof.status + ")" : "",
+    stage.proof ? "Prova: " + stage.proof.label + " (" + stage.proof.status + ") · presença não verifica conteúdo. Confira com pathos memory resume da etapa." : "",
     "Handoff: " + detail, "Próximo passo: " + stage.next,
     "Detalhes sob demanda: " + command(request.mission, request.stage));
   let output = lines.filter(Boolean).join("\n");
@@ -3188,7 +3193,21 @@ export function runMemory(args, cwd = process.cwd(), { recordInput, checkpointFr
     const groups = heads(all);
     if (command === "resume") {
       const resumeCwd = args.project !== undefined ? projectWorkspace(db, slug, cwd) : cwd;
-      if (args.stage !== undefined) return resumeStage(groups, all, resumeCwd, slug, args.mission, args.stage);
+      if (args.stage !== undefined) {
+        const stage = resumeStage(groups, all, resumeCwd, slug, args.mission, args.stage);
+        if (!stage.revision || !stage.proof) return stage;
+        const checkpoint = all.find(item => item.revision === stage.revision);
+        const evidence = checkpoint?.checkpoint?.proof
+          ? all.find(item => item.revision === checkpoint.checkpoint.proof) : checkpoint;
+        if (stage.proof?.status === "conflict" || stage.proof?.status === "superseded") {
+          stage.proofCoverage = { status: stage.proof.status, guidance: "Confira a revisão atual da prova." };
+        } else {
+          const roots = evidenceRoots(db, slug);
+          stage.proofCoverage = proofDrift({ event: evidence, bucket: evidence ? bucket(evidence) : "", roots,
+            path: stage.proof.path, home: dataHome(), project: slug });
+        }
+        return stage;
+      }
       const resumed = resume(groups, slug, resumeCwd, text(args.mission, "mission", 200, true), args.excludeRevisions, args.excludePromises);
       if (args.excludePromises) return resumed; // SessionStart adds its client-specific advisory separately.
       return [resumed, unreadTellNotice({ project: slug, client: tellClient() })].filter(Boolean).join("\n\n");

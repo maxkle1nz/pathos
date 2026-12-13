@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { buildMissionPlan, formatMissionPlan } from "../bin/mission-plan.mjs";
 import { missionQuotaDelta } from "../bin/mission-measurement.mjs";
 import { saveQuota } from "../bin/usage-quota.mjs";
+import { providerRefusal, setAccountRefusal, loadPoolState, selectAccountOrder, loadPoolConfig } from "../bin/pool.mjs";
 
 const CLI = fileURLToPath(new URL("../../bin/pathos.mjs", import.meta.url));
 const CODEX = "gpt-6.2-sol";
@@ -38,7 +39,7 @@ function fixture(t) {
     PATHOS_AGY_SCRIPT: join(root, "fake-agy.py"),
   };
   const run = (...args) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], {
-    cwd, env, encoding: "utf8", timeout: 30_000,
+    cwd, env, encoding: "utf8", timeout: 30_000, windowsHide: true,
   });
   const cli = (...args) => {
     const result = run(...args);
@@ -78,6 +79,33 @@ function fixture(t) {
   }, { ...env, CLAUDE_CONFIG_DIR: home });
   return { root, cwd, env, now, reset, agy, account, codex, claudeQuota, run, cli, json };
 }
+
+test("provider refusals exclude automatic dispatch and plans until explicit recovery", async (t) => {
+  const f = fixture(t);
+  f.account("claude", "a");
+  f.account("claude", "b");
+  assert.equal(providerRefusal("Error: authentication failed."), "autenticação recusada pelo provedor");
+  assert.equal(providerRefusal("Error: subscription expired."), "assinatura indisponível no provedor");
+  assert.equal(providerRefusal("request failed: timeout"), null);
+  assert.equal(providerRefusal('{"type":"result","result":"authentication failed"}'), null);
+  const refusalLine = "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at example.invalid or use an API key";
+  assert.equal(providerRefusal("", refusalLine), "assinatura indisponível no provedor");
+  assert.equal(providerRefusal("", JSON.stringify({ type: "result", result: refusalLine })), null);
+  assert.equal(providerRefusal("", `O agente disse: ${refusalLine}`), null);
+  await setAccountRefusal("claude", "a", "autenticação recusada pelo provedor", { env: f.env });
+  const config = loadPoolConfig(f.env);
+  const state = loadPoolState(f.env);
+  const blocked = structuredClone(state);
+  blocked.claude.a.until = Date.now() / 1000 + 3600;
+  assert.ok(!selectAccountOrder("claude", ["--model", CLAUDE], { config, state: blocked, env: f.env, wantAccount: "a" }).order.some(acc => acc.name === "a"));
+  assert.deepEqual(selectAccountOrder("claude", ["--model", CLAUDE], { config, state, env: f.env }).order.map((a) => a.name), ["b"]);
+  assert.equal(selectAccountOrder("claude", ["--model", CLAUDE], { config, state, env: f.env, wantAccount: "a" }).order[0].name, "a");
+  const plan = await buildMissionPlan("brief", { cwd: f.cwd, env: f.env, platform: "linux", runAgyFn: async () => ({}) });
+  assert.ok(!plan.options.some((option) => option.client === "claude" && option.account === "a"));
+  assert.match(formatMissionPlan(plan), /doctor --live/);
+  await setAccountRefusal("claude", "a", null, { env: f.env });
+  assert.equal(loadPoolState(f.env).claude.a.providerRefusal, undefined);
+});
 
 test("mission plan ranks model medians by account headroom, reserve and paid status", async (t) => {
   const f = fixture(t);

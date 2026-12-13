@@ -55,6 +55,7 @@ function createSandbox(t, prefix = "pathos-pool-") {
 
   const runCli = (args, opts = {}) =>
     spawnSync(node, [...nodeArgs, cli, ...withUac(args)], {
+      windowsHide: true,
       cwd: opts.cwd ?? workDir,
       env: { ...env, ...(opts.env ?? {}) },
       encoding: opts.encoding ?? "utf8",
@@ -114,6 +115,29 @@ function installFakeCli(binDir, tool, scriptBody) {
   writeFileSync(shPath, `#!/usr/bin/env node\nimport ${JSON.stringify(pathToFileURL(jsPath).href)};\n`, { mode: 0o755 });
   return shPath;
 }
+
+test("failed provider refuses automatic selection until an explicit successful run", (t) => {
+  const box = createSandbox(t);
+  const home = join(box.base, "claude-refusal");
+  mkdirSync(home);
+  writeFileSync(join(home, ".credentials.json"), "{}");
+  assert.equal(box.runCli(["pool", "add", "claude", "a", "--home", home]).status, 0);
+  const line = "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at example.invalid";
+  installFakeCli(box.binDir, "claude", "console.log(" + JSON.stringify(line) + "); process.exitCode = 1;");
+  const attempt = (...options) => box.runCli(["pool", "run", "claude", "--no-mission", ...options, "--", "-p", "fixture", "--model", "sonnet"]);
+  const failed = attempt();
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /assinatura indisponível/);
+  const state = () => JSON.parse(readFileSync(box.statePath, "utf8")).claude.a;
+  assert.ok(state().providerRefusal);
+  assert.ok(!JSON.stringify(state()).includes("example.invalid"));
+  installFakeCli(box.binDir, "claude", 'console.log("ok from fixture")');
+  assert.notEqual(attempt().status, 0);
+  const retry = attempt("--account", "a");
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.equal(state().providerRefusal, undefined);
+  assert.equal(attempt().status, 0);
+});
 
 test("pool help and subcommand --help respond cleanly", (t) => {
   const box = createSandbox(t);
