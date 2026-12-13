@@ -17,6 +17,10 @@ From the source root, run `node bin/install.mjs codex` or `node bin/install.mjs 
 
 ## N1ND in the agent workflow
 
+Before delegating, check for exact source spans (plan or stitch), repeated verifiable edits (agent route), or independent batches from trusted agents in the same project (dispatch). Skip batching for one-off judgment or a cheaper verified script. A cold catalog can still compose by reference. Validate each result at its destination. Never learn from an unchecked proposal.
+
+In the PATHOS repository, build the checkout map with `pathos map build --manifest docs/system-map.yml --project pathos`. The key `.` in `linhas` marks the checkout root. File units match exact tracked paths. Read roles with `pathos map context --project pathos --files skill/bin/n1nd.mjs,skill/bin/n1nd/agent.py`. See docs/n1nd.md#system-map. This map describes code, independently of the project operations catalog.
+
 Use Python 3.10+ or set `PATHOS_PYTHON` to its executable. The engine ships under `bin/n1nd`. No separate checkout or package installation is needed.
 
 1. Write a UTF-8 file named `work.jobs.json` with e.g. `{"schema":"pathos-jobs-v1","jobs":[{"id":"one","request":"export const key as string val","fields":{"key":"STATE","val":"ready"}}]}`. Keep each request stable, including whitespace. Separate changing values. Never put secrets into a batch.

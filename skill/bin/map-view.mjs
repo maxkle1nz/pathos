@@ -67,7 +67,7 @@ export function showMap(snapshot, requested) {
       out.push(...summarizeSection(title, units.map((unit) => {
         const base = unit.upstream;
         const note = base ? ` · ${base.inherited} herdados / ${base.new} novos · Δ ${base.touched} arquivos +${base.added}/−${base.deleted}` : "";
-        return `  ${unit.path} [${unit.origin}] · ${number(unit.files)} arquivos · ${number(churnLines(unit))} linhas em 30d${note}`;
+        return `  ${unit.path} [${unit.origin}] · ${number(unit.files)} arquivos · ${number(churnLines(unit))} linhas em 30d${note}${unit.role ? " · " + unit.role : ""}`;
       }), 10));
       if (project.coverage) {
         const formatCoverage = (coverage) => Object.entries(coverage).map(([ext, c]) =>
@@ -130,6 +130,7 @@ export function mapContext(snapshot, projectId, files, budget, readHead = lineHe
     const base = unit.upstream;
     output.push(`${label} · unidade ${unit.path} [${unit.origin}] · herdado/novo: ${base ?
       `${base.inherited}/${base.new} arquivos no tronco, Δ +${base.added}/−${base.deleted}` : UNKNOWN}`);
+    if (unit.role) output.push(`  papel: ${unit.role}`);
     const neighbors = unit.neighbors.map(({ unit, commits }) => `${unit} (${commits})`);
     output.push(`  co-mudanças: ${neighbors.join(", ") || (unit.churn30d ? "nenhuma observada" : UNKNOWN)}`);
     const findings = project.findings.filter((item) => related(unit.path, item.unit));

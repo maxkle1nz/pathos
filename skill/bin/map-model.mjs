@@ -25,13 +25,13 @@ function inventory(source, declaredUnits, problems) {
   const rootFiles = tracked.filter((file) => !file.includes("/"));
   const names = new Set(tracked.map((file) => file.includes("/") ? file.split("/")[0] : "."));
   for (const path of Object.keys(declaredUnits)) {
-    if (source.tracked && !tracked.some((file) => file.startsWith(path + "/"))) {
-      problems.push(`unidades.${path}: pasta sem arquivos rastreados no tronco`);
+    if (source.tracked && !tracked.some((file) => prefix(file, path))) {
+      problems.push(`unidades.${path}: unidade sem arquivos rastreados no tronco`);
     }
     names.add(path);
   }
   const units = [...names].sort().map((path) => {
-    const matches = (file) => path === "." ? !file.includes("/") : file.startsWith(path + "/");
+    const matches = (file) => path === "." ? !file.includes("/") : prefix(file, path);
     const current = tracked.filter(matches);
     const delta = source.base?.delta.filter((row) => matches(row.path));
     const head = source.base?.headPaths.filter(matches);
@@ -49,7 +49,7 @@ function inventory(source, declaredUnits, problems) {
   const counts = new Map(units.map(({ path }) => [path, new Map()]));
   for (const commit of source.history ?? []) {
     const touched = units.filter(({ path }) => commit.some((row) =>
-      path === "." ? !row.path.includes("/") : row.path.startsWith(path + "/")));
+      path === "." ? !row.path.includes("/") : prefix(row.path, path)));
     for (const { path: from } of touched) {
       for (const { path: to } of touched) {
         if (prefix(from, to) || prefix(to, from)) continue;
@@ -205,7 +205,7 @@ function setupProject(project, scan, options, manifest) {
       project.coverage = coverage(files);
       project.extractedFiles = files.filter((file) => file.extractor);
       for (const unit of project.units) unit.coverage = coverage(files.filter(({ path }) =>
-        unit.path === "." ? !path.includes("/") : path.startsWith(unit.path + "/")));
+        unit.path === "." ? !path.includes("/") : prefix(path, unit.path)));
     }
   } else {
     const { pairs: _, ...metrics } = inventory({ tracked: null, history: null, base: null }, {}, problems);

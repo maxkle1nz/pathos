@@ -41,6 +41,17 @@ for (const unit of Object.keys(manifest.unidades)) {
   if (!existsSync(join(root, unit))) problems.push("docs/system-map.yml lists " + unit + ", which does not exist");
 }
 
+// N1ND is a product within PATHOS. Every tracked engine module must be discoverable.
+const modules = execFileSync("git", ["ls-files", "--", "skill/bin/n1nd/*.py"],
+  { windowsHide: true, cwd: root, encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+const n1nd = manifest.produtos.find(product => product.nome === "n1nd");
+for (const unit of ["skill/bin/n1nd", "skill/bin/n1nd.mjs", "docs/n1nd.md", "skill/test/n1nd"]) {
+  if (!n1nd?.de?.includes(unit)) problems.push("Missing N1ND product entry for " + unit);
+}
+for (const file of modules) {
+  if (!manifest.unidades[file]?.papel) problems.push("Missing N1ND map role for " + file);
+}
+
 // 3. Local-only parity between the Claude and Codex global rules (CI machines do not have them).
 const globals = [join(homedir(), ".claude", "CLAUDE.md"), join(homedir(), ".codex", "AGENTS.md")];
 const warnings = [];

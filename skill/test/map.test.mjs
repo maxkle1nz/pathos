@@ -21,7 +21,7 @@ const manifestPath = join(temp, "map.yml");
 let snapshot;
 
 function run(program, args, cwd = temp) {
-  return execFileSync(program, args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync(program, args, { cwd, env, windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 const git = (cwd, ...args) => run("git", args, cwd);
 const pathos = (...args) => run(process.execPath, [cli, ...args]);
@@ -71,6 +71,7 @@ fora_do_git:
   data: { papel: fixture, acao: preservar, dados locais }
 unidades:
   vampire/tests: { papel: testes }
+  tools/build.sh: { papel: compilar localmente }
 produtos:
   - { nome: jogo, de: [src, vampire/tests] }
 privacidade: privado
@@ -134,6 +135,22 @@ test("groups worktrees by history, reports independent Git and records invalid r
   assert.equal(map.trunk.state.origin, "manifesto");
   assert.match(map.problems.join("\n"), /ghost.*pasta ausente/);
   assert.equal(snapshot.projects.find(({ id }) => id !== project).lines[0].main, null);
+});
+
+test("file units count exact paths and expose their role within the context budget", () => {
+  const map = snapshot.projects.find(({ id }) => id === project);
+  const unit = map.units.find(({ path }) => path === "tools/build.sh");
+  assert.equal(unit.files, 1);
+  assert.equal(unit.upstream.inherited, 1);
+  assert.equal(unit.churn30d.added, 1);
+  assert.ok(!map.problems.some(problem => problem.includes("tools/build.sh")));
+  const context = pathos("map", "context", "--files", "tools/build.sh", "--project", project);
+  assert.match(context, /papel: compilar localmente/);
+  assert.match(pathos("map", "context", "--files", "tools/build.sh.bak", "--project", project), /unidade tools /);
+  const problems = [];
+  const root = validateManifest({versao: "1", linhas: {".": {papel: "tronco"}, "..": {}}}, problems);
+  assert.deepEqual(Object.keys(root.linhas), ["."]);
+  assert.equal(problems.length, 1);
 });
 
 test("counts tracked paths, churn, top co-changes and upstream per trunk unit", () => {

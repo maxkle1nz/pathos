@@ -61,6 +61,8 @@ the shared truth surface that keeps them coherent:
 
 ## Repeated agent work
 
+Before delegating, check for exact source spans (plan or stitch), repeated verifiable edits (agent route), or independent batches from trusted agents in the same project (dispatch). Skip batching for one-off judgment or a cheaper verified script. A cold catalog can still compose by reference. Validate each result at its destination. Never learn from an unchecked proposal.
+
 Use the bundled N1ND engine for repeated operations. Keep a stable request and put changing values in separate fields, or use eligible request-only jobs with backticked ASCII identifiers and simple integers. Before delegating a structured batch, run `pathos agent route work.jobs.json`. Check local proposals, delegate just the pending jobs and verify those results. Use `pathos n1nd accept work.jobs.json verified.json` only for independently accepted answers. See PATHOS.md for the contract, automatic dispatch, revocation and project scope. Keep ordinary briefs and required reports on the normal path.
 
 For trusted agents in the same project, `pathos n1nd dispatch manifest.json` interleaves independent prepared batches by agent and groups only pending jobs. Its `pathos-dispatch-v1` manifest lists `agents` with `agent` and `files` relative to the working directory; its queue-like result adds `agent` to batches and job mappings. Validate proposals and accept independently verified answers by original batch. It sends nothing and runs no daemon.

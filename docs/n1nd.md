@@ -2,6 +2,53 @@
 
 N1ND is the local text engine shipped with PATHOS. Develop the engine in `skill/bin/n1nd/`, the CLI bridge in `skill/bin/n1nd.mjs` and the agent workflow in PATHOS. The installers for Codex and Claude include the Python sources. The engine uses the Python 3.10+ standard library. Set `PATHOS_PYTHON` to a trusted interpreter if needed.
 
+## System map
+
+Start with the requested output. A project can assemble existing text on its first day. Reusing an approved transformation requires evidence in that project's catalog. Ordinary prompts never enter the batch router automatically.
+
+| Signal before delegation | First action | Check or fallback |
+| --- | --- | --- |
+| Most text already exists in stable source spans | `pathos n1nd --root . plan` with ordered selections and new literals | Compare preview with original spans. Recheck after source changes before applying. |
+| Rebuild with a receipt or fill known slots | `stitch` with `again` or `auto` | Stop on review. Resolve changed anchors and verify missing fields. |
+| Repeated edits with varying values and an independent oracle | `pathos agent route work.jobs.json` | On a miss, generate only pending items. Verify externally before accepting. Retire faulty operations. |
+| Independent batches already prepared | `pathos n1nd queue a.jobs.json b.jobs.json` | Preserve file, digest and job ID. Submit each verified batch separately. |
+| Multiple trusted producers in one project | `pathos n1nd dispatch manifest.json` | Preserve agent and batch ownership. Compare with queue and count waiting time. |
+| Ambiguous design or one small edit | Use judgment or edit directly | Avoid the cost of preparing a batch. Prefer an existing verified script when cheaper. |
+
+```mermaid
+flowchart TD
+  A[Agent sees request] -->|Existing text| B[plan or stitch]
+  B --> C[Preview and validate]
+  C -->|Approved| D[apply and receipt]
+  A -->|Structured repetition| E[route or queue or dispatch]
+  E --> F{Catalog match}
+  F -->|Yes| G[Validate proposal at destination]
+  F -->|Pending| H[Group exceptions by origin]
+  H --> I[Generate missing text and verify]
+  I -->|Verified| J[accept per original digest]
+  J --> K[Project catalog]
+  K --> F
+  A -->|Judgment required| L[Direct work]
+```
+
+From the PATHOS checkout root, build the [manifest](system-map.yml) with the matching CLI. Rebuild after changing the manifest or switching branches. The snapshot records Git history and module roles. It cannot establish actual usage.
+
+```sh
+pathos map build --manifest docs/system-map.yml --project pathos
+pathos map context --project pathos --files skill/bin/n1nd.mjs,skill/bin/n1nd/agent.py --budget 400
+```
+
+| Boundary | Source under skill/bin | Regression tests under skill/test |
+| --- | --- | --- |
+| Startup and planning | memory-hook.mjs, mission-plan.mjs, n1nd.mjs | n1nd.test.mjs |
+| Batch selection and approvals | n1nd/agent.py, automatic.py, multi.py, collective.py | n1nd/test_automatic.py, n1nd/test_multi.py |
+| Fan-in and routing | n1nd.mjs | n1nd-queue.test.mjs, n1nd-dispatch.test.mjs |
+| Composition and recovery | n1nd/engine.py, selective.py, storage.py | n1nd/test_selective.py, n1nd/test_receipt_guard.py |
+
+### Adoption check
+
+Give fresh Codex and Claude sessions the same natural requests without tool hints. Cross cold and seeded catalogs with eligible tasks and negative controls. Label opportunities before observing choices. Record the first action, missed opportunities, unnecessary routing, validation failures, model calls and time to accepted output. Include preparation, coordination, retries and cache in each arm. Compare with a ready script where available and a queue that already batches work. A forced route measures execution only.
+
 ## Try two passes
 
 Save this UTF-8 example as `work.jobs.json` in a trusted workspace.
