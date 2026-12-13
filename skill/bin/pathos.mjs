@@ -583,7 +583,7 @@ Usage:
   pathos usage report [--daily|--weekly|--monthly|--session|--blocks] [--since AAAAMMDD] [--until AAAAMMDD] [--client claude|codex|antigravity] [--json]
   pathos next-prompt --file <json|-> [--mission <scope> --memory-ids <id,id>] [--send-reviewed <hash>]
   pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]
-  pathos n1nd <route|queue|dispatch|accept|retire> | --root <dir> <action> [json]
+  pathos n1nd <advise|observe|route|queue|dispatch|accept|retire> | --root <dir> <action> [json]
   pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor|route>
   pathos mission <start|status|wait|done|verify|handoff>
   pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--json]

@@ -19,6 +19,8 @@ unidades:
   scripts: { papel: verificacoes de CI e benchmarks }
   skill: { papel: skill, CLI, hooks e testes do PATHOS }
   skill/bin: { papel: codigo do CLI e dos hooks }
+  skill/bin/n1nd-policy.mjs: { papel: Sugerir rotas por custo e qualidade e detectar cópia em resultados verificados }
+  skill/test/n1nd-policy.test.mjs: { papel: Conferir sinais e limites da recomendação }
   skill/bin/n1nd.mjs: { papel: N1ND → route para um lote / queue para lotes independentes / dispatch para intercalar agentes confiáveis. Só gerar pendências e validar por destino }
   skill/bin/n1nd: { papel: composição por referência e aprendizado de operações aceitas, incluindo jobs automáticos, candidatos de dois exemplos e referências de catálogo }
   skill/bin/n1nd/__init__.py: { papel: Versão do motor local }

@@ -7,8 +7,14 @@ import { buildBridgeEnv } from "./agy-bridge.mjs";
 import { projectForHome } from "./memory.mjs";
 import { missionDataHome } from "./mission.mjs";
 
+import { advise, observe } from "./n1nd-policy.mjs";
+import { mkdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
 const bin = fileURLToPath(new URL(".", import.meta.url));
 const help = [
+  "pathos n1nd advise <request>",
+  "pathos n1nd observe   (JSON on stdin with id, request, sources, output, method, verified, tokens)",
   "pathos n1nd route <batch.jobs.json>",
   "pathos n1nd queue <a.jobs.json> [b.jobs.json ...]",
   "pathos n1nd dispatch <manifest.json>",
@@ -29,6 +35,45 @@ function catalog(cwd, env) {
   const project = projectForHome(home, root);
   const key = createHash("sha256").update(project ? "project:" + project : root).digest("hex");
   return join(home, "n1nd", key);
+}
+
+// Store aggregate evidence per project. Never persist prompt, source or output text.
+export function policyFor(cwd, env, request, observation) {
+  const dir = catalog(cwd, env);
+  const file = join(dir, "policy.sqlite");
+  if (!observation && !existsSync(file)) return advise(request);
+  if (observation) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(file, { readOnly: !observation });
+  try {
+    db.exec("PRAGMA busy_timeout=1500");
+    if (observation) {
+      db.exec("BEGIN IMMEDIATE");
+      db.exec("CREATE TABLE IF NOT EXISTS observations(id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+    }
+    const history = db.prepare("SELECT data FROM observations ORDER BY rowid DESC LIMIT 512")
+      .all().map(row => JSON.parse(row.data));
+    if (!observation) return advise(request, history);
+    const result = observe(observation, history);
+    const event = { ...result.event, id: createHash("sha256").update(result.event.id).digest("hex") };
+    db.prepare("INSERT INTO observations VALUES(?, ?)").run(event.id, JSON.stringify(event));
+    db.exec("COMMIT");
+    return { ...result, event };
+  } finally {
+    db.close();
+  }
+}
+
+export function policyHint(cwd, env, request) {
+  if (!cwd || typeof request !== "string" || !request.trim() || request.length > 16384) return "";
+  try {
+    const { choice } = policyFor(cwd, env, request);
+    const hints = {
+      plan: 'pathos n1nd --root . plan · {"out":"new.md","use":["title\\n",["file.md",1,3]]} on stdin. Review preview before --write apply.',
+      route: "pathos agent route work.jobs.json · validate local proposals and delegate only pending jobs.",
+      dispatch: "pathos n1nd dispatch manifest.json · independent batches from trusted agents in one project only.",
+    };
+    return hints[choice] ? "PATHOS · " + hints[choice] : "";
+  } catch { return ""; }
 }
 
 export function n1ndNotice(cwd, env = process.env) {
@@ -187,6 +232,23 @@ export async function runN1nd(argv, cwd = process.cwd(), env = process.env) {
   const [action, ...args] = argv;
   if (!action || ["help", "-h", "--help"].includes(action)) {
     console.log(help);
+    return 0;
+  }
+  if (action === "advise" || action === "observe") {
+    if (args.length !== Number(action === "advise")) throw new Error(help);
+    let observation;
+    if (action === "observe") {
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of process.stdin) {
+        if ((bytes += chunk.length) > 4 * 1024 * 1024) throw new Error("Observation exceeds 4 MiB");
+        chunks.push(chunk);
+      }
+      try { observation = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+      catch { throw new Error("Invalid observation JSON"); }
+      if (!observation || typeof observation !== "object" || Array.isArray(observation)) throw new Error(help);
+    }
+    console.log(JSON.stringify(policyFor(cwd, env, args[0], observation)));
     return 0;
   }
   if (action === "dispatch") {

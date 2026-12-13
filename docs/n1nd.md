@@ -2,6 +2,20 @@
 
 N1ND is the local text engine shipped with PATHOS. Develop the engine in `skill/bin/n1nd/`, the CLI bridge in `skill/bin/n1nd.mjs` and the agent workflow in PATHOS. The installers for Codex and Claude include the Python sources. The engine uses the Python 3.10+ standard library. Set `PATHOS_PYTHON` to a trusted interpreter if needed.
 
+### Learning when to use N1ND
+
+Run `pathos n1nd advise "Copy lines from two files"` for a local recommendation. Prompt hooks and inline mission plans can suggest a route. After validation, feed measured outcomes to `pathos n1nd observe` to learn when a script or direct work costs less.
+
+Send one JSON object on stdin (4 MiB maximum) for each attempt, including failures. Use an opaque unique id and include coordination, validation and retries once across attempts.
+
+```json
+{"id":"run-17","request":"Copy lines from two files","sources":["a\nb\n"],"output":"a\nb\n","method":"direct","verified":true,"tokens":420,"costNanoUsd":120000}
+```
+
+Choose direct, script, plan, route or dispatch. Only submit trusted measurements. The last 512 observations in the project's policy.sqlite inform suggestions for the same family and half to twice the request byte length. Comparable failure rates can veto automation. Cost per verified result uses billionths of a US dollar when all measurements supply them, otherwise total tokens. A direct recommendation leaves the agent free to use a script.
+
+The detector reports `missed` for verified direct output with at least 128 bytes and half its bytes in exact adjacent nonblank source lines, excluding script and judgment requests. This flags potential reuse, without proving savings. The database stores counters, categories and hashed ids. It never stores the texts. Prompt hints alone neither execute work nor record feedback.
+
 ## System map
 
 Start with the requested output. A project can assemble existing text on its first day. Reusing an approved transformation requires evidence in that project's catalog. Ordinary prompts never enter the batch router automatically.

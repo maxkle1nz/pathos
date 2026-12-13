@@ -80,6 +80,8 @@ In your working repository, run `pathos memory init my-project` once. Record a d
 
 ## Reuse work with N1ND
 
+Run `pathos n1nd advise "Copy lines from two files"` for a local recommendation. Prompt hooks and inline mission plans can suggest a route. After validation, feed measured outcomes to `pathos n1nd observe` to learn when a script or direct work costs less.
+
 [Choose a route](docs/n1nd.md#system-map) before delegating repeated work. The [system map](docs/system-map.yml) lists N1ND as a PATHOS product. Build it from the checkout root and use `pathos map context --project pathos --files skill/bin/n1nd/agent.py` to see a module's role.
 
 PATHOS includes [N1ND](docs/n1nd.md) for agents that assemble text or repeat structured edits. Run `pathos agent route work.jobs.json` to separate local proposals from tasks that need a model. After checking a result, teach it with `pathos n1nd accept work.jobs.json verified.json`. Agents attached to the same PATHOS project can reuse the operation. A fully covered `@jobs:` dispatch skips the provider. Jobs can also contain only an ID and request; eligible independently verified results can be learned and reused by reference. Ordinary prompts keep their usual behavior.

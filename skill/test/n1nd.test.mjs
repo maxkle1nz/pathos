@@ -256,3 +256,21 @@ test("automatic mixed batches omit local data and duplicate answers cannot write
   assert.notEqual(w.run(cli, ["n1nd", "accept", file, "proof.json"]).status, 0);
   assert.equal(w.route().pending[0].reason, "unseen");
 });
+
+test("project feedback suppresses hints when verified scripts cost less, even with more tokens", () => {
+  const workspace = fixture(), w = workspace();
+  const request = "Copy lines from two files";
+  const hint = x => x.run(hook, ["claude"], JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: x.cwd, prompt: request })).stdout;
+  assert.match(hint(w), /n1nd/);
+  for (const [method, tokens, costNanoUsd] of [["plan", 50, 300], ["script", 60, 250]]) {
+    const input = JSON.stringify({ id: method, request, method, tokens, costNanoUsd, output: "ok", verified: true });
+    assert.equal(w.json(cli, ["n1nd", "observe"], input).missed, false);
+    assert.notEqual(w.run(cli, ["n1nd", "observe"], input).status, 0);
+  }
+  const advice = w.ok("n1nd", "advise", request);
+  assert.equal(advice.choice, "direct");
+  assert.equal(advice.samples, 2);
+  assert.match(advice.reason, /USD/);
+  assert.doesNotMatch(hint(w), /n1nd/);
+  assert.match(hint(workspace("separate")), /n1nd/);
+});
