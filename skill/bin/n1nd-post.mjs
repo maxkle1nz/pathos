@@ -24,7 +24,12 @@ function sourceOf(e, root, scan=false) {
   }
   if (!file || e.error || e.tool_response?.is_error || e.tool_response?.exit_code) return;
   const abs = path.resolve(root, file);
-  const rel = path.relative(root, abs).split(path.sep).join("/");
+  // macOS may expose the same working directory as /var and /private/var.
+  // Only accept the event cwd alias. Keep checking each child for symlinks.
+  let rel = path.relative(root, abs).split(path.sep).join("/");
+  if (e.cwd && e.cwd !== root && (rel.startsWith("../") || path.isAbsolute(rel))) {
+    rel = path.relative(e.cwd, abs).split(path.sep).join("/");
+  }
   if(scan){
     if(!/^(?:[\w-]+\/){0,5}[\w-][\w.-]*\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg)$/i.test(rel))return;
   }else if (!/^(?:[\w-]+\/){0,5}[\w-][\w.-]*\.(?:py|m?js)$/i.test(rel)) return;
@@ -33,7 +38,7 @@ function sourceOf(e, root, scan=false) {
     p = path.join(p, part);
     if (fs.lstatSync(p).isSymbolicLink()) return;
   }
-  if (fs.statSync(abs).isFile()) return rel;
+  if (fs.realpathSync(abs) === fs.realpathSync(p) && fs.statSync(p).isFile()) return rel;
 }
 
 // Supply an executable command for both PowerShell and sh. Only opaque,
