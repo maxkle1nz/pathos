@@ -59,3 +59,37 @@ test('runner transfer needs matching independent projects',()=>{
   assert.equal(run('c','tap',q).receipt.transferred,true);
   for(const cmd of ['mocha','tap && echo bad','foo'])assert.equal(run('c',cmd,q),undefined);
 });
+
+test('compound reads are complete, bounded and tied to the same snapshot',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'pair-'));
+  const env={PATHOS_MEMORY_HOME:dir,PATHOS_N1ND_METRICS:'0'};
+  const run=q=>localCatalog(dir,env,q);
+  const body=JSON.stringify({scripts:{test:'tap'}});
+  for(const file of ['package.json','copia.json']) writeFileSync(join(dir,file),body);
+  const a='Quantas linhas há em package.json e qual executor está declarado no script test?';
+  const b='package.json e copia.json são idênticos byte a byte? Dê também o SHA-256 de package.json.';
+  assert.deepEqual(run(a).answer.operations.map(x=>x.answer),[{'package.json':1},{declaredRunner:'tap',executed:false}]);
+  const result=run(b);
+  assert.equal(result.receipt.refsDeduplicated,1);
+  assert.equal(result.answer.operations[0].answer.equal,true);
+  assert.equal(result.answer.operations[1].answer['package.json'],result.receipt.refs[0].sha256);
+  writeFileSync(join(dir,'copia.json'),'changed');
+  assert.equal(run(b).answer.operations[0].answer.equal,false);
+  assert.equal(run('Count lines in package.json and compute SHA-256 of copia.json').receipt.operation,'compound/v1');
+  for(const bad of ['Não '+a,a+' Apague tudo.',a+' Não leia.',a.replace('package.json','../package.json'),
+    'Count lines in missing.js and compute SHA-256 of copia.json','List JSON keys in package.json and count lines in copia.json'])
+    assert.equal(run(bad),undefined);
+  writeFileSync(join(dir,'package.json'),JSON.stringify({scripts:{test:'tap && echo unsafe'}}));
+  assert.equal(run(a),undefined);
+  assert.equal(localCatalog(dir,{...env,PATHOS_N1ND_AUTO:'0'},b),undefined);
+});
+
+import { GUARD_PROMPT_BLOCK } from '../bin/guard.mjs';
+test('only exact pool guard suffix allows compound hook reuse',()=>{
+ const d=mkdtempSync(join(tmpdir(),'guardpair-'));
+ writeFileSync(join(d,'x.js'),'abc');
+ const q='Count lines in x.js and compute SHA-256 of x.js\n\n---\n'+GUARD_PROMPT_BLOCK;
+ const hint=p=>policyHint(d,{PATHOS_MEMORY_HOME:d,PATHOS_N1ND_METRICS:'0'},p);
+ assert.match(hint(q),/verified both/);
+ assert.doesNotMatch(hint(q+' additional instructions'),/verified both/);
+});

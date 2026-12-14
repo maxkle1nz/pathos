@@ -1660,7 +1660,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       rawChildArgs.length===4 && rawChildArgs[0]===(tool==="codex"?"exec":"-p") &&
       (rawChildArgs[1]==="--model" || (tool==="codex" && rawChildArgs[1]==="-m")) &&
       /^[a-z0-9][a-z0-9._:-]*$/i.test(rawChildArgs[2]) &&
-      /^(?:identify npm |identifique o executor |qual o executor |check npm |verifique npm |count |conte |list |liste |compute |calcule |compare (?:bytes of|byte a byte))/i.test(rawChildArgs[3])) {
+      /^(?:quantas linhas |[\w./-]+ e [\w./-]+ são idênticos byte a byte|identify npm |identifique o executor |qual o executor |check npm |verifique npm |count |conte |list |liste |compute |calcule |compare (?:bytes of|byte a byte))/i.test(rawChildArgs[3])) {
     const {localCatalog}=await import("./n1nd.mjs");
     const result=localCatalog(cwd,env,rawChildArgs[3]);
     if(result){

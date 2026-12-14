@@ -86,6 +86,8 @@ Delegating a review? Preview `pathos n1nd brief mission.brief.json` locally, the
 
 Run `pathos n1nd capabilities` to list local operations in JSON. The pool can compute SHA-256, compare two files, count lines, list JSON keys and locate literal text without a model. [File operations](docs/n1nd.md#local-file-operations)
 
+N1ND combines two validated local reads, for example `Count lines in package.json and identify npm test runner`. Reuse both results in `answer.operations`. If either result is unavailable, check each part separately. No scripts run.
+
 Use `pathos n1nd mine` to inventory npm scripts and Makefile targets without executing them. Try `Identify npm test runner` or `Count lines in package.json` with `n1nd advise` or a single read-only pool request. The answer identifies a declared runner only. [Evidence, limits and cost](docs/n1nd.md#local-evidence).
 
 The installer previews and updates the PATHOS and N1ND skills and a marked section of the selected profile’s global instructions. Existing changes are backed up.

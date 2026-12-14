@@ -136,8 +136,60 @@ function evidence(env, project, op, write) {
     return db.prepare('SELECT count(*) n FROM seen WHERE op=? AND project<>?').get(op,project).n;
   } catch { return 0; } finally { db?.close(); }
 }
+// Parse both clauses before reading. Never drop unknown instructions or negations.
+function pair(request, parse) {
+  // Only neutral formatting and read-only constraints can accompany a complete pair.
+  let text=request.trim();
+  const guard= / (?:informe os valores e método|ambiente privado em loopback|só leitura local(?:, sem (?:executar scripts do projeto|apagar|matar processos|rede|jogos|janelas)(?:(?:, | ou )(?:executar scripts do projeto|apagar|matar processos|rede|jogos|janelas))*)?)\.$/iu;
+  while (guard.test(text)) text=text.replace(guard,'');
+  function clause(raw) {
+    const s=raw.trim().replace(/[?.]$/,'');
+    if (/^(?:qual executor está declarado no script test|identifique o executor de testes npm|identify npm test runner)$/i.test(s))
+      return 'Identify npm test runner';
+    const canonical=s.replace(/^quantas linhas há em /i,'Conte linhas em ')
+      .replace(/^dê também o sha-256 de /i,'Calcule SHA-256 de ')
+      .replace(/^(\S+) e (\S+) são idênticos byte a byte$/i,'Compare byte a byte $1 e $2');
+    const spec=parse(canonical);
+    if (['Count lines','Compute SHA-256','Compare files'].includes(spec?.goal)) return canonical;
+  }
+  for (const m of text.matchAll(/(?:[?;.] | e | and )/gi)) {
+    const a=clause(text.slice(0,m.index)), b=clause(text.slice(m.index+m[0].length));
+    if (a && b) return [a,b];
+  }
+}
+
+function compound(root,env,project,request,parse,parts) {
+  const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+  try {
+    const results=parts.map(p=>single(root,env,project,p,parse));
+    if (results.some(r=>r?.receipt.route!=='local')) return;
+    const refs=new Map();
+    let total=0;
+    const operations=results.map(({answer,receipt})=>{
+      const files=receipt.refs.map(ref=>{
+        const old=refs.get(ref.path);
+        if (old && old.sha256!==ref.sha256) throw Error('Changed input');
+        refs.set(ref.path,ref);
+        total++;
+        return ref.path;
+      });
+      return {operation:receipt.operation,files,answer};
+    });
+    const answer={operations};
+    if (JSON.stringify(answer).length>1200) return;
+    return {answer,receipt:{protocol:results[0].receipt.protocol,route:'local',operation:'compound/v1',
+      refs:[...refs.values()],refsRequested:total,refsDeduplicated:total-refs.size,packet:null,promptBytes:0,
+      promptSha256:digest([request,...results.map(r=>r.receipt.promptSha256)]),answerSha256:digest(answer)}};
+  } catch { return; }
+}
+
 export function solve(root,env,project,request,parse) {
   if (env.PATHOS_N1ND_AUTO === '0' || typeof request !== 'string' || request.length>600 || /[\r\n]/.test(request)) return;
+  const parts=pair(request,parse);
+  if (parts) return compound(root,env,project,request,parse,parts);
+  return single(root,env,project,request,parse);
+}
+function single(root,env,project,request,parse) {
   // Report a declared runner, never claim that tests ran or passed.
   if (/^(?:identify npm test runner|identifique o executor de testes npm|qual o executor de testes npm\?)$/i.test(request)) {
     const spec=parse('Compute SHA-256 of package.json');

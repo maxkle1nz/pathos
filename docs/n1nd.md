@@ -559,3 +559,8 @@ Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks witho
 After two other project keys have independently matched the same runner, `Qual o executor de testes npm?` can use that evidence. For identical npm script names and relative paths with the exact body `sha256sum FILE`, first request `Compute SHA-256 of FILE` in two projects. Then `check npm NAME` rechecks the current script and computes a fresh digest. Pre/post lifecycle commands disqualify this shortcut. Only operation identifiers and project digests persist in n1nd-evidence.sqlite under the memory home. PATHOS_N1ND_AUTO=0 disables shortcuts. PATHOS_N1ND_METRICS=0 disables evidence. A match is not proof that tests passed.
 
 `pathos n1nd cost '{"warm":{"input":10,"cached":100,"output":1,"coord":2},"fresh":{"input":25,"cached":0,"output":1,"coord":0},"prices":{"input":1,"cached":0.05,"output":5}}'` compares two estimates. Counts are uncached input, cache reads, output and extra uncached coordination respectively. Prices are illustrative USD per million. Unknown prices yield unknown. This does not switch live sessions, price cache writes or measure billing.
+
+
+### compound/v1
+
+N1ND combines two validated local reads, for example `Count lines in package.json and identify npm test runner`. Reuse both results in `answer.operations`. If either result is unavailable, check each part separately. No scripts run. Supported pairs combine line counts, SHA-256, byte comparison and the declared npm runner. Each result carries its source paths. Shared references must match by digest. Unknown clauses, JSON key lists and incomplete pairs do not qualify.

@@ -5,6 +5,8 @@ description: Antes de gerar, delegar ou repetir trabalho, avaliar montagem por r
 
 # N1ND em teste · Codex, Claude e Hermes
 
+O N1ND combina duas leituras locais validadas, por exemplo `Conte linhas em package.json e identifique o executor de testes npm`. Reutilize os dois resultados em `answer.operations`. Se faltar uma resposta, confira cada parte separadamente. Nenhum script é executado.
+
 Use `pathos n1nd mine` para listar verificações npm e Makefile sem executá-las. Tente `Identifique o executor de testes npm` ou `Conte as linhas de package.json` no `n1nd advise` ou em pedido único ao pool com `--leitura`. A resposta identifica apenas o executor declarado. Para custos, `pathos n1nd cost` compara estimativas com preços fornecidos, sem trocar a sessão nem medir a cobrança.
 
 Em `advise`, procure primeiro `answer` e `receipt.route` igual a `local`, mesmo com `choice=direct`. Valide o resultado e evite repetir a tarefa. Sem resposta local, `direct` permite continuar pelo método normal. Uma sugestão não comprova execução. Para ajuda, use `pathos n1nd --help`. `dispatch` recebe um manifesto JSON, não use `dispatch --help` como arquivo.

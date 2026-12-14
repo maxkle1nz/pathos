@@ -86,6 +86,8 @@ Vai delegar uma revisão? Confira a prévia local com `pathos n1nd brief mission
 
 Use `pathos n1nd capabilities` para listar as operações locais em JSON. O pool pode calcular SHA-256, comparar dois arquivos, contar linhas, listar chaves JSON e localizar texto literal sem chamar um modelo. [Operações em arquivos](docs/n1nd.md#local-file-operations)
 
+O N1ND combina duas leituras locais validadas, por exemplo `Conte linhas em package.json e identifique o executor de testes npm`. Reutilize os dois resultados em `answer.operations`. Se faltar uma resposta, confira cada parte separadamente. Nenhum script é executado.
+
 Use `pathos n1nd mine` para listar verificações npm e Makefile sem executá-las. Tente `Identifique o executor de testes npm` ou `Conte as linhas de package.json` no `n1nd advise` ou em pedido único ao pool com `--leitura`. A resposta identifica apenas o executor declarado. [Evidências, limites e custo](docs/n1nd.md#local-evidence).
 
 O instalador mostra e atualiza as skills PATHOS e N1ND e uma seção delimitada nas instruções globais do perfil escolhido. Arquivos alterados recebem backup.
