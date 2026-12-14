@@ -30,9 +30,74 @@ import {registered,lookup,readStats} from "./n1nd-read.mjs";
 import {accounting,ledger,netReport,recordStop} from "./n1nd-net.mjs";
 export function projectKey(cwd,env){return catalog(cwd,env).slice(-64);}
 import { solve, mine, route, preflight, hybrid, syntaxProof } from "./n1nd-gold.mjs";
+import {dirname} from 'node:path';
+const scopeHash=s=>createHash('sha256').update(s).digest('hex');
+function scopeFile(env){return join(missionDataHome(env),'n1nd-roots.sqlite');}
+function rootId(root){return scopeHash(process.platform==='win32'?root.toLowerCase():root);}
+
+export function bindRecipeRoot(cwd,env,slug,origin='work'){
+  const root=realpathSync(cwd),home=missionDataHome(env);
+  const native=projectForHome(home,root);
+  if(dirname(root)===root || !['work','lab','proof'].includes(origin) ||
+      !registered(home,slug) || (native && native!==slug))throw Error('Invalid or conflicting project root');
+  const db=new DatabaseSync(scopeFile(env),{timeout:300});
+  try{
+    db.exec('CREATE TABLE IF NOT EXISTS roots(id TEXT PRIMARY KEY,slug TEXT,origin TEXT,legacy TEXT)');
+    db.prepare('INSERT OR IGNORE INTO roots VALUES(?,?,?,?)').run(rootId(root),slug,origin,!native && origin!=='work'?scopeHash(root):null);
+    const row=db.prepare('SELECT * FROM roots WHERE id=?').get(rootId(root));
+    if(row.slug!==slug || row.origin!==origin)throw Error('Conflicting N1ND binding');
+  }finally{db.close();}
+  return recipeScope(root,env);
+}
+
+export function recipeScope(cwd,env){
+  const root=realpathSync(cwd), home=missionDataHome(env);
+  const native=projectForHome(home,root);
+  let row,db;
+  if(existsSync(scopeFile(env))){
+    try{
+      db=new DatabaseSync(scopeFile(env),{readOnly:true,timeout:50});
+      const get=db.prepare('SELECT slug,origin FROM roots WHERE id=?');
+      for(let dir=root;dirname(dir)!==dir;dir=dirname(dir)){
+        row=get.get(rootId(dir));
+        if(row)break;
+      }
+    }finally{db?.close();}
+  }
+  const project=native || (row && registered(home,row.slug)?row.slug:null);
+  const origin=row && row.origin!=='work'?row.origin:env.PATHOS_N1ND_ORIGIN || 'work';
+  if(!['work','lab','proof'].includes(origin))throw Error('Unknown N1ND origin');
+  const key=scopeHash((project?'project:'+project:root)+(origin==='work'?'':':'+origin));
+  return {project,origin,library:key.slice(0,16),catalog:scopeHash((native?"project:"+native:root)+(origin==="work"?"":":"+origin)).slice(0,16)};
+}
+function excludedCatalogs(env){
+  if(!existsSync(scopeFile(env)))return new Set();
+  const db=new DatabaseSync(scopeFile(env),{readOnly:true});
+  try{return new Set(db.prepare('SELECT legacy FROM roots WHERE legacy IS NOT NULL').all().map(r=>r.legacy));}
+  finally{db.close();}
+}
+function library(cwd,env){
+  const scope=recipeScope(cwd,env);
+  return join(missionDataHome(env),'n1nd-recipes',scope.library);
+}
+export function observeRead(root,env,file,event,output){
+  if(env.PATHOS_N1ND_AUTO==="0" || env.PATHOS_N1ND_METRICS==="0" ||
+     typeof output!=='string'||!output||output.length>262144)return;
+  const result=localCatalog(root,{...env,PATHOS_N1ND_METRICS:"0"},"Compute SHA-256 of "+file);
+  const sha=scopeHash(output);
+  if(result?.receipt.operation==="sha256/v1" && result.answer[file]===sha)
+    hashHistory(library(root,env),'read:'+file,{client:metricClient(env),event,sha,kind:'read'});
+}
+
 export function localCatalog(cwd,env,request){
+  const read=typeof request==="string" && /^(?:linhas|lines) ([\w./-]{1,180})$/i.exec(request);
+  if(read && env.PATHOS_N1ND_METRICS!=="0" && hashHistory(library(cwd,env),'read:'+read[1])>=2){
+    const result=solve(cwd,env,projectKey(cwd,env),"Count lines in "+read[1],catalogRequest);
+    if(result?.receipt.operation==="lines/v1")result.receipt.learnedAlias=true;
+    return result;
+  }
   const alias=typeof request==="string" && /^(?:hash|checksum) ([\w./-]{1,180})$/i.exec(request);
-  if(alias && env.PATHOS_N1ND_METRICS!=="0" && hashHistory(catalog(cwd,env,"n1nd-metrics"),alias[1])>=2){
+  if(alias && env.PATHOS_N1ND_METRICS!=="0" && (hashHistory(library(cwd,env),alias[1])>=2 || hashHistory(catalog(cwd,env,"n1nd-metrics"),alias[1])>=2)){
     const result=solve(cwd,env,projectKey(cwd,env),"Compute SHA-256 of "+alias[1],catalogRequest);
     if(result?.receipt.operation==="sha256/v1")result.receipt.learnedAlias=true;
     return result;
@@ -43,10 +108,11 @@ export function observeVerifiedHash(root,env,file,event,expected){
   if(env.PATHOS_N1ND_AUTO==="0" || env.PATHOS_N1ND_METRICS==="0")return;
   const result=localCatalog(root,{...env,PATHOS_N1ND_METRICS:"0"},"Compute SHA-256 of "+file);
   if(result?.receipt.operation==="sha256/v1" && result.answer[file]===expected)
-    hashHistory(catalog(root,env,"n1nd-metrics"),file,{client:metricClient(env),event,sha:expected});
+    hashHistory(library(root,env),file,{client:metricClient(env),event,sha:expected});
 }
 const help = [
   "  pathos n1nd mine | cost '<JSON>'",
+  "  pathos n1nd bind-root <registered-project> <work|lab|proof> (recipe sharing only)",
   "  pathos n1nd capabilities  (operation catalog, JSON)",
   "  pathos n1nd preflight [test|build] | recipe find <terms> | recipe verify <answerSha256> | recipe syntax [--fresh]",
   "  pathos n1nd brief <mission.brief.json>  (local prompt and receipt; pool --leitura with @brief:mission.brief.json)",
@@ -79,7 +145,8 @@ function catalog(cwd, env, namespace = "n1nd") {
   const home = missionDataHome(env);
   const root = realpathSync(cwd);
   const project = projectForHome(home, root);
-  const key = createHash("sha256").update(project ? "project:" + project : root).digest("hex");
+  const origin=recipeScope(cwd,env).origin;
+  const key = scopeHash((project ? "project:" + project : root)+(origin==="work"?"":":"+origin));
   return join(home, namespace, key);
 }
 
@@ -125,7 +192,7 @@ import {linkStop} from "./n1nd-results.mjs";
 export function trackStop(cwd,env,sample,session){
   if(env.PATHOS_N1ND_METRICS==="0") return;
   try {linkStop(missionDataHome(env),projectKey(cwd,env),sample?.metric,session);} catch { /* best effort */ }
-  try {recordStop(missionDataHome(env),catalog(cwd,env).slice(-64),sample);} catch { /* optional telemetry */ }
+  try {if(recipeScope(cwd,env).origin==="work")recordStop(missionDataHome(env),catalog(cwd,env).slice(-64),sample);} catch { /* optional telemetry */ }
 }
 
 export function policyFor(cwd, env, request, observation, summarize = false, meter) {
@@ -521,7 +588,7 @@ export function jobsFile(prompt) {
 
 export function metric(cwd, env, kind, result) {
   if (env.PATHOS_N1ND_METRICS === "0") return;
-  try { recordMetric(catalog(cwd, env, "n1nd-metrics"), kind, result, env); }
+  try { recordMetric(catalog(cwd, env, "n1nd-metrics"), kind, result, {...env,PATHOS_N1ND_ORIGIN:recipeScope(cwd,env).origin}); }
   catch { /* Never retry a write because its counters failed. */ }
 }
 
@@ -1326,8 +1393,12 @@ export async function prepareBrief(file, cwd) {
 
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
+  if(action==="bind-root" && args.length===2){
+    emit(JSON.stringify(bindRecipeRoot(cwd,env,...args)));
+    return 0;
+  }
   if(["stats","net","mine"].includes(action) && args.includes("--project")){
-    const current=projectForHome(missionDataHome(env),realpathSync(cwd));
+    const current=recipeScope(cwd,env).project;
     if(args.length!==2 || args[0]!=="--project" || !current || current!==args[1])
       throw new Error("Entre na pasta cadastrada do projeto e use "+action+" --project <slug>. Sem --project, consulta a pasta atual. Não combine com --all.");
     args.length=0;
@@ -1472,16 +1543,16 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   }
   if (action === "net") {
     if (args.length && (args.length!==1 || args[0]!=="--all")) throw Error(help);
-    console.log(JSON.stringify(netReport(missionDataHome(env),args.length?undefined:catalog(cwd,env).slice(-64))));
+    console.log(JSON.stringify(netReport(missionDataHome(env),args.length?undefined:catalog(cwd,env,"n1nd-metrics").slice(-64),excludedCatalogs(env))));
     return 0;
   }
   if (action === "stats") {
     if (args.length === 1 && args[0] === "--all") {
-      console.log(JSON.stringify({...allMetrics(join(missionDataHome(env), "n1nd-metrics")),...readStats(missionDataHome(env))}));
+      console.log(JSON.stringify({...allMetrics(join(missionDataHome(env), "n1nd-metrics"),excludedCatalogs(env)),...readStats(missionDataHome(env))}));
       return 0;
     }
     if (args.length) throw new Error(help);
-    console.log(JSON.stringify({ scope:{project:projectForHome(missionDataHome(env),realpathSync(cwd))||null,catalog:projectKey(cwd,env).slice(0,16)}, ...readMetrics(catalog(cwd, env, "n1nd-metrics")),
+    console.log(JSON.stringify({ scope:recipeScope(cwd,env),...readMetrics(catalog(cwd, env, "n1nd-metrics")), recipeEvidence:readMetrics(library(cwd,env)).recipeEvidence,
       observedCosts: policyFor(cwd, env, undefined, undefined, true) }));
     return 0;
   }

@@ -29,6 +29,8 @@ Before sending files, read `pathos n1nd capabilities` (JSON). Use an exact goal 
 
 In pathos n1nd stats, completedLocal counts locally completed queries, catalogReceipts covers newly tracked catalog receipts and apply counts changes. Compare scope.catalog across directories. stats, net and mine accept --project only in the matching directory. In pathos mission plan prefix each read with "- " on its own line. After two verified sha256sum events on the same file try "hash file.cfg".
 
+pathos n1nd bind-root <project> <work|lab|proof> links a directory tree for recipes only. Check scope.library and recipeEvidence in stats. After two verified full reads try "lines file.cfg". The destination is rechecked. Set PATHOS_N1ND_ORIGIN=lab for experiments.
+
 Use pathos n1nd recipe syntax to share syntax checks for discovered Python scripts. --fresh bypasses the cache. This does not run tests or guarantee isolation.
 
 Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.

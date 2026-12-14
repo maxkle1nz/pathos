@@ -58,7 +58,7 @@ export function ledger(events) {
   }
   return [...groups.values()];
 }
-export function netReport(home,only) {
+export function netReport(home,only,excluded=new Set()) {
   const result={projects:[],unavailable:0};
   const projects=new Map();
   function project(id){
@@ -79,7 +79,9 @@ export function netReport(home,only) {
     if(!existsSync(root)) continue;
     for (const ent of readdirSync(root,{withFileTypes:true})) {
       if(!ent.isDirectory()||!/^[a-f0-9]{64}$/.test(ent.name)||only&&only!==ent.name) continue;
+      if(!only && excluded.has(ent.name))continue;
       read(join(root,ent.name,file),db=>{
+        if(!only && dir==='n1nd-metrics' && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='metric_origin'").get())return;
         if(dir==="n1nd-metrics" && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operations'").get())
           project(ent.name).operations=db.prepare("SELECT client,channel,operation,state,n FROM operations").all();
         if(dir==="n1nd-metrics" && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='consultations'").get()){

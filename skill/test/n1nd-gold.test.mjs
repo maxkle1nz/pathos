@@ -175,3 +175,34 @@ test('catalog answers are separate from apply and mismatched scopes fail', async
   assert.equal(report.apply.calls,0);
   assert.equal(allMetrics(root).catalogReceipts,1);
 });
+
+import {DatabaseSync} from 'node:sqlite';
+import {bindRecipeRoot,recipeScope,observeRead} from '../bin/n1nd.mjs';
+test('share verified reads by project, recheck each destination and isolate labs',()=>{
+ const home=mkdtempSync(join(tmpdir(),'scope-'));
+ const env={PATHOS_MEMORY_HOME:home,PATHOS_N1ND_CLIENT:'codex'};
+ const db=new DatabaseSync(join(home,'state.sqlite'));
+ db.exec("CREATE TABLE projects(slug TEXT PRIMARY KEY,locator TEXT);INSERT INTO projects(slug) VALUES('alpha'),('beta')");
+ db.close();
+ const [a,b,c,d]=['a','b','c','d'].map(name=>{
+   const dir=join(home,name,'sub');
+   mkdirSync(dir,{recursive:true});
+   writeFileSync(join(dir,'demo.cfg'),name==='a'?'a\n':'b\nc\n');
+   return dir;
+ });
+ for(const dir of [a,b,c])bindRecipeRoot(join(dir,'..'),env,'alpha',dir===c?'lab':'work');
+ assert.throws(()=>bindRecipeRoot(join(a,'..'),env,'beta'));
+ const query=dir=>localCatalog(dir,env,'linhas demo.cfg');
+ observeRead(a,env,'demo.cfg','bad','wrong');
+ for(let i=0;i<2;i++)observeRead(a,env,'demo.cfg','one','a\n');
+ assert.ok(!query(b)?.receipt?.learnedAlias);
+ observeRead(a,{...env,PATHOS_N1ND_CLIENT:'claude'},'demo.cfg','two','a\n');
+ const result=query(b);
+ assert.equal(result?.receipt.learnedAlias,true);
+ assert.equal(result.answer['demo.cfg'],2);
+ assert.ok(!query(c)?.receipt?.learnedAlias);
+ assert.ok(!query(d)?.receipt?.learnedAlias);
+ const evidence=readMetrics(join(home,'n1nd-recipes',recipeScope(a,env).library)).recipeEvidence;
+ assert.equal(evidence[0].observations,2);
+ assert.equal(evidence[0].crossClient,1);
+});

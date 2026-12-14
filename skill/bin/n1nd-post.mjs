@@ -96,6 +96,21 @@ async function run(e, client) {
       observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client},cmd[1],id+":"+e.tool_use_id,output[1].toLowerCase());
     }
   }
+  if(e.hook_event_name==="PostToolUse" && e.tool_use_id && !e.error && !e.tool_response?.is_error &&
+     process.env.PATHOS_N1ND_AUTO!=="0" && process.env.PATHOS_N1ND_METRICS!=="0"){
+    const response=e.tool_response;
+    const output=e.tool_name==="Read" ? response?.file?.content :
+      response?.exit_code===0 ? response.stdout??response.output : null;
+    if(typeof output==="string" && output.length<=262144){
+      try{
+        const file=sourceOf(e,root,true);
+        if(file){
+          const {observeRead}=await import("./n1nd.mjs");
+          observeRead(root,{...process.env,PATHOS_N1ND_CLIENT:client},file,id+":"+e.tool_use_id,output);
+        }
+      }catch{ /* optional, independent of the pending request */ }
+    }
+  }
   if (e.hook_event_name !== "PostToolUse" || !fs.existsSync(state)) return;
   if (Date.now() - fs.statSync(state).mtimeMs > 900000) return fs.unlinkSync(state);
   const raw = fs.readFileSync(state,"utf8");

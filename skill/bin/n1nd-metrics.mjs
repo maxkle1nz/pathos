@@ -76,6 +76,10 @@ export function recordMetric(directory, kind, result, env = {}) {
         learned INTEGER, skipped INTEGER, candidates INTEGER, PRIMARY KEY(kind, bucket)
       ) WITHOUT ROWID`);
       db.exec("BEGIN IMMEDIATE");
+      if(['lab','proof'].includes(env.PATHOS_N1ND_ORIGIN)){
+        db.exec('CREATE TABLE IF NOT EXISTS metric_origin(origin TEXT PRIMARY KEY)');
+        db.prepare('INSERT OR IGNORE INTO metric_origin VALUES(?)').run(env.PATHOS_N1ND_ORIGIN);
+      }
       const detail={};
       const client = metricClient(env,detail);
       if(kind==="preflight"||kind==="compare"||kind==="autoHash"){
@@ -226,7 +230,7 @@ export function classifyPlan(directory, cwd, plan, reason) {
 // A batch can be routed again after learning. Count proposals per call and
 // distinguish repeated calls from distinct batches and distinct receipts.
 // No project names, paths, prompts or receipt identifiers in the cross-project view.
-export function allMetrics(root) {
+export function allMetrics(root,excluded=new Set()) {
   const totals = { completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
@@ -236,6 +240,7 @@ export function allMetrics(root) {
     try {
       if (!existsSync(join(dir, filename)) || !lstatSync(join(dir, filename)).isFile()) continue;
       const r = readMetrics(dir);
+      if(r.origin||excluded.has(entry.name)){totals.excludedNonWork=(totals.excludedNonWork||0)+1;continue;}
       totals.catalogs++;
       totals.completedLocal+=r.completedLocal;
       totals.catalogReceipts+=r.catalogReceipts;
@@ -274,7 +279,7 @@ export function readMetrics(directory) {
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
     schema: "pathos-n1nd-metrics-v1",
-    completedLocal:0, catalogReceipts:0, localByClient:[], localByOperation:[], observedHashes:[],
+    completedLocal:0, catalogReceipts:0, recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -290,6 +295,7 @@ export function readMetrics(directory) {
   const db = new DatabaseSync(path, { readOnly: true, timeout: 1500 });
   try {
     const has=name=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+    if(has('metric_origin'))report.origin=db.prepare('SELECT origin FROM metric_origin').get()?.origin;
     if(has('consultations')){
       report.localByClient=db.prepare("SELECT client,channel,count(*) n FROM consultations WHERE state='completed' GROUP BY client,channel").all();
       report.completedLocal=report.localByClient.reduce((n,r)=>n+r.n,0);
@@ -299,9 +305,11 @@ export function readMetrics(directory) {
       report.catalogReceipts=report.localByOperation.reduce((n,r)=>n+r.n,0);
     }
     if(has('verified_hashes')){
+      if(has('recipe_kinds'))report.recipeEvidence=db.prepare("SELECT kind,sum(n) observations,count(*) targets,sum(n>=2) candidates,sum(clients>=2) crossClient FROM (SELECT kind,target,count(*) n,count(distinct client) clients FROM verified_hashes JOIN recipe_kinds USING(target) WHERE at>=unixepoch()-2592000 GROUP BY kind,target) GROUP BY kind").all();
       report.observedHashes=db.prepare("SELECT client,count(*) n,count(distinct target) targets FROM verified_hashes GROUP BY client").all();
     }
-    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ready_plans'").get())
+    if(!has('counts'))return report;
+    if(has('ready_plans'))
       report.proposals = { ...db.prepare("SELECT COALESCE(SUM(calls),0) calls,COUNT(*) distinctPlans,COALESCE(SUM(matched),0) assembledWithin30m FROM ready_plans").get() };
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage_daily'").get())
       report.dailyUTC = db.prepare("SELECT day, client, channel, checks, suggestions, subtasks, receipts, undos FROM usage_daily ORDER BY day,client,channel").all().map(r => ({...r}));
@@ -357,7 +365,9 @@ export function hashHistory(directory,file,observation){
       const {client,event,sha}=observation;
       if(!['codex','claude'].includes(client)||!event||!/^[a-f0-9]{64}$/.test(sha))return 0;
       db.exec("CREATE TABLE IF NOT EXISTS verified_hashes(event TEXT PRIMARY KEY, target TEXT, client TEXT, sha TEXT, at INTEGER)");
-      db.prepare("INSERT OR IGNORE INTO verified_hashes VALUES(?,?,?,?,unixepoch())").run(digest(event),digest(file),client,sha);
+      db.prepare("INSERT OR IGNORE INTO verified_hashes VALUES(?,?,?,?,unixepoch())").run(digest(event),digest(file),client,digest(sha));
+      db.exec("CREATE TABLE IF NOT EXISTS recipe_kinds(target TEXT PRIMARY KEY,kind TEXT)");
+      db.prepare("INSERT OR IGNORE INTO recipe_kinds VALUES(?,?)").run(digest(file),observation.kind==='read'?'read':'sha256');
       db.exec("DELETE FROM verified_hashes WHERE at<unixepoch()-2592000");
     }
     return db.prepare("SELECT count(*) n FROM verified_hashes WHERE target=? AND at>=unixepoch()-2592000").get(digest(file)).n;
