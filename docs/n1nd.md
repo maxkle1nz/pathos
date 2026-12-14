@@ -567,7 +567,7 @@ N1ND combines two validated local reads, for example `Count lines in package.jso
 
 ### Read-only integration inventory
 
-Use pathos n1nd advise "Find regression tests for executor job" to find Python candidates by filename tokens. “Error children_remaining” finds the exact code in assertRaisesRegex and suggests a file and line. For surviving processes or timeouts, try “The compiler left a child running”. Suggestions use test method names. Check coverage and isolation. No test runs.
+Use pathos n1nd advise "Find regression tests for executor job" to find Python candidates by filename tokens. “Error children_remaining” finds the exact code in assertRaisesRegex and suggests a file and line. For surviving processes or timeouts, try “The compiler left a child running”. Suggestions use test method names. In stats, processShadow counts experimental predictions on short direct queries using 30 fixed synthetic examples. Only the label is stored. Suggestions and savings are unaffected. Check coverage and isolation. No test runs.
 
 Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
 

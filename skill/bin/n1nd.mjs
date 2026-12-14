@@ -1,7 +1,7 @@
 import { openSync, closeSync, readSync, fstatSync, lstatSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { directReason } from "./n1nd-reasons.mjs";
+import { directReason, processShadow } from "./n1nd-reasons.mjs";
 import { learnReads } from "./n1nd-repeat.mjs";
 const adviceBatch=Symbol("adviceBatch");
 const trace=Symbol("query");
@@ -400,6 +400,7 @@ export function trackAdvice(cwd, env, channel, decision, suggestion, plan) {
   if (partial && channel === "brief" && !suggestion) suggestion = "PATHOS N1ND · " + subtaskHint(decision);
   metric(cwd, env, "advice", {
     syntaxLink:decision.syntaxEligible?binding(cwd,env,decision.receipt):undefined,syntaxProof:decision.proof,
+    shadow:status==='direct'&&env.PATHOS_N1ND_METRICS!=='0'?processShadow(t?.request):undefined,
     channel, partial, reason, adviceBatch:env[adviceBatch], query:t?.id, discovered:decision.discovered===true, status, learnedAlias:decision.learnedAlias===true, localOperation:decision.localOperation, checks:t?.ops, elapsed:t?Math.ceil(performance.now()-t.start):0, preview:decision.proposal?.preview, ready: Boolean(decision.proposal),
     detected: partial || ["literal", "repeated", "agents", "directory"].includes(decision.family),
     suggested: decision.family !== "directory" && Boolean(suggestion), plan: suggestion && plan, cwd });

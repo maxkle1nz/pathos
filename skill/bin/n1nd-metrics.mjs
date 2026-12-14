@@ -133,6 +133,10 @@ export function recordMetric(directory, kind, result, env = {}) {
               db.prepare("INSERT OR IGNORE INTO advice_batches VALUES(?,?,?,?)").run(result.query,id,index,size);
             }
           }
+          if(result.status==='direct'&&['child','timeout','other'].includes(result.shadow)){
+            db.exec('CREATE TABLE IF NOT EXISTS process_shadow_v1(id TEXT PRIMARY KEY,label TEXT)');
+            db.prepare('INSERT OR IGNORE INTO process_shadow_v1 VALUES(?,?)').run(result.query,result.shadow);
+          }
           if(result.status==="direct"&&DIRECT_REASONS.includes(result.reason)){
             db.exec("CREATE TABLE IF NOT EXISTS direct_reasons(id TEXT PRIMARY KEY,reason TEXT)");
             db.prepare("INSERT OR IGNORE INTO direct_reasons VALUES(?,?)").run(result.query,result.reason);
@@ -258,7 +262,7 @@ function recipeTotals(rows=[]){
 }
 
 export function allMetrics(root,excluded=new Set()) {
-  const totals = { syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
@@ -268,6 +272,7 @@ export function allMetrics(root,excluded=new Set()) {
       if (!existsSync(join(dir, filename)) || !lstatSync(join(dir, filename)).isFile()) continue;
       const r = readMetrics(dir);
       if(r.origin||excluded.has(entry.name)){totals.excludedNonWork=(totals.excludedNonWork||0)+1;continue;}
+      for(const {label,n} of r.processShadow)if(Object.hasOwn(totals.processShadow,label))totals.processShadow[label]+=n;
       const syntax = adoption(r.syntaxLinks);
       for (const key of Object.keys(syntax)) totals.syntaxAdoption[key] += syntax[key];
       for(const [key,value] of Object.entries(r.syntaxRecipes))totals.syntaxRecipes[key]+=value;
@@ -309,7 +314,7 @@ export function readMetrics(directory) {
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
     schema: "pathos-n1nd-metrics-v1",
-    completedLocal:0, catalogReceipts:0, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
+    completedLocal:0, catalogReceipts:0, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -333,6 +338,7 @@ export function readMetrics(directory) {
     if(has('consultations')){
       if(has('syntax_links'))report.syntaxLinks=db.prepare("SELECT c.client,c.channel,s.executor,coalesce(s.outcome,'pending') outcome,s.producer,count(*) n FROM syntax_links s JOIN consultations c USING(id) GROUP BY c.client,c.channel,s.executor,s.outcome,s.producer").all();
       if(has('learned_answers'))report.learnedAnswers=db.prepare("SELECT client,channel,operation,count(*) n FROM learned_answers JOIN consultations USING(id) JOIN local_answers USING(id) GROUP BY client,channel,operation").all();
+      if(has('process_shadow_v1'))report.processShadow=db.prepare("SELECT client,channel,label,count(*) n FROM process_shadow_v1 JOIN consultations USING(id) WHERE state='direct' GROUP BY client,channel,label").all();
       if(has('direct_reasons'))report.directReasons=db.prepare("SELECT client,channel,reason,count(*) n FROM direct_reasons JOIN consultations USING(id) GROUP BY client,channel,reason").all();
       report.localByClient=db.prepare("SELECT client,channel,count(*) n FROM consultations WHERE state='completed' GROUP BY client,channel").all();
       report.completedLocal=report.localByClient.reduce((n,r)=>n+r.n,0);

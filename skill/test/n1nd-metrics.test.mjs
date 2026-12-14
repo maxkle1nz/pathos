@@ -173,3 +173,16 @@ test('direct syntax items exclude lab, keep failed items separate and never infl
   assert.deepEqual(r.syntaxRecipes,{items:4,batchItems:3,compiled:1,cached:1,crossAgent:1,
     pending:0,running:0,failed:1,unavailable:1});
 });
+
+test('shadow labels stay separate from actual suggestions and reject arbitrary text',async()=>{
+  const {processShadow}=await import('../bin/n1nd-reasons.mjs');
+  assert.equal(processShadow('Execution exceeded the deadline before the job could finish.'),'timeout');
+  assert.equal(processShadow('O job não excedeu o limite'),'other');
+  const root=mkdtempSync(join(tmpdir(),'shadow-')),dir=join(root,'a'.repeat(64));
+  for(const [i,shadow] of ['timeout','child','other','private-value'].entries())
+    assert.ok(recordMetric(dir,'advice',{channel:'manual',detected:false,suggested:false,status:'direct',query:String(i).repeat(32),elapsed:1,shadow},{PATHOS_N1ND_CLIENT:'hermes'}));
+  const r=allMetrics(root);
+  assert.deepEqual(r.processShadow,{child:1,timeout:1,other:1});
+  assert.equal(r.suggestions,0);
+  assert.equal(JSON.stringify(readMetrics(dir)).includes('private-value'),false);
+});
