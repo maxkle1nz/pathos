@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { advise } from "../bin/n1nd-policy.mjs";
+import { directReason, DIRECT_REASONS } from "../bin/n1nd-reasons.mjs";
+
+test("direct diagnostics classify actual decisions without changing them", () => {
+  for (const [request, reason] of [
+    ["Use o script pronto", "script"],
+    ["Analise o script pronto", "analysis"],
+    ["Investigate src.js", "analysis"],
+    ["N\u00e3o copie a fun\u00e7\u00e3o", "blocked"],
+    ["Copy the directory", "directory"],
+    ["Implemente uma rotina", "new_logic"],
+    ["Copie a fun\u00e7\u00e3o soma", "missing_refs"],
+    ["Compare SHA256", "missing_refs"],
+    ["Inspecionar resultados", "analysis"],
+    ["Revisar integração", "analysis"],
+    ["Executar testes locais", "test_run"],
+    ["Reparar contrato", "new_logic"],
+    ["Bom dia", "other"],
+    ["Build out.md from src.md:1-3 unchanged.", null]
+  ]) {
+    const decision = Object.freeze(advise(request));
+    assert.equal(directReason(request, decision), reason, request);
+  }
+});
+
+test("direct after observations takes priority over unresolved operations", () => {
+  assert.equal(directReason("copy files", { family: "literal", choice: "direct", samples: 2 }), "evidence");
+});
+
+test("unknown input cannot contribute arbitrary labels", () => {
+  assert.ok(Object.isFrozen(DIRECT_REASONS));
+  for (const family of ["private.txt", "__proto__", "constructor"]) {
+    const label = directReason(family, { choice: "direct", family, reason: family });
+    assert.equal(label, "other");
+    assert.ok(DIRECT_REASONS.includes(label));
+  }
+  assert.equal(directReason(null, null), null);
+});

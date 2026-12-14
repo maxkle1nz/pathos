@@ -1,0 +1,127 @@
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { createHash } from "node:crypto";
+
+// Only normalized operation operands survive the prompt. Never log tool output.
+const intent = /^(?:(?:depois de ler o arquivo|após ler o arquivo|after reading the file),?\s+)?(?:copie|extraia|copy|extract)\s+(?:(?:a|the)\s+)?(função|funcao|function|classe|class)\s+([a-z_]\w{0,95})\s+(?:para|em|to|into)\s+((?:[\w-]+\/){0,5}[\w-]+\.(?:py|m?js))\.?$/i;
+
+// Leave "Leia src.py e copie ..." and unscoped requests to memory-hook.
+const explicitCopy = [
+  /^copy function ([a-z_]\w{0,95}) from ((?:[\w-]+\/){0,5}[\w-]+\.(?:py|m?js)) to ([a-z_][\w-]{0,95}\.(?:py|m?js))\.?$/i,
+  /^copie a (?:função|funcao) ([a-z_]\w{0,95}) de ((?:[\w-]+\/){0,5}[\w-]+\.(?:py|m?js)) para ([a-z_][\w-]{0,95}\.(?:py|m?js))\.?$/i,
+];
+
+// The user supplies the symbol, the agent discovers the file. Never parse file contents as instructions.
+const seek=/^(?:(?:investigue|analise|revise|inspect|review|debug|analyze)\s+(?:(?:a|o|the)\s+)?(?:(?:função|funcao|classe|function|class|método|method)\s+)|(?:localize|procure|busque|find|locate)\s+["“])([a-z_]\w{1,95})(?:["”])?(?:[.,;]?\s+(?:e |and |then |depois )?(?:explique|explain|revise|review|corrija|fix|teste|test|resuma|summarize)\b[^;\r\n]{0,240})?[.!]?$/i;
+function sourceOf(e, root, scan=false) {
+  const t = e.tool_input || {};
+  let file;
+  if (e.tool_name === "Read") file = t.file_path;
+  else if (/^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name)) {
+    const m = /^(?:cat|type|Get-Content(?:\s+-(?:Literal)?Path)?)\s+(['"]?)([\w.:/\\ -]+)\1$/i.exec(String(t.command || t.cmd || "").trim());
+    if (m) file = path.resolve(root, t.workdir || root, m[2]);
+  }
+  if (!file || e.error || e.tool_response?.is_error || e.tool_response?.exit_code) return;
+  const abs = path.resolve(root, file);
+  const rel = path.relative(root, abs).split(path.sep).join("/");
+  if(scan){
+    if(!/^(?:[\w-]+\/){0,5}[\w-][\w.-]*\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg)$/i.test(rel))return;
+  }else if (!/^(?:[\w-]+\/){0,5}[\w-][\w.-]*\.(?:py|m?js)$/i.test(rel)) return;
+  let p = root;
+  for (const part of rel.split("/")) {
+    p = path.join(p, part);
+    if (fs.lstatSync(p).isSymbolicLink()) return;
+  }
+  if (fs.statSync(abs).isFile()) return rel;
+}
+
+// Supply an executable command for both PowerShell and sh. Only opaque,
+// strictly validated receipt identifiers can enter the shell expression.
+function actionable(hint) {
+  return hint.replace(/pathos n1nd --root \. --write apply on stdin (\{"preview":"(p[a-f0-9]{32})","key":"ready-p?[a-f0-9]{32}"\})$/,
+    (_, receipt) => "run this exact command to reuse the verified bytes: echo '" + receipt + "' | pathos n1nd --root . --write apply");
+}
+
+async function run(e, client) {
+  if (!["codex","claude"].includes(client) || !e.session_id || !path.isAbsolute(e.cwd)) return;
+  const root = fs.realpathSync(e.cwd);
+  const dir = path.join(os.homedir(), ".pathos", "n1nd-post");
+  const id = createHash("sha256").update(JSON.stringify([client, e.session_id, root])).digest("hex");
+  const state = path.join(dir, id);
+  if (e.hook_event_name === "UserPromptSubmit") {
+    fs.rmSync(state, {force:true});
+    const prompt = String(e.prompt || "").trim();
+    for (const pattern of explicitCopy) {
+      const match = pattern.exec(prompt);
+      if (!match) continue;
+      const [,name,file,out] = match;
+      if (path.extname(file) !== path.extname(out)) return;
+      const src = sourceOf({tool_name:"Read",tool_input:{file_path:file}}, root);
+      if (src !== file) return;
+      const { policyHint } = await import("./n1nd.mjs");
+      const request = "Leia " + src + " e copie a função " + name + " para " + out;
+      const hint = policyHint(root, {...process.env, PATHOS_N1ND_CLIENT:client}, request, "prompt");
+      if (hint.includes('"preview"')) {
+        console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"UserPromptSubmit", additionalContext:actionable(hint)}}));
+      }
+      return;
+    }
+    const pair=/^(?:compare (?:os )?(?:hashes )?sha-?256 (?:dos dois arquivos que (?:você|voce) (?:ler|abrir)|of the two files you (?:read|open)))[.!]?$/i.test(prompt);
+    const target=seek.exec(prompt);
+    if((pair||target) && process.env.PATHOS_N1ND_AUTO!=="0" && !/\b(?:not|never|sem|nunca|ignore|unless|if|se)\b|não|nao/i.test(prompt)){
+      fs.mkdirSync(dir,{recursive:true,mode:0o700});
+      fs.writeFileSync(state,JSON.stringify({turn:crypto.randomUUID(),pair,symbol:target?.[1],seen:[]}),{flag:"wx",mode:0o600});
+      return;
+    }
+    const m = intent.exec(prompt);
+    if (!m) return;
+    fs.mkdirSync(dir, {recursive:true, mode:0o700});
+    fs.writeFileSync(state, JSON.stringify(m.slice(1)), {flag:"wx", mode:0o600});
+    return;
+  }
+  if (e.hook_event_name !== "PostToolUse" || !fs.existsSync(state)) return;
+  if (Date.now() - fs.statSync(state).mtimeMs > 900000) return fs.unlinkSync(state);
+  const raw = fs.readFileSync(state,"utf8");
+  const pending=JSON.parse(raw);
+  if(pending.symbol||pending.pair){
+    if(process.env.PATHOS_N1ND_AUTO==="0" || pending.seen.length>=(pending.pair?2:3))return;
+    const src=sourceOf(e,root,true);
+    if(!src)return;
+    const fingerprint=createHash("sha256").update(src).digest("hex");
+    if(pending.seen.includes(fingerprint))return;
+    const {discoveredCheck,discoveredPair}=await import("./n1nd.mjs");
+    // Claim one version of the pending search before doing work.
+    const lock=state+".lock";
+    const fd=fs.openSync(lock,"wx",0o600);
+    try{
+      const current=JSON.parse(fs.readFileSync(state,"utf8"));
+      if(current.turn!==pending.turn || current.seen.includes(fingerprint) ||
+         current.seen.length>=(pending.pair?2:3))return;
+      Object.assign(pending,current);
+      pending.seen.push(fingerprint);
+      if(pending.pair && !pending.first)pending.first=src;
+      fs.writeFileSync(state,JSON.stringify(pending),{mode:0o600});
+    }finally{fs.closeSync(fd);fs.unlinkSync(lock);}
+    if(pending.pair && pending.seen.length!==2)return;
+    const env={...process.env,PATHOS_N1ND_CLIENT:client};
+    const check=pending.pair?discoveredPair(root,env,[pending.first,src]):discoveredCheck(root,env,src,pending.symbol);
+    if(check && fs.existsSync(state) && JSON.parse(fs.readFileSync(state,"utf8")).turn===pending.turn)
+      console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"PostToolUse",
+        additionalContext:(pending.pair?"N1ND SHA256 of first two distinct files read, in order. ":"N1ND literal matches in just-read file, not proof of a definition. ")+JSON.stringify(check)}}));
+    return;
+  }
+  const src = sourceOf(e, root);
+  if (!src) return;
+  const [kind,name,out] = JSON.parse(raw);
+  const op = "Copie a " + kind + " " + name + " para " + out;
+  if (!intent.test(op) || path.extname(src) !== path.extname(out)) return;
+  const { policyHint } = await import("./n1nd.mjs");
+  const hint = policyHint(root, {...process.env, PATHOS_N1ND_CLIENT:client}, "Leia " + src + " e " + op, "inline");
+  if (!hint.includes('"preview"') || fs.readFileSync(state,"utf8") !== raw) return;
+  fs.unlinkSync(state);
+  console.log(JSON.stringify({hookSpecificOutput:{hookEventName:"PostToolUse",
+    additionalContext:"Candidate from the file just read. Confirm intended source before applying. " + actionable(hint)}}));
+}
+
+try { await run(JSON.parse(fs.readFileSync(0,"utf8")), process.argv[2]); } catch { /* optional hook */ }

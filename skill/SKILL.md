@@ -65,6 +65,20 @@ Before delegating, check for exact source spans (plan or stitch), repeated verif
 
 Run `pathos n1nd advise "Copy lines from two files"` for a local recommendation. Prompt hooks and inline mission plans can suggest a route. After validation, feed measured outcomes to `pathos n1nd observe` to learn when a script or direct work costs less.
 
+For an exact request such as `Build helper.js from source.js:15-74 unchanged.`, the prompt hook can suggest a ready-to-preview plan before code generation. It skips existing destinations. Review the preview before applying. An explicit script request or unfavorable project history can suppress the suggestion.
+
+For trusted, independent file requests, `pathos n1nd assemble --write work.jobs.json` creates new files from exact line ranges and verifies their bytes locally. `pathos pool run codex -- exec -m MODEL @assemble:work.jobs.json` authorizes the same writes and sends only unresolved requests for read-only proposals. A fully verified batch skips the model. Ordinary prompts still only suggest plans. Requests such as `Please copy function normalize into clean.py` can omit source paths and lines. N1ND finds unique top-level Python definitions by name in the workspace root (English or Portuguese, up to 32 Python files and 4 MiB total). It copies decorators and definitions, without resolving imports. Ambiguous names and unsupported wording go to review.
+
+`pathos n1nd correct review.json` records explicit project feedback. Supply `request` with the original instruction and `target` with the approved symbol or `null` to abstain. Local approvals require matching descriptions and unchanged source.
+
+`pathos n1nd group trusted.json` groups pending function requests across trusted project snapshots. Verified history gates local proposals. Set `contextBytes` to bound each batch and `complete: true` only for exhaustive inventories eligible for absence detection. An optional `adaptive` manifest learns GPT preview length and selects Jev or GPT from verified outcomes. See `docs/n1nd.md` for the input format and optional Jev adapter.
+
+For opt-in cross-project reuse, point `PATHOS_N1ND_TRANSFER` at the same private absolute directory outside both workspaces and enable the local encoder. Add `"share":true` only to trusted Python approvals. A paraphrase can select a single matching local function after renaming or formatting. Review the result. See `docs/n1nd.md` for limits.
+
+For behavior search, set `PATHOS_N1ND_ENCODER` to a trusted absolute local E5 directory and use `Copy the function that removes common leading whitespace into snippet.py`. The incremental index covers Python and simple JavaScript functions at the root. Selection is probabilistic. Review the match before integration. See `docs/n1nd.md`.
+
+`pathos n1nd stats` shows automatic local CLI counts per project for routing, learning, writes and undo. Repeat calls share a receipt count. Metrics store counts and hashes only. Set `PATHOS_N1ND_METRICS=0` to stop collection. MCP calls are excluded. Proposals and receipts alone cannot establish savings.
+
 Use the bundled N1ND engine for repeated operations. Keep a stable request and put changing values in separate fields, or use eligible request-only jobs with backticked ASCII identifiers and simple integers. Before delegating a structured batch, run `pathos agent route work.jobs.json`. Check local proposals, delegate just the pending jobs and verify those results. Use `pathos n1nd accept work.jobs.json verified.json` only for independently accepted answers. See PATHOS.md for the contract, automatic dispatch, revocation and project scope. Keep ordinary briefs and required reports on the normal path.
 
 For trusted agents in the same project, `pathos n1nd dispatch manifest.json` interleaves independent prepared batches by agent and groups only pending jobs. Its `pathos-dispatch-v1` manifest lists `agents` with `agent` and `files` relative to the working directory; its queue-like result adds `agent` to batches and job mappings. Validate proposals and accept independently verified answers by original batch. It sends nothing and runs no daemon.

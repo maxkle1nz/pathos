@@ -1,0 +1,280 @@
+{
+  "scope": "Controlled transfer on 30 accepted B tasks. Different line offsets and new unrelated functions. Compared all bytes with independently transformed known outputs. No model delivery for misses. Separate verification of reconstructed byte-identical expected files. TestMain and CommandLineTestCase excluded.",
+  "seconds": 8.944040316999999,
+  "verified": 10,
+  "plansRequested": 20,
+  "localCalls": 30,
+  "results": [
+    {
+      "id": "t01",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t02",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t03",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t04",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t05",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t06",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t07",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t08",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t09",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t10",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t11",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t12",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t13",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t14",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t15",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t16",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t17",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t18",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t19",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t20",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t21",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t22",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t23",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t24",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t25",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t26",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t27",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t28",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t29",
+      "learned": false,
+      "verified": false
+    },
+    {
+      "id": "t30",
+      "learned": false,
+      "verified": false
+    }
+  ],
+  "checks": {
+    "shiftt01": {
+      "accept": true,
+      "hash": {
+        "base64.py": "80b8496312f073a3e00986da16140e6ec4312612ec5fa75b33886ecd363bc683"
+      },
+      "suite": true,
+      "counts": [
+        30,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.20728519999829587
+    },
+    "shiftt02": {
+      "accept": true,
+      "hash": {
+        "heapq.py": "4f6a6842d93c012b2caee816b06c7467b82f18d8a65874292f9bb2391901b881"
+      },
+      "suite": true,
+      "counts": [
+        51,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.34450160000415053
+    },
+    "shiftt03": {
+      "accept": true,
+      "hash": {
+        "textwrap.py": "bbf9634a2562de49bc9ab667852eef81f5883bc2b92a47da8c1a1372abaa9cd9"
+      },
+      "suite": true,
+      "counts": [
+        66,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.1682571999990614
+    },
+    "shiftt04": {
+      "accept": true,
+      "hash": {
+        "imghdr.py": "4f0cb0f3fbb1fb801ce1331600adaaeff8dc9deb1ee1efc754f7ac7b4a94514d"
+      },
+      "suite": true,
+      "counts": [
+        11,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.1681047000020044
+    },
+    "shiftt11": {
+      "accept": true,
+      "hash": {
+        "calendar.py": "cc4738a00f09b9aa2a7fff07c82f702739d66d9aa722a691f5b47f8c05bf10ba"
+      },
+      "suite": true,
+      "counts": [
+        57,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.21357370000623632
+    },
+    "shiftt12": {
+      "accept": true,
+      "hash": {
+        "sndhdr.py": "c4af96b7a8ecc852a6c64150ce2fa5ab97007353703ccc405d700e3c2eda432a"
+      },
+      "suite": true,
+      "counts": [
+        2,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.17419030000746716
+    },
+    "shiftt13": {
+      "accept": true,
+      "hash": {
+        "pprint.py": "6af08138b7d7b990994d40c4fe901042872ec20fb12d7ba6cdaa99d3cdee00dd"
+      },
+      "suite": true,
+      "counts": [
+        43,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.2172807000024477
+    },
+    "shiftt21": {
+      "accept": true,
+      "hash": {
+        "_functools.py": "0522471c2a4450aeecc172da6b977e142fc4c9a68b455ae946a48f295931e90d"
+      },
+      "seconds": 0.0636716000008164
+    },
+    "shiftt22": {
+      "accept": true,
+      "hash": {
+        "math2.py": "8b36711c7fc36470dac58fe07a7511fdbe1104a07208f80b8b9674ebcff8b019"
+      },
+      "seconds": 0.07439869998779614
+    },
+    "shiftt23": {
+      "accept": true,
+      "hash": {
+        "intranges.py": "31f935bf10f09f25b6df35e09c6d59929de997c2474eda87051b8a385716e650"
+      },
+      "seconds": 0.06613550000474788
+    }
+  }
+}

@@ -87,7 +87,24 @@ function briefFingerprint(input, cwd) {
   }
   if (stat && !stat.isFile()) throw new Error("O caminho do brief precisa apontar para um arquivo.");
   const content = stat ? readFileSync(path) : Buffer.from(input);
-  return { kind: stat ? "file" : "text", bytes: content.length, sha256: createHash("sha256").update(content).digest("hex") };
+  const brief = { kind: stat ? "file" : "text", bytes: content.length, sha256: createHash("sha256").update(content).digest("hex") };
+  const text = stat && /\.(md|txt)$/i.test(input) && content.length <= 16384 && !content.includes(0)
+    ? content.toString("utf8").trim() : "";
+  return { brief, text };
+}
+
+// Only constant suggestions may enter the serialized plan for a private brief.
+async function fileHint(cwd, env, text) {
+  if (!text || text.includes("\uFFFD")) return "";
+  try {
+    const { policyFor, trackAdvice } = await import("./n1nd.mjs");
+    const decision = policyFor(cwd, env, text);
+    return trackAdvice(cwd, env, "brief", decision, ({
+      plan: "PATHOS · pathos n1nd --root . plan · preview literal spans only. Validate separately.",
+      route: "PATHOS · pathos n1nd route work.jobs.json · verify proposals before acceptance.",
+      dispatch: "PATHOS · pathos n1nd dispatch manifest.json · trusted independent batches only.",
+    })[decision.choice] || "");
+  } catch { return ""; }
 }
 
 export async function buildMissionPlan(input, {
@@ -97,8 +114,8 @@ export async function buildMissionPlan(input, {
 }) {
   if (!TASKS.includes(task)) throw new Error("--task aceita code, review ou summary.");
   if (risk !== null && !["low", "med", "high"].includes(risk)) throw new Error("--risk aceita low, med ou high.");
-  const brief = briefFingerprint(input, cwd);
-  const hint = brief.kind === "text" ? (await import("./n1nd.mjs")).policyHint(cwd, env, input) : "";
+  const { brief, text } = briefFingerprint(input, cwd);
+  const hint = brief.kind === "text" ? (await import("./n1nd.mjs")).policyHint(cwd, env, input, "inline") : await fileHint(cwd, env, text);
   let routing;
   if (brief.kind === "file" && input.endsWith(".jobs.json")) {
     const { routeBatch } = await import("./n1nd.mjs");

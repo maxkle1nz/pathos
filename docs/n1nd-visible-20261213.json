@@ -1,0 +1,67 @@
+{
+  "gateAB": {
+    "A": {
+      "correct": 8,
+      "requests": [],
+      "coord": {},
+      "delivery": {
+        "calls": 1,
+        "total": 23008,
+        "fresh": 10655,
+        "cached": 12288,
+        "output": 65
+      },
+      "seconds": 5.272321953001665
+    },
+    "B": {
+      "correct": 8,
+      "requests": [],
+      "coord": {},
+      "delivery": {
+        "calls": 1,
+        "total": 21314,
+        "fresh": 8961,
+        "cached": 12288,
+        "output": 65
+      },
+      "seconds": 5.830712431008578
+    }
+  },
+  "mbproof": {
+    "choice": "plan",
+    "completed": 1,
+    "verified": 2,
+    "bytes": 3160
+  },
+  "liveAB": {
+    "A": {
+      "correct": 8,
+      "requests": [],
+      "coord": {},
+      "delivery": {
+        "calls": 1,
+        "total": 23006,
+        "fresh": 10653,
+        "cached": 12288,
+        "output": 65
+      },
+      "seconds": 7.890922751001199
+    },
+    "B": {
+      "correct": 8,
+      "requests": [
+        "2",
+        "6"
+      ],
+      "coord": {},
+      "delivery": {
+        "calls": 2,
+        "total": 39672,
+        "fresh": 14973,
+        "cached": 24576,
+        "output": 123
+      },
+      "seconds": 15.091073489005794
+    }
+  }
+}

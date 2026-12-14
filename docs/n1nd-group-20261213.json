@@ -1,0 +1,179 @@
+{
+  "arms": {
+    "A": {
+      "local": 0,
+      "wrong": 0,
+      "failed": [],
+      "sessions": 10,
+      "wall": 40.68327784798748,
+      "coord": {},
+      "delivery": {
+        "calls": 10,
+        "total": 137692,
+        "fresh": 14511,
+        "cached": 122880,
+        "write": 0,
+        "output": 301,
+        "reason": 14
+      },
+      "total": {
+        "calls": 10,
+        "total": 137692,
+        "fresh": 14511,
+        "cached": 122880,
+        "output": 301,
+        "reason": 14
+      },
+      "usd": 0.02216,
+      "coordUSD": 0.0,
+      "deliveryUSD": 0.02216,
+      "batches": [
+        0.0022154,
+        0.0022894,
+        0.0021924,
+        0.0022064000000000003,
+        0.0022174,
+        0.0022284,
+        0.0021884,
+        0.0021734000000000002,
+        0.0022274,
+        0.0022214
+      ],
+      "inputUSD": 0.020655,
+      "outputUSD": 0.001505
+    },
+    "B": {
+      "local": 10,
+      "wrong": 0,
+      "failed": [],
+      "sessions": 4,
+      "wall": 16.67589096199663,
+      "coord": {},
+      "delivery": {
+        "calls": 4,
+        "total": 56449,
+        "fresh": 7124,
+        "cached": 49152,
+        "write": 0,
+        "output": 173,
+        "reason": 0
+      },
+      "total": {
+        "calls": 4,
+        "total": 56449,
+        "fresh": 7124,
+        "cached": 49152,
+        "output": 173
+      },
+      "usd": 0.0104466,
+      "coordUSD": 0.0,
+      "deliveryUSD": 0.0104466,
+      "batches": [
+        0.0027504,
+        0.0027994,
+        0.0027394,
+        0.0021574000000000003
+      ],
+      "inputUSD": 0.009581600000000001,
+      "outputUSD": 0.000865
+    },
+    "C": {
+      "local": 0,
+      "wrong": 0,
+      "failed": [],
+      "sessions": 4,
+      "wall": 18.836873765001656,
+      "coord": {},
+      "delivery": {
+        "calls": 4,
+        "total": 56718,
+        "fresh": 7311,
+        "cached": 49152,
+        "write": 0,
+        "output": 255,
+        "reason": 0
+      },
+      "total": {
+        "calls": 4,
+        "total": 56718,
+        "fresh": 7311,
+        "cached": 49152,
+        "output": 255
+      },
+      "usd": 0.0110436,
+      "coordUSD": 0.0,
+      "deliveryUSD": 0.0110436,
+      "batches": [
+        0.0029404,
+        0.0029734,
+        0.0029104,
+        0.0022194000000000003
+      ],
+      "inputUSD": 0.0097686,
+      "outputUSD": 0.001275
+    }
+  },
+  "run": {
+    "timings": {
+      "A": 0.49281377899751533,
+      "B": 0.5107231640140526,
+      "C": 0.48991420200036373
+    },
+    "wall": 22.774806076005916
+  },
+  "cutoffs": {
+    "named": 1,
+    "jev": null
+  },
+  "frozen": [
+    "f11e5723f0db3819e8b943662929c65010408fd6698c853afdac99133521dd7c  set.json",
+    "25a95ff9cb5a72b830ff3203c12cc88d3e578beb9482fb6595b5771ed02d3cc5  test-keys.json",
+    "faa7a91a4a7e59af3ad713f4787929ec637043ea5dc06dc6f3fe5b14e6fd7b17  test.json",
+    "e79e23f52f2226d549590fe1c3191f3a4c700f8428558db3e2bbec56e4c4ffb1  train-keys.json",
+    "b57809d622910353c78d1133007e922851a33adcb3180372c56e2562f0014a1c  train.json",
+    "5b9e98e0d7111fe781b663325754205e3a7bb688f6a0b2b137aeafe04bccf4fa  prepare.py",
+    "31460d15aaa23a3c8a53b9eeeee7e89bd42e32a5b39a7531833f77c9ce6f544c  bench.py",
+    "95a36ad4a88b6eb51a1633d9ec1aafc5b068b242856aec14d76915be446a647f  score.py",
+    "535603985bdda7226a4e771b2028de01a8a8e44e20aa3d3d3186b9ce3f025ae5  n1nd.mjs"
+  ],
+  "model": "gpt-6.1-terra low",
+  "supplement": {
+    "usd": 0.0098706,
+    "coordUSD": 0.0,
+    "total": {
+      "calls": 4,
+      "total": 56137,
+      "fresh": 6878,
+      "cached": 49152,
+      "output": 107
+    },
+    "localBad": [],
+    "bad": [],
+    "wall": 18.572115756003768,
+    "sessions": 4,
+    "local": 18,
+    "calibration": 0.000304668,
+    "routing": 0.000308322,
+    "allUSD": 0.01048359,
+    "model": [
+      "jev-1.14.0"
+    ],
+    "threshold": {
+      "named": 1,
+      "jev": 0.59
+    },
+    "seconds": 5.2882679809990805,
+    "train": {
+      "calls": 10,
+      "input": 7254.0,
+      "output": 1478.0,
+      "ms": 1980.6874999999998
+    },
+    "test": {
+      "calls": 10,
+      "input": 7341.0,
+      "output": 1471.0,
+      "ms": 1839.6053999999995
+    }
+  }
+}

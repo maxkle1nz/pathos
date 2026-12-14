@@ -1,4 +1,4 @@
-"""Strict, content-bound PATHOS jobs. No workspace reads or writes from job data."""
+"""Content-bound jobs. Only the separate assemble-write mode can publish files."""
 from pathlib import Path
 import json
 import sys
@@ -134,7 +134,102 @@ def accept(team, rows, answers):
     return result
 
 
+def assembly_batch(path):
+    batch, sha = load(path)
+    fields(batch, ['schema', 'jobs'])
+    items = batch['jobs']
+    check(batch['schema'] == 'pathos-assemble-v1' and isinstance(items, list)
+          and 1 <= len(items) <= 32, 'expected pathos-assemble-v1 and 1..32 jobs')
+    ids = set()
+    for item in items:
+        check(isinstance(item, dict), 'invalid job')
+        fields(item, ['id', 'request'])
+        ident, request = item['id'], item['request']
+        check(name_ok(ident) and ident not in ids, 'invalid or duplicate id')
+        check(isinstance(request, str) and request.strip() and len(request) <= 2000, 'invalid request')
+        ids.add(ident)
+    check(len(encode(items).encode()) <= 22000, 'split assembly batch')
+    return dict(batch=sha, jobs=items)
+
+
+def assemble(directory, path):
+    from .engine import Engine
+    data = assembly_batch(path)
+    supplied = json.loads(sys.stdin.buffer.read(524289), object_pairs_hook=_op_unique)
+    plans = supplied['plans']
+    check(supplied['batch'] == data['batch'] and len(plans) == len(data['jobs']), 'batch changed')
+    from .free_refs import resolve
+    app = Engine(directory)
+    snapshots = {}
+    try:
+        for i, job in enumerate(data['jobs']):
+            if plans[i] is None:
+                found = resolve(job['request'], app)
+                if found:
+                    plans[i], snapshots[i] = found
+        from .semantic import discover
+        stats = discover(app, data['jobs'], plans, snapshots)
+        result = publish_batch(app, data, plans, snapshots)
+        if stats:
+            result['semantic'] = stats
+        return result
+    finally:
+        app.close()
+
+
+def publish_batch(app, data, plans, snapshots):
+    targets = [plan['out'].lower() for plan in plans if plan]
+    sources = {file.lower() for plan in plans if plan for file, _, _ in plan['use']}
+    check(len(set(targets)) == len(targets) and not sources.intersection(targets),
+          'duplicate or dependent destinations')
+    done, pending = [], []
+    for index, (job, plan) in enumerate(zip(data['jobs'], plans)):
+        if not plan:
+            pending.append(dict(**job, reason='unresolved'))
+            continue
+        try:
+            preview = app.dispatch('plan', plan)
+            # Independently reconstruct inclusive LF/CRLF spans without the engine selector.
+            expected = bytearray()
+            for file, first, last in plan['use']:
+                raw, _ = app.inspect(file)
+                check(raw is not None, 'source unavailable')
+                if index in snapshots:
+                    check(digest(raw) == snapshots[index][file], 'source changed')
+                lines = raw.split(b'\n')
+                check(1 <= first <= last <= len(lines) - int(not lines[-1]), 'invalid span')
+                expected.extend(b'\n'.join(lines[first-1:last]))
+                if last < len(lines):
+                    expected.extend(b'\n')
+                check(len(expected) <= 4194304, 'oversize output')
+            check(preview['sha'] == digest(expected) and preview['before'] is None
+                  and not preview['missing'], 'preview mismatch')
+        except (OSError, ValueError):
+            pending.append(dict(**job, reason='unverified'))
+            continue
+        # Publication uncertainty is a hard stop. Never ask a model to repeat it.
+        key = 'batch-' + data['batch'] + '-' + str(len(done)) + '-' + preview['preview'][:12]
+        result = app.dispatch('apply', dict(preview=preview['preview'], key=key))
+        actual, _ = app.inspect(plan['out'])
+        check(actual == expected and result['sha'] == digest(expected), 'publication mismatch')
+        done.append(dict(id=job['id'], out=plan['out'], receipt=result['receipt'], sha=result['sha']))
+    return dict(batch=data['batch'], completed=done, pending=pending)
+
+
 def run(action, directory, path, *extra):
+    if action == 'correct':
+        from .semantic import correct
+        from .engine import Engine
+        review, _ = load(path)
+        app = Engine(directory)
+        try:
+            return correct(app, review)
+        finally:
+            app.close()
+    if action == 'assembly-check':
+        return assembly_batch(path)
+    if action == 'assemble-write':
+        return assemble(directory, path)
     directory = Path(directory)
     if action == 'retire':
         rows, sha = {}, None

@@ -1,0 +1,24 @@
+{
+  "excluded": {
+    "missingId": 5,
+    "emptyOrUnpaired": 24
+  },
+  "request": {
+    "items": 2234,
+    "bytes": 2010028,
+    "exactItems": 26,
+    "exactBytes": 701,
+    "ranges": 5,
+    "netBytes": 2545,
+    "immediateNetBytes": 1941
+  },
+  "response": {
+    "items": 2209,
+    "bytes": 5516904,
+    "ranges": 585,
+    "netBytes": 395498,
+    "immediateNetBytes": 37937,
+    "exactItems": 43,
+    "exactBytes": 9819
+  }
+}

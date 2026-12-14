@@ -1,0 +1,516 @@
+{
+  "scope": "Controlled transfer on 30 accepted B tasks. Different line offsets and new unrelated functions. Compared all bytes with independently transformed known outputs. No model delivery for misses. Timings exclude initial acceptance and subsequent tests. Includes writing previews. Tests on actual returned previews. TestMain and CommandLineTestCase excluded.",
+  "seconds": 6.735038897999999,
+  "verified": 30,
+  "plansRequested": 0,
+  "localCalls": 30,
+  "results": [
+    {
+      "id": "t01",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t02",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t03",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t04",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t05",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t06",
+      "usesRef": true,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t07",
+      "usesRef": true,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t08",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t09",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t10",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t11",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t12",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t13",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t14",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t15",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t16",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t17",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t18",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t19",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t20",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t21",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t22",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t23",
+      "usesRef": false,
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t24",
+      "usesRef": true,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t25",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t26",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t27",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t28",
+      "usesRef": true,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t29",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t30",
+      "usesRef": false,
+      "learned": false,
+      "verified": true
+    }
+  ],
+  "checks": {
+    "transfert01": {
+      "accept": true,
+      "hash": {
+        "base64.py": "80b8496312f073a3e00986da16140e6ec4312612ec5fa75b33886ecd363bc683"
+      },
+      "suite": true,
+      "counts": [
+        30,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.22670190001372248
+    },
+    "transfert02": {
+      "accept": true,
+      "hash": {
+        "heapq.py": "4f6a6842d93c012b2caee816b06c7467b82f18d8a65874292f9bb2391901b881"
+      },
+      "suite": true,
+      "counts": [
+        51,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.39996339999197517
+    },
+    "transfert03": {
+      "accept": true,
+      "hash": {
+        "textwrap.py": "a7bff08c687af1c87ec8b8f30c2a7ea7c24d56cf6ea8587ccffc88b4ad9a5854"
+      },
+      "suite": true,
+      "counts": [
+        66,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.19368009999743663
+    },
+    "transfert04": {
+      "accept": true,
+      "hash": {
+        "imghdr.py": "4f0cb0f3fbb1fb801ce1331600adaaeff8dc9deb1ee1efc754f7ac7b4a94514d"
+      },
+      "suite": true,
+      "counts": [
+        11,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.19015829999989364
+    },
+    "transfert05": {
+      "accept": true,
+      "hash": {
+        "quopri.py": "349cda5aad39642b2e2a21fd9dfec74b2fe5de51763efe10c19622c78ef87035"
+      },
+      "seconds": 0.06390320000355132
+    },
+    "transfert06": {
+      "accept": true,
+      "hash": {
+        "textwrap.py": "23eae40a1d7566e01b9abdc46b3bf1a83d40d32ce95379ba6f5733067b447519"
+      },
+      "suite": true,
+      "counts": [
+        66,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.16634280000289436
+    },
+    "transfert07": {
+      "accept": true,
+      "hash": {
+        "filecmp.py": "bb0db452d4131962954dfd0ea947fea788ecf36fb4e0ae009e28be4623c182e7"
+      },
+      "seconds": 0.06611089999205433
+    },
+    "transfert08": {
+      "accept": true,
+      "hash": {
+        "glob.py": "f7cc025c6de785eeb67254fa054b466ab31409aa6835fae3847c026d8c677157",
+        "_mask_paths.py": "89aa85da503a8356a0fdff6034a984bf011c0c080f26b472523eba83c70b9b4f"
+      },
+      "seconds": 0.2759541999985231
+    },
+    "transfert09": {
+      "accept": true,
+      "hash": {
+        "imghdr.py": "9dd592055446c01da3b1b9f64e34623c838f150714a23de4ad8328d19ce430e5",
+        "_riff_kind.py": "c971ada883308ddaa371accadffe7d2049da055f31a9ab8527081d1c3f40ff04"
+      },
+      "suite": true,
+      "counts": [
+        11,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.19612910000432748
+    },
+    "transfert10": {
+      "accept": true,
+      "hash": {
+        "quopri.py": "dbc256e6487147069d49370f97a7d59aa636c6234e022c204c25d7ddeaae3b2e",
+        "_qp_rules.py": "1bac1fb5b3dd3f46c513c8360974aab6b3b2896fc864b25acbe4878d6541d62d"
+      },
+      "seconds": 0.07132580000325106
+    },
+    "transfert11": {
+      "accept": true,
+      "hash": {
+        "calendar.py": "cc4738a00f09b9aa2a7fff07c82f702739d66d9aa722a691f5b47f8c05bf10ba"
+      },
+      "suite": true,
+      "counts": [
+        57,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.253122500012978
+    },
+    "transfert12": {
+      "accept": true,
+      "hash": {
+        "linecache.py": "5d5599c05539cb941daa02e71b1032fe991511e7fdc8e7ed2155df2fd09ec934"
+      },
+      "suite": true,
+      "counts": [
+        24,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.2656330000027083
+    },
+    "transfert13": {
+      "accept": true,
+      "hash": {
+        "sndhdr.py": "17874aa5ee52f6e591c152e996413acdba1d5b433f9b10248a702773c5fd3717"
+      },
+      "suite": true,
+      "counts": [
+        2,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.1920237000013003
+    },
+    "transfert14": {
+      "accept": true,
+      "hash": {
+        "copy.py": "83ab88ba9561d98da7a9df074ef73b1e43556adce3654348f0d81b523a02653b"
+      },
+      "suite": true,
+      "counts": [
+        76,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.18809100000362378
+    },
+    "transfert15": {
+      "accept": true,
+      "hash": {
+        "stringprep.py": "4ecb4728c388a17e75a467150651e765a2699b41fa9ffb0faac6b2fa7c84fddc"
+      },
+      "suite": true,
+      "counts": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.160787499989965
+    },
+    "transfert16": {
+      "accept": true,
+      "hash": {
+        "pprint.py": "03da5ec60e80295eecc145d7e9e82765422ebc84a4a4f1f8386f0d77325b212e"
+      },
+      "suite": true,
+      "counts": [
+        43,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.2171909000026062
+    },
+    "transfert17": {
+      "accept": true,
+      "hash": {
+        "copyreg.py": "e185de79b0b02f8e7309f2e0e2da908632038c5a6d53e7d3ca5badc969d7ec0d"
+      },
+      "suite": true,
+      "counts": [
+        6,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.20949629999813624
+    },
+    "transfert18": {
+      "accept": true,
+      "hash": {
+        "calendar.py": "8be2eb1ef937dd0f77d1619cf820f0765170544789596ea6a588ad756d13c9e5",
+        "_month_step.py": "38a28d4398d9419d757fa4e63ca58ce2b0c1871ad340f9be324074fc16591459"
+      },
+      "suite": true,
+      "counts": [
+        57,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.2527660000050673
+    },
+    "transfert19": {
+      "accept": true,
+      "hash": {
+        "uuid.py": "b976c0e4427f992b3f0b6eb3fc73daabd48e076ee842bcad9df7610fa2a51484",
+        "_node_bits.py": "5b1ba7489ca20773e3a7160ae3e8f768f72c241ef978a20a2f141632b8805d69"
+      },
+      "seconds": 0.07159099999989849
+    },
+    "transfert20": {
+      "accept": true,
+      "hash": {
+        "stringprep.py": "73fc4938d430bcfc888ba746b8e53766217f458b6677774bf9d7f9822057ab2f",
+        "_space_rules.py": "dc29351f27e83edd97e5693a12d5e475b7b0ce761d096ba9258033c64a9fb625"
+      },
+      "suite": true,
+      "counts": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.16697849999764003
+    },
+    "transfert21": {
+      "accept": true,
+      "hash": {
+        "_binary.py": "5912cb67bf8049543640001f819bf4ecd7125c5ed0b3bc3ecd9dbff0452cd0d3"
+      },
+      "seconds": 0.06824710000364576
+    },
+    "transfert22": {
+      "accept": true,
+      "hash": {
+        "math2.py": "8b36711c7fc36470dac58fe07a7511fdbe1104a07208f80b8b9674ebcff8b019"
+      },
+      "seconds": 0.06772590000764467
+    },
+    "transfert23": {
+      "accept": true,
+      "hash": {
+        "_functools.py": "6aaaec8f280199d7717393ba23fa338a46283a9f82c367e8bca99c504528457b"
+      },
+      "seconds": 0.06586089999473188
+    },
+    "transfert24": {
+      "accept": true,
+      "hash": {
+        "intranges.py": "d1dcff835a285e2731b3a5e2f43d922d9aadc30a883cc7e8058d86b7db7e25c6"
+      },
+      "seconds": 0.06997630000114441
+    },
+    "transfert25": {
+      "accept": true,
+      "hash": {
+        "filesize.py": "ca99b5a9c92a3c9fd91beaa6aa0ea3c6fdbcc4d5e9abed32e62153a15270f8ea"
+      },
+      "seconds": 0.0657358999887947
+    },
+    "transfert26": {
+      "accept": true,
+      "hash": {
+        "regexopt.py": "08cd2102aa20d012f67b758126fe7d40e022f77b5d87e43020443fe8515181ac"
+      },
+      "seconds": 0.06252069999754895
+    },
+    "transfert27": {
+      "accept": true,
+      "hash": {
+        "_binary.py": "91937295af203d861334be0684fe7e8412a941d6f2554d7eea03846e5112413e",
+        "_word_codec.py": "9fb1ad3b26f2266845691f508bc0331de63f95f9d23b24141714d6ef8d81e8c1"
+      },
+      "seconds": 0.06680729999789037
+    },
+    "transfert28": {
+      "accept": true,
+      "hash": {
+        "_loop.py": "ca92d9497ec145d8af384d0257b3345a2c104d2a49d95b90d97d75496dfc1725",
+        "_edge_flags.py": "46c26faaab89e3cc8194adc0653df821289872731eec68a1829a89711bc30526"
+      },
+      "seconds": 0.06625789999088738
+    },
+    "transfert29": {
+      "accept": true,
+      "hash": {
+        "intranges.py": "c892aa6517f02d56649f1a72bd8ea308b816c8717647a368985621732f57a5e3",
+        "_run_builder.py": "2fd6df899dfa5c9ebafde3ae34140f10b1db512b1a47a903d7f3e715f5a33369"
+      },
+      "seconds": 0.0650387000059709
+    },
+    "transfert30": {
+      "accept": true,
+      "hash": {
+        "regexopt.py": "e0131c20f37e47d90b4235978a71ee3e4be47d7b197b129b938266fbce4e8522",
+        "_charset_tools.py": "583af3a74a79027a9956c14c4ccae8639c9553d83d86d1d135a9197d6a85ce5b"
+      },
+      "seconds": 0.06364159999066032
+    }
+  }
+}

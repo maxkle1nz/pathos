@@ -1,0 +1,1764 @@
+{
+  "protocol": {
+    "groups": [
+      [
+        "t01",
+        "t14",
+        "t27"
+      ],
+      [
+        "t02",
+        "t15",
+        "t28"
+      ],
+      [
+        "t03",
+        "t16",
+        "t29"
+      ],
+      [
+        "t04",
+        "t17",
+        "t30"
+      ],
+      [
+        "t05",
+        "t18",
+        "t21"
+      ],
+      [
+        "t06",
+        "t19",
+        "t22"
+      ],
+      [
+        "t07",
+        "t20",
+        "t23"
+      ],
+      [
+        "t08",
+        "t11",
+        "t24"
+      ],
+      [
+        "t09",
+        "t12",
+        "t25"
+      ],
+      [
+        "t10",
+        "t13",
+        "t26"
+      ]
+    ],
+    "public": "ecdf6d1afd1f180985524cfab086fcf75c561174f688ac46ebf23cfdc8dd9a66",
+    "private": "ed92556154c443138638ba23889be068003086c78fecd1cf9cab72a208c935f0",
+    "rules": "Terra low. A full literal + individual excerpt repair. B E5 top3 refs + packed excerpt repair 6. C same + Jev expand .70. One retry. Acceptance and applicable suites. No target names. All calls charged through final.",
+    "hashes": {
+      "run.py": "00df4b60c2d489e7371b95fe5f7f1a395b2297fcc4e23fb5e8b249d8689246d2",
+      "plan.py": "80c29dee6b09e05ef16ded8b9c6fdc60340ba6bde0dd06c69c0b1bfee1e5889e",
+      "tests.py": "e3f1ff450b58752a692455fecd7f256677726a4220cbdfbaa12f48bcd055ee58",
+      "jev.mjs": "0795910d3ffb44b021eb551e80ab0df1a6fc9f071ba729bdc712dedcd6c470ad",
+      "retry.py": "ef04d25aedcb2993f46aca85dc11bd0cf5f77ea34e9cbedeb0e6f7aefb44271e",
+      "build.py": "81ed9997c2dd2850bc88db36d09be68f382c7224b08f54d3cb41eb0f228e7403"
+    }
+  },
+  "armsKey": {
+    "A": "Terra full source, literal patches",
+    "B": "Terra with E5 and N1ND reference edits",
+    "C": "B with Jev expand"
+  },
+  "editHash": "9af5eb29a843e00f7e66273da440e71fd4be837bec96ed6069268c204e34ea6c",
+  "model": "gpt-6.1-terra low",
+  "selector": "jev-1.14.0",
+  "rates": {
+    "terraUSDperMillion": {
+      "fresh": 1,
+      "cached": 0.05,
+      "write": 1.25,
+      "output": 5
+    },
+    "jevUSDperMillionInput": 0.042
+  },
+  "scope": "API equivalents from native GPT usage incl. prompt overhead, validation retries and Jev receipts. Wall times are sums per arm, not concurrent elapsed. Common research and machine time unpriced. Zero omitted GPT turns. Uncached variant is sensitivity only. TestMain and CommandLineTestCase excluded.",
+  "arms": {
+    "A": {
+      "first": 29,
+      "final": 30,
+      "byKind": {
+        "bug": 10,
+        "multi": 10,
+        "refactor": 9
+      },
+      "upstreamCases": 14,
+      "upstream": {
+        "run": 456
+      },
+      "initial": {
+        "sessions": 10,
+        "tokens": {
+          "calls": 10,
+          "total": 320757,
+          "fresh": 184670,
+          "cached": 134144,
+          "output": 1943,
+          "write": 0,
+          "reason": 0
+        },
+        "usd": 0.2010922,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.14,
+        "sumWallSeconds": 106.39,
+        "promptBytes": 415337
+      },
+      "repair": {
+        "sessions": 1,
+        "tokens": {
+          "calls": 1,
+          "total": 19452,
+          "fresh": 7015,
+          "cached": 12288,
+          "output": 149,
+          "reason": 65,
+          "write": 0
+        },
+        "usd": 0.0083744,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.031,
+        "sumWallSeconds": 7.661,
+        "promptBytes": 4998
+      },
+      "gpt": {
+        "sessions": 11,
+        "tokens": {
+          "calls": 11,
+          "total": 340209,
+          "fresh": 191685,
+          "cached": 146432,
+          "output": 2092,
+          "reason": 65,
+          "write": 0
+        },
+        "usd": 0.2094666,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.171,
+        "sumWallSeconds": 114.051,
+        "promptBytes": 420335
+      },
+      "jevFee": 0,
+      "usd": 0.2094666,
+      "usdPerVerified": 0.00698222,
+      "uncachedEquivalent": 0.348577,
+      "referenceCases": [],
+      "referenceLines": 0,
+      "coordinatorSeconds": {
+        "rank": 0,
+        "jev": 0,
+        "build": 0.1649,
+        "validation": 3.1573
+      },
+      "packedCallsAvoided": 0,
+      "callsAvoidedVsA": 0,
+      "allCalls": 11,
+      "repairBytesVsOriginal": [
+        [
+          "t26",
+          2613,
+          3537
+        ]
+      ]
+    },
+    "B": {
+      "first": 25,
+      "final": 30,
+      "byKind": {
+        "bug": 8,
+        "multi": 9,
+        "refactor": 8
+      },
+      "upstreamCases": 14,
+      "upstream": {
+        "run": 456
+      },
+      "initial": {
+        "sessions": 10,
+        "tokens": {
+          "calls": 10,
+          "total": 266083,
+          "fresh": 130040,
+          "cached": 134144,
+          "output": 1899,
+          "reason": 93,
+          "write": 0
+        },
+        "usd": 0.1462422,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.142,
+        "sumWallSeconds": 107.215,
+        "promptBytes": 230021
+      },
+      "repair": {
+        "sessions": 1,
+        "tokens": {
+          "calls": 1,
+          "total": 25082,
+          "fresh": 12460,
+          "cached": 12288,
+          "output": 334,
+          "reason": 22,
+          "write": 0
+        },
+        "usd": 0.0147444,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.057,
+        "sumWallSeconds": 11.955,
+        "promptBytes": 24088
+      },
+      "gpt": {
+        "sessions": 11,
+        "tokens": {
+          "calls": 11,
+          "total": 291165,
+          "fresh": 142500,
+          "cached": 146432,
+          "output": 2233,
+          "reason": 115,
+          "write": 0
+        },
+        "usd": 0.1609866,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.199,
+        "sumWallSeconds": 119.17,
+        "promptBytes": 254109
+      },
+      "jevFee": 0,
+      "usd": 0.1609866,
+      "usdPerVerified": 0.00536622,
+      "uncachedEquivalent": 0.300097,
+      "referenceCases": [],
+      "referenceLines": 0,
+      "coordinatorSeconds": {
+        "rank": 5.2693,
+        "jev": 0,
+        "build": 0.1844,
+        "validation": 2.8945
+      },
+      "packedCallsAvoided": 4,
+      "callsAvoidedVsA": 0,
+      "allCalls": 11,
+      "repairBytesVsOriginal": [
+        [
+          "t02",
+          8637,
+          22877
+        ],
+        [
+          "t05",
+          2268,
+          7268
+        ],
+        [
+          "t20",
+          1722,
+          12917
+        ],
+        [
+          "t13",
+          2334,
+          24444
+        ],
+        [
+          "t26",
+          2647,
+          3537
+        ]
+      ]
+    },
+    "C": {
+      "first": 27,
+      "final": 30,
+      "byKind": {
+        "bug": 9,
+        "multi": 9,
+        "refactor": 9
+      },
+      "upstreamCases": 14,
+      "upstream": {
+        "run": 456
+      },
+      "initial": {
+        "sessions": 10,
+        "tokens": {
+          "calls": 10,
+          "total": 266112,
+          "fresh": 130118,
+          "cached": 134144,
+          "output": 1850,
+          "write": 0,
+          "reason": 0
+        },
+        "usd": 0.1460752,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.136,
+        "sumWallSeconds": 105.744,
+        "promptBytes": 230361
+      },
+      "repair": {
+        "sessions": 1,
+        "tokens": {
+          "calls": 1,
+          "total": 23377,
+          "fresh": 10832,
+          "cached": 12288,
+          "output": 257,
+          "reason": 50,
+          "write": 0
+        },
+        "usd": 0.0127314,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.042,
+        "sumWallSeconds": 9.254,
+        "promptBytes": 18029
+      },
+      "gpt": {
+        "sessions": 11,
+        "tokens": {
+          "calls": 11,
+          "total": 289489,
+          "fresh": 140950,
+          "cached": 146432,
+          "output": 2107,
+          "reason": 50,
+          "write": 0
+        },
+        "usd": 0.1588066,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.178,
+        "sumWallSeconds": 114.998,
+        "promptBytes": 248390
+      },
+      "jevFee": 0.001084734,
+      "usd": 0.159891334,
+      "usdPerVerified": 0.005329711,
+      "uncachedEquivalent": 0.299001734,
+      "referenceCases": [],
+      "referenceLines": 0,
+      "coordinatorSeconds": {
+        "rank": 5.3473,
+        "jev": 1.9310756000000002,
+        "build": 0.168,
+        "validation": 2.9941
+      },
+      "packedCallsAvoided": 2,
+      "callsAvoidedVsA": 0,
+      "allCalls": 41,
+      "repairBytesVsOriginal": [
+        [
+          "t02",
+          8637,
+          22877
+        ],
+        [
+          "t20",
+          1722,
+          12917
+        ],
+        [
+          "t26",
+          2647,
+          3537
+        ]
+      ]
+    }
+  },
+  "changePercent": {
+    "AB": {
+      "usd": -23.145,
+      "uncached": -13.908,
+      "total": -14.416,
+      "output": 6.74,
+      "firstTokens": -17.045,
+      "firstUsd": -27.276
+    },
+    "AC": {
+      "usd": -23.667,
+      "uncached": -14.222,
+      "total": -14.908,
+      "output": 0.717,
+      "firstTokens": -17.036,
+      "firstUsd": -26.82
+    },
+    "BC": {
+      "usd": -0.68,
+      "uncached": -0.365,
+      "total": -0.576,
+      "output": -5.643,
+      "firstTokens": 0.011,
+      "firstUsd": 0.628
+    }
+  },
+  "selection": {
+    "expandedCoverage": 28,
+    "top1": 19,
+    "top3": 23,
+    "top8": 29,
+    "jev": 28,
+    "jevOnly": [
+      "t05",
+      "t13",
+      "t17",
+      "t19",
+      "t29"
+    ],
+    "jevUsed": [
+      "t05",
+      "t13",
+      "t17",
+      "t19",
+      "t29"
+    ],
+    "usedCorrect": 5,
+    "changes": 4,
+    "bytesSaved": -340,
+    "expand": [
+      "t05",
+      "t13",
+      "t17",
+      "t19",
+      "t29"
+    ],
+    "jevTokens": {
+      "input_tokens": 25827,
+      "output_tokens": 3070
+    }
+  },
+  "matchedPromptsBC": {
+    "identical": {
+      "first": 6,
+      "repair": 0,
+      "B": {
+        "sessions": 6,
+        "tokens": {
+          "calls": 6,
+          "total": 163753,
+          "fresh": 83243,
+          "cached": 79360,
+          "output": 1150,
+          "reason": 30
+        },
+        "usd": 0.092961,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.085,
+        "sumWallSeconds": 60.096,
+        "promptBytes": 140738
+      },
+      "C": {
+        "sessions": 6,
+        "tokens": {
+          "calls": 6,
+          "total": 163718,
+          "fresh": 83239,
+          "cached": 79360,
+          "output": 1119
+        },
+        "usd": 0.092802,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.084,
+        "sumWallSeconds": 61.502,
+        "promptBytes": 140738
+      }
+    },
+    "different": {
+      "first": 4,
+      "repair": 0,
+      "B": {
+        "sessions": 4,
+        "tokens": {
+          "calls": 4,
+          "total": 102330,
+          "fresh": 46797,
+          "cached": 54784,
+          "output": 749,
+          "reason": 63
+        },
+        "usd": 0.0532812,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.058,
+        "sumWallSeconds": 47.118,
+        "promptBytes": 89283
+      },
+      "C": {
+        "sessions": 4,
+        "tokens": {
+          "calls": 4,
+          "total": 102394,
+          "fresh": 46879,
+          "cached": 54784,
+          "output": 731
+        },
+        "usd": 0.0532732,
+        "coordBeforeFinal": {},
+        "prepSeconds": 0.052,
+        "sumWallSeconds": 44.242,
+        "promptBytes": 89623
+      }
+    }
+  },
+  "shared": {
+    "model": "gpt-6.3-astra",
+    "activity": "Experimental design, 3 task authors, development, supervision and audit up to cutoff. Shared token counts, no validated USD rate. Equal thirds are accounting allocations only.",
+    "models": [
+      "gpt-6.3-astra"
+    ],
+    "untilUTC": "2026-12-13T23:38:48.036Z",
+    "usage": {
+      "total": 5223062,
+      "calls": 64,
+      "fresh": 169382,
+      "cache": 5034368,
+      "output": 19312,
+      "reason": 562
+    },
+    "allocatedPerArm": {
+      "total": 1741020.67,
+      "calls": 21.33,
+      "fresh": 56460.67,
+      "cache": 1678122.67,
+      "output": 6437.33,
+      "reason": 187.33
+    }
+  },
+  "cases": [
+    {
+      "id": "t01",
+      "category": "bug",
+      "module": "base64.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.99,
+      "prob": 0.99,
+      "existence": 0.7,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          30,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          30,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          30,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t02",
+      "category": "bug",
+      "module": "heapq.py",
+      "rank": null,
+      "local": false,
+      "jevHit": false,
+      "jevAbstained": true,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.78,
+      "prob": 0.8,
+      "existence": 0.25,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          51,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": false,
+        "final": true,
+        "upstream": [
+          51,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": false,
+        "final": true,
+        "upstream": [
+          51,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t03",
+      "category": "bug",
+      "module": "textwrap.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 1,
+      "prob": 1,
+      "existence": 0.93,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          66,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          66,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          66,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t04",
+      "category": "bug",
+      "module": "imghdr.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.99,
+      "prob": 0.99,
+      "existence": 0.76,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          11,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          11,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          11,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t05",
+      "category": "refactor",
+      "module": "quopri.py",
+      "rank": 4,
+      "local": false,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": true,
+      "changed": true,
+      "bytesSaved": -150,
+      "confidence": 0.93,
+      "prob": 0.94,
+      "existence": 0.54,
+      "addIfOutside": true,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": false,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t06",
+      "category": "refactor",
+      "module": "filecmp.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.91,
+      "prob": 0.92,
+      "existence": 0.51,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t07",
+      "category": "refactor",
+      "module": "glob.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.52,
+      "prob": 0.57,
+      "existence": 0.46,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t08",
+      "category": "multi",
+      "module": "base64.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.65,
+      "prob": 0.69,
+      "existence": 0.39,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          30,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          30,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          30,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t09",
+      "category": "multi",
+      "module": "filecmp.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.92,
+      "prob": 0.93,
+      "existence": 0.44,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t10",
+      "category": "multi",
+      "module": "glob.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.83,
+      "prob": 0.85,
+      "existence": 0.35,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t11",
+      "category": "bug",
+      "module": "calendar.py",
+      "rank": 3,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.99,
+      "prob": 0.99,
+      "existence": 0.75,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          57,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          57,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          57,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t12",
+      "category": "bug",
+      "module": "sndhdr.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.91,
+      "prob": 0.92,
+      "existence": 0.53,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t13",
+      "category": "bug",
+      "module": "pprint.py",
+      "rank": 6,
+      "local": false,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": true,
+      "changed": true,
+      "bytesSaved": -130,
+      "confidence": 0.98,
+      "prob": 0.98,
+      "existence": 0.71,
+      "addIfOutside": true,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          43,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": false,
+        "final": true,
+        "upstream": [
+          43,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          43,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t14",
+      "category": "refactor",
+      "module": "uuid.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.96,
+      "prob": 0.96,
+      "existence": 0.72,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t15",
+      "category": "refactor",
+      "module": "copy.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.96,
+      "prob": 0.96,
+      "existence": 0.55,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          76,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          76,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          76,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t16",
+      "category": "refactor",
+      "module": "linecache.py",
+      "rank": 3,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.98,
+      "prob": 0.98,
+      "existence": 0.71,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          24,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          24,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          24,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t17",
+      "category": "refactor",
+      "module": "copyreg.py",
+      "rank": 4,
+      "local": false,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": true,
+      "changed": true,
+      "bytesSaved": -29,
+      "confidence": 0.72,
+      "prob": 0.75,
+      "existence": 0.52,
+      "addIfOutside": true,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          6,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          6,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          6,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t18",
+      "category": "multi",
+      "module": "calendar.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.71,
+      "prob": 0.74,
+      "existence": 0.24,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          57,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          57,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          57,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t19",
+      "category": "multi",
+      "module": "sndhdr.py",
+      "rank": 7,
+      "local": false,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": true,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.85,
+      "prob": 0.87,
+      "existence": 0.3,
+      "addIfOutside": true,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t20",
+      "category": "multi",
+      "module": "stringprep.py",
+      "rank": 4,
+      "local": false,
+      "jevHit": false,
+      "jevAbstained": true,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.29,
+      "prob": 0.37,
+      "existence": 0.31,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "B": {
+        "first": false,
+        "final": true,
+        "upstream": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      },
+      "C": {
+        "first": false,
+        "final": true,
+        "upstream": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "references": []
+      }
+    },
+    {
+      "id": "t21",
+      "category": "bug",
+      "module": "_functools.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.84,
+      "prob": 0.87,
+      "existence": 0.56,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t22",
+      "category": "bug",
+      "module": "math2.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.92,
+      "prob": 0.93,
+      "existence": 0.58,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t23",
+      "category": "bug",
+      "module": "intranges.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.89,
+      "prob": 0.91,
+      "existence": 0.56,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t24",
+      "category": "refactor",
+      "module": "math2.py",
+      "rank": 3,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.83,
+      "prob": 0.85,
+      "existence": 0.41,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t25",
+      "category": "refactor",
+      "module": "_binary.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.88,
+      "prob": 0.89,
+      "existence": 0.48,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t26",
+      "category": "refactor",
+      "module": "_functools.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.86,
+      "prob": 0.89,
+      "existence": 0.43,
+      "addIfOutside": false,
+      "A": {
+        "first": false,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": false,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": false,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t27",
+      "category": "multi",
+      "module": "intranges.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.82,
+      "prob": 0.86,
+      "existence": 0.34,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t28",
+      "category": "multi",
+      "module": "math2.py",
+      "rank": 1,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.89,
+      "prob": 0.9,
+      "existence": 0.34,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t29",
+      "category": "multi",
+      "module": "_binary.py",
+      "rank": 6,
+      "local": false,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": true,
+      "changed": true,
+      "bytesSaved": -31,
+      "confidence": 0.96,
+      "prob": 0.96,
+      "existence": 0.44,
+      "addIfOutside": true,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    },
+    {
+      "id": "t30",
+      "category": "multi",
+      "module": "_binary.py",
+      "rank": 2,
+      "local": true,
+      "jevHit": true,
+      "jevAbstained": false,
+      "jevUsed": false,
+      "changed": false,
+      "bytesSaved": 0,
+      "confidence": 0.97,
+      "prob": 0.97,
+      "existence": 0.41,
+      "addIfOutside": false,
+      "A": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "B": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      },
+      "C": {
+        "first": true,
+        "final": true,
+        "upstream": null,
+        "references": []
+      }
+    }
+  ]
+}

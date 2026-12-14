@@ -1,5 +1,7 @@
 """Command-line and stdio entry point."""
 import argparse
+import hashlib
+import os
 import json
 import sqlite3
 import sys
@@ -42,7 +44,22 @@ def main():
         else:
             raw = args.json if args.json is not None else sys.stdin.read(MAX+1)
             check(len(raw) <= MAX, 'request too large')
-            print(encode(app.dispatch(args.action, json.loads(raw, object_pairs_hook=unique))))
+            payload = json.loads(raw, object_pairs_hook=unique)
+            result = app.dispatch(args.action, payload)
+            if args.action in ('apply','undo') and os.environ.get('PATHOS_INTERNAL_LITERAL') == '1':
+                # Private envelope for the Node bridge. Never send source text.
+                fingerprint = None
+                try:
+                    record = app.fetch('r', result['receipt'])
+                    recipe = app.fetch('d', record['source']).get('recipe')
+                    if recipe and 'use' in recipe:
+                        data = [os.path.abspath(args.root), record['path'], recipe['use']]
+                        fingerprint = hashlib.sha256(encode(data).encode('utf8')).hexdigest()
+                except Exception:
+                    pass  # Metrics must not invalidate a successful write.
+                link = dict(key=payload.get('key'), preview=payload.get('preview'), original=payload.get('receipt'))
+                result = dict(literalDigest=fingerprint, link=link, publicResult=encode(result))
+            print(encode(result))
         return 0
     except (OSError, ValueError, sqlite3.Error, RecursionError, TypeError) as exc:
         msg = str(exc) if type(exc) is ValueError else type(exc).__name__

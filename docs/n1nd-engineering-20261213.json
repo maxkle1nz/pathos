@@ -1,0 +1,955 @@
+{
+  "date": "2026-12-13",
+  "model": "gpt-6.1-terra low",
+  "base": "2ca2ef6",
+  "source": "CPython 3.10",
+  "rates": {
+    "inputTokens": 1,
+    "cacheReadTokens": 0.05,
+    "cacheCreationTokens": 1.25,
+    "outputTokens": 5
+  },
+  "comparisons": {
+    "direct": {
+      "A": [
+        "Ad"
+      ],
+      "B": [
+        "Bd"
+      ],
+      "total": [
+        35230,
+        31337,
+        11.0502
+      ],
+      "fresh": [
+        19717,
+        20739,
+        -5.1833
+      ],
+      "cached": [
+        13696,
+        10112,
+        26.1682
+      ],
+      "output": [
+        1817,
+        486,
+        73.2526
+      ],
+      "usd": [
+        0.0294868,
+        0.0236746,
+        19.7112
+      ],
+      "callSeconds": [
+        39.0271,
+        14.9991,
+        61.5675
+      ],
+      "usdEqualCache": [
+        0.0328916,
+        0.0236746,
+        28.0224
+      ]
+    },
+    "single": {
+      "A": [
+        "A"
+      ],
+      "B": [
+        "B"
+      ],
+      "total": [
+        125398,
+        124219,
+        0.9402
+      ],
+      "fresh": [
+        56285,
+        58679,
+        -4.2534
+      ],
+      "cached": [
+        68608,
+        65024,
+        5.2239
+      ],
+      "output": [
+        505,
+        516,
+        -2.1782
+      ],
+      "usd": [
+        0.0622404,
+        0.0645102,
+        -3.6468
+      ],
+      "callSeconds": [
+        52.721,
+        56.1387,
+        -6.4826
+      ],
+      "usdEqualCache": [
+        0.0656452,
+        0.0645102,
+        1.729
+      ]
+    },
+    "contextOnly": {
+      "A": [
+        "Ag",
+        "As"
+      ],
+      "B": [
+        "Bg",
+        "Bs"
+      ],
+      "total": [
+        67908,
+        62729,
+        7.6265
+      ],
+      "fresh": [
+        43120,
+        41482,
+        3.7987
+      ],
+      "cached": [
+        23808,
+        20224,
+        15.0538
+      ],
+      "output": [
+        980,
+        1023,
+        -4.3878
+      ],
+      "usd": [
+        0.0492104,
+        0.0476082,
+        3.2558
+      ],
+      "callSeconds": [
+        32.6436,
+        33.7911,
+        -3.5152
+      ],
+      "usdEqualCache": [
+        0.0526152,
+        0.0476082,
+        9.5163
+      ]
+    },
+    "contextWithoutRefs": {
+      "A": [
+        "Ap",
+        "Ar"
+      ],
+      "B": [
+        "Bp",
+        "Br"
+      ],
+      "total": [
+        69069,
+        63835,
+        7.5779
+      ],
+      "fresh": [
+        39454,
+        34232,
+        13.2357
+      ],
+      "cached": [
+        25984,
+        25984,
+        0.0
+      ],
+      "output": [
+        3631,
+        3619,
+        0.3305
+      ],
+      "usd": [
+        0.0589082,
+        0.0536262,
+        8.9665
+      ],
+      "callSeconds": [
+        77.7476,
+        76.6295,
+        1.4381
+      ],
+      "usdEqualCache": [
+        0.0589082,
+        0.0536262,
+        8.9665
+      ],
+      "acceptedCost": [
+        0.07045,
+        0.0536262,
+        23.8805
+      ]
+    },
+    "refsOnlyFull": {
+      "A": [
+        "Ap",
+        "Ar"
+      ],
+      "B": [
+        "Ag",
+        "As"
+      ],
+      "total": [
+        69069,
+        67908,
+        1.6809
+      ],
+      "fresh": [
+        39454,
+        43120,
+        -9.2918
+      ],
+      "cached": [
+        25984,
+        23808,
+        8.3744
+      ],
+      "output": [
+        3631,
+        980,
+        73.0102
+      ],
+      "usd": [
+        0.0589082,
+        0.0492104,
+        16.4626
+      ],
+      "callSeconds": [
+        77.7476,
+        32.6436,
+        58.0134
+      ],
+      "usdEqualCache": [
+        0.0609754,
+        0.0492104,
+        19.2947
+      ],
+      "acceptedCost": [
+        0.07045,
+        0.0492104,
+        30.1485
+      ]
+    },
+    "refsOnlyCompact": {
+      "A": [
+        "Bp",
+        "Br"
+      ],
+      "B": [
+        "Bg",
+        "Bs"
+      ],
+      "total": [
+        63835,
+        62729,
+        1.7326
+      ],
+      "fresh": [
+        34232,
+        41482,
+        -21.179
+      ],
+      "cached": [
+        25984,
+        20224,
+        22.1675
+      ],
+      "output": [
+        3619,
+        1023,
+        71.7325
+      ],
+      "usd": [
+        0.0536262,
+        0.0476082,
+        11.2221
+      ],
+      "callSeconds": [
+        76.6295,
+        33.7911,
+        55.9033
+      ],
+      "usdEqualCache": [
+        0.0590982,
+        0.0476082,
+        19.4422
+      ]
+    },
+    "combined": {
+      "A": [
+        "Ap",
+        "Ar"
+      ],
+      "B": [
+        "Bg",
+        "Bs"
+      ],
+      "total": [
+        69069,
+        62729,
+        9.1792
+      ],
+      "fresh": [
+        39454,
+        41482,
+        -5.1402
+      ],
+      "cached": [
+        25984,
+        20224,
+        22.1675
+      ],
+      "output": [
+        3631,
+        1023,
+        71.8259
+      ],
+      "usd": [
+        0.0589082,
+        0.0476082,
+        19.1824
+      ],
+      "callSeconds": [
+        77.7476,
+        33.7911,
+        56.5374
+      ],
+      "usdEqualCache": [
+        0.0643802,
+        0.0476082,
+        26.0515
+      ],
+      "acceptedCost": [
+        0.07045,
+        0.0476082,
+        32.4227
+      ]
+    }
+  },
+  "library": {
+    "declarations.py": "b7a8dae31a28863d733a41f5881ed7b1f062f687c9ec9bc9756efa03d2e4e616",
+    "parts.py": "6827fe5a823364dfa3506bb3ad9423497a3d6f1aea31b080059d8eb371956b8e"
+  },
+  "tasks": [
+    {
+      "id": "e1",
+      "kind": "bug",
+      "request": "Fix a regression in colorsys.hsv_to_rgb. Greens in a hue sweep turn cyan at the green boundary and the blue component then moves in the wrong direction toward cyan. Restore correct conversion for the full interval, including partial saturation and brightness. Preserve the public API and the other color conversions.",
+      "files": [
+        "colorsys.py"
+      ],
+      "test": "test.test_colorsys"
+    },
+    {
+      "id": "e2",
+      "kind": "bug",
+      "request": "Fix a regression shared by getopt and gnu_getopt. An explicitly empty value such as --label= can swallow the next argument or raise a missing argument error. Respect explicit empty values for long options that require an argument, including abbreviated option names. Preserve normal option parsing and errors for invalid inputs.",
+      "files": [
+        "getopt.py"
+      ],
+      "test": "test.test_getopt"
+    },
+    {
+      "id": "e3",
+      "kind": "refactor",
+      "request": "In xdrlib.Unpacker, consolidate the repeated fixed-width byte reads in unpack_uint, unpack_int, unpack_float and unpack_double into a private _read(self, size) method returning the requested bytes. Each of these four methods must use it once per value. Preserve decoding, aliases and the existing cursor position on both success and EOFError.",
+      "files": [
+        "xdrlib.py"
+      ],
+      "test": "test.test_xdrlib"
+    },
+    {
+      "id": "e4",
+      "kind": "refactor",
+      "request": "Extract the blank-line and comment-only source classification in codeop._maybe_compile into a private module-level boolean predicate _is_blank_or_comment(source). Have _maybe_compile use this predicate for its decision. Preserve the handling of single, exec and eval input, including incomplete commands and compiler warnings.",
+      "files": [
+        "codeop.py"
+      ],
+      "test": "test.test_codeop"
+    },
+    {
+      "id": "e5",
+      "kind": "multi",
+      "request": "Move the quote(s) implementation and its _find_unsafe matcher from shlex.py into the new independent module _shlex_quote.py. Import and re-export the exact same quote function from shlex.py, removing the original implementation and matcher there. Keep shlex.join using the exported quote and preserve the public API and behavior.",
+      "files": [
+        "shlex.py",
+        "_shlex_quote.py"
+      ],
+      "test": "test.test_shlex"
+    },
+    {
+      "id": "e6",
+      "kind": "multi",
+      "request": "Move the shell-pattern translator translate(pat) and its private _nextgroupnum counter from fnmatch.py into a new independent module _fnmatch_translate.py. Remove the old definitions and import the same translate function back into fnmatch.py for public use and pattern compilation. Keep the cache in fnmatch.py and preserve string and bytes matching, including combined regular expressions.",
+      "files": [
+        "fnmatch.py",
+        "_fnmatch_translate.py"
+      ],
+      "test": "test.test_fnmatch"
+    }
+  ],
+  "sources": {
+    "src/e1/colorsys.py": "8036f4582d6b6be767ce4537ce34682f8912b35e8fe7051ad8bf6438c741f757",
+    "src/e2/getopt.py": "721d7bfd00c73ccce5cefc75bd4ab60d35dc9e7f53a51616d9eaac26b3947515",
+    "src/e3/xdrlib.py": "5bae885a7da49c1fdca1136bf5aece233f0b8f4a6948da3969072c26de395e83",
+    "src/e4/codeop.py": "32799ec2d30e2792f8ddbd4b33ac83d5d410142c71199078c2036c6503ef29d2",
+    "src/e5/_shlex_quote.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/e5/shlex.py": "42ab6060f316e121e374e6621d8c1c98b8db323903c3df289a810c45a8ae46a7",
+    "src/e6/_fnmatch_translate.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/e6/fnmatch.py": "8a47ad23c243c6af0314bca4fc59b077035b6074f1915b6fc2b7c00864a7c16d"
+  },
+  "profiles": {
+    "A": "full",
+    "B": "N1ND compact",
+    "single": "independent with references",
+    "group": "batch with references",
+    "plain": "batch without copy syntax",
+    "replain": "repeat plain",
+    "regroup": "repeat group",
+    "direct": "paired full plain versus compact with references"
+  },
+  "units": "USD equivalent and call duration in seconds. Triples are first pass A, B, percentage reduction. acceptedCost includes the one repair. usdEqualCache is a counterfactual. Repeated tasks share source and requests. Timings are sums of per-call wall time. Local seconds sum prompt preparation, assembly and validation. Failed attempt local time listed separately. No cost assigned to machine time, experiment design or supervision.",
+  "arms": {
+    "A": {
+      "arm": "A",
+      "series": "single",
+      "firstFailures": [],
+      "usage": {
+        "calls": 6,
+        "total": 125398,
+        "fresh": 56285,
+        "cached": 68608,
+        "output": 505
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0622404,
+      "promptChars": 57071,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 52.721,
+      "localSeconds": 0.8328,
+      "helperLinesByRef": 137,
+      "helperBytesByRef": 4906,
+      "helperBytes": 4929,
+      "duplicateImports": [
+        "shlex.py"
+      ],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "b7bb30445ef107177f214c15f88983c7dc27ecb11022ce498a45728a92845b6f",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "f942d52c656d64623b0cdcd1d1606d48494ff453fe8aae4373e1f9721f5b24eb",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "4ed3b3236ec10c4829fba28f1a1f78798de8160217b1a46273741af33cd12140"
+      ],
+      "prompts": [
+        "65edfda77c9af4d9e34376d3f92aaef76a193145ebf23826ff7afc6bf239de4b",
+        "c1e6dc9d769d898899845d69ffe443d404a611ccc0e5c0f67c3f5529cace36b6",
+        "3389c59b8845abae245664eb72f17d18df1e0800b600e476b0040878b4a3d7db",
+        "16b0f27c63f297018eb1309271ac2e8a8b4799626af32a6dee340a8f7bbc2927",
+        "66e2781fc7159de16c28d3caf8b3b209f537eb449a2fa96a11925950ad583f0a",
+        "3b44b4e618110eb1133af64bdfec0da833d8ed6e1d649f87706025d120c77392"
+      ]
+    },
+    "B": {
+      "arm": "B",
+      "series": "single",
+      "firstFailures": [],
+      "usage": {
+        "calls": 6,
+        "total": 124219,
+        "fresh": 58679,
+        "cached": 65024,
+        "output": 516
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0645102,
+      "promptChars": 48632,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 56.1387,
+      "localSeconds": 0.8683,
+      "helperLinesByRef": 132,
+      "helperBytesByRef": 4735,
+      "helperBytes": 4929,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "0a1598df8a3585b9a99e1b8c30ae004f9d2eafa4d8955d823cffeb23550178b0",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "f29e611577f7688e0bd8b481a49361626ad4948db5a48e93518ea7f49d7eee31",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "4837090708ee85d6c98b9645ef6f76c7f3c586c0d1ffd7305405e1f594a14e31",
+        "91fd43d0226e87b2803813a785ccb9d975af2f97c8274b957fe9911ebacf8063"
+      ],
+      "prompts": [
+        "12f632efcd94518fb7cd0541f7f2db8e76753ccd88cf2354a1d768e32bdb035d",
+        "bb7194c4915581c45e77913795c71b2e2033ce5cfc47c7e7c65138999a2cae51",
+        "8f04929df11ad84a89b15b2827658ae4820018bc5a3b12e0e530a9e23e740a43",
+        "26e3d42daa939f208540f99114ab9380877d2a411d4108f871aad963d315f672",
+        "d79f6b81cf28c9b9ff68f96828cd32a94c5da599e5d35dd70ee472b96a1e59f2",
+        "fa4d46987ab82b3a07ef305a34c76077b033114be3babd71cc0b016de12d54cb"
+      ]
+    },
+    "Ag": {
+      "arm": "A",
+      "series": "group",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 33950,
+        "fresh": 23351,
+        "cached": 10112,
+        "output": 487
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0262916,
+      "promptChars": 51472,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 16.2754,
+      "localSeconds": 0.816,
+      "helperLinesByRef": 137,
+      "helperBytesByRef": 4906,
+      "helperBytes": 4929,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "f60572d6c085e49d51637b86faab732e153167bb99ddd23b2508b73d15bf44b7",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "421c138cad1ed966df4e20c32b5dc7ef9dabd92e11235248d93f3d796a8f94ae",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "4ed3b3236ec10c4829fba28f1a1f78798de8160217b1a46273741af33cd12140"
+      ],
+      "prompts": [
+        "d14d61f30624d1b9417c3ea7e2c6e2fa231d0bd1eb22cf545ee52edef6aad2ab"
+      ]
+    },
+    "Bg": {
+      "arm": "B",
+      "series": "group",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 31361,
+        "fresh": 20741,
+        "cached": 10112,
+        "output": 508
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0237866,
+      "promptChars": 43033,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 16.6144,
+      "localSeconds": 0.7953,
+      "helperLinesByRef": 137,
+      "helperBytesByRef": 4906,
+      "helperBytes": 4929,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "b7bb30445ef107177f214c15f88983c7dc27ecb11022ce498a45728a92845b6f",
+        "a972ce4cab350ec5addf10e2b044d8eceb25f6831670d535270276a395dbe12f",
+        "64416251b68ae013813bc5f95e4a8dbaf67c770816de6f989757f81daaea3150",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "bd0e3bbca9d64548b5c81f13cdaf916c982d9595cca3d47ca7a8a7d4eaa94ee4",
+        "4ed3b3236ec10c4829fba28f1a1f78798de8160217b1a46273741af33cd12140"
+      ],
+      "prompts": [
+        "28beace7f3280bf497ecaa7463042c2ed6bcdf26fc4b6fc1e8a2e92ad9cd8580"
+      ]
+    },
+    "Ap": {
+      "arm": "A",
+      "series": "plain",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 33807,
+        "fresh": 19720,
+        "cached": 12288,
+        "output": 1799
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0293294,
+      "promptChars": 51305,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 36.4557,
+      "localSeconds": 0.8914,
+      "helperLinesByRef": 0,
+      "helperBytesByRef": 0,
+      "helperBytes": 4829,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "b7bb30445ef107177f214c15f88983c7dc27ecb11022ce498a45728a92845b6f",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "421c138cad1ed966df4e20c32b5dc7ef9dabd92e11235248d93f3d796a8f94ae",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "2408901db7e43ea4c45c5dfa656e3ffe1f41f5e18f03f355fd9da46354d5da63"
+      ],
+      "prompts": [
+        "3b63f764abdd133824bb2363ce3a75238ee54bda3f17d1c43bf262089472d79c"
+      ]
+    },
+    "Bp": {
+      "arm": "B",
+      "series": "plain",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 31199,
+        "fresh": 17112,
+        "cached": 12288,
+        "output": 1799
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0267214,
+      "promptChars": 42866,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 36.5711,
+      "localSeconds": 0.8722,
+      "helperLinesByRef": 0,
+      "helperBytesByRef": 0,
+      "helperBytes": 4829,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "b7bb30445ef107177f214c15f88983c7dc27ecb11022ce498a45728a92845b6f",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "421c138cad1ed966df4e20c32b5dc7ef9dabd92e11235248d93f3d796a8f94ae",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "2408901db7e43ea4c45c5dfa656e3ffe1f41f5e18f03f355fd9da46354d5da63"
+      ],
+      "prompts": [
+        "ea687d1f7e8d1fef50cab0dbef4db706d9e3c5d47694de0c58f7ebecb40bab79"
+      ]
+    },
+    "Ar": {
+      "arm": "A",
+      "series": "replain",
+      "firstFailures": [
+        "A5r"
+      ],
+      "usage": {
+        "calls": 1,
+        "total": 35262,
+        "fresh": 19734,
+        "cached": 13696,
+        "output": 1832,
+        "reason": 16
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0295788,
+      "promptChars": 51305,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 1,
+      "callSeconds": 41.2919,
+      "localSeconds": 0.8215,
+      "helperLinesByRef": 0,
+      "helperBytesByRef": 0,
+      "helperBytes": 4929,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "f60572d6c085e49d51637b86faab732e153167bb99ddd23b2508b73d15bf44b7",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "64416251b68ae013813bc5f95e4a8dbaf67c770816de6f989757f81daaea3150",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "91fd43d0226e87b2803813a785ccb9d975af2f97c8274b957fe9911ebacf8063"
+      ],
+      "prompts": [
+        "3b63f764abdd133824bb2363ce3a75238ee54bda3f17d1c43bf262089472d79c"
+      ]
+    },
+    "Br": {
+      "arm": "B",
+      "series": "replain",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 32636,
+        "fresh": 17120,
+        "cached": 13696,
+        "output": 1820
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0269048,
+      "promptChars": 42866,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 40.0584,
+      "localSeconds": 0.8088,
+      "helperLinesByRef": 0,
+      "helperBytesByRef": 0,
+      "helperBytes": 4929,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "b7bb30445ef107177f214c15f88983c7dc27ecb11022ce498a45728a92845b6f",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "421c138cad1ed966df4e20c32b5dc7ef9dabd92e11235248d93f3d796a8f94ae",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "91fd43d0226e87b2803813a785ccb9d975af2f97c8274b957fe9911ebacf8063"
+      ],
+      "prompts": [
+        "ea687d1f7e8d1fef50cab0dbef4db706d9e3c5d47694de0c58f7ebecb40bab79"
+      ]
+    },
+    "As": {
+      "arm": "A",
+      "series": "regroup",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 33958,
+        "fresh": 19769,
+        "cached": 13696,
+        "output": 493
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0229188,
+      "promptChars": 51472,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 16.3682,
+      "localSeconds": 0.7911,
+      "helperLinesByRef": 137,
+      "helperBytesByRef": 4906,
+      "helperBytes": 4929,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "f60572d6c085e49d51637b86faab732e153167bb99ddd23b2508b73d15bf44b7",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "86ae9221dd4c035265e56f10e9f0909093c766963dfacf3e7049d85f678c7d02",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "4ed3b3236ec10c4829fba28f1a1f78798de8160217b1a46273741af33cd12140"
+      ],
+      "prompts": [
+        "d14d61f30624d1b9417c3ea7e2c6e2fa231d0bd1eb22cf545ee52edef6aad2ab"
+      ]
+    },
+    "Bs": {
+      "arm": "B",
+      "series": "regroup",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 31368,
+        "fresh": 20741,
+        "cached": 10112,
+        "output": 515
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0238216,
+      "promptChars": 43033,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 17.1767,
+      "localSeconds": 0.8132,
+      "helperLinesByRef": 132,
+      "helperBytesByRef": 4735,
+      "helperBytes": 4819,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "f60572d6c085e49d51637b86faab732e153167bb99ddd23b2508b73d15bf44b7",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "b9f8e7f39f81572d80fec2240599786e9361fd47a051eab149a3e50749fec920",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "4837090708ee85d6c98b9645ef6f76c7f3c586c0d1ffd7305405e1f594a14e31",
+        "7f357ed06e49a9fcac2a10e5937d94f285117ea8f8abceb1e8c7f4af00e65f16"
+      ],
+      "prompts": [
+        "28beace7f3280bf497ecaa7463042c2ed6bcdf26fc4b6fc1e8a2e92ad9cd8580"
+      ]
+    },
+    "Ad": {
+      "arm": "A",
+      "series": "direct",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 35230,
+        "fresh": 19717,
+        "cached": 13696,
+        "output": 1817,
+        "reason": 16
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0294868,
+      "promptChars": 51256,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 39.0271,
+      "localSeconds": 0.8313,
+      "helperLinesByRef": 0,
+      "helperBytesByRef": 0,
+      "helperBytes": 4829,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "f60572d6c085e49d51637b86faab732e153167bb99ddd23b2508b73d15bf44b7",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "421c138cad1ed966df4e20c32b5dc7ef9dabd92e11235248d93f3d796a8f94ae",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "2408901db7e43ea4c45c5dfa656e3ffe1f41f5e18f03f355fd9da46354d5da63"
+      ],
+      "prompts": [
+        "27cdc670761a1da12c7d45f085d3ef42d166f299a1bae9b79620c350f97724ad"
+      ]
+    },
+    "Bd": {
+      "arm": "B",
+      "series": "direct",
+      "firstFailures": [],
+      "usage": {
+        "calls": 1,
+        "total": 31337,
+        "fresh": 20739,
+        "cached": 10112,
+        "output": 486
+      },
+      "agentExtraTurns": 0,
+      "usd": 0.0236746,
+      "promptChars": 43033,
+      "accepted": 6,
+      "officialTests": 63,
+      "skips": 0,
+      "extraRetries": 0,
+      "callSeconds": 14.9991,
+      "localSeconds": 0.8247,
+      "helperLinesByRef": 137,
+      "helperBytesByRef": 4906,
+      "helperBytes": 4929,
+      "duplicateImports": [],
+      "hashes": [
+        "ab78926242b393e09aeb37854f11cce2160cafce02ef713e4aac341abed9b040",
+        "efafb88c7c978e96bd6c232b7fa10bf50cef5e7fb0fb7dc8e5bce44e19f8c92f",
+        "f60572d6c085e49d51637b86faab732e153167bb99ddd23b2508b73d15bf44b7",
+        "23a877211360404e6e2ec07b037407ff32046907ab1758a3fa8ce2a673aecbd5",
+        "421c138cad1ed966df4e20c32b5dc7ef9dabd92e11235248d93f3d796a8f94ae",
+        "a661a1dc277d1db43204426e31de20260475493d0831fd88a8200b3cc7695ec5",
+        "8723ac2bcac8eed3b72ce4499e7a520f4ef8dbb711e041bb4e1bbedde4d131ca",
+        "4ed3b3236ec10c4829fba28f1a1f78798de8160217b1a46273741af33cd12140"
+      ],
+      "prompts": [
+        "28beace7f3280bf497ecaa7463042c2ed6bcdf26fc4b6fc1e8a2e92ad9cd8580"
+      ]
+    }
+  },
+  "retry": {
+    "arm": "Ar",
+    "task": "shlex",
+    "failedOfficial": 2,
+    "failedFirstSeconds": 0.18804806098341942,
+    "additionalUSD": 0.0115418,
+    "acceptedUSD": 0.0411206,
+    "acceptedUsage": {
+      "calls": 2,
+      "total": 59015,
+      "fresh": 29591,
+      "cached": 27392,
+      "output": 2032,
+      "reason": 16
+    },
+    "call": {
+      "coord": {},
+      "delivery": {
+        "calls": 1,
+        "total": 23753,
+        "fresh": 9857,
+        "cached": 13696,
+        "write": 0,
+        "output": 200,
+        "reason": 0
+      },
+      "wall": 13.807886012000381,
+      "prep": 0.011580571997910738,
+      "chars": 17003,
+      "promptSha": "b726705dabe9ad99877c853659fec20ca0a4f7d25a177cc2de2454d3873d2cfa"
+    }
+  },
+  "previousRetrievalControls": [
+    {
+      "tag": "large",
+      "usage": {
+        "calls": 1,
+        "total": 28206,
+        "fresh": 17869,
+        "cached": 10112,
+        "output": 225
+      },
+      "usd": 0.0194996,
+      "bad": []
+    },
+    {
+      "tag": "compact",
+      "usage": {
+        "calls": 1,
+        "total": 21372,
+        "fresh": 11109,
+        "cached": 10112,
+        "output": 151
+      },
+      "usd": 0.0123696,
+      "bad": []
+    }
+  ]
+}

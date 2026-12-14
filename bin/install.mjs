@@ -49,7 +49,7 @@ function* runtime(folder = source) {
     if (entry.name.startsWith(".") || ["test", "tests", "__pycache__", "node_modules"].includes(entry.name)) continue;
     if (entry.isDirectory()) {
       if (folder !== source || ["agents", "agy", "bin", "references", "autorefresh"].includes(entry.name)) yield* runtime(path);
-    } else if (entry.isFile() && (folder === source ? ["SKILL.md", "PATHOS.md"].includes(entry.name)
+    } else if (entry.isFile() && (folder === source ? ["SKILL.md", "PATHOS.md", "N1ND.md"].includes(entry.name)
       : /^(LICENSE|.+\.(m?js|md|sh|py|toml|ya?ml))$/.test(entry.name) ||
         ["plugin.json", "hooks.json", "en.json", "pt-BR.json", "openai-rates.json", "usage-rates.json"].includes(entry.name))) {
       yield relative(source, path);
@@ -92,11 +92,11 @@ function install() {
   }
   const files = [...runtime()];
   const modules = [
-    "__init__", "__main__", "agent", "anchors", "automatic", "build", "collective", "discovery", "engine",
-    "intent", "learning", "multi", "operations", "parts", "rpc", "select_text", "selective", "storage", "transfer",
+    "__init__", "__main__", "agent", "anchors", "automatic", "build", "collective", "discovery", "edit", "safe_copy", "engine",
+    "declarations", "semantic", "free_refs", "intent", "learning", "multi", "operations", "parts", "rpc", "select_text", "selective", "storage", "transfer",
   ];
-  const engine = ["bin/n1nd.mjs", "bin/n1nd-policy.mjs", ...modules.map(name => "bin/n1nd/" + name + ".py")];
-  for (const required of [...engine, "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
+  const engine = [...modules.map(name => "bin/n1nd/" + name + ".py"), "bin/n1nd.mjs", ...["auto","hermes","loop","net","pool","post","read","results","shared","worker"].map(name => `bin/n1nd-${name}.mjs`), "bin/n1nd-repeat.mjs", "bin/n1nd-reasons.mjs", "bin/n1nd-policy.mjs", "bin/n1nd-metrics.mjs", "bin/n1nd-meter.mjs"];
+  for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
     if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);
   }
   const version = read(join(source, "bin", "n1nd", "__init__.py")).toString()

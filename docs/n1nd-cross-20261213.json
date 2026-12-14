@@ -1,0 +1,297 @@
+{
+  "model": "gpt-6.1-terra low",
+  "blind": {
+    "A": {
+      "total": {
+        "calls": 31,
+        "total": 430153,
+        "fresh": 19977,
+        "cached": 407680,
+        "output": 2496,
+        "sessions": 10,
+        "usd": 0.052841000000000006,
+        "reason": 74
+      },
+      "coord": {
+        "calls": 21,
+        "total": 289644,
+        "fresh": 17028,
+        "cached": 270976,
+        "output": 1640,
+        "reason": 24,
+        "usd": 0.0387768
+      },
+      "delivery": {
+        "calls": 10,
+        "total": 140509,
+        "fresh": 2949,
+        "cached": 136704,
+        "output": 856,
+        "reason": 50,
+        "usd": 0.0140642
+      },
+      "status": {
+        "seconds": 119.2636956249844,
+        "pool": 119.04023347399198,
+        "failed": 0,
+        "first": 30,
+        "local": 0,
+        "localWrong": 0,
+        "missing": 10,
+        "missingOK": 10,
+        "falseMissing": 0,
+        "localFalseHit": 0
+      }
+    },
+    "B": {
+      "total": {
+        "calls": 37,
+        "total": 513378,
+        "fresh": 28551,
+        "cached": 481920,
+        "output": 2907,
+        "sessions": 11,
+        "usd": 0.06718199999999999,
+        "reason": 86
+      },
+      "coord": {
+        "calls": 26,
+        "total": 358594,
+        "fresh": 24475,
+        "cached": 332032,
+        "output": 2087,
+        "usd": 0.051511600000000005
+      },
+      "delivery": {
+        "calls": 11,
+        "total": 154784,
+        "fresh": 4076,
+        "cached": 149888,
+        "output": 820,
+        "reason": 86,
+        "usd": 0.0156704
+      },
+      "status": {
+        "seconds": 183.55893382700015,
+        "pool": 183.28625014999852,
+        "failed": 0,
+        "first": 29,
+        "local": 3,
+        "localWrong": 1,
+        "missing": 10,
+        "missingOK": 9,
+        "falseMissing": 0,
+        "localFalseHit": 1
+      }
+    }
+  },
+  "batchUsage": {
+    "B1": {
+      "calls": 3,
+      "total": 41581,
+      "fresh": 1879,
+      "cached": 39424,
+      "output": 278,
+      "reason": 53,
+      "sessions": 1,
+      "usd": 0.0052401999999999995
+    },
+    "A8": {
+      "calls": 3,
+      "total": 41562,
+      "fresh": 1906,
+      "cached": 39424,
+      "output": 232,
+      "reason": 27,
+      "sessions": 1,
+      "usd": 0.0050371999999999995
+    },
+    "A9": {
+      "calls": 3,
+      "total": 41551,
+      "fresh": 3063,
+      "cached": 38272,
+      "output": 216,
+      "sessions": 1,
+      "usd": 0.0060566000000000005
+    },
+    "A5": {
+      "calls": 3,
+      "total": 41557,
+      "fresh": 1794,
+      "cached": 39552,
+      "output": 211,
+      "sessions": 1,
+      "usd": 0.0048266
+    },
+    "B3": {
+      "calls": 4,
+      "total": 55648,
+      "fresh": 2082,
+      "cached": 53248,
+      "output": 318,
+      "sessions": 1,
+      "usd": 0.0063344
+    },
+    "A0": {
+      "calls": 3,
+      "total": 41631,
+      "fresh": 1809,
+      "cached": 39552,
+      "output": 270,
+      "sessions": 1,
+      "usd": 0.005136600000000001
+    },
+    "B2": {
+      "calls": 4,
+      "total": 55561,
+      "fresh": 2023,
+      "cached": 53248,
+      "output": 290,
+      "sessions": 1,
+      "usd": 0.0061354
+    },
+    "A7": {
+      "calls": 3,
+      "total": 41618,
+      "fresh": 1818,
+      "cached": 39552,
+      "output": 248,
+      "sessions": 1,
+      "usd": 0.0050356
+    },
+    "B7": {
+      "calls": 3,
+      "total": 41572,
+      "fresh": 1903,
+      "cached": 39424,
+      "output": 245,
+      "sessions": 1,
+      "usd": 0.0050992
+    },
+    "B5": {
+      "calls": 4,
+      "total": 55471,
+      "fresh": 3495,
+      "cached": 51712,
+      "output": 264,
+      "sessions": 1,
+      "usd": 0.0074006
+    },
+    "B8": {
+      "calls": 3,
+      "total": 41530,
+      "fresh": 1875,
+      "cached": 39424,
+      "output": 231,
+      "reason": 23,
+      "sessions": 1,
+      "usd": 0.0050012
+    },
+    "A1": {
+      "calls": 3,
+      "total": 41612,
+      "fresh": 1804,
+      "cached": 39552,
+      "output": 256,
+      "reason": 23,
+      "sessions": 1,
+      "usd": 0.0050616
+    },
+    "B9": {
+      "calls": 4,
+      "total": 55609,
+      "fresh": 3332,
+      "cached": 51968,
+      "output": 309,
+      "sessions": 1,
+      "usd": 0.007475399999999999
+    },
+    "B0": {
+      "calls": 3,
+      "total": 41555,
+      "fresh": 4045,
+      "cached": 37248,
+      "output": 262,
+      "sessions": 1,
+      "usd": 0.0072174
+    },
+    "A4": {
+      "calls": 3,
+      "total": 41607,
+      "fresh": 1815,
+      "cached": 39552,
+      "output": 240,
+      "reason": 24,
+      "sessions": 1,
+      "usd": 0.004992600000000001
+    },
+    "A3": {
+      "calls": 3,
+      "total": 41611,
+      "fresh": 1920,
+      "cached": 39424,
+      "output": 267,
+      "sessions": 1,
+      "usd": 0.005226199999999999
+    },
+    "A2": {
+      "calls": 4,
+      "total": 55586,
+      "fresh": 2055,
+      "cached": 53248,
+      "output": 283,
+      "sessions": 1,
+      "usd": 0.0061324
+    },
+    "B4": {
+      "calls": 6,
+      "total": 83117,
+      "fresh": 6012,
+      "cached": 76672,
+      "output": 433,
+      "sessions": 2,
+      "usd": 0.0120106,
+      "reason": 10
+    },
+    "B6": {
+      "calls": 3,
+      "total": 41734,
+      "fresh": 1905,
+      "cached": 39552,
+      "output": 277,
+      "sessions": 1,
+      "usd": 0.005267600000000001
+    },
+    "A6": {
+      "calls": 3,
+      "total": 41818,
+      "fresh": 1993,
+      "cached": 39552,
+      "output": 273,
+      "sessions": 1,
+      "usd": 0.0053356
+    }
+  },
+  "cold": {
+    "t4": true,
+    "t15": true,
+    "t22": false
+  },
+  "replay": {
+    "t10": true,
+    "t15": true
+  },
+  "donor": {
+    "seconds": 4.3078063130014925
+  },
+  "frozen": [
+    "e75ae4d184a6bfd435986e5f8c6fb8ae323380a71b2e2e6f8ae4bd95c23f9970  set.json",
+    "bdbc11517d055b6d267a6b08d5eea77963504d73473f4af8d7f816b17c78a462  donors.json",
+    "bace0d114bf991dc8504770b518230514dd3ce530ffae46c1c9a1d5ddff80847  bench.py",
+    "43a5cee986c9ffd66f2348e94aa97075247bf622bb162e4e7af2336058fdbd7c  runbench.py",
+    "1c3d2450f794ffd8f522dcc0d62668dbc48f695164858d1ac9a7ae6cddcd1ff0  report.py",
+    "fd2ac97c6bf456e8244e2e4d35274be37ceff9b07af8f35172bc0a21f33acc09  train.py",
+    "4bdaea049fbf40783d0a916de3e469c3db9e77736d5d4ec94278c1401f4fab91  semantic.py"
+  ]
+}

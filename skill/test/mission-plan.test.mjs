@@ -319,3 +319,23 @@ test("mission plan keeps Codex accounts out on Windows unless the UAC flag is gi
   const linux = await buildMissionPlan("Windows fixture", { ...base, platform: "linux" });
   assert.ok(linux.options.some((option) => option.client === "codex"));
 });
+
+test("private file briefs expose only a generic suggestion", async t => {
+  const f = fixture(t);
+  for (const [file, body, expected] of [
+    ["private.md", "Build private.js from sensitive.js:1-2 unchanged.", true],
+    ["private.txt", "Montar uma tabela de verificação de artefatos copiando nomes e hashes de dois manifestos da beta", true],
+    ["private.md", "Compare hashes de dois manifestos e copie nomes", false],
+    ["private.md", "Copy names from reports with the existing script", false],
+    ["private.md", "Copy names from reports" + " ".repeat(16384), false],
+    ["private.md", "Copy names from reports\0", false],
+    ["private.bin", "Copy names from reports", false],
+  ]) {
+    write(join(f.cwd, file), body);
+    const plan = await buildMissionPlan(file, { cwd: f.cwd, env: f.env, now: f.now,
+      platform: "linux", runAgyFn: async () => ({ exitCode: 0, json: f.agy(0.8) }) });
+    assert.equal(Boolean(plan.hint), expected, file);
+    assert.doesNotMatch(JSON.stringify(plan), /sensitive\.js|private\.js|artefatos/);
+    if (expected) assert.match(plan.hint, /n1nd --root . plan/);
+  }
+});

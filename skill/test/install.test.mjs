@@ -41,9 +41,7 @@ for (const client of ["codex", "claude"]) {
     const first = ok("--apply");
     assert.equal(first.config, null);
     assert.equal(first.n1nd.promptHookRequested, false);
-    const advice = exec(first.cli, "n1nd", "advise", "Copy lines from two files");
-    assert.equal(advice.status, 0, advice.stderr);
-    assert.equal(JSON.parse(advice.stdout).choice, "plan");
+    assert.match(read(join(first.target, "N1ND.md")), /n1nd advise/);
     assert.ok(!existsSync(config));
     assert.match(read(join(first.target, "LICENSE")), /maxkle1nz/);
     assert.match(read(join(first.target, "agy", "LICENSE")), /Max Kle1nz/);
@@ -64,6 +62,9 @@ for (const client of ["codex", "claude"]) {
     assert.match(after.hooks.Stop[1].hooks[0].command, /skills[\\/]pathos[\\/]bin[\\/]memory-hook\.mjs/);
     assert.equal(ok("--apply", "--hooks").count, 0);
     assert.ok(!existsSync(join(home, "memory")));
+    const advice = exec(first.cli, "n1nd", "advise", "Copy lines from two files");
+    assert.equal(advice.status, 0, advice.stderr);
+    assert.equal(JSON.parse(advice.stdout).choice, "plan");
   });
 }
 
@@ -115,7 +116,7 @@ test("even --upgrade refuses linked ancestors and unrelated skills", () => {
 test("missing N1ND modules block installation before any profile change", () => {
   const { home, root, exec } = fixture();
   for (const name of ["bin/install.mjs", "skill/bin/hook-config.mjs", "skill/bin/pathos-shims.mjs",
-    "skill/bin/n1nd.mjs", "skill/bin/n1nd-policy.mjs"]) {
+    "skill/bin/n1nd.mjs", "skill/bin/n1nd-policy.mjs", "skill/bin/n1nd-metrics.mjs", "skill/bin/n1nd-meter.mjs"]) {
     const path = join(home, ...name.split("/"));
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, read(fileURLToPath(new URL("../../" + name, import.meta.url))));
