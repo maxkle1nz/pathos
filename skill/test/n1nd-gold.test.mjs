@@ -348,3 +348,15 @@ test('CRLF package submodules invalidate inventory even without initializer',()=
   assert.notEqual(preflight(root).receipt.answerSha256,plan.receipt.answerSha256);
  }
 });
+
+test('preflight follows a flat sibling import once and terminates cycles',()=>{
+ const root=mkdtempSync(join(tmpdir(),'nested-local-'));
+ writeFileSync(join(root,'test_entry.py'),'from replay import compare\r\n');
+ writeFileSync(join(root,'replay.py'),'from arena import Console\r\n');
+ const leaf=join(root,'arena.py');
+ writeFileSync(leaf,'import replay\nraise RuntimeError()\n');
+ const a=preflight(root);
+ assert.deepEqual(a.answer.recipes[0].siblingImports,['replay.py','arena.py']);
+ writeFileSync(leaf,'import replay\n');
+ assert.notEqual(a.receipt.answerSha256,preflight(root).receipt.answerSha256);
+});

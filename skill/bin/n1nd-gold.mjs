@@ -276,6 +276,7 @@ export function preflight(root) {
             }
           }
         }
+        const direct=new Set(candidates);
         for(const id of candidates){
           // Check both candidates without importing or following package links.
           const pkg=fs.lstatSync(path.join(folder,id),{throwIfNoEntry:false});
@@ -292,7 +293,21 @@ export function preflight(root) {
             if(!st.isFile()||st.isSymbolicLink()||st.size>MAX){incomplete=true;continue;}
             if(siblings.length>=8){incomplete=true;break;}
             siblings.push(sibling);
-            dependencies[sibling]=hash(fs.readFileSync(dep));
+            const sourceBytes=fs.readFileSync(dep);
+            dependencies[sibling]=hash(sourceBytes);
+            // One additional hop for flat sibling modules. Bound work and stop cycles.
+            if(direct.has(id) && sibling===id+'.py'){
+              for(const line of sourceBytes.toString('utf8').split(/\r?\n/)){
+                const nested=/^\s*(?:from\s+([.\w]+)\s+)?import\s+([^#;]+)/.exec(line);
+                if(!nested)continue;
+                const from=nested[1]?.replace(/^\./,'');
+                for(const entry of from?[from]:nested[2].split(',')){
+                  const next=/^\s*([A-Za-z_]\w{0,63})(?=\s|\.|$)/.exec(entry)?.[1];
+                  if(!next || candidates.size>=64){incomplete=true;break;}
+                  if(next+'.py'!==name)candidates.add(next);
+                }
+              }
+            }
           }
         }
         if(incomplete)skipped.push('python-imports');
