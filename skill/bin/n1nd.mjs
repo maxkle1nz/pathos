@@ -508,11 +508,49 @@ function readPattern(cwd,env,request,hit){
   }catch{return;}finally{db?.close();}
 }
 import { GUARD_PROMPT_BLOCK } from "./guard.mjs";
+function syntaxBatch(cwd,env,names){
+    if(names.length<2 || names.length>8 || new Set(names.map(n=>n.toLowerCase())).size!==names.length ||
+       names.some(n=>!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(n) || n.endsWith('.')))
+      throw Error('Expected 2-8 distinct direct child folder names');
+    const results=names.map(folder=>{
+      const root=join(cwd,folder);
+      try{
+        const st=lstatSync(root);
+        if(!st.isDirectory() || st.isSymbolicLink())throw Error();
+      }catch{return {folder,error:'unavailable'};}
+      try{
+        const proof=syntaxProof(root,proofEnv(root,env),metricClient(env));
+        metric(root,env,'syntaxRecipe',{mode:'batch',proof});
+        return {folder,proof};
+      }catch{
+        metric(root,env,'syntaxRecipe',{mode:'batch'});
+        return {folder,error:'unavailable'};}
+    });
+    const ok=results.every(r=>r.proof?.syntaxOk===true);
+    return {ok,results};
+}
+
+function groupedSyntax(cwd,env,query,channel){
+  if(env.PATHOS_N1ND_AUTO==='0'||query.length>1024||/[\r\n]/.test(query))return;
+  const match=/^(?:verifi(?:car|que) (?:a )?sintaxe python (?:em|nas pastas)|check python syntax in) (.+)$/i.exec(query.trim());
+  if(!match)return;
+  const names=match[1].split(/ *, *| +(?:e|and) +/i);
+  if(names.length<2||names.length>8||new Set(names.map(n=>n.toLowerCase())).size!==names.length||
+     names.some(n=>!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(n)||n.endsWith('.')))return;
+  const answer=syntaxBatch(cwd,env,names);
+  env[trace]?.states.push(answer.ok?'completed':'partial');
+  trackAdvice(cwd,env,channel,{family:'literal',partial:!answer.ok,localOperation:'syntax-batch/v1'},!answer.ok);
+  return {choice:answer.ok?'local':'hybrid',queryId:env[trace]?.id,answer,testsExecuted:false,
+    remaining:answer.results.filter(r=>!r.proof?.syntaxOk).map(r=>r.folder)};
+}
+
 export function beforeAgent(cwd,env,request){
   if(env.PATHOS_N1ND_AUTO==="0")return;
   // Match only the exact PATHOS suffix for catalog reads. The agent retains the full guard.
   const suffix="\n\n---\n"+GUARD_PROMPT_BLOCK;
   const query=request.endsWith(suffix) ? request.slice(0,-suffix.length) : request;
+  const batch=groupedSyntax(cwd,env,query,'prompt');
+  if(batch)return 'N1ND Python syntax only. No tests ran. Review remaining folders. '+JSON.stringify(batch);
   const plan=validationPlan(cwd,env,query);
   if(plan){
     env[trace]?.states.push("partial");
@@ -1478,24 +1516,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   }
   if(action==="recipe" && args[0]==="syntax" && args[1]==="--batch"){
     const names=args.slice(2);
-    if(names.length<2 || names.length>8 || new Set(names.map(n=>n.toLowerCase())).size!==names.length ||
-       names.some(n=>!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(n) || n.endsWith('.')))
-      throw Error('Expected 2-8 distinct direct child folder names');
-    const results=names.map(folder=>{
-      const root=join(cwd,folder);
-      try{
-        const st=lstatSync(root);
-        if(!st.isDirectory() || st.isSymbolicLink())throw Error();
-      }catch{return {folder,error:'unavailable'};}
-      try{
-        const proof=syntaxProof(root,proofEnv(root,env),metricClient(env));
-        metric(root,env,'syntaxRecipe',{mode:'batch',proof});
-        return {folder,proof};
-      }catch{
-        metric(root,env,'syntaxRecipe',{mode:'batch'});
-        return {folder,error:'unavailable'};}
-    });
-    const ok=results.every(r=>r.proof?.syntaxOk===true);
+    const {ok,results}=syntaxBatch(cwd,env,names);
     emit(JSON.stringify({ok,results}));
     return ok?0:1;
   }
@@ -1702,6 +1723,10 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       normalizeAdvice(args, cwd, env, brief);
       env=consultation(env);
       env[trace].request=args[0];
+      if(!args.external && args.length===1){
+        const batch=groupedSyntax(cwd,env,args[0],brief?'brief':'manual');
+        if(batch){emit(JSON.stringify(batch));return 0;}
+      }
       if(brief && !args.external && args.length===1 && env.PATHOS_N1ND_AUTO!=="0"){
         if(analysisRequest(args[0])){
           const hit=localCatalog(cwd,env,args[0]);

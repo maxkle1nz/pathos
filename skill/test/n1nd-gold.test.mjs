@@ -160,7 +160,7 @@ test('verified hashes transfer across clients, deduplicate events and recompute'
   assert.match(formatMissionPlan(plan),/2 locais/);
 });
 
-import {runN1nd,projectKey} from '../bin/n1nd.mjs';
+import {beforeAgent,runN1nd,projectKey} from '../bin/n1nd.mjs';
 import {readMetrics,allMetrics} from '../bin/n1nd-metrics.mjs';
 test('catalog answers are separate from apply and mismatched scopes fail', async()=>{
   const cwd=mkdtempSync(join(tmpdir(),'answers-'));
@@ -359,4 +359,20 @@ test('preflight follows a flat sibling import once and terminates cycles',()=>{
  assert.deepEqual(a.answer.recipes[0].siblingImports,['replay.py','arena.py']);
  writeFileSync(leaf,'import replay\n');
  assert.notEqual(a.receipt.answerSha256,preflight(root).receipt.answerSha256);
+});
+
+test('prompt groups explicit sibling syntax checks and returns only unresolved names',()=>{
+ const root=mkdtempSync(join(tmpdir(),'auto-syntax-'));
+ const env={PATHOS_MEMORY_HOME:join(root,'state'),PATHOS_N1ND_ORIGIN:'lab'};
+ for(const dir of ['app1','app2']){
+  mkdirSync(join(root,dir));
+  writeFileSync(join(root,dir,'test_x.py'),'x=1');
+ }
+ const q='Verifique a sintaxe Python em app1 e app2';
+ const parse=q=>JSON.parse(beforeAgent(root,env,q).split('folders. ')[1]);
+ assert.equal(parse(q).answer.ok,true);
+ assert.deepEqual(parse('Check Python syntax in app1, app2 and missing').remaining,['missing']);
+ assert.equal(beforeAgent(root,{...env,PATHOS_N1ND_AUTO:'0'},q),undefined);
+ for(const bad of ['../a e app2','app1 e APP1','app1 e app2 e rode testes','app1; app2'])
+  assert.doesNotMatch(beforeAgent(root,env,'Verificar sintaxe Python em '+bad)||'',/Review remaining folders/);
 });
