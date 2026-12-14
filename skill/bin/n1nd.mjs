@@ -9,6 +9,7 @@ function consultation(env){
   return {...env,[trace]:{id:randomUUID().replaceAll("-",""),start:performance.now(),states:[]}};
 }
 function readyKey(env,preview){return "ready-"+(env[trace]?.id||preview);}
+import { adoption } from './n1nd-adoption.mjs';
 import { existsSync, realpathSync, statSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,7 +90,41 @@ export function observeRead(root,env,file,event,output){
     hashHistory(library(root,env),'read:'+file,{client:metricClient(env),event,sha,kind:'read'});
 }
 
+import {manifestDelta} from './n1nd-manifest.mjs';
+import {contextDelta} from './n1nd-context.mjs';
+import {regression} from './n1nd-regression.mjs';
+import {economy} from './n1nd-economy.mjs';
+import {routeExceptions} from './n1nd-routing.mjs';
+
+export function analysisRequest(text){
+  if(typeof text!=="string" || text.length>250 || /[\r\n]/.test(text))return;
+  const match=/^(?:analyze|analisar) (context|contexto|manifest|manifesto|regression|regressão|economy|economia|routing|rotas) ([\w.-]+\.json)$/i.exec(text);
+  if(!match)return;
+  const key=match[1].toLowerCase();
+  return [{contexto:'context',manifesto:'manifest','regressão':'regression',economia:'economy',rotas:'routing'}[key]??key,match[2]];
+}
+function analyzeLocal(cwd,kind,file){
+    if(!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.json$/i.test(file) ||
+       /^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(file))throw new Error("Invalid analysis request");
+    const path=join(realpathSync(cwd),file), st=lstatSync(path);
+    if(!st.isFile() || st.isSymbolicLink() || st.size>524288)throw new Error("Invalid local JSON file");
+    const raw=readFileSync(path);
+    const input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
+    let result;
+    if(kind==="manifest" || kind==="context"){
+      result=manifestDelta(input.before,input.after);
+      if(kind==="context")result=contextDelta(result);
+    }else if(kind==="regression")result=regression(input);
+    else if(kind==="economy")result=economy(input);
+    else if(kind==="routing")result=routeExceptions(input);
+    else throw new Error("Invalid analysis request");
+    const digest=x=>createHash('sha256').update(x).digest('hex');
+    return {answer:result,receipt:{operation:kind+'/v1',route:'local',sourceSha256:digest(raw),answerSha256:digest(JSON.stringify(result))}};
+}
+
 export function localCatalog(cwd,env,request){
+  const analysis=analysisRequest(request);
+  if(analysis && env.PATHOS_N1ND_AUTO!=="0")return analyzeLocal(cwd,...analysis);
   const read=typeof request==="string" && /^(?:linhas|lines) ([\w./-]{1,180})$/i.exec(request);
   if(read && env.PATHOS_N1ND_METRICS!=="0" && hashHistory(library(cwd,env),'read:'+read[1])>=2){
     const result=solve(cwd,env,projectKey(cwd,env),"Count lines in "+read[1],catalogRequest);
@@ -111,6 +146,7 @@ export function observeVerifiedHash(root,env,file,event,expected){
     hashHistory(library(root,env),file,{client:metricClient(env),event,sha:expected});
 }
 const help = [
+  "  pathos n1nd analyze <manifest|context|regression|economy|routing> <local.json> (read-only, current folder, <=512 KiB)",
   "  pathos n1nd mine | cost '<JSON>'",
   "  pathos n1nd bind-root <registered-project> <work|lab|proof> (recipe sharing only)",
   "  pathos n1nd capabilities  (operation catalog, JSON)",
@@ -1410,6 +1446,12 @@ export async function prepareBrief(file, cwd) {
 
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
+  if(action==="analyze"){
+    if(args.length!==2)throw new Error(help);
+    const [kind,file]=args;
+    emit(JSON.stringify({kind,result:analyzeLocal(cwd,kind,file).answer}));
+    return 0;
+  }
   if(action==="bind-root" && args.length===2){
     emit(JSON.stringify(bindRecipeRoot(cwd,env,...args)));
     return 0;
@@ -1471,6 +1513,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     if (args.length) throw new Error(help);
     const { capabilities } = await import("./n1nd-brief.mjs");
     const extra=[
+      ...["manifest","context","regression","economy","routing"].map(k=>[k+"/v1","advise","Analyze "+k+" data.json"]),
       ["npm-runner/v1","advise","Identify npm test runner"],
       ["compound/v1","advise","Count lines in package.json and identify npm test runner"],
       ["preflight/v1","preflight","preflight test"],
@@ -1581,7 +1624,8 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       return 0;
     }
     if (args.length) throw new Error(help);
-    console.log(JSON.stringify({ scope:recipeScope(cwd,env),...readMetrics(catalog(cwd, env, "n1nd-metrics")), recipeEvidence:readMetrics(library(cwd,env)).recipeEvidence,
+    const metrics=readMetrics(catalog(cwd,env,"n1nd-metrics"));
+    console.log(JSON.stringify({ scope:recipeScope(cwd,env),...metrics,syntaxAdoption:adoption(metrics.syntaxLinks), recipeEvidence:readMetrics(library(cwd,env)).recipeEvidence,
       observedCosts: policyFor(cwd, env, undefined, undefined, true) }));
     return 0;
   }
@@ -1618,6 +1662,13 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       env=consultation(env);
       env[trace].request=args[0];
       if(brief && !args.external && args.length===1 && env.PATHOS_N1ND_AUTO!=="0"){
+        if(analysisRequest(args[0])){
+          const hit=localCatalog(cwd,env,args[0]);
+          env[trace].states.push("completed");
+          trackAdvice(cwd,env,"brief",{family:"literal",localOperation:hit.receipt.operation},false);
+          emit(JSON.stringify({...hit,queryId:env[trace].id}));
+          return 0;
+        }
         const plan=validationPlan(cwd,env,args[0]);
         if(plan){
           env[trace].states.push("partial");

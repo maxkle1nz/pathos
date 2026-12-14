@@ -582,3 +582,15 @@ pathos n1nd bind-root <projeto> <work|lab|proof> associa a pasta e subpastas som
 Em stats, directReasons agrupa motivos e learnedAnswers conta respostas por atalho aprendido, sem inferir economia. Use advise --brief "Verificar testes offline" para inventário parcial. Confira módulos irmãos e sys.path com Python -I antes de confiar no resultado.
 
 Para scripts descobertos, pathos n1nd advise "Verificar sintaxe Python" compila sem executar e reaproveita provas válidas. Em inventários parciais use o followup indicado (pathos n1nd recipe syntax --query <queryId>) uma vez na mesma pasta. stats.syntaxLinks distingue consulta, executor e resultado. Sintaxe não prova testes nem economia.
+
+Use pathos mission plan "Analisar contexto dados.json" ou pathos n1nd analyze context dados.json antes de delegar com base conhecida. Também aceita manifest, regression, economy e routing. Somente leitura na pasta atual, sem envio ao Jev. Veja docs/n1nd.md para os formatos. stats.syntaxAdoption conta reutilizações entre clientes identificados.
+
+### Local analysis
+
+Run `pathos n1nd analyze <kind> data.json` on a trusted, unique-key UTF-8 JSON file in the current directory (512 KiB maximum). No file referenced by the data is opened. Inputs are declarations, not independently verified measurements.
+
+- `manifest` and `context` take {"before":{"a.py":"<64 hex SHA256>"},"after":{}}. Compare hashes or prepare read/forget lists. Use the latter only when the receiver has the exact earlier base. Otherwise send full context.
+- `regression` takes {"before":{"ms":10},"after":{"ms":12},"policy":{"ms":{"direction":"min","tolerance":1}}}. Use min or max and absolute tolerance for every metric. Any regression takes priority. Inspect result.verdict even on exit 0.
+- `economy` takes an array of unique {id,baseline,candidate} pairs. Each arm requires {"execution":10,"coordination":2,"validation":1,"rework":0,"accepted":true} in integer micro-USD. Use disjoint costs for equivalent accepted results. A zero baseline yields null percent.
+- `routing` takes [{"id":"x","visibility":"public","verifiedLocal":false,"allowJev":true,"estimatedTokens":50}]. Verified local results are removed first. Private, unapproved or oversized outstanding items require review. Public authorized items are grouped up to 2048 estimated tokens per batch. Planning only, no authorization or transmission.
+- `stats.syntaxAdoption.crossAgent` counts cached syntax outcomes with different known producer and executor labels. Neither identity nor financial savings are proven by a label.
