@@ -421,3 +421,17 @@ test('diagnostics use exact exception assertions from the same inventory bytes',
   writeFileSync(file,"# quota_limit");
   assert.equal(hybrid(root,'Erro quota_limit'),undefined);
 });
+
+test('process symptoms require evidence in a single test and respect negatives',async()=>{
+  const {hybrid}=await import('../bin/n1nd-gold.mjs');
+  const root=mkdtempSync(join(tmpdir(),'symptom-'));
+  const env={PATHOS_MEMORY_HOME:root,PATHOS_N1ND_METRICS:'0'};
+  writeFileSync(join(root,'test_alpha.py'),'def test_child_starts(): pass\ndef test_remaining_files(): pass');
+  const q='O compilador terminou, mas deixou um processo aberto';
+  assert.equal(hybrid(root,q),undefined);
+  writeFileSync(join(root,'test_beta.py'),'def test_lingering_subprocess(): pass\ndef test_job_timeout(): pass');
+  assert.match(policyHint(root,env,q),/test_beta.py:1/);
+  assert.deepEqual(hybrid(root,'The job timed out').matches,['test_beta.py:2']);
+  for(const msg of ['O compilador não deixou um processo aberto','O compilador deixou um arquivo aberto','O navegador deixou um processo ativo','The job never timed out','O processo ficou ativo'])
+    assert.equal(hybrid(root,msg),undefined);
+});

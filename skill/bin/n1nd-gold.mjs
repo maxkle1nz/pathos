@@ -254,6 +254,14 @@ export function preflight(root, diagnostic) {
         if(diagnostic){
           const lines=bytes.toString('utf8').split(/\r?\n/);
           for(let i=0;i<lines.length;i++){
+            if(diagnostic.symptom){
+              const method=/^\s*(?:async\s+)?def\s+test_(\w+)\s*\(/.exec(lines[i]);
+              if(method&&diagnostic.symptom(method[1].toLowerCase().replaceAll('_',' '))){
+                diagnostic.lines.set(dir?dir+'/'+name:name,i+1);
+                break;
+              }
+              continue;
+            }
             const assertion=/^\s*(?:with\s+)?self\.assertRaisesRegex\(\s*[\w.]+\s*,\s*r?(['"])\^?([a-zA-Z]\w{2,79})\$?\1\s*\)/.exec(lines[i]);
             if(assertion && assertion[2]===diagnostic.code){
               diagnostic.lines.set(dir?dir+'/'+name:name,i+1);
@@ -339,32 +347,47 @@ export function preflight(root, diagnostic) {
   return {answer,receipt:{operation:'preflight/v1',route:'local',answerSha256:hash(JSON.stringify(answer))}};
 }
 
+// Match affirmative process symptoms to evidence in an individual test.
+function processSymptom(request){
+  if(typeof request!=='string'||request.length>180)return;
+  const text=request.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  if(!/^[a-z0-9 ,.-]+[!?]?$/.test(text)||
+    /\b(nao|nenhum|sem|nunca|no|not|never|without|zero|ignore|exceto|except|arquivo|file|socket|janela|window|browser|navegador)\b/.test(text))return;
+  if(!/\b(compilador|compilacao|compiler|build|job|executor|subprocesso|subprocess|processo filho|child process)\b/.test(text))return;
+  if(/\b(estourou o prazo|excedeu o tempo|passou do limite de tempo|timed out|exceeded the time limit)\b/.test(text))
+    return words=>/\btimeout\b/.test(words)&&/\b(job|process|tree|subprocess|executor)\b/.test(words);
+  if(/\b(processo|subprocesso|filho|auxiliar|child|process|helper|subprocess)\b/.test(text)&&
+    /\b(ficou|continua|continuou|permaneceu|deixou|sobrou|ainda|still|remained|left|kept)\b.{0,42}\b(aberto|ativo|rodando|vivo|running|alive|active|open)\b|\b(sobreviveu|survived)\b/.test(text))
+    return words=>/\b(child|children|process|subprocess|helper)\b/.test(words)&&/\b(surviving|survives|survived|lingering|remaining|orphaned)\b/.test(words);
+}
+
 export function hybrid(root,request,env,client) {
+  const symptom=processSymptom(request);
   const error=typeof request==='string' && request.length<=180 &&
     /^(?:erro|error|falha|failure|bloqueado|blocked)[: ]+[\x60'"]?([a-z]\w{2,79})[\x60'"]?(?: (?:na|no|ao|em|during|in|on) [\p{L}\w -]+)?[.!?]?$/iu.exec(request);
   const search=typeof request==='string' && request.length<=180 &&
     /^(?:encontrar|encontre|localizar|localize|buscar|achar|find|locate) (?:o |os |the )?(?:testes?(?: de regress[aã]o)?|(?:regression )?tests?) (?:do |de |da |para |for )?([a-z0-9_-]+(?: [a-z0-9_-]+){0,5})[.?!]?$/i.exec(request);
   const syntax=typeof request==='string' && /^(?:verificar|verifique|validar|valide|conferir|confira|check|verify|validate) (?:a |the )?(?:sintaxe python|python syntax)(?: (?:dos testes descobertos|of discovered scripts))?[.!]?$/i.test(request);
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
-    !syntax && !search && !error &&
+    !syntax && !search && !error && !symptom &&
     !/^(?:validar?|valide|verifique|verificar|confira|conferir|validate|verify|check) (?:a |the )?(?:integração|integracao|integration|testes|tests|build|fixture|executor|replay|preflight|pacote|offline|módulo|modulo|CLI)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
     /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
-    const diagnostic=error?{code:error[1],lines:new Map()}:undefined;
+    const diagnostic=error||symptom?{code:error?.[1],symptom,lines:new Map()}:undefined;
     const result=preflight(root,diagnostic);
     if(!result.answer.recipes.length)return;
-    if(search||error){
-      const terms=(search||error)[1].toLowerCase().split(/[ _-]+/).filter(Boolean);
+    if(search||diagnostic){
+      const terms=(search?.[1]??'diagnostic').toLowerCase().split(/[ _-]+/).filter(Boolean);
       if(!terms.length)return;
       const matches=result.answer.recipes.filter(({kind,source})=>{
         if(kind!=='python-test'||!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\.py$/i.test(source))return false;
-        if(error)return diagnostic.lines.has(source);
+        if(diagnostic)return diagnostic.lines.has(source);
         const words=source.slice(0,-3).toLowerCase().split(/[_/-]/);
         return terms.every(term=>words.includes(term));
-      }).map(r=>error?r.source+':'+diagnostic.lines.get(r.source):r.source);
+      }).map(r=>diagnostic?r.source+':'+diagnostic.lines.get(r.source):r.source);
       if(!matches.length)return;
       return {choice:'hybrid',partial:true,...result,matches,
-        remaining:(error?'Python test candidates by error assertion: ':'Python test candidates by filename: ')+matches.slice(0,3).join(', ')+
+        remaining:(symptom?'Possible process regression by test name: ':error?'Python test candidates by error assertion: ':'Python test candidates by filename: ')+matches.slice(0,3).join(', ')+
           '. Check coverage and isolation before running. No test ran.'};
     }
     const eligible=!result.answer.skipped.length && result.answer.recipes.some(r=>['python-test','python-build'].includes(r.kind));

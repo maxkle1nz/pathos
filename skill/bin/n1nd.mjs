@@ -382,7 +382,7 @@ function binding(cwd,env,receipt){
   return scopeHash(JSON.stringify([realpathSync(cwd),recipeScope(cwd,env).origin,receipt.answerSha256]));
 }
 function validationPlan(cwd,env,request){
-  if(!/^(?:valid|verif|confir|confer|check|encontr|localiz|buscar|achar|find|locate|erro|falha|failure|bloqueado|blocked)/i.test(request))return;
+  if(typeof request!=='string'||request.length>180)return;
   const plan=hybrid(cwd,request,proofEnv(cwd,env),metricClient(env));
   if(!plan)return;
   if(plan.syntaxEligible && !plan.proof && env.PATHOS_N1ND_METRICS!=="0" && env[trace]?.id)
