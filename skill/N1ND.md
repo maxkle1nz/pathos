@@ -5,6 +5,8 @@ description: Antes de gerar, delegar ou repetir trabalho, avaliar montagem por r
 
 # N1ND em teste · Codex, Claude e Hermes
 
+Use `pathos n1nd mine` para listar verificações npm e Makefile sem executá-las. Tente `Identifique o executor de testes npm` ou `Conte as linhas de package.json` no `n1nd advise` ou em pedido único ao pool com `--leitura`. A resposta identifica apenas o executor declarado. [Evidências, limites e custo](docs/n1nd.md#local-evidence).
+
 Ao delegar trechos conhecidos, use `pathos n1nd brief mission.brief.json` para conferir a prévia local e o recibo. No JSON, informe `goal`, `accept` e `refs` com `path` relativo, `start` e `end` inclusivos a partir de 1 e `sha256` do arquivo inteiro. Se o arquivo mudou, revise as linhas antes de atualizar o hash. Com envio autorizado, use `pathos pool run claude --leitura -- -p --model MODEL @brief:mission.brief.json`, substituindo `MODEL` pelo modelo escolhido.
 
 Sem as linhas, omita `refs`, liste até 12 caminhos relativos `.py` em `files` e escreva até 12 nomes ASCII distintos entre crases em `goal`. O Python 3.8+ isolado localiza funções de módulo, inclusive assíncronas e seus decoradores, sem executar os arquivos. Se faltar uma função ou houver ambiguidade, a montagem para. Refine a lista ou use `refs` para fixar os trechos revisados.

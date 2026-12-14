@@ -86,6 +86,8 @@ Delegating a review? Preview `pathos n1nd brief mission.brief.json` locally, the
 
 Run `pathos n1nd capabilities` to list local operations in JSON. The pool can compute SHA-256, compare two files, count lines, list JSON keys and locate literal text without a model. [File operations](docs/n1nd.md#local-file-operations)
 
+Use `pathos n1nd mine` to inventory npm scripts and Makefile targets without executing them. Try `Identify npm test runner` or `Count lines in package.json` with `n1nd advise` or a single read-only pool request. The answer identifies a declared runner only. [Evidence, limits and cost](docs/n1nd.md#local-evidence).
+
 Use `advise --brief --batch` for independent consultations in one process. In `net`, `adviceBatches.complete` counts batches with all items recorded. It does not confirm execution.
 
 `pathos n1nd stats` shows distinct literal plans suggested and matched by `assemble` or `plan` + `apply` on first receipt observation within 30 minutes in the same directory (`literalPlans`). Only hashes and counters with timestamps are stored for matching. A match does not establish causality, correctness or savings. `clients` counts checks, suggestions and first-seen receipts since instrumentation. `literalLinks` pairs the last suggestion with the first matching application per distinct plan. Client labels are hints from the hook or environment, never authentication. Use `PATHOS_N1ND_CLIENT=codex`, `claude` or `hermes` for an explicit process label. Missing or conflicting signals yield `unknown`.

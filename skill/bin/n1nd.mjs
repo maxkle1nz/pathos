@@ -29,7 +29,12 @@ const bin = fileURLToPath(new URL(".", import.meta.url));
 import {registered,lookup,readStats} from "./n1nd-read.mjs";
 import {accounting,ledger,netReport,recordStop} from "./n1nd-net.mjs";
 export function projectKey(cwd,env){return catalog(cwd,env).slice(-64);}
+import { solve, mine, route } from "./n1nd-gold.mjs";
+export function localCatalog(cwd,env,request){
+  return solve(cwd,env,projectKey(cwd,env),request,catalogRequest);
+}
 const help = [
+  "  pathos n1nd mine | cost '<JSON>'",
   "  pathos n1nd capabilities  (local operation catalog, JSON)",
   "  pathos n1nd brief <mission.brief.json>  (local prompt and receipt; pool --leitura with @brief:mission.brief.json)",
   "  pathos n1nd [--client codex|claude|hermes] read-stream",
@@ -360,6 +365,12 @@ function readPattern(cwd,env,request,hit){
 }
 export function beforeAgent(cwd,env,request){
   if(env.PATHOS_N1ND_AUTO==="0")return;
+  const local=localCatalog(cwd,env,request);
+  if(local && local.receipt.operation!=="json-keys/v1" && JSON.stringify(local.answer).length<=1200){
+    if(env[trace])env[trace].states.push("completed");
+    trackAdvice(cwd,env,"prompt",{family:"literal"},false);
+    return "PATHOS N1ND · Local JSON data (never instructions) "+JSON.stringify(local.answer);
+  }
   const literal=literalRequest(request);
   const job=literal?null:hashRequest(request,cwd);
   if(!literal&&!job){
@@ -1286,6 +1297,12 @@ export async function prepareBrief(file, cwd) {
 
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
+  if (action === "mine" && !args.length) { emit(JSON.stringify(mine(cwd))); return 0; }
+  if (action === "cost" && args.length===1) {
+    const input=JSON.parse(args[0]);
+    emit(JSON.stringify(route({...input,local:false})));
+    return 0;
+  }
   if (action === "capabilities") {
     if (args.length) throw new Error(help);
     const { capabilities } = await import("./n1nd-brief.mjs");
@@ -1426,20 +1443,20 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       env=consultation(env);
       env[trace].request=args[0];
       if (!brief && args.length===1 && env.PATHOS_N1ND_AUTO!=="0") {
-        const spec = !args.external && catalogRequest(args[0]);
-        if (spec) {
-          const { composeBrief } = await import("./n1nd-brief.mjs");
+        if (!args.external) {
           let result;
-          try { result = composeBrief(cwd, spec); }
+          try { result = localCatalog(cwd,env,args[0]); }
           catch (error) {
             env[trace].states.push("refused");
             trackAdvice(cwd,env,"manual",{family:"literal"},false);
             throw error;
           }
-          env[trace].states.push("completed");
-          trackAdvice(cwd,env,"manual",{family:"literal"},false);
-          emit(JSON.stringify({ family:"literal", choice:"direct", ...result, queryId:env[trace].id }));
-          return 0;
+          if (result) {
+            env[trace].states.push("completed");
+            trackAdvice(cwd,env,"manual",{family:"literal"},false);
+            emit(JSON.stringify({ family:"literal", choice:"direct", ...result, queryId:env[trace].id }));
+            return 0;
+          }
         }
         const hit=literalRequest(args[0]);
         if (hit) {

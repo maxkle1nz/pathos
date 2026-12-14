@@ -1656,6 +1656,23 @@ async function runPoolMeasured(tool, rawChildArgs, {
   guardInbox = env === process.env && env.PATHOS_GUARD_INBOX !== "0" ? defaultGuardInbox : null,
 } = {}) {
   assertTool(tool);
+  if (readOnly && !allowPaid && !mission && !report && env.PATHOS_N1ND_AUTO !== "0" &&
+      rawChildArgs.length===4 && rawChildArgs[0]===(tool==="codex"?"exec":"-p") &&
+      (rawChildArgs[1]==="--model" || (tool==="codex" && rawChildArgs[1]==="-m")) &&
+      /^[a-z0-9][a-z0-9._:-]*$/i.test(rawChildArgs[2]) &&
+      /^(?:identify npm |identifique o executor |qual o executor |check npm |verifique npm |count |conte |list |liste |compute |calcule |compare (?:bytes of|byte a byte))/i.test(rawChildArgs[3])) {
+    const {localCatalog}=await import("./n1nd.mjs");
+    const result=localCatalog(cwd,env,rawChildArgs[3]);
+    if(result){
+      const pm=await import("./n1nd-pool.mjs");
+      const meter=pm.attempt(tool,cwd,env,true,await pm.coordinator(env));
+      if(env.n1ndRun)env.n1ndRun.receipt=result.receipt.promptSha256;
+      stderr.write("[n1nd local] "+result.receipt.operation+(result.receipt.transferred?" transferred":"")+"\n");
+      stdout.write(JSON.stringify(result.answer)+"\n");
+      await meter.finish(true);
+      return 0;
+    }
+  }
   if (!mission && !report && env.PATHOS_N1ND_AUTO !== "0" &&
       /^(copy function |copie a fun|(?:find|locate|busque|localize|procure|encontre) |(?:compare|comparar|verify|verifique|confira) sha-?256 )/i.test(rawChildArgs.at(-1) || "")) {
     const { copyRequest, executeCopy } = await import("./n1nd-auto.mjs");

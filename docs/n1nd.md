@@ -551,3 +551,11 @@ After inspecting the first results we translated each request into the other lan
 A bounded alternative uses “Python inventory: `foo`, `bar`” with “JSON by function: [def line, end line, returns, raises, required positional]”. Additional instructions leave this route on context. Check the preview first.
 
 Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks without a brief. Also supported are `Compute SHA-256 of a.py`, `List JSON keys in package.json` and `Compare bytes of a.py and b.py`. Automatic execution must be enabled. Verify `receipt.route` and `answer`.
+
+## Local evidence
+
+`pathos n1nd mine` reports candidates in the current root (package.json and Makefiles up to 256 KiB). Names are hints. Scripts never run. `Identify npm test runner` accepts exact simple test commands such as tap or jest. A pool shortcut needs --leitura, one model flag and one prompt, without --allow-paid, mission or report. Example: `pathos pool run claude --leitura -- -p --model claude-sonnet-5-5 "Count lines in package.json"`. **An unmatched pool request can still call the model.** Use n1nd advise for a local check.
+
+After two other project keys have independently matched the same runner, `Qual o executor de testes npm?` can use that evidence. For identical npm script names and relative paths with the exact body `sha256sum FILE`, first request `Compute SHA-256 of FILE` in two projects. Then `check npm NAME` rechecks the current script and computes a fresh digest. Pre/post lifecycle commands disqualify this shortcut. Only operation identifiers and project digests persist in n1nd-evidence.sqlite under the memory home. PATHOS_N1ND_AUTO=0 disables shortcuts. PATHOS_N1ND_METRICS=0 disables evidence. A match is not proof that tests passed.
+
+`pathos n1nd cost '{"warm":{"input":10,"cached":100,"output":1,"coord":2},"fresh":{"input":25,"cached":0,"output":1,"coord":0},"prices":{"input":1,"cached":0.05,"output":5}}'` compares two estimates. Counts are uncached input, cache reads, output and extra uncached coordination respectively. Prices are illustrative USD per million. Unknown prices yield unknown. This does not switch live sessions, price cache writes or measure billing.

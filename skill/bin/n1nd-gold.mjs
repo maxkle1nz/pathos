@@ -1,0 +1,175 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const MAX = 262144;
+const NAME = /(^|[:_.-])(test|lint|check|verify|validate)([:_.-]|$)/i;
+const KINDS = ['test', 'lint', 'check', 'verify', 'validate'];
+
+function readSafe(root, file) {
+  try {
+    const p = path.join(root, file);
+    const st = fs.lstatSync(p);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > MAX) return null;
+    return fs.readFileSync(p, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function kindsOf(name, body) {
+  const out = new Set();
+  const m = NAME.exec(name);
+  if (m) out.add(KINDS.find((k) => k === m[2].toLowerCase()) || 'check');
+  if (/\bsha256sum\b/.test(body)) out.add('sha256sum');
+  if (/\bwc\s+-l\b/.test(body)) out.add('wc-l');
+  return out;
+}
+
+function add(res, source, name, body) {
+  if (res.length>=256 || !/^[a-zA-Z0-9:_.-]{1,64}$/.test(name)) return;
+  const clean = name;
+  for (const kind of kindsOf(clean, body)) res.push({ source, name: clean, kind });
+}
+
+function inspect(root, visit) {
+  const res = [];
+  if (fs.lstatSync(root).isSymbolicLink()) return res;
+  const pkg = readSafe(root, 'package.json');
+  if (pkg) {
+    try {
+      const scripts = JSON.parse(pkg).scripts;
+      if (scripts && typeof scripts === 'object') {
+        for (const [n, v] of Object.entries(scripts)) {
+          if (typeof v !== 'string' || res.length>=256) continue;
+          add(res, 'package.json', n, v);
+          if (n==='test' && /^(?:tap|mocha|jest|ava|vitest|node --test)$/.test(v))
+            res.push({source:'package.json',name:n,kind:'npm-runner/v1'});
+          visit?.(n,v,scripts);
+        }
+      }
+    } catch {
+      // invalid JSON: ignore
+    }
+  }
+  for (const f of [...(process.platform === 'win32' ? ['Makefile'] : ['Makefile','makefile']), 'GNUmakefile']) {
+    const mk = readSafe(root, f);
+    if (!mk) continue;
+    let cur = null;
+    let body = '';
+    const flush = () => { if (cur) add(res, f, cur, body); };
+    for (const line of mk.split(/\r?\n/)) {
+      const t = /^([A-Za-z0-9_.-]+)\s*:(?!=)/.exec(line);
+      if (t) { flush(); cur = t[1]; body = ''; }
+      else if (cur && /^[\t ]/.test(line)) body += line + '\n';
+    }
+    flush();
+  }
+  return res;
+}
+export function mine(root) { return inspect(root); }
+
+// Translate a single exact, side-effect-free npm check. Never run a shell.
+function validator(root,name,parse) {
+  let spec;
+  inspect(root,(n,v,scripts)=>{
+    if(n!==name || Object.hasOwn(scripts,'pre'+n) || Object.hasOwn(scripts,'post'+n)) return;
+    const m=/^sha256sum ([A-Za-z0-9_][A-Za-z0-9_./-]*)$/.exec(v);
+    if(m && !m[1].endsWith('.')) spec=parse('Compute SHA-256 of '+m[1]);
+  });
+  return spec;
+}
+export function route(input) {
+  const unknown = { choice: "unknown", warmUsd: null, freshUsd: null };
+  try {
+    if (input === null || typeof input !== "object") return unknown;
+    const { warm, fresh, prices, local = false } = input;
+    const num = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+    const okUsage = (u) =>
+      u !== null && typeof u === "object" &&
+      ["input", "cached", "output", "coord"].every((k) => num(u[k]));
+    const okPrices = (p) =>
+      p !== null && typeof p === "object" &&
+      ["input", "cached", "output"].every((k) => num(p[k]));
+    if (typeof local !== "boolean") return unknown;
+    if (!okUsage(warm) || !okUsage(fresh)) return unknown;
+    const pricesGiven = prices !== undefined && prices !== null;
+    if (pricesGiven && !okPrices(prices)) return unknown;
+    const cost = (u) => {
+      const usd =
+        ((u.input + u.coord) * prices.input +
+          u.cached * prices.cached +
+          u.output * prices.output) / 1e6;
+      return Number.isFinite(usd) && usd >= 0 ? usd : null;
+    };
+    const warmUsd = pricesGiven ? cost(warm) : null;
+    const freshUsd = pricesGiven ? cost(fresh) : null;
+    if (pricesGiven && (warmUsd === null || freshUsd === null)) {
+      return local ? { choice: "local", warmUsd: null, freshUsd: null } : unknown;
+    }
+    if (local) return { choice: "local", warmUsd, freshUsd };
+    if (!pricesGiven) return unknown;
+    return { choice: warmUsd <= freshUsd ? "warm" : "fresh", warmUsd, freshUsd };
+  } catch {
+    return unknown;
+  }
+}
+
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { composeBrief } from './n1nd-brief.mjs';
+import { missionDataHome } from './mission.mjs';
+
+// Store only operation IDs and project digests. Never persist commands, paths or answers.
+function evidence(env, project, op, write) {
+  if (env.PATHOS_N1ND_METRICS === '0' || !project) return 0;
+  const home = missionDataHome(env);
+  let db;
+  try {
+    const file = path.join(home,'n1nd-evidence.sqlite');
+    if (!write && !fs.existsSync(file)) return 0;
+    if (write) fs.mkdirSync(home,{recursive:true});
+    db = new DatabaseSync(file,{timeout:250,readOnly:!write});
+    if (write) {
+      db.exec('CREATE TABLE IF NOT EXISTS seen(op TEXT, project TEXT, PRIMARY KEY(op,project))');
+      db.prepare('INSERT OR IGNORE INTO seen VALUES (?,?)').run(op,project);
+    }
+    return db.prepare('SELECT count(*) n FROM seen WHERE op=? AND project<>?').get(op,project).n;
+  } catch { return 0; } finally { db?.close(); }
+}
+export function solve(root,env,project,request,parse) {
+  if (env.PATHOS_N1ND_AUTO === '0' || typeof request !== 'string' || request.length>600 || /[\r\n]/.test(request)) return;
+  // Report a declared runner, never claim that tests ran or passed.
+  if (/^(?:identify npm test runner|identifique o executor de testes npm|qual o executor de testes npm\?)$/i.test(request)) {
+    const spec=parse('Compute SHA-256 of package.json');
+    const result=composeBrief(root,spec);
+    const bytes=readSafe(root,'package.json');
+    if (!bytes || createHash('sha256').update(bytes).digest('hex')!==result.answer['package.json']) return;
+    let test;
+    try { test=JSON.parse(bytes)?.scripts?.test; } catch { return; }
+    if (typeof test!=='string' || !/^(?:tap|mocha|jest|ava|vitest|node --test)$/.test(test)) return;
+    const key='runner/v1:'+test;
+    const count=evidence(env,project,key,false);
+    if (request.toLowerCase().startsWith('qual ') && count<2) return;
+    evidence(env,project,key,true);
+    const answer={declaredRunner:test,executed:false};
+    return {answer,receipt:{...result.receipt,operation:'npm-runner/v1',transferred:count>=2,
+      promptSha256:createHash('sha256').update('npm-runner/v1:'+result.receipt.promptSha256).digest('hex'),
+      answerSha256:createHash('sha256').update(JSON.stringify(answer)).digest('hex')}};
+  }
+  const alias=/^(?:check npm|verifique npm) ([A-Za-z0-9:_.-]{1,64})$/.exec(request);
+  const spec=alias ? validator(root,alias[1],parse) : parse(request);
+  if (!spec) return;
+  const key=name=>createHash('sha256').update(JSON.stringify([name,spec.goal,spec.files])).digest('hex');
+  if (alias && evidence(env,project,key(alias[1]),false)<2) return;
+  const result=composeBrief(root,spec);
+  if (result.receipt.route!=='local' || !result.answer) throw Error('Expected local answer');
+  if (alias) result.receipt.transferred=true;
+  else if (result.receipt.operation==='sha256/v1') {
+    inspect(root,(name,v,scripts)=>{
+      if (/^[A-Za-z0-9:_.-]{1,64}$/.test(name) && v==='sha256sum '+spec.files[0] &&
+          !Object.hasOwn(scripts,'pre'+name) && !Object.hasOwn(scripts,'post'+name))
+        evidence(env,project,key(name),true);
+    });
+  }
+  return result;
+}
