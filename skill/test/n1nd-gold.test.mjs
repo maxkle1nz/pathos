@@ -370,7 +370,18 @@ test('prompt groups explicit sibling syntax checks and returns only unresolved n
  }
  const q='Verifique a sintaxe Python em app1 e app2';
  const parse=q=>JSON.parse(beforeAgent(root,env,q).split('folders. ')[1]);
- assert.equal(parse(q).answer.ok,true);
+ const summary=parse(q);
+ assert.equal(summary.answer.ok,true);
+ assert.equal(summary.testsExecuted,false);
+ assert.deepEqual(summary.remaining,[]);
+ for(const r of summary.answer.results){
+   assert.equal(r.syntaxOk,true);
+   assert.equal(r.proof,undefined);
+   assert.equal(r.inventory,preflight(join(root,r.folder)).receipt.answerSha256);
+ }
+ writeFileSync(join(root,'app2','test_x.py'),'x=');
+ assert.deepEqual(parse(q).remaining,['app2']);
+ writeFileSync(join(root,'app2','test_x.py'),'x=1');
  assert.deepEqual(parse('Check Python syntax in app1, app2 and missing').remaining,['missing']);
  assert.equal(beforeAgent(root,{...env,PATHOS_N1ND_AUTO:'0'},q),undefined);
  for(const bad of ['../a e app2','app1 e APP1','app1 e app2 e rode testes','app1; app2'])

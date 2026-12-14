@@ -540,8 +540,14 @@ function groupedSyntax(cwd,env,query,channel){
   const answer=syntaxBatch(cwd,env,names);
   env[trace]?.states.push(answer.ok?'completed':'partial');
   trackAdvice(cwd,env,channel,{family:'literal',partial:!answer.ok,localOperation:'syntax-batch/v1'},!answer.ok);
+  const remaining=answer.results.filter(r=>!r.proof?.syntaxOk).map(r=>r.folder);
+  if(channel==='prompt'||channel==='brief'){
+    answer.results=answer.results.map(({folder,proof,error})=>proof?
+      {folder,syntaxOk:proof.syntaxOk,filesChecked:proof.filesChecked,inventory:proof.receipt?.answerSha256,
+       reused:proof.reused}:{folder,error});
+  }
   return {choice:answer.ok?'local':'hybrid',queryId:env[trace]?.id,answer,testsExecuted:false,
-    remaining:answer.results.filter(r=>!r.proof?.syntaxOk).map(r=>r.folder)};
+    remaining};
 }
 
 export function beforeAgent(cwd,env,request){
