@@ -252,16 +252,31 @@ export function preflight(root) {
         if(!stat.isFile()||stat.isSymbolicLink()||stat.size>MAX){skipped.push(dir||'.');continue;}
         const bytes=fs.readFileSync(file);
         const siblings=[],dependencies={};
-        for(const m of bytes.toString('utf8').matchAll(/^(?:from|import) ([A-Za-z_]\w{0,63})\b/gm)){
-          if(siblings.length>=8)break;
-          const sibling=m[1]+'.py';
+        // Static candidates only. Never import a project module or assume Python's search path.
+        const candidates=new Set();
+        let incomplete=false;
+        for(const line of bytes.toString('utf8').split(/\r?\n/)){
+          const m=/^\s*(?:from\s+([.\w]+)\s+)?import\s+([^#;]+)/.exec(line);
+          if(!m)continue;
+          const mod=m[1]?.replace(/^\./,'');
+          if(m[1]?.startsWith('..') || /[()\\;]/.test(m[2]) || line.includes(';'))incomplete=true;
+          for(const part of mod?[mod]:m[2].split(',')){
+            const id=/^\s*([A-Za-z_]\w{0,63})(?=\s|\.|$)/.exec(part)?.[1];
+            if(!id || candidates.size>=64){incomplete=true;continue;}
+            candidates.add(id);
+          }
+        }
+        for(const id of candidates){
+          const sibling=id+'.py';
           const dep=path.join(folder,sibling);
           const st=fs.lstatSync(dep,{throwIfNoEntry:false});
           if(!st || siblings.includes(sibling))continue;
           if(!st.isFile()||st.isSymbolicLink()||st.size>MAX){skipped.push(dir||'.');continue;}
+          if(siblings.length>=8){incomplete=true;break;}
           siblings.push(sibling);
           dependencies[sibling]=hash(fs.readFileSync(dep));
         }
+        if(incomplete)skipped.push('python-imports');
         recipes.push({source:dir?dir+'/'+name:name,kind:name.startsWith('test_')||name.endsWith('_test.py')?'python-test':'python-build',
           sha256:hash(bytes),siblingImports:siblings,dependencies});
       }
@@ -276,13 +291,13 @@ export function preflight(root) {
   }
   recipes.sort((a,b)=>a.source.localeCompare(b.source));
   const answer={recipes,skipped,executed:false,passed:null,
-    isolationRisk:recipes.some(r=>r.siblingImports?.length>0)};
+    isolationRisk:skipped.includes("python-imports")||recipes.some(r=>r.siblingImports?.length>0)};
   return {answer,receipt:{operation:'preflight/v1',route:'local',answerSha256:hash(JSON.stringify(answer))}};
 }
 
 export function hybrid(root,request,env,client) {
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
-    !/^(?:validar?|valide|verifique|conferir|validate|check) (?:a |the )?(?:integração|integration|testes|tests|build)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
+    !/^(?:validar?|valide|verifique|verificar|confira|conferir|validate|verify|check) (?:a |the )?(?:integração|integration|testes|tests|build)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
     /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const result=preflight(root);
@@ -292,7 +307,7 @@ export function hybrid(root,request,env,client) {
       try{proof=syntaxProof(root,env,client,'lookup',result);}catch{}
     }
     return {choice:'hybrid',partial:true,...result,...(proof?{proof}:{}),
-      remaining:'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
+      remaining:(result.answer.isolationRisk?'Check sibling imports and sys.path under Python -I. ':'')+'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
   }catch{return;}
 }
 

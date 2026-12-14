@@ -206,3 +206,33 @@ test('share verified reads by project, recheck each destination and isolate labs
  assert.equal(evidence[0].observations,2);
  assert.equal(evidence[0].crossClient,1);
 });
+
+test('offline inventory checks indented, multiple and relative imports and flags truncation',()=>{
+ const root=mkdtempSync(join(tmpdir(),'imports-'));
+ const file=join(root,'test_demo.py');
+ for(const id of 'abcdefghi')writeFileSync(join(root,id+'.py'),'raise RuntimeError()');
+ writeFileSync(file,'if True:\r\n    import a as x, b\r\n    from .c import f\r\n    from . import d\r\n');
+ const plan=hybrid(root,'Verificar testes offline');
+ assert.deepEqual(plan.answer.recipes[0].siblingImports,['a.py','b.py','c.py','d.py']);
+ assert.match(plan.remaining,/sys.path/);
+ assert.equal(plan.answer.executed,false);
+ writeFileSync(file,'import a,b,c,d,e,f,g,h,i');
+ assert.ok(preflight(root).answer.skipped.includes('python-imports'));
+});
+
+test('brief attribution separates learned shortcuts from ordinary answers and diagnostics',async()=>{
+ const cwd=mkdtempSync(join(tmpdir(),'brief-reuse-'));
+ const env={PATHOS_MEMORY_HOME:join(cwd,'state'),PATHOS_N1ND_CLIENT:'codex',PATHOS_N1ND_REPORTS:'0'};
+ writeFileSync(join(cwd,'example.cfg'),'one');
+ for(const id of ['first','second'])observeRead(cwd,env,'example.cfg',id,'one');
+ env.PATHOS_N1ND_CLIENT='hermes';
+ await runN1nd(['advise','--brief','linhas example.cfg'],cwd,env);
+ await runN1nd(['advise','Conte linhas em example.cfg'],cwd,env);
+ await runN1nd(['advise','integrar executor offline'],cwd,env);
+ const stats=readMetrics(join(env.PATHOS_MEMORY_HOME,'n1nd-metrics',projectKey(cwd,env)));
+ assert.equal(stats.completedLocal,2);
+ assert.equal(stats.learnedAnswers.length,1);
+ assert.equal(stats.learnedAnswers[0].n,1);
+ assert.equal(stats.learnedAnswers[0].client,'hermes');
+ assert.equal(stats.directReasons[0].reason,'integration');
+});

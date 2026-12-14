@@ -38,3 +38,8 @@ test("unknown input cannot contribute arbitrary labels", () => {
   }
   assert.equal(directReason(null, null), null);
 });
+
+test('fixed diagnostic categories never imply execution',()=>{
+ for(const [q,r] of [['validar fixture offline','validation'],['integrar cli','integration'],['leitura local','inspection'],['video-santana','short_label'],['nao validar','blocked']])
+   assert.equal(directReason(q,{choice:'direct'}),r);
+});

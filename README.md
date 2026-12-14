@@ -90,6 +90,8 @@ In pathos n1nd stats, completedLocal counts locally completed queries, catalogRe
 
 pathos n1nd bind-root <project> <work|lab|proof> links a directory tree for recipes only. Check scope.library and recipeEvidence in stats. After two verified full reads try "lines file.cfg". The destination is rechecked. Set PATHOS_N1ND_ORIGIN=lab for experiments.
 
+In stats, directReasons groups reasons and learnedAnswers counts learned shortcuts, without inferring savings. Use advise --brief "Verify tests offline" for a partial inventory. Check sibling modules and sys.path under Python -I before relying on it.
+
 Use pathos n1nd recipe syntax to share syntax checks for discovered Python scripts. --fresh bypasses the cache. This does not run tests or guarantee isolation.
 
 Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
