@@ -17,6 +17,10 @@ test("batch validates all items before routing and keeps separate consultations"
  assert.deepEqual(output.map(v=>v.index),[0,1]);
  assert.ok(output.every(v=>v.answer==="direct"));
  const queries=netReport(cwd).projects[0].recentQueries;
+ assert.match(queries[0].batchId,/^[a-f0-9]{32}$/);
+ assert.ok(queries.every(q=>q.batchId===queries[0].batchId && q.size===2));
+ assert.deepEqual(queries.map(q=>q.position).sort(),[0,1]);
+ assert.deepEqual(netReport(cwd).projects[0].adviceBatches.map(r=>({...r})),[{client:"hermes",batches:1,queries:2,complete:1}]);
  assert.equal(new Set(queries.map(v=>v.id)).size,2);
  assert.deepEqual(queries.map(v=>v.reason).sort(),["analysis","test_run"]);
 });

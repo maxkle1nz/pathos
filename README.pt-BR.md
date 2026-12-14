@@ -82,7 +82,7 @@ No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Regi
 
 [Como funciona o N1ND](docs/n1nd/README.md) · [Guia rápido](docs/n1nd/GUIA.md)
 
-Use `advise --brief --batch` para consultas independentes em um processo.
+Use `advise --brief --batch` para consultas independentes em um processo. `net` identifica os lotes em `adviceBatches`. `complete` confirma apenas o registro de todos os itens.
 
 `pathos n1nd stats` mostra em `literalPlans` planos distintos sugeridos e montados por `assemble` ou `plan` + `apply` com recibo visto pela primeira vez na mesma pasta em até 30 minutos. A correlação usa hashes, contadores e horários. Não prova causalidade, acerto ou economia. `clients` conta consultas, sugestões e primeiros recibos desde a ativação. `literalLinks` associa a última sugestão à primeira aplicação correspondente por plano. Os rótulos vêm do hook ou ambiente, sem autenticação. Defina `PATHOS_N1ND_CLIENT` como `codex`, `claude` ou `hermes` para identificar o processo explicitamente. Sinais ausentes ou conflitantes viram `unknown`.
 

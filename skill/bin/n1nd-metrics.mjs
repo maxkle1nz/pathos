@@ -96,6 +96,13 @@ export function recordMetric(directory, kind, result, env = {}) {
           db.prepare("INSERT OR IGNORE INTO consultations VALUES(?,unixepoch(),?,?,?,?,?,NULL,NULL)")
             .run(result.query,client,result.discovered?"discovered":row[1],result.status,result.elapsed,
               result.suggested?digest(result.preview):null);
+          if(result.adviceBatch){
+            const {id,index,size}=result.adviceBatch;
+            if(/^[a-f0-9]{32}$/.test(id)&&Number.isInteger(size)&&size>=2&&size<=12&&Number.isInteger(index)&&index>=0&&index<size){
+              db.exec("CREATE TABLE IF NOT EXISTS advice_batches(id TEXT PRIMARY KEY,group_id TEXT,position INTEGER,size INTEGER,UNIQUE(group_id,position))");
+              db.prepare("INSERT OR IGNORE INTO advice_batches VALUES(?,?,?,?)").run(result.query,id,index,size);
+            }
+          }
           if(result.status==="direct"&&DIRECT_REASONS.includes(result.reason)){
             db.exec("CREATE TABLE IF NOT EXISTS direct_reasons(id TEXT PRIMARY KEY,reason TEXT)");
             db.prepare("INSERT OR IGNORE INTO direct_reasons VALUES(?,?)").run(result.query,result.reason);

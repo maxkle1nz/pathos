@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { directReason } from "./n1nd-reasons.mjs";
 import { learnReads } from "./n1nd-repeat.mjs";
+const adviceBatch=Symbol("adviceBatch");
 const trace=Symbol("query");
 function consultation(env){
   return {...env,[trace]:{id:randomUUID().replaceAll("-",""),start:performance.now(),states:[]}};
@@ -248,7 +249,7 @@ export function trackAdvice(cwd, env, channel, decision, suggestion, plan) {
   const reason=status==="direct"?directReason(t?.request||"",decision):null;
   const partial = Boolean(decision.partial || decision.opportunities?.length);
   if (partial && channel === "brief" && !suggestion) suggestion = "PATHOS N1ND · " + subtaskHint(decision);
-  metric(cwd, env, "advice", { channel, partial, reason, query:t?.id, discovered:decision.discovered===true, status, checks:t?.ops, elapsed:t?Math.ceil(performance.now()-t.start):0, preview:decision.proposal?.preview, ready: Boolean(decision.proposal),
+  metric(cwd, env, "advice", { channel, partial, reason, adviceBatch:env[adviceBatch], query:t?.id, discovered:decision.discovered===true, status, checks:t?.ops, elapsed:t?Math.ceil(performance.now()-t.start):0, preview:decision.proposal?.preview, ready: Boolean(decision.proposal),
     detected: partial || ["literal", "repeated", "agents", "directory"].includes(decision.family),
     suggested: decision.family !== "directory" && Boolean(suggestion), plan: suggestion && plan, cwd });
   return suggestion;
@@ -1357,10 +1358,11 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
        requests.some(q=>!q.trim() || q.trimStart().startsWith("-") || q.length>4096 || /[\r\n]/.test(q)))
       throw new AdviceUsageError("Use 2 a 12 pedidos independentes entre aspas.");
     let failed=false;
+    const id=randomUUID().replaceAll("-","");
     for(const [index,q] of requests.entries()){
       try{
         let answer;
-        await executeN1nd(["advise","--brief",q],cwd,env,value=>{answer=value;});
+        await executeN1nd(["advise","--brief",q],cwd,{...env,[adviceBatch]:{id,index,size:requests.length}},value=>{answer=value;});
         if(typeof answer!=="string")throw Error();
         emit(JSON.stringify({index,answer}));
       }catch{

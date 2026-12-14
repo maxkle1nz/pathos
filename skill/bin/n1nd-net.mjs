@@ -87,6 +87,13 @@ export function netReport(home,only) {
           if(rows.length){
             project(ent.name).consultations=rows;
             project(ent.name).recentQueries=db.prepare("SELECT id,at,client,channel,state,executor,ms FROM consultations ORDER BY rowid DESC LIMIT 20").all();
+            if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='advice_batches'").get()){
+              project(ent.name).adviceBatches=db.prepare(`SELECT client, count(*) batches, sum(n) queries, sum(n=size) complete FROM
+                (SELECT client,group_id,size,count(*) n FROM consultations JOIN advice_batches USING(id) GROUP BY client,group_id,size)
+                GROUP BY client`).all();
+              const batch=db.prepare("SELECT group_id AS batchId,position,size FROM advice_batches WHERE id=?");
+              for(const q of project(ent.name).recentQueries)Object.assign(q,batch.get(q.id));
+            }
             if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_reasons'").get()){
               project(ent.name).directReasons=db.prepare("SELECT client,channel,reason,count(*) n FROM consultations JOIN direct_reasons USING(id) GROUP BY client,channel,reason").all();
               const find=db.prepare("SELECT reason FROM direct_reasons WHERE id=?");

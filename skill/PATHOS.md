@@ -29,7 +29,7 @@ For compound prompts, hooks and `advise` preflight up to three leading explicit 
 
 During Codex and Claude execution, `review function sum` triggers literal lookup in up to three distinct files read by the agent. `compare SHA256 of the two files you read` checks the first two eligible distinct files. Read only. Hermes can use `inspect` explicitly. See `consultations` and `recentQueries` in `net`. Keep the proposal key for receipt attribution. Local completion alone cannot establish savings including coordination.
 
-For 2–12 independent requests in the same directory, run `pathos n1nd advise --brief --batch "Review generator" "Review integration"`. Each JSON line contains a zero-based index and `answer` or `error`. Check the exit code. This batches consultations only. Each decision is tracked separately.
+For 2–12 independent requests in the same directory, run `pathos n1nd advise --brief --batch "Review generator" "Review integration"`. Each JSON line contains a zero-based index and `answer` or `error`. Check the exit code. This batches consultations only. Each decision is tracked separately. In `net`, `adviceBatches.complete` counts batches with all items recorded. It does not confirm execution.
 
 After two distinct verified literal hits in one unchanged file, `find "term"` can probe that file only. Conflicting files disable inference. Relative paths and hashes are shared locally within the same root and catalog. Set `PATHOS_N1ND_REPEAT=0` to opt out. See `directReasons` in `net` for routing diagnostics.
 
