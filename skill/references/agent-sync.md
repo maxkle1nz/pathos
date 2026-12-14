@@ -28,5 +28,6 @@ O N1ND combina duas leituras locais validadas, por exemplo `Conte linhas em pack
 
 N1ND em teste. Consulte `pathos n1nd --help`. Reporte falhas com `pathos n1nd report <cliente> <projeto> <operação> "esperado e observado sem dados privados"` e confirme o ID em pathos-next-prompt. A cada atualização de PATHOS ou N1ND, sincronize e confira manuais, skills e orientação global de todos os perfis instalados. Preserve instruções locais e faça backup.
 Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, apenas contagem de linhas e SHA-256.
+Codex e Claude usam stats.afterDirect para contar a primeira leitura ou SHA256 verificado em até 120 s após pathos n1nd advise manual isolado com direct sem resposta, na mesma sessão e pasta. Sequência não prova economia.
 Os hooks de Codex e Claude também aprendem `hash demo.cfg` após dois resultados verificados de `(Get-FileHash demo.cfg).Hash`.
 <!-- /pathos-guidance -->

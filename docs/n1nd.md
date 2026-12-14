@@ -604,4 +604,5 @@ Run `pathos n1nd analyze <kind> data.json` on a trusted, unique-key UTF-8 JSON f
 Na raiz do repositório, pathos mission plan "Contexto Git" compara HEAD ao primeiro pai. Use "Contexto Git desde <SHA completo>" para outra base ancestral. Considere somente commits. Sem a base no agente receptor, forneça contexto completo. Se a prova de sintaxe já veio na consulta, não repita --query.
 
 Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, apenas contagem de linhas e SHA-256.
+Codex e Claude usam stats.afterDirect para contar a primeira leitura ou SHA256 verificado em até 120 s após pathos n1nd advise manual isolado com direct sem resposta, na mesma sessão e pasta. Sequência não prova economia.
 Os hooks de Codex e Claude também aprendem `hash demo.cfg` após dois resultados verificados de `(Get-FileHash demo.cfg).Hash`.

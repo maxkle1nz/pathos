@@ -246,4 +246,5 @@ PATHOS is released under the [MIT License](LICENSE). The bundled [agy bridge](sk
 Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks without a brief. Also supported are `Compute SHA-256 of a.py`, `List JSON keys in package.json` and `Compare bytes of a.py and b.py`. Automatic execution must be enabled. Verify `receipt.route` and `answer`.
 
 N1ND can answer `Get the SHA256 and line count for package.json` with both results in `answer.operations`. The pair shares one file read. INI support is limited to line counts and SHA-256.
+Codex and Claude: stats.afterDirect counts a verified read or SHA256 after a standalone manual pathos n1nd advise returning direct without an answer, within 120 seconds in the same session and folder. Sequence alone does not prove savings.
 Codex and Claude hooks also learn `hash demo.cfg` after two verified `(Get-FileHash demo.cfg).Hash` results.

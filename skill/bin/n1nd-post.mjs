@@ -54,6 +54,29 @@ async function run(e, client) {
   const dir = path.join(os.homedir(), ".pathos", "n1nd-post");
   const id = createHash("sha256").update(JSON.stringify([client, e.session_id, root])).digest("hex");
   const state = path.join(dir, id);
+  const pendingId=state+".direct";
+  function takeDirect(){
+    if(!fs.existsSync(pendingId))return;
+    const query=fs.readFileSync(pendingId,"utf8");
+    fs.unlinkSync(pendingId);
+    return query;
+  }
+  const command=String(e.tool_input?.command||e.tool_input?.cmd||"").trim();
+  if(e.hook_event_name==="UserPromptSubmit")takeDirect();
+  if(e.hook_event_name==="PostToolUse" && /\bn1nd\s+advise\b/i.test(command)){
+    takeDirect();
+    if(process.env.PATHOS_N1ND_AUTO!=="0" && process.env.PATHOS_N1ND_METRICS!=="0" &&
+       !e.error && !e.tool_response?.is_error && e.tool_response?.exit_code===0 &&
+       /^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name) &&
+       /^(?:&\s+)?["']?(?:[\w.:/\\-]+[/\\])?pathos(?:\.cmd)?["']?\s+n1nd\s+advise\s+[^;\r\n|&]+$/i.test(command)){
+      const result=JSON.parse(e.tool_response.stdout??e.tool_response.output??"null");
+      if(result?.choice==="direct" && !result.answer && /^[a-f0-9]{32}$/.test(result.queryId)){
+        fs.mkdirSync(dir,{recursive:true,mode:0o700});
+        fs.writeFileSync(pendingId,result.queryId,{flag:"wx",mode:0o600});
+      }
+    }
+    return;
+  }
   if (e.hook_event_name === "UserPromptSubmit") {
     fs.rmSync(state, {force:true});
     const prompt = String(e.prompt || "").trim();
@@ -96,11 +119,11 @@ async function run(e, client) {
     const value=String(e.tool_response.stdout??e.tool_response.output??"").trim();
     if(ps && /^[a-f0-9]{64}$/i.test(value) && !t.cwd && (!t.workdir || path.resolve(root,t.workdir)===root)){
       const {observeVerifiedHash}=await import("./n1nd.mjs");
-      observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client},ps[2].replaceAll("\\","/"),id+":"+e.tool_use_id,value.toLowerCase());
+      observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},ps[2].replaceAll("\\","/"),id+":"+e.tool_use_id,value.toLowerCase());
     }
     if(cmd && output && output[2]===cmd[1] && !t.workdir && !t.cwd){
       const {observeVerifiedHash}=await import("./n1nd.mjs");
-      observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client},cmd[1],id+":"+e.tool_use_id,output[1].toLowerCase());
+      observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},cmd[1],id+":"+e.tool_use_id,output[1].toLowerCase());
     }
   }
   if(e.hook_event_name==="PostToolUse" && e.tool_use_id && !e.error && !e.tool_response?.is_error &&
@@ -113,7 +136,7 @@ async function run(e, client) {
         const file=sourceOf(e,root,true);
         if(file){
           const {observeRead}=await import("./n1nd.mjs");
-          observeRead(root,{...process.env,PATHOS_N1ND_CLIENT:client},file,id+":"+e.tool_use_id,output);
+          observeRead(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},file,id+":"+e.tool_use_id,output);
         }
       }catch{ /* optional, independent of the pending request */ }
     }

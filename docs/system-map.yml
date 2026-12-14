@@ -103,4 +103,5 @@ produtos:
   - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
 
 # Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, apenas contagem de linhas e SHA-256.
+# Codex e Claude usam stats.afterDirect para contar a primeira leitura ou SHA256 verificado em até 120 s após pathos n1nd advise manual isolado com direct sem resposta, na mesma sessão e pasta. Sequência não prova economia.
 # Os hooks de Codex e Claude também aprendem `hash demo.cfg` após dois resultados verificados de `(Get-FileHash demo.cfg).Hash`.

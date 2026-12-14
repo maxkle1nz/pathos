@@ -6,6 +6,20 @@ import { DatabaseSync } from "node:sqlite";
 import { adoption } from "./n1nd-adoption.mjs";
 import { DIRECT_REASONS } from "./n1nd-reasons.mjs";
 const filename = "metrics.sqlite";
+
+// Correlation is sequence evidence only. Never persist the command or file name.
+export function linkDirect(dir,client,id,event,kind){
+  if(!/^[a-f0-9]{32}$/.test(id)||!["read","sha256"].includes(kind)||!event)return;
+  const file=join(dir,filename);
+  if(!existsSync(file)||!lstatSync(file).isFile())return;
+  const db=new DatabaseSync(file);
+  try{
+    db.exec("CREATE TABLE IF NOT EXISTS after_direct(id TEXT PRIMARY KEY,event TEXT UNIQUE,kind TEXT)");
+    db.prepare(`INSERT OR IGNORE INTO after_direct SELECT id,?,? FROM consultations
+      WHERE id=? AND client=? AND channel='manual' AND state='direct'
+      AND at BETWEEN unixepoch()-120 AND unixepoch()`).run(digest(event),kind,id,client);
+  }finally{db.close();}
+}
 const channels = ["prompt", "brief", "inline", "manual"];
 const actions = ["route", "accept", "apply", "undo"];
 const object = value => value && typeof value === "object" && !Array.isArray(value);
@@ -287,7 +301,7 @@ function recipeTotals(rows=[]){
 }
 
 export function allMetrics(root,excluded=new Set()) {
-  const totals = { processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { afterDirect:{read:0,sha256:0}, processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
@@ -308,6 +322,7 @@ export function allMetrics(root,excluded=new Set()) {
       totals.catalogs++;
       totals.completedLocal+=r.completedLocal;
       totals.catalogReceipts+=r.catalogReceipts;
+      for(const key of Object.keys(totals.afterDirect))totals.afterDirect[key]+=r.afterDirect[key];
       for(const key of Object.keys(totals.answerEvidence))totals.answerEvidence[key]+=r.answerEvidence[key];
       if (r.autoHashes) for (const [key,n] of Object.entries(r.autoHashes)) {
         totals.autoHashes ??= {};
@@ -344,7 +359,7 @@ export function readMetrics(directory) {
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
     schema: "pathos-n1nd-metrics-v1",
-    completedLocal:0, catalogReceipts:0, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
+    afterDirect:{read:0,sha256:0}, completedLocal:0, catalogReceipts:0, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -365,6 +380,8 @@ export function readMetrics(directory) {
       report.syntaxRecipes=recipeTotals(report.syntaxRecipesByClient);
     }
     if(has('metric_origin'))report.origin=db.prepare('SELECT origin FROM metric_origin').get()?.origin;
+    if(has('after_direct'))for(const {kind,n} of db.prepare('SELECT kind,count(*) n FROM after_direct GROUP BY kind').all())
+      if(Object.hasOwn(report.afterDirect,kind))report.afterDirect[kind]=n;
     if(has('consultations')){
       if(has('syntax_links'))report.syntaxLinks=db.prepare("SELECT c.client,c.channel,s.executor,coalesce(s.outcome,'pending') outcome,s.producer,count(*) n FROM syntax_links s JOIN consultations c USING(id) GROUP BY c.client,c.channel,s.executor,s.outcome,s.producer").all();
       if(has('learned_answers'))report.learnedAnswers=db.prepare("SELECT client,channel,operation,count(*) n FROM learned_answers JOIN consultations USING(id) JOIN local_answers USING(id) GROUP BY client,channel,operation").all();

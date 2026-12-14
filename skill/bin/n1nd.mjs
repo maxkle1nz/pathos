@@ -24,7 +24,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { meterExpansion } from "./n1nd-meter.mjs";
 export { meterExpansion };
-import { syntaxStatus, syntaxLink, recordMetric, reviewProcess, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
+import { linkDirect, syntaxStatus, syntaxLink, recordMetric, reviewProcess, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
 
 const bin = fileURLToPath(new URL(".", import.meta.url));
 import {registered,lookup,readStats} from "./n1nd-read.mjs";
@@ -87,7 +87,11 @@ export function observeRead(root,env,file,event,output){
   const result=localCatalog(root,{...env,PATHOS_N1ND_METRICS:"0"},"Compute SHA-256 of "+file);
   const sha=scopeHash(output);
   if(result?.receipt.operation==="sha256/v1" && result.answer[file]===sha)
+  {
     hashHistory(library(root,env),'read:'+file,{client:metricClient(env),event,sha,kind:'read'});
+    const query=env.takeDirect?.();
+    if(query)linkDirect(catalog(root,env,"n1nd-metrics"),metricClient(env),query,event,"read");
+  }
 }
 
 import {manifestDelta} from './n1nd-manifest.mjs';
@@ -152,7 +156,11 @@ export function observeVerifiedHash(root,env,file,event,expected){
   if(env.PATHOS_N1ND_AUTO==="0" || env.PATHOS_N1ND_METRICS==="0")return;
   const result=localCatalog(root,{...env,PATHOS_N1ND_METRICS:"0"},"Compute SHA-256 of "+file);
   if(result?.receipt.operation==="sha256/v1" && result.answer[file]===expected)
+  {
     hashHistory(library(root,env),file,{client:metricClient(env),event,sha:expected});
+    const query=env.takeDirect?.();
+    if(query)linkDirect(catalog(root,env,"n1nd-metrics"),metricClient(env),query,event,"sha256");
+  }
 }
 const help = [
   "  pathos n1nd advise 'Git context [since <full ancestor SHA>]' (commits only, run at repo root)",
