@@ -253,7 +253,8 @@ export function preflight(root) {
         const bytes=fs.readFileSync(file);
         const siblings=[],dependencies={};
         // Static candidates only. Never import a project module or assume Python's search path.
-        const candidates=new Set();
+        const candidates=new Set(),children=new Map();
+        let childCount=0;
         let incomplete=false;
         for(const line of bytes.toString('utf8').split(/\r?\n/)){
           const m=/^\s*(?:from\s+([.\w]+)\s+)?import\s+([^#;]+)/.exec(line);
@@ -264,6 +265,15 @@ export function preflight(root) {
             const id=/^\s*([A-Za-z_]\w{0,63})(?=\s|\.|$)/.exec(part)?.[1];
             if(!id || candidates.size>=64){incomplete=true;continue;}
             candidates.add(id);
+            const parts=part.trim().split(/\s+/)[0].split('.');
+            if(parts.length>2)incomplete=true;
+            const names=parts.length>1?[parts[1]]:mod?m[2].split(',').map(v=>v.trim().split(/\s+/)[0]):[];
+            for(const name of names){
+              if(!/^[A-Za-z_]\w{0,63}$/.test(name)||childCount>=64){incomplete=true;break;}
+              if(!children.has(id))children.set(id,new Set());
+              children.get(id).add(name);
+              childCount++;
+            }
           }
         }
         for(const id of candidates){
@@ -271,7 +281,10 @@ export function preflight(root) {
           const pkg=fs.lstatSync(path.join(folder,id),{throwIfNoEntry:false});
           if(pkg?.isSymbolicLink())incomplete=true;
           const files=[id+'.py'];
-          if(pkg?.isDirectory() && !pkg.isSymbolicLink())files.push(id+'/__init__.py');
+          if(pkg?.isDirectory() && !pkg.isSymbolicLink()){
+            files.push(id+'/__init__.py');
+            for(const child of children.get(id)??[])files.push(id+'/'+child+'.py');
+          }
           for(const sibling of files){
             const dep=path.join(folder,sibling);
             const st=fs.lstatSync(dep,{throwIfNoEntry:false});

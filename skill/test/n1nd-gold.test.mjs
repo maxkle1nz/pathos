@@ -333,3 +333,18 @@ test('syntax batch isolates changed children and never caches a failed check',as
   writeFileSync(file,'x=2\r\n');
   await check([0,0,0]);
 });
+
+test('CRLF package submodules invalidate inventory even without initializer',()=>{
+ const root=mkdtempSync(join(tmpdir(),'local-submodule-'));
+ mkdirSync(join(root,'helper'));
+ const child=join(root,'helper','codec.py');
+ writeFileSync(child,'raise RuntimeError()');
+ for(const statement of ['import helper.codec as c','from helper.codec import decode','from helper import codec']){
+  writeFileSync(join(root,'test_x.py'),statement+'\r\n');
+  const plan=preflight(root);
+  assert.equal(plan.answer.isolationRisk,true);
+  assert.deepEqual(plan.answer.recipes[0].siblingImports,['helper/codec.py']);
+  writeFileSync(child,statement+'\r\n');
+  assert.notEqual(preflight(root).receipt.answerSha256,plan.receipt.answerSha256);
+ }
+});
