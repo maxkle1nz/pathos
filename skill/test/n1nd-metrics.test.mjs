@@ -205,3 +205,19 @@ test('process reviews bind once to local predictions and exclude lab records',as
   }
   assert.deepEqual(allMetrics(root).processReviews,{hit:1,wrong:1,missed:1,declined:1});
 });
+
+test('same verified result counts once per query and groups only identified clients per catalog',()=>{
+  const root=mkdtempSync(join(tmpdir(),'answers-'));
+  for(const c of ['a','b','c']){
+    const dir=join(root,c.repeat(64));
+    for(const [i,client] of ['codex','unknown','hermes','codex'].entries()){
+      const env={PATHOS_N1ND_CLIENT:client,PATHOS_N1ND_ORIGIN:c==='c'?'lab':'work'};
+      const answerKey=(i===3?'e':c==='b'&&i===2?'a':'f').repeat(64);
+      const result={channel:'manual',detected:true,suggested:false,status:'completed',elapsed:1,
+        localOperation:'lines/v1',query:String(i).repeat(32),answerKey};
+      assert.ok(recordMetric(dir,'advice',result,env));
+      assert.ok(recordMetric(dir,'advice',result,env));
+    }
+  }
+  assert.deepEqual(allMetrics(root).answerEvidence,{linked:8,repeats:3,crossClientGroups:1});
+});

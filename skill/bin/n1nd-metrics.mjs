@@ -134,6 +134,10 @@ export function recordMetric(directory, kind, result, env = {}) {
             .run(result.query,client,result.discovered?"discovered":row[1],result.status,result.elapsed,
               result.suggested?digest(result.preview):null);
           if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing)\/v1$/.test(result.localOperation)){
+            if(/^[0-9a-f]{64}$/.test(result.answerKey)){
+              db.exec("CREATE TABLE IF NOT EXISTS answer_keys(id TEXT PRIMARY KEY, fingerprint TEXT)");
+              db.prepare("INSERT OR IGNORE INTO answer_keys VALUES(?,?)").run(result.query,result.answerKey);
+            }
             db.exec("CREATE TABLE IF NOT EXISTS local_answers(id TEXT PRIMARY KEY,operation TEXT)");
             db.prepare("INSERT OR IGNORE INTO local_answers VALUES(?,?)").run(result.query,result.localOperation);
           }
@@ -283,7 +287,7 @@ function recipeTotals(rows=[]){
 }
 
 export function allMetrics(root,excluded=new Set()) {
-  const totals = { processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
@@ -304,6 +308,7 @@ export function allMetrics(root,excluded=new Set()) {
       totals.catalogs++;
       totals.completedLocal+=r.completedLocal;
       totals.catalogReceipts+=r.catalogReceipts;
+      for(const key of Object.keys(totals.answerEvidence))totals.answerEvidence[key]+=r.answerEvidence[key];
       if (r.autoHashes) for (const [key,n] of Object.entries(r.autoHashes)) {
         totals.autoHashes ??= {};
         totals.autoHashes[key]=(totals.autoHashes[key] || 0)+n;
@@ -339,7 +344,7 @@ export function readMetrics(directory) {
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
     schema: "pathos-n1nd-metrics-v1",
-    completedLocal:0, catalogReceipts:0, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
+    completedLocal:0, catalogReceipts:0, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -369,6 +374,13 @@ export function readMetrics(directory) {
       if(has('direct_reasons'))report.directReasons=db.prepare("SELECT client,channel,reason,count(*) n FROM direct_reasons JOIN consultations USING(id) GROUP BY client,channel,reason").all();
       report.localByClient=db.prepare("SELECT client,channel,count(*) n FROM consultations WHERE state='completed' GROUP BY client,channel").all();
       report.completedLocal=report.localByClient.reduce((n,r)=>n+r.n,0);
+    }
+    if(has('answer_keys')&&has('local_answers')){
+      report.answerEvidence={...db.prepare(`SELECT coalesce(sum(n),0) linked, coalesce(sum(n-1),0) repeats,
+        coalesce(sum(clients>1),0) crossClientGroups FROM (
+          SELECT count(*) n,count(distinct CASE WHEN client IN ('codex','claude','hermes') THEN client END) clients
+          FROM answer_keys JOIN local_answers USING(id) JOIN consultations USING(id)
+          WHERE state='completed' GROUP BY operation,fingerprint)`).get()};
     }
     if(has('local_answers')){
       report.localByOperation=db.prepare("SELECT operation,count(*) n FROM local_answers GROUP BY operation").all();
