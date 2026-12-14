@@ -8,6 +8,32 @@ import { runN1nd, prepareBrief } from "../bin/n1nd.mjs";
 import { runPool } from "../bin/pool.mjs";
 
 const file = "mission.brief.json";
+test("inventory completes before platform and account checks, never downgrades invalid requests", async t => {
+  const cwd = fixture(t);
+  writeFileSync(join(cwd, "lib.py"), "def calc(a, /, b=2):\n    return a+b\n");
+  const spec = { files: ["lib.py"], goal: "Python inventory: `calc`", accept: "python-inventory/v1" };
+  writeFileSync(join(cwd, file), JSON.stringify(spec));
+  for (const tool of ["codex", "claude"]) {
+    let out = "", audit = "";
+    const args = [tool === "codex" ? "exec" : "-p", "--model", "never-dispatch", "@brief:" + file];
+    const options = { cwd, env, platform: "win32", readOnly: true,
+      stdout: { write(s) { out += s; } }, stderr: { write(s) { audit += s; } } };
+    assert.equal(await runPool(tool, args, options), 0);
+    assert.deepEqual(JSON.parse(out), { calc: [1, 2, 1, 0, 1] });
+    assert.match(audit, /local python-inventory/);
+    assert.doesNotMatch(audit, /calc|lib\.py/);
+  }
+  writeFileSync(join(cwd, file), JSON.stringify({ ...spec, goal: spec.goal + " and explain it" }));
+  await assert.rejects(prepareBrief(file, cwd));
+  const natural = { ...spec, goal: "Faça um inventário das funções Python: `calc`.",
+    accept: "JSON por função: [linha def, linha final, returns, raises, posicionais obrigatórios]" };
+  for (const extra of ["", " Explique a lógica.", " Não use AST."]) {
+    writeFileSync(join(cwd, file), JSON.stringify({ ...natural, goal: natural.goal + extra }));
+    const result = await prepareBrief(file, cwd);
+    assert.equal(result.receipt.route, extra ? "context" : "local");
+    if (!extra) assert.deepEqual(result.answer.calc, [1, 2, 1, 0, 1]);
+  }
+});
 const env = { PATHOS_N1ND_METRICS: "0", PATHOS_N1ND_REPORTS: "0" };
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "brief-wire-"));

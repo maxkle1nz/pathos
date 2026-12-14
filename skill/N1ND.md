@@ -9,6 +9,8 @@ Ao delegar trechos conhecidos, use `pathos n1nd brief mission.brief.json` para c
 
 Sem as linhas, omita `refs`, liste até 12 caminhos relativos `.py` em `files` e escreva até 12 nomes ASCII distintos entre crases em `goal`. O Python 3.8+ isolado localiza funções de módulo, inclusive assíncronas e seus decoradores, sem executar os arquivos. Se faltar uma função ou houver ambiguidade, a montagem para. Refine a lista ou use `refs` para fixar os trechos revisados.
 
+Para inventário local, use `files` sem `refs` nem `packet`, siga o formato exato de `goal` ``Inventário Python: `foo`, `bar` `` e defina `accept` como a string `python-inventory/v1`. Confira `receipt.route` igual a `local` e leia `answer`. O pool imprime só esse objeto sem chamar o modelo. Outros briefings válidos usam `context` com prefixo estável para possível reuso de cache.
+
 Antes de escrever ou delegar, procure conteúdo existente, transformações repetidas, lotes e verificações iguais entre agentes. Repasse esta orientação aos executores. No Windows use o lançador pathos.cmd da instalação local. Confira a versão local com pathos n1nd --help.
 
 Para comparar arquivos locais sem script pronto, use `pathos n1nd compare a.bin b.bin` diretamente após a orientação do hook, sem repetir a consulta. Aceita 2 a 32 caminhos relativos, sem links. Confira `equal` (diferença também retorna sucesso) e `sha256` na ordem informada. Preserve scripts já validados. `stats --all` separa `comparisons` dos recibos de montagem.
@@ -58,3 +60,5 @@ Em sessão dedicada com contadores disponíveis, use pathos n1nd advise "<pedido
    `pathos n1nd report codex exemplo assemble "Duas linhas solicitadas, apenas uma copiada, saída 0"`
    Troque codex por claude ou hermes e indique projeto e operação reais. Exija ID. Relatos abertos iguais do mesmo cliente reutilizam o ID. Se houver recusa por dados sensíveis, remova caminhos pessoais e identificadores, reescreva com dados fictícios e tente novamente. Nunca copie o texto rejeitado para a caixa. Se a ferramenta estiver indisponível, ajuste --from para o cliente real e use `pathos inbox add --project pathos-next-prompt --kind review --from codex --title "[N1ND teste] exemplo assemble esperado duas linhas, saiu uma"`. Confira em `pathos inbox list --project pathos-next-prompt`. Se indisponível, mantenha pendente e avise o delegador. Nunca inclua segredos, código privado, logs brutos ou transcrições.
 5. Ao trabalhar no próprio N1ND, consulte essa caixa na abertura, reproduza em isolamento e registre a prova antes de fechar o item. Testes sempre em loopback e fora da área visível.
+
+Também reconhece o pedido delimitado “Faça um inventário das funções Python: `foo`, `bar`” com aceite “JSON por função: [linha def, linha final, returns, raises, posicionais obrigatórios]”. Exigências extras usam contexto. Confira a rota antes de delegar.

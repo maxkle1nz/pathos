@@ -53,6 +53,40 @@ test('discovers complete top-level functions without executing sources', (t) => 
   assert.equal(code(() => composeBrief(root, spec)), 'parse_failed');
 });
 
+test('inventory is local only for the exact contract and excludes nested scopes', t => {
+  const { root } = fixture(t);
+  writeFileSync(join(root, 'm.py'), [
+    '@wrapper', 'async def foo(a, /, b, c=1, *, required):',
+    '    class Inner:', '        raise Exception()',
+    '    def inner(): return 0', '    async def nested(): raise ValueError()',
+    '    if a: return b', '    raise ValueError()',
+    'def bar(x=1, /): return x',
+  ].join('\n'));
+  const spec = { goal: 'Python inventory: `foo`, `bar`', files: ['m.py'], accept: 'python-inventory/v1' };
+  for (const label of ['Python inventory', 'Inventário Python']) {
+    const result = composeBrief(root, {...spec, goal: spec.goal.replace('Python inventory', label)});
+    assert.equal(result.receipt.route, 'local');
+    assert.deepEqual(result.answer, {foo: [2, 8, 1, 1, 2], bar: [9, 9, 1, 0, 0]});
+    assert.equal(result.receipt.refs[0].start, 1);
+  }
+  for (const extra of [
+    {goal: spec.goal + ' and review'}, {goal: spec.goal + '\n'}, {packet: null}, {refs: []},
+    {accept: [spec.accept]}, {accept: 'python-inventory/v2'}, {accept: spec.accept + ' and more'},
+  ]) assert.equal(code(() => composeBrief(root, {...spec, ...extra})), 'invalid_spec');
+  const normal = composeBrief(root, {...spec, accept: 'Review code'});
+  assert.equal(normal.receipt.route, 'context');
+  assert.ok(!Object.hasOwn(normal, 'answer'));
+});
+
+test('same references and criteria preserve a stable prefix before the goal', t => {
+  const { root, hash } = fixture(t);
+  const make = goal => composeBrief(root, base(hash, {goal})).prompt;
+  const prefix = make('Inspect').split('## Goal\n')[0];
+  assert.match(prefix, /tests pass/);
+  assert.match(prefix, /line2/);
+  assert.equal(make('Review'), prefix + '## Goal\nReview\n');
+});
+
 test('composes prompt and receipt without contents', (t) => {
   const { root, hash } = fixture(t);
   const { prompt, receipt } = composeBrief(root, base(hash));

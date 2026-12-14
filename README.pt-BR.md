@@ -82,7 +82,7 @@ No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Regi
 
 [Como funciona o N1ND](docs/n1nd/README.md) · [Guia rápido](docs/n1nd/GUIA.md)
 
-Vai delegar uma revisão? Confira a prévia local com `pathos n1nd brief mission.brief.json` e passe `@brief:mission.brief.json` como pedido no pool. O N1ND verifica os hashes dos arquivos e inclui as linhas sobrepostas uma única vez. Para Python, liste os arquivos candidatos e coloque os nomes das funções entre crases no objetivo. O N1ND encontra as linhas. [Formato do briefing](docs/n1nd.md#brief-by-reference)
+Vai delegar uma revisão? Confira a prévia local com `pathos n1nd brief mission.brief.json` e passe `@brief:mission.brief.json` como pedido no pool. O N1ND verifica os hashes dos arquivos e inclui as linhas sobrepostas uma única vez. Para Python, liste os arquivos candidatos e coloque os nomes das funções entre crases no objetivo. O N1ND encontra as linhas. Para um briefing `python-inventory/v1`, o pool devolve o inventário de funções localmente sem chamar o modelo. [Formato do briefing](docs/n1nd.md#brief-by-reference)
 
 Use `advise --brief --batch` para consultas independentes em um processo. `net` identifica os lotes em `adviceBatches`. `complete` confirma apenas o registro de todos os itens.
 

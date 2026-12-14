@@ -31,6 +31,14 @@ When you know which lines matter, put the goal, acceptance criteria and source l
 
 Use 1–12 relative references with forward slashes and inclusive line numbers starting at 1. Files must be UTF-8, at most 1 MiB each, without links. Overlapping ranges merge. The prompt limit is 64 KiB. Optional M1ND `packet.prompt_markdown` (up to 8 KiB) adds quoted context and L1GHT bindings. It grants no permissions. The receipt records bytes and hashes. Measure savings separately against an equivalent accepted result, including coordination.
 
+### Local Python inventory
+
+```json
+{"goal":"Python inventory: `foo`, `bar`","accept":"python-inventory/v1","files":["a.py","b.py"]}
+```
+
+Use the exact goal template above or ``Inventário Python: `foo`, `bar` ``. Keep `accept` a string and omit `packet` and `refs`. The preview adds `receipt.route` set to `local` and an `answer` object mapping each name to `[definition line, end line, explicit return count, explicit raise count, required positional parameter count]`. Counts exclude nested scopes. The pool returns only the answer object without calling a model. Other valid briefs use `receipt.route` set to `context`. Their stable prefix can help reuse cached input when the content matches.
+
 ## Local operations and telemetry
 
 `pathos n1nd stats` shows distinct literal plans suggested and matched by `assemble` or `plan` + `apply` on first receipt observation within 30 minutes in the same directory (`literalPlans`). Only hashes and counters with timestamps are stored for matching. A match does not establish causality, correctness or savings. `clients` counts checks, suggestions and first-seen receipts since instrumentation. `literalLinks` pairs the last suggestion with the first matching application per distinct plan. Client labels are hints from the hook or environment, never authentication. Use `PATHOS_N1ND_CLIENT=codex`, `claude` or `hermes` for an explicit process label. Missing or conflicting signals yield `unknown`.
@@ -521,3 +529,5 @@ C saved 23.67% versus A and 0.68% versus B at identical cached input counts. The
 [Requests, labels, file hashes and ranks](n1nd-fresh-gate-20261213.json) at a5453c3. Thirty new edit requests targeted distinct CPython 3.10 functions across ten modules. Fifteen were written in Portuguese and fifteen in English. The selector saw only the request and module source. It stopped before any paid call. Two plans skipped consultation (one covered and one by learned margin). Both exposed the complete target. The remaining 28 would ask Jev, but eight omitted the target from all eight candidates. With only one margin skip, confidence in the learned rule remains limited.
 
 After inspecting the first results we translated each request into the other language and compared the same 30 targets. The full target was visible for 13 Portuguese requests and 19 English requests. The top eight contained 19 and 27 targets respectively. The union of the two views covered 23. This is an exploratory bound with manually supplied bilingual prompts written by agents. No translation service, Jev inference, patch correctness or end-to-end savings were tested.
+
+A bounded alternative uses “Python inventory: `foo`, `bar`” with “JSON by function: [def line, end line, returns, raises, required positional]”. Additional instructions leave this route on context. Check the preview first.

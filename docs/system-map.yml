@@ -33,7 +33,7 @@ unidades:
   skill/bin/n1nd-policy.mjs: { papel: Sugerir intervalos em manifestos e briefs de texto antes de gerar código, comparar custos e detectar cópia verificada }
   skill/test/n1nd-policy.test.mjs: { papel: Conferir sinais e limites da recomendação }
   skill/bin/n1nd-meter.mjs: { papel: "Confere os recibos pareados do N1ND e calcula custo e tempo de coordenação com e sem Jev." }
-  skill/bin/n1nd-brief.mjs: { papel: "Monta o briefing L1GHT por referência, localiza funções Python por nome nos arquivos indicados, verifica SHA-256 e reúne trechos sobrepostos antes da delegação pelo pool." }
+  skill/bin/n1nd-brief.mjs: { papel: "Monta o briefing L1GHT por referência, localiza funções Python por nome nos arquivos indicados, verifica SHA-256 e reúne trechos sobrepostos antes da delegação pelo pool. O contrato python-inventory/v1 devolve o inventário local sem chamar o modelo." }
   skill/bin/n1nd-hermes.mjs: { papel: Consulta local opcional pre_llm_call do Hermes com autorização individual e apenas o pedido atual }
   skill/bin/n1nd-results.mjs: { papel: N1ND → vínculo entre resultado do pool e turno do coordenador }
   skill/test/n1nd-first.test.mjs: { papel: N1ND → localização e SHA antes do agente e isolamento de métricas }
