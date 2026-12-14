@@ -37,7 +37,25 @@ Use 1–12 relative references with forward slashes and inclusive line numbers s
 {"goal":"Python inventory: `foo`, `bar`","accept":"python-inventory/v1","files":["a.py","b.py"]}
 ```
 
-Use the exact goal template above or ``Inventário Python: `foo`, `bar` ``. Keep `accept` a string and omit `packet` and `refs`. The preview adds `receipt.route` set to `local` and an `answer` object mapping each name to `[definition line, end line, explicit return count, explicit raise count, required positional parameter count]`. Counts exclude nested scopes. The pool returns only the answer object without calling a model. Other valid briefs use `receipt.route` set to `context`. Their stable prefix can help reuse cached input when the content matches.
+Use the exact goal template above or ``Inventário Python: `foo`, `bar` ``. Keep `accept` a string and omit `packet` and `refs`. The preview adds `receipt.route` set to `local` and an `answer` object mapping each name to `[definition line, end line, explicit return count, explicit raise count, required positional parameter count]`. Counts exclude nested scopes. The pool returns only the answer object without calling a model. Valid briefs requiring a model use `receipt.route` set to `context`. Their stable prefix can help reuse cached input when the content matches.
+
+### Local file operations
+
+Run `pathos n1nd capabilities` to inspect the JSON catalog. Choose an exact English or Portuguese goal, list relative UTF-8 files and set `accept` to the string `json`. Omit `refs` and `packet`.
+
+```json
+{"goal":"Find `TODO`","accept":"json","files":["src/main.js","README.md"]}
+```
+
+Preview with `pathos n1nd brief mission.brief.json`. Check `receipt.route` for `local` and verify `receipt.operation`. The pool accepts `@brief:mission.brief.json` and prints only `answer` without calling a model. Each result is keyed by file path except for the two-file comparison.
+
+| Operation | English goal | Portuguese goal | Result |
+|---|---|---|---|
+| `sha256/v1` | `Compute SHA-256` | `Calcule SHA-256` | SHA-256 digest |
+| `compare/v1` | `Compare files` | `Compare arquivos` | Exactly two files, `{"equal":true}` if byte-identical or `{"equal":false}` otherwise |
+| `lines/v1` | `Count lines` | `Conte linhas` | Line count |
+| `json-keys/v1` | `List JSON keys` | `Liste chaves JSON` | Sorted top-level keys of a JSON object |
+| `find/v1` | ``Find `literal` `` | ``Localize `literal` `` | Matching line numbers starting at 1, with the search text in backticks |
 
 ## Local operations and telemetry
 
@@ -531,3 +549,5 @@ C saved 23.67% versus A and 0.68% versus B at identical cached input counts. The
 After inspecting the first results we translated each request into the other language and compared the same 30 targets. The full target was visible for 13 Portuguese requests and 19 English requests. The top eight contained 19 and 27 targets respectively. The union of the two views covered 23. This is an exploratory bound with manually supplied bilingual prompts written by agents. No translation service, Jev inference, patch correctness or end-to-end savings were tested.
 
 A bounded alternative uses “Python inventory: `foo`, `bar`” with “JSON by function: [def line, end line, returns, raises, required positional]”. Additional instructions leave this route on context. Check the preview first.
+
+Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks without a brief. Also supported are `Compute SHA-256 of a.py`, `List JSON keys in package.json` and `Compare bytes of a.py and b.py`. Automatic execution must be enabled. Verify `receipt.route` and `answer`.

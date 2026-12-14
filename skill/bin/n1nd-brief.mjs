@@ -117,7 +117,7 @@ function loadFile(abs, display, cache) {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const lines = text.split('\n');
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
-  const entry = { sha256: sha256(bytes), bytes: bytes.length, lines: lines.map((l) => l.replace(/\r$/, '')), key };
+  const entry = { raw: bytes, text, sha256: sha256(bytes), bytes: bytes.length, lines: lines.map((l) => l.replace(/\r$/, '')), key };
   cache.set(key, entry);
   return entry;
 }
@@ -193,6 +193,89 @@ function discoverFunctions(root, goal, paths, cache, answers) {
   });
 }
 
+const fileOperations = [
+  ['sha256/v1', 'Calcule SHA-256', 'Compute SHA-256', 'SHA-256 of raw bytes per path'],
+  ['compare/v1', 'Compare arquivos', 'Compare files', 'Exactly two files, byte equality'],
+  ['lines/v1', 'Conte linhas', 'Count lines', 'LF or CRLF, including final unterminated line'],
+  ['json-keys/v1', 'Liste chaves JSON', 'List JSON keys', 'Top-level JSON objects, sorted keys'],
+  ['find/v1', 'Localize `literal`', 'Find `literal`', 'Case-sensitive literal, 1-based line numbers'],
+];
+
+export function capabilities() {
+  return [
+    ...fileOperations.map(([id, pt, en, description]) => ({
+      id, examples: [pt, en], accept: 'json', description,
+      requirements: ['Node.js', 'UTF-8 files', 'No refs or packet'],
+    })),
+    { id: 'python-inventory/v1', examples: ['Inventário Python: `foo`', 'Python inventory: `foo`'],
+      accept: 'python-inventory/v1', requirements: ['Python 3.8+', 'UTF-8 .py files', 'Unique module functions', 'No refs or packet'] },
+  ];
+}
+
+function fileBrief(root, spec) {
+  const { goal, files } = spec;
+  const literal = /^(?:Localize|Find) `([^`\r\n]+)`$/.exec(goal)?.[1];
+  const operation = literal ? 'find/v1' : fileOperations.find(([, pt, en]) => goal === pt || goal === en)?.[0];
+  if (!operation) return null;
+  if (spec.packet !== undefined || spec.refs !== undefined || !Array.isArray(files) ||
+      !files.length || (operation === 'compare/v1' && files.length !== 2) || (literal && !literal.trim())) {
+    fail('invalid_spec', 'Use a non-empty files list only, with two paths for comparison');
+  }
+  if (files.length > LIMITS.maxRefs) fail('too_large', 'Too many files');
+  const cache = new Map();
+  const refs = [];
+  const values = new Map();
+  let first;
+  for (const path of files) {
+    const abs = resolveSafe(root, checkRelPath(path), path);
+    const file = loadFile(abs, path, cache);
+    if (cache.size === refs.length) fail('ambiguous', 'Duplicate file');
+    if (CONTROL.test(file.text) || file.lines.some(line => line.includes('\r'))) {
+      fail('invalid_text', 'Unsupported control characters');
+    }
+    assertNoSecret(path, 'File name');
+    assertNoSecret(file.text, 'File');
+    refs.push({ path, sha256: file.sha256, fileBytes: file.bytes, lines: file.lines.length });
+    switch (operation) {
+      case 'sha256/v1': values.set(path, file.sha256); break;
+      case 'lines/v1': values.set(path, file.lines.length); break;
+      case 'compare/v1':
+        if (first) values.set('equal', first.equals(file.raw));
+        else first = file.raw;
+        break;
+      case 'json-keys/v1': {
+        let data;
+        try { data = JSON.parse(file.text); }
+        catch { fail('invalid_json', 'Expected valid JSON'); }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) fail('invalid_json', 'Expected a JSON object');
+        const keys = Object.keys(data).sort();
+        for (const key of keys) assertNoSecret(key, 'JSON key');
+        values.set(path, keys);
+        break;
+      }
+      case 'find/v1': {
+        const hits = [];
+        for (const [index, line] of file.lines.entries()) {
+          if (line.includes(literal)) hits.push(index + 1);
+          if (hits.length > LIMITS.maxPromptBytes / 2) fail('too_large', 'Too many matches');
+        }
+        values.set(path, hits);
+        break;
+      }
+    }
+    if (byteLength(JSON.stringify(Object.fromEntries(values))) > LIMITS.maxPromptBytes) {
+      fail('too_large', 'Answer exceeds byte limit');
+    }
+  }
+  const answer = Object.fromEntries(values);
+  const receipt = {
+    protocol: PROTOCOL, route: 'local', operation, refs, refsRequested: files.length, refsDeduplicated: 0,
+    packet: null, promptBytes: 0, promptSha256: sha256(JSON.stringify({ operation, goal, refs })),
+    answerSha256: sha256(JSON.stringify(answer)),
+  };
+  return { answer, receipt };
+}
+
 export function composeBrief(root, spec) {
   if (typeof root !== 'string' || root === '') fail('invalid_spec', 'root must be a non-empty string');
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) fail('invalid_spec', 'spec must be an object');
@@ -206,6 +289,10 @@ export function composeBrief(root, spec) {
 
   const goal = checkText(spec.goal, 'spec.goal');
   const accept = normalizeAccept(spec.accept);
+  if (spec.accept === 'json' && goal === spec.goal && spec.files !== undefined) {
+    const local = fileBrief(rootReal, spec);
+    if (local) return local;
+  }
   const inventory = 'python-inventory/v1';
   const reserved = accept.some(a => a.includes('python-inventory/'));
   if (reserved && (spec.accept !== inventory || spec.goal !== goal ||
@@ -313,6 +400,7 @@ export function composeBrief(root, spec) {
 
   const receipt = {
     route: answers ? 'local' : 'context',
+    ...(answers ? { operation: inventory } : {}),
     protocol: PROTOCOL,
     refs: receiptRefs,
     refsRequested: refs.length,

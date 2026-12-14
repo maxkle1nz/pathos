@@ -21,7 +21,9 @@ Before delegating known excerpts, run `pathos n1nd brief mission.brief.json` loc
 
 For automatic discovery, omit `refs`, list up to 12 relative `.py` paths in `files` and quote up to 12 distinct ASCII identifiers in backticks in `goal`. Isolated Python 3.8+ finds module-level functions, including async definitions and decorators, without executing the files. Missing or ambiguous names stop assembly. Narrow the list or pin reviewed ranges with `refs`.
 
-For a local inventory, use `files` alone with the exact goal template ``Python inventory: `foo`, `bar` `` and `accept` set to the string `python-inventory/v1`. Omit `refs` and `packet`. Check `receipt.route` for `local` and read `answer`. The pool prints only that object and skips the model. Other valid briefs use `context` with a stable prefix for potential cache reuse.
+For a local inventory, use `files` alone with the exact goal template ``Python inventory: `foo`, `bar` `` and `accept` set to the string `python-inventory/v1`. Omit `refs` and `packet`. Check `receipt.route` for `local` and read `answer`. The pool prints only that object and skips the model. Valid briefs requiring a model use `context` with a stable prefix for potential cache reuse.
+
+Before sending files, read `pathos n1nd capabilities` (JSON). Use an exact goal such as `Count lines` with `files` listing relative UTF-8 files and `accept` set to the string `json`. Omit `packet` and `refs`. The `@brief` pool route returns the local `answer` by path for hashes, line counts, sorted JSON keys or literal line matches (from 1). `Compare files` needs exactly two files and returns `{"equal":true}` for identical bytes or `{"equal":false}` otherwise.
 
 `pathos n1nd stats` shows distinct literal plans suggested and matched by `assemble` or `plan` + `apply` on first receipt observation within 30 minutes in the same directory (`literalPlans`). Only hashes and counters with timestamps are stored for matching. A match does not establish causality, correctness or savings. `clients` counts checks, suggestions and first-seen receipts since instrumentation. `literalLinks` pairs the last suggestion with the first matching application per distinct plan. Client labels are hints from the hook or environment, never authentication. Use `PATHOS_N1ND_CLIENT=codex`, `claude` or `hermes` for an explicit process label. Missing or conflicting signals yield `unknown`.
 
@@ -256,3 +258,5 @@ For local composition use `pathos n1nd --root <dir> plan` on stdin with `{"out":
 # Validação de texto
 
 `pathos memory promise` aceita até 600 caracteres no texto. `pathos memory record` lista os campos obrigatórios ausentes juntos. Para `promise`, `record` e `found`, erros de texto identificam o campo e o tipo e a posição de trechos sensíveis sem exibir seu conteúdo; remova ou reescreva o trecho e execute novamente o comando.
+
+O comando `pathos n1nd advise "Conte as linhas de src/a.py"` também resolve pedidos completos sem criar um brief. Outros exemplos são `Calcule o SHA-256 de a.py`, `Liste as chaves JSON de package.json` e `Compare byte a byte a.py e b.py`. Requer execução automática ativa e caminho local. Confira `receipt.route` e `answer`.

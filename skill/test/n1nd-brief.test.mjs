@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { composeBrief, LIMITS } from '../bin/n1nd-brief.mjs';
+import { capabilities, composeBrief, LIMITS } from '../bin/n1nd-brief.mjs';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
@@ -32,6 +32,67 @@ const code = (fn) => {
   }
   return null;
 };
+
+test('catalog lists unique operation IDs including Python and file operations', () => {
+  const ids = capabilities().map(entry => entry.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const id of ['python-inventory/v1', 'sha256/v1', 'compare/v1', 'lines/v1', 'json-keys/v1', 'find/v1']) {
+    assert.ok(ids.includes(id), id);
+  }
+});
+
+test('Portuguese and English file goals select the same local answers without source excerpts', t => {
+  const { root, hash } = fixture(t);
+  const body = 'á.* .*\r\nplain\n.*';
+  writeFileSync(join(root, 'b.txt'), body);
+  writeFileSync(join(root, 'empty.txt'), '');
+  writeFileSync(join(root, 'doc.json'), '{"z":42,"a":{"inner":"private value"}}');
+  const cases = [
+    ['sha256/v1', 'Calcule SHA-256', 'Compute SHA-256', {'src/a.js': hash, 'b.txt': sha(body)}],
+    ['lines/v1', 'Conte linhas', 'Count lines', {'src/a.js': 4, 'b.txt': 3, 'empty.txt': 0}],
+    ['json-keys/v1', 'Liste chaves JSON', 'List JSON keys', {'doc.json': ['a', 'z']}],
+    ['find/v1', 'Localize `.*`', 'Find `.*`', {'src/a.js': [], 'b.txt': [1, 3]}],
+  ];
+  for (const [operation, pt, en, answer] of cases) {
+    for (const goal of [pt, en]) {
+      const result = composeBrief(root, {goal, files: Object.keys(answer), accept: 'json'});
+      assert.equal(result.receipt.route, 'local');
+      assert.equal(result.receipt.operation, operation);
+      assert.deepEqual(result.answer, answer);
+      assert.doesNotMatch(JSON.stringify(result), /private value|line2|plain/);
+    }
+  }
+});
+
+test('compare uses bytes, detects edits and requires exactly two files', t => {
+  const { root } = fixture(t);
+  const files = ['left.txt', 'right.txt'];
+  for (const file of files) writeFileSync(join(root, file), 'one\r\n');
+  const spec = {goal: 'Compare arquivos', files, accept: 'json'};
+  const result = composeBrief(root, spec);
+  assert.equal(result.receipt.route, 'local');
+  assert.equal(result.receipt.operation, 'compare/v1');
+  assert.deepEqual(result.answer, {equal: true});
+  writeFileSync(join(root, files[1]), 'one\n');
+  assert.deepEqual(composeBrief(root, {...spec, goal: 'Compare files'}).answer, {equal: false});
+  for (const group of [files.slice(0, 1), [...files, 'src/a.js']]) {
+    assert.throws(() => composeBrief(root, {...spec, files: group}));
+  }
+});
+
+test('file operations reject invalid scope, sensitive data and unsupported requests', t => {
+  const { root, hash } = fixture(t);
+  writeFileSync(join(root, 'broken.json'), '{"a":');
+  writeFileSync(join(root, 'bad.txt'), Buffer.from([0xff]));
+  writeFileSync(join(root, 'secret.txt'), 'api_key = "abcd1234efgh5678"');
+  const spec = {goal: 'Count lines', files: ['src/a.js'], accept: 'json'};
+  for (const extra of [
+    {files: []}, {files: ['../a.js']}, {files: ['bad.txt']}, {files: ['secret.txt']},
+    {files: ['src/a.js', 'missing.txt']}, {packet: {prompt_markdown: 'context'}},
+    {refs: base(hash).refs}, {accept: ['json']}, {goal: 'Count lines and fix bugs'},
+    {goal: 'Find ``'}, {goal: 'List JSON keys', files: ['broken.json']},
+  ]) assert.throws(() => composeBrief(root, {...spec, ...extra}), JSON.stringify(extra));
+});
 
 test('discovers complete top-level functions without executing sources', (t) => {
   const { root } = fixture(t);

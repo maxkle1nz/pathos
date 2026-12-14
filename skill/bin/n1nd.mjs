@@ -30,6 +30,7 @@ import {registered,lookup,readStats} from "./n1nd-read.mjs";
 import {accounting,ledger,netReport,recordStop} from "./n1nd-net.mjs";
 export function projectKey(cwd,env){return catalog(cwd,env).slice(-64);}
 const help = [
+  "  pathos n1nd capabilities  (local operation catalog, JSON)",
   "  pathos n1nd brief <mission.brief.json>  (local prompt and receipt; pool --leitura with @brief:mission.brief.json)",
   "  pathos n1nd [--client codex|claude|hermes] read-stream",
   "  pathos n1nd net [--all]",
@@ -296,6 +297,20 @@ export function mixedReads(cwd,env,request,channel){
   if(checked.length)return {partial:true,checked,remaining:"Continue the original task. Only listed checks ran on current files. Recheck after changes."};
 }
 
+export function catalogRequest(prompt) {
+  if (typeof prompt !== "string" || prompt.length > 600 || /[\r\n]/.test(prompt)) return;
+  const path = "((?:[\\w-]+/){0,6}[\\w-][\\w.-]*\\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg))";
+  for (const [pattern,goal] of [
+    ["(?:calcule (?:o )?sha-256 (?:de|do arquivo)|compute sha-256 (?:of|for)) ", "Compute SHA-256"],
+    ["(?:conte (?:as )?linhas (?:de|em|do arquivo)|count lines in) ", "Count lines"],
+    ["(?:liste (?:as )?chaves json (?:de|em)|list json keys in) ", "List JSON keys"],
+    ["compare (?:byte a byte|bytes of) ", "Compare files"],
+  ]) {
+    const second = goal === "Compare files" ? " (?:e|and|com|with) " + path : "";
+    const match = new RegExp("^" + pattern + path + second + "[.]?$","i").exec(prompt.trim());
+    if (match) return {goal,files:match.slice(1),accept:"json"};
+  }
+}
 export function literalRequest(prompt){
   if(typeof prompt!=="string"||prompt.length>600||/[\r\n]/.test(prompt))return;
   const hit=/^(?:find|locate|busque|localize|procure|encontre) ["“]([^"“”\r\n]{1,160})["”] (?:in|em|no arquivo|na configuração) ((?:[\w-]+\/){0,6}[\w-][\w.-]*\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg))\.?$/i.exec(prompt.trim());
@@ -1271,6 +1286,12 @@ export async function prepareBrief(file, cwd) {
 
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
+  if (action === "capabilities") {
+    if (args.length) throw new Error(help);
+    const { capabilities } = await import("./n1nd-brief.mjs");
+    emit(JSON.stringify(capabilities()));
+    return 0;
+  }
   if (!action || ["help", "-h", "--help"].includes(action)) {
     console.log(help);
     return 0;
@@ -1405,6 +1426,21 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       env=consultation(env);
       env[trace].request=args[0];
       if (!brief && args.length===1 && env.PATHOS_N1ND_AUTO!=="0") {
+        const spec = !args.external && catalogRequest(args[0]);
+        if (spec) {
+          const { composeBrief } = await import("./n1nd-brief.mjs");
+          let result;
+          try { result = composeBrief(cwd, spec); }
+          catch (error) {
+            env[trace].states.push("refused");
+            trackAdvice(cwd,env,"manual",{family:"literal"},false);
+            throw error;
+          }
+          env[trace].states.push("completed");
+          trackAdvice(cwd,env,"manual",{family:"literal"},false);
+          emit(JSON.stringify({ family:"literal", choice:"direct", ...result, queryId:env[trace].id }));
+          return 0;
+        }
         const hit=literalRequest(args[0]);
         if (hit) {
           let read;

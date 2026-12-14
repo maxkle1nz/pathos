@@ -84,6 +84,8 @@ No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Regi
 
 Vai delegar uma revisão? Confira a prévia local com `pathos n1nd brief mission.brief.json` e passe `@brief:mission.brief.json` como pedido no pool. O N1ND verifica os hashes dos arquivos e inclui as linhas sobrepostas uma única vez. Para Python, liste os arquivos candidatos e coloque os nomes das funções entre crases no objetivo. O N1ND encontra as linhas. Para um briefing `python-inventory/v1`, o pool devolve o inventário de funções localmente sem chamar o modelo. [Formato do briefing](docs/n1nd.md#brief-by-reference)
 
+Use `pathos n1nd capabilities` para listar as operações locais em JSON. O pool pode calcular SHA-256, comparar dois arquivos, contar linhas, listar chaves JSON e localizar texto literal sem chamar um modelo. [Operações em arquivos](docs/n1nd.md#local-file-operations)
+
 Use `advise --brief --batch` para consultas independentes em um processo. `net` identifica os lotes em `adviceBatches`. `complete` confirma apenas o registro de todos os itens.
 
 `pathos n1nd stats` mostra em `literalPlans` planos distintos sugeridos e montados por `assemble` ou `plan` + `apply` com recibo visto pela primeira vez na mesma pasta em até 30 minutos. A correlação usa hashes, contadores e horários. Não prova causalidade, acerto ou economia. `clients` conta consultas, sugestões e primeiros recibos desde a ativação. `literalLinks` associa a última sugestão à primeira aplicação correspondente por plano. Os rótulos vêm do hook ou ambiente, sem autenticação. Defina `PATHOS_N1ND_CLIENT` como `codex`, `claude` ou `hermes` para identificar o processo explicitamente. Sinais ausentes ou conflitantes viram `unknown`.
@@ -211,3 +213,5 @@ O PATHOS te poupou de explicar o projeto de novo? [Apoie o desenvolvimento pelo 
 Comece pelo [CLI](skill/bin/), pelos [testes](skill/test/) ou pelo [mapa do sistema](docs/system-map.yml). O [site](src/) usa exemplos. Ao contribuir, atualize os dois READMEs e o manual, rode as [verificações](docs/install.md#contributing) e informe quantos testes passaram, falharam e foram pulados.
 
 O PATHOS é distribuído sob a [licença MIT](LICENSE). A [integração agy](skill/agy/VENDORED.md) tem seu [próprio aviso MIT](skill/agy/LICENSE). Preserve os dois avisos ao redistribuir o pacote.
+
+O comando `pathos n1nd advise "Conte as linhas de src/a.py"` também resolve pedidos completos sem criar um brief. Outros exemplos são `Calcule o SHA-256 de a.py`, `Liste as chaves JSON de package.json` e `Compare byte a byte a.py e b.py`. Requer execução automática ativa e caminho local. Confira `receipt.route` e `answer`.

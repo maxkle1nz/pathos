@@ -84,6 +84,8 @@ In your working repository, run `pathos memory init my-project` once. Record a d
 
 Delegating a review? Preview `pathos n1nd brief mission.brief.json` locally, then pass `@brief:mission.brief.json` as the pool prompt. N1ND checks file hashes and includes overlapping lines only once. For Python, list candidate files and put function names in backticks in the goal. N1ND finds the lines for you. For a `python-inventory/v1` brief, the pool returns the function inventory locally without calling a model. [Brief format](docs/n1nd.md#brief-by-reference)
 
+Run `pathos n1nd capabilities` to list local operations in JSON. The pool can compute SHA-256, compare two files, count lines, list JSON keys and locate literal text without a model. [File operations](docs/n1nd.md#local-file-operations)
+
 Use `advise --brief --batch` for independent consultations in one process. In `net`, `adviceBatches.complete` counts batches with all items recorded. It does not confirm execution.
 
 `pathos n1nd stats` shows distinct literal plans suggested and matched by `assemble` or `plan` + `apply` on first receipt observation within 30 minutes in the same directory (`literalPlans`). Only hashes and counters with timestamps are stored for matching. A match does not establish causality, correctness or savings. `clients` counts checks, suggestions and first-seen receipts since instrumentation. `literalLinks` pairs the last suggestion with the first matching application per distinct plan. Client labels are hints from the hook or environment, never authentication. Use `PATHOS_N1ND_CLIENT=codex`, `claude` or `hermes` for an explicit process label. Missing or conflicting signals yield `unknown`.
@@ -211,3 +213,5 @@ Did PATHOS save you from explaining your project all over again? [Support develo
 Start in [the CLI](skill/bin/), [tests](skill/test/) or [system map](docs/system-map.yml). The [site](src/) uses examples. For a change, update both READMEs and the manual, run the [checks](docs/install.md#contributing), and include passing, failing and skipped counts.
 
 PATHOS is released under the [MIT License](LICENSE). The bundled [agy bridge](skill/agy/VENDORED.md) carries its [own MIT notice](skill/agy/LICENSE). Keep both notices when distributing the bundle.
+
+Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks without a brief. Also supported are `Compute SHA-256 of a.py`, `List JSON keys in package.json` and `Compare bytes of a.py and b.py`. Automatic execution must be enabled. Verify `receipt.route` and `answer`.

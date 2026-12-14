@@ -1700,8 +1700,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if (brief) {
         const result = await prepareBrief(file, root);
         if (result.receipt.route === "local") {
-          if (!result.answer || typeof result.answer !== "object") throw new Error("Missing local inventory");
-          stderr.write(`[n1nd brief] local python-inventory/v1 ${result.receipt.promptSha256}\n`);
+          if (!result.answer || typeof result.answer !== "object" || !result.receipt.operation) throw new Error("Missing local result");
+          stderr.write(`[n1nd brief] local ${result.receipt.operation} ${result.receipt.promptSha256}\n`);
           stdout.write(JSON.stringify(result.answer) + "\n");
           completed = true;
           return 0;

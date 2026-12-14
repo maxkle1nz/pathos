@@ -9,7 +9,9 @@ Ao delegar trechos conhecidos, use `pathos n1nd brief mission.brief.json` para c
 
 Sem as linhas, omita `refs`, liste até 12 caminhos relativos `.py` em `files` e escreva até 12 nomes ASCII distintos entre crases em `goal`. O Python 3.8+ isolado localiza funções de módulo, inclusive assíncronas e seus decoradores, sem executar os arquivos. Se faltar uma função ou houver ambiguidade, a montagem para. Refine a lista ou use `refs` para fixar os trechos revisados.
 
-Para inventário local, use `files` sem `refs` nem `packet`, siga o formato exato de `goal` ``Inventário Python: `foo`, `bar` `` e defina `accept` como a string `python-inventory/v1`. Confira `receipt.route` igual a `local` e leia `answer`. O pool imprime só esse objeto sem chamar o modelo. Outros briefings válidos usam `context` com prefixo estável para possível reuso de cache.
+Para inventário local, use `files` sem `refs` nem `packet`, siga o formato exato de `goal` ``Inventário Python: `foo`, `bar` `` e defina `accept` como a string `python-inventory/v1`. Confira `receipt.route` igual a `local` e leia `answer`. O pool imprime só esse objeto sem chamar o modelo. Briefings válidos que exigem o modelo usam `context` com prefixo estável para possível reuso de cache.
+
+Antes de enviar arquivos, consulte `pathos n1nd capabilities` (JSON). Use `files` com caminhos relativos de arquivos UTF-8 e `accept` igual à string `json`, sem `packet` nem `refs`. Use o objetivo exato `Calcule SHA-256`, `Conte linhas`, `Liste chaves JSON` ou ``Localize `literal` ``. O pool com `@brief` devolve o resultado por caminho, com chaves ordenadas ou linhas encontradas a partir de 1. `Compare arquivos` exige dois arquivos e devolve `{"equal":true}` se os bytes forem idênticos ou `{"equal":false}` caso contrário.
 
 Antes de escrever ou delegar, procure conteúdo existente, transformações repetidas, lotes e verificações iguais entre agentes. Repasse esta orientação aos executores. No Windows use o lançador pathos.cmd da instalação local. Confira a versão local com pathos n1nd --help.
 
@@ -62,3 +64,5 @@ Em sessão dedicada com contadores disponíveis, use pathos n1nd advise "<pedido
 5. Ao trabalhar no próprio N1ND, consulte essa caixa na abertura, reproduza em isolamento e registre a prova antes de fechar o item. Testes sempre em loopback e fora da área visível.
 
 Também reconhece o pedido delimitado “Faça um inventário das funções Python: `foo`, `bar`” com aceite “JSON por função: [linha def, linha final, returns, raises, posicionais obrigatórios]”. Exigências extras usam contexto. Confira a rota antes de delegar.
+
+O comando `pathos n1nd advise "Conte as linhas de src/a.py"` também resolve pedidos completos sem criar um brief. Outros exemplos são `Calcule o SHA-256 de a.py`, `Liste as chaves JSON de package.json` e `Compare byte a byte a.py e b.py`. Requer execução automática ativa e caminho local. Confira `receipt.route` e `answer`.

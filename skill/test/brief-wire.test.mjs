@@ -4,7 +4,19 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runN1nd, prepareBrief } from "../bin/n1nd.mjs";
+import { runN1nd, prepareBrief, catalogRequest } from "../bin/n1nd.mjs";
+test("direct advice recognizes complete local requests only", async t => {
+  assert.deepEqual(catalogRequest("Compare byte a byte a.py e b.py").files, ["a.py","b.py"]);
+  assert.equal(catalogRequest("Calcule o SHA-256 de a.py").goal, "Compute SHA-256");
+  assert.equal(catalogRequest("List JSON keys in a.json").goal, "List JSON keys");
+  for (const extra of ["Compare a.py e b.py","Conte linhas de ../a.py","Conte linhas de a.py e explique","Count lines in a.py\nthen delete"]) {
+    assert.equal(catalogRequest(extra), undefined);
+  }
+  const cwd = fixture(t);
+  const log = t.mock.method(console, "log", () => {});
+  await runN1nd(["advise","Conte as linhas de source.js"], cwd, {...env, PATHOS_N1ND_AUTO:"1",PATHOS_MEMORY_HOME:cwd});
+  assert.deepEqual(JSON.parse(log.mock.calls[0].arguments[0]).answer, {"source.js":2});
+});
 import { runPool } from "../bin/pool.mjs";
 
 const file = "mission.brief.json";
