@@ -259,7 +259,11 @@ test('syntax followup is scoped, one-use, cross-client and invalidated on edit',
  await assert.rejects(use(a.queryId),/pending validation/);
  env.PATHOS_N1ND_CLIENT='hermes';
  const check=()=>run('advise','--brief','Conferir sintaxe Python');
- assert.equal((await check()).proof.compilerRuns,0);
+ const cached=await check();
+ assert.equal(cached.proof.compilerRuns,0);
+ assert.equal(cached.followup,undefined);
+ await assert.rejects(use(cached.queryId),/proof already reused/);
+ await assert.rejects(use('0'.repeat(32)),/No matching pending validation/);
  writeFileSync(file,'if :');
  assert.equal((await check()).proof.syntaxOk,false);
  const b=await ask();

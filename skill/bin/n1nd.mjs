@@ -24,7 +24,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { meterExpansion } from "./n1nd-meter.mjs";
 export { meterExpansion };
-import { syntaxLink, recordMetric, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
+import { syntaxStatus, syntaxLink, recordMetric, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
 
 const bin = fileURLToPath(new URL(".", import.meta.url));
 import {registered,lookup,readStats} from "./n1nd-read.mjs";
@@ -96,14 +96,23 @@ import {regression} from './n1nd-regression.mjs';
 import {economy} from './n1nd-economy.mjs';
 import {routeExceptions} from './n1nd-routing.mjs';
 
+import {gitContext} from './n1nd-git.mjs';
 export function analysisRequest(text){
   if(typeof text!=="string" || text.length>250 || /[\r\n]/.test(text))return;
+  const git=/^(?:preparar contexto git|analisar contexto git|contexto git|prepare git context|git context)(?: (?:desde|since) ([a-f0-9]{40}|[a-f0-9]{64}))?$/i.exec(text);
+  if(git)return ['git-context',git[1]?.toLowerCase()];
   const match=/^(?:analyze|analisar) (context|contexto|manifest|manifesto|regression|regressão|economy|economia|routing|rotas) ([\w.-]+\.json)$/i.exec(text);
   if(!match)return;
   const key=match[1].toLowerCase();
   return [{contexto:'context',manifesto:'manifest','regressão':'regression',economia:'economy',rotas:'routing'}[key]??key,match[2]];
 }
 function analyzeLocal(cwd,kind,file){
+    if(kind==='git-context'){
+      const answer=gitContext(cwd,file);
+      const digest=value=>createHash('sha256').update(value).digest('hex');
+      return {answer,receipt:{operation:'git-context/v1',route:'local',
+        sourceSha256:digest(answer.base+':'+answer.head),answerSha256:digest(JSON.stringify(answer))}};
+    }
     if(!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.json$/i.test(file) ||
        /^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(file))throw new Error("Invalid analysis request");
     const path=join(realpathSync(cwd),file), st=lstatSync(path);
@@ -146,6 +155,7 @@ export function observeVerifiedHash(root,env,file,event,expected){
     hashHistory(library(root,env),file,{client:metricClient(env),event,sha:expected});
 }
 const help = [
+  "  pathos n1nd advise 'Git context [since <full ancestor SHA>]' (commits only, run at repo root)",
   "  pathos n1nd analyze <manifest|context|regression|economy|routing> <local.json> (read-only, current folder, <=512 KiB)",
   "  pathos n1nd mine | cost '<JSON>'",
   "  pathos n1nd bind-root <registered-project> <work|lab|proof> (recipe sharing only)",
@@ -1469,8 +1479,12 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   if(action==="recipe" && args[0]==="syntax" && args[1]==="--query" && args.length===3){
     const id=args[2],dir=catalog(cwd,env,"n1nd-metrics"),inventory=preflight(cwd);
     const key=binding(cwd,env,inventory.receipt),client=metricClient(env);
-    if(env.PATHOS_N1ND_METRICS==="0" || !syntaxLink(dir,id,key))
+    if(env.PATHOS_N1ND_METRICS==="0" || !syntaxLink(dir,id,key)){
+      const state=env.PATHOS_N1ND_METRICS!=="0" && syntaxStatus(dir,id,key);
+      if(state==="cached" || state==="compiled")
+        throw Error("No pending validation. Syntax proof already "+(state==="cached"?"reused":"compiled")+". Do not repeat --query. Check the original result or request a new inventory.");
       throw Error("No matching pending validation. Request a fresh inventory.");
+    }
     let proof;
     try{proof=syntaxProof(cwd,proofEnv(cwd,env),client,"normal",inventory);}
     catch(error){syntaxLink(dir,id,key,client,{unavailable:true});throw error;}
@@ -1514,6 +1528,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     const { capabilities } = await import("./n1nd-brief.mjs");
     const extra=[
       ...["manifest","context","regression","economy","routing"].map(k=>[k+"/v1","advise","Analyze "+k+" data.json"]),
+      ["git-context/v1","advise","Git context"],
       ["npm-runner/v1","advise","Identify npm test runner"],
       ["compound/v1","advise","Count lines in package.json and identify npm test runner"],
       ["preflight/v1","preflight","preflight test"],

@@ -100,7 +100,7 @@ export function recordMetric(directory, kind, result, env = {}) {
           db.prepare("INSERT OR IGNORE INTO consultations VALUES(?,unixepoch(),?,?,?,?,?,NULL,NULL)")
             .run(result.query,client,result.discovered?"discovered":row[1],result.status,result.elapsed,
               result.suggested?digest(result.preview):null);
-          if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound|context|manifest|regression|economy|routing)\/v1$/.test(result.localOperation)){
+          if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing)\/v1$/.test(result.localOperation)){
             db.exec("CREATE TABLE IF NOT EXISTS local_answers(id TEXT PRIMARY KEY,operation TEXT)");
             db.prepare("INSERT OR IGNORE INTO local_answers VALUES(?,?)").run(result.query,result.localOperation);
           }
@@ -387,6 +387,14 @@ export function hashHistory(directory,file,observation){
   }catch{return 0;}finally{db?.close();}
 }
 
+export function syntaxStatus(directory,id,binding){
+  if(!/^[a-f0-9]{32}$/.test(id))return;
+  let db;
+  try{
+    db=new DatabaseSync(join(directory,filename),{readOnly:true,timeout:300});
+    return db.prepare('SELECT outcome FROM syntax_links WHERE id=? AND binding=?').get(id,binding)?.outcome;
+  }catch{return;}finally{db?.close();}
+}
 export function syntaxLink(directory,id,binding,executor,proof){
   if(!/^[a-f0-9]{32}$/.test(id))return false;
   const file=join(directory,filename);

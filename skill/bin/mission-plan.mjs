@@ -215,7 +215,7 @@ export function saveMissionPlan(home, plan) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   // Analysis answers can contain private file names. Keep only receipts in history.
   const saved=plan.routing?.results ? {...plan,routing:{...plan.routing,results:plan.routing.results.map(
-    entry=>entry.receipt?.sourceSha256 && /^(context|manifest|regression|economy|routing)\/v1$/.test(entry.receipt.operation)
+    entry=>entry.receipt?.sourceSha256 && /^(git-context|context|manifest|regression|economy|routing)\/v1$/.test(entry.receipt.operation)
       ? {item:entry.item,receipt:entry.receipt} : entry)}} : plan;
   writeFileSync(path, JSON.stringify(saved, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 }
