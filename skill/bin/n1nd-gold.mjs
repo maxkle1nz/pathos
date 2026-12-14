@@ -176,7 +176,21 @@ function pair(request, parse) {
 function compound(root,env,project,request,parse,parts) {
   const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
   try {
-    const results=parts.map(p=>single(root,env,project,p,parse));
+    const specs=parts.map(parse);
+    const hashIndex=specs.findIndex(s=>s?.goal==='Compute SHA-256');
+    const linesIndex=specs.findIndex(s=>s?.goal==='Count lines');
+    let results;
+    if (hashIndex>=0 && linesIndex>=0 && specs.every(s=>s.files.length===1 && s.files[0]===specs[0].files[0])) {
+      // A validated digest receipt already includes the line count of the exact same bytes.
+      const hash=single(root,env,project,parts[hashIndex],parse);
+      const ref=hash?.receipt.refs[0];
+      if (!ref || !Number.isSafeInteger(ref.lines) || ref.path!==specs[0].files[0]) return;
+      const operation='lines/v1',refs=[ref],goal=specs[linesIndex].goal;
+      results=[];
+      results[hashIndex]=hash;
+      results[linesIndex]={answer:{[ref.path]:ref.lines},receipt:{route:'local',protocol:hash.receipt.protocol,
+        operation,refs,promptSha256:digest({operation,goal,refs})}};
+    } else results=parts.map(p=>single(root,env,project,p,parse));
     if (results.some(r=>r?.receipt.route!=='local')) return;
     const refs=new Map();
     let total=0;

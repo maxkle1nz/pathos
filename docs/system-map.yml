@@ -102,4 +102,4 @@ produtos:
   - { nome: site, de: [src, public] }
   - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
 
-# Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`.
+# Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, apenas contagem de linhas e SHA-256.

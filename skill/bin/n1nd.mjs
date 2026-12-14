@@ -458,7 +458,8 @@ export function mixedReads(cwd,env,request,channel){
 
 export function catalogRequest(prompt) {
   if (typeof prompt !== "string" || prompt.length > 600 || /[\r\n]/.test(prompt)) return;
-  const path = "((?:[\\w-]+/){0,6}[\\w-][\\w.-]*\\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg))";
+  const filePattern = extra => "((?:[\\w-]+/){0,6}[\\w-][\\w.-]*\\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg" + extra + "))";
+  const path = filePattern(""), metadataPath = filePattern("|ini");
   for (const [pattern,goal] of [
     ["(?:calcule (?:o )?sha-256 (?:de|do arquivo)|compute sha-256 (?:of|for)) ", "Compute SHA-256"],
     ["(?:conte (?:as )?linhas (?:de|em|do arquivo)|count lines in) ", "Count lines"],
@@ -466,7 +467,8 @@ export function catalogRequest(prompt) {
     ["compare (?:byte a byte|bytes of) ", "Compare files"],
   ]) {
     const second = goal === "Compare files" ? " (?:e|and|com|with) " + path : "";
-    const match = new RegExp("^" + pattern + path + second + "[.]?$","i").exec(prompt.trim());
+    const target = goal === "Compute SHA-256" || goal === "Count lines" ? metadataPath : path;
+    const match = new RegExp("^" + pattern + target + second + "[.]?$","i").exec(prompt.trim());
     if (match) return {goal,files:match.slice(1),accept:"json"};
   }
 }

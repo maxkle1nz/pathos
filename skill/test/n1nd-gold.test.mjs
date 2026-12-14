@@ -1,4 +1,26 @@
 import test from 'node:test';
+import fs from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
+import {createHash} from 'node:crypto';
+test('INI metadata shares one validated snapshot without disclosing the body',t=>{
+  const root=mkdtempSync(join(tmpdir(),'ini-'));
+  const env={PATHOS_MEMORY_HOME:root,PATHOS_N1ND_METRICS:'0'};
+  const file=join(root,'sample.ini'),body='[app]\r\nvalue=private-marker\r\n';
+  writeFileSync(file,body);
+  const spy=t.mock.method(fs,'readFileSync');
+  syncBuiltinESMExports();
+  t.after(()=>{spy.mock.restore();syncBuiltinESMExports()});
+  const run=q=>localCatalog(root,env,q);
+  const q='Conte as linhas e calcule o SHA256 de sample.ini';
+  const r=run(q);
+  assert.equal(spy.mock.calls.filter(c=>String(c.arguments[0]).endsWith('sample.ini')).length,1);
+  assert.deepEqual(r.answer.operations.map(x=>x.answer['sample.ini']),[2,createHash('sha256').update(body).digest('hex')]);
+  assert.ok(!JSON.stringify(r).includes('private-marker'));
+  assert.equal(run('List JSON keys in sample.ini'),undefined);
+  assert.equal(run('Compare bytes of sample.ini and sample.ini'),undefined);
+  writeFileSync(file,'password=private-marker');
+  assert.equal(run(q),undefined);
+});
 import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
