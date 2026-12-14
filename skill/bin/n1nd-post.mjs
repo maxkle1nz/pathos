@@ -91,6 +91,13 @@ async function run(e, client) {
     const t=e.tool_input||{};
     const cmd=/^sha256sum ([\w./-]{1,180})$/.exec(t.command||t.cmd||"");
     const output=/^([a-fA-F0-9]{64}) [ *]([\w./-]{1,180})$/.exec(String(e.tool_response.stdout||e.tool_response.output||"").trim());
+    // Accept only the scalar SHA256 projection. Recompute locally before learning.
+    const ps=/^\(Get-FileHash (?:-(?:Literal)?Path )?(['"]?)((?:[\w-]+[\\/]){0,6}[\w-][\w.-]{0,150})\1(?: -Algorithm SHA256)?\)\.Hash$/i.exec(t.command||t.cmd||"");
+    const value=String(e.tool_response.stdout??e.tool_response.output??"").trim();
+    if(ps && /^[a-f0-9]{64}$/i.test(value) && !t.cwd && (!t.workdir || path.resolve(root,t.workdir)===root)){
+      const {observeVerifiedHash}=await import("./n1nd.mjs");
+      observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client},ps[2].replaceAll("\\","/"),id+":"+e.tool_use_id,value.toLowerCase());
+    }
     if(cmd && output && output[2]===cmd[1] && !t.workdir && !t.cwd){
       const {observeVerifiedHash}=await import("./n1nd.mjs");
       observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client},cmd[1],id+":"+e.tool_use_id,output[1].toLowerCase());
