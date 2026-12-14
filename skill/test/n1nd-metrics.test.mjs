@@ -186,3 +186,22 @@ test('shadow labels stay separate from actual suggestions and reject arbitrary t
   assert.equal(r.suggestions,0);
   assert.equal(JSON.stringify(readMetrics(dir)).includes('private-value'),false);
 });
+
+test('process reviews bind once to local predictions and exclude lab records',async()=>{
+  const {reviewProcess}=await import('../bin/n1nd-metrics.mjs');
+  const root=mkdtempSync(join(tmpdir(),'reviews-'));
+  for(const origin of ['work','lab']){
+    const dir=join(root,(origin==='work'?'a':'b').repeat(64));
+    const env={PATHOS_N1ND_ORIGIN:origin,PATHOS_N1ND_CLIENT:'codex'};
+    for(const [i,[shadow,actual]] of [['child','child'],['timeout','other'],['other','child'],['other','other']].entries()){
+      const query=String(i).repeat(32);
+      assert.ok(recordMetric(dir,'advice',{channel:'manual',detected:false,suggested:false,status:'direct',query,elapsed:1,shadow},env));
+      assert.equal(reviewProcess(dir,query,actual,env).duplicate,false);
+      assert.equal(reviewProcess(dir,query,actual,env).duplicate,true);
+      assert.throws(()=>reviewProcess(dir,query,'timeout',env),/Conflicting/);
+    }
+    assert.throws(()=>reviewProcess(dir,'f'.repeat(32),'child',env),/No local/);
+    assert.throws(()=>reviewProcess(dir,'0'.repeat(32),'text',env),/Invalid/);
+  }
+  assert.deepEqual(allMetrics(root).processReviews,{hit:1,wrong:1,missed:1,declined:1});
+});

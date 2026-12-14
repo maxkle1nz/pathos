@@ -24,7 +24,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { meterExpansion } from "./n1nd-meter.mjs";
 export { meterExpansion };
-import { syntaxStatus, syntaxLink, recordMetric, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
+import { syntaxStatus, syntaxLink, recordMetric, reviewProcess, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
 
 const bin = fileURLToPath(new URL(".", import.meta.url));
 import {registered,lookup,readStats} from "./n1nd-read.mjs";
@@ -165,6 +165,7 @@ const help = [
   "  pathos n1nd [--client codex|claude|hermes] read-stream",
   "  pathos n1nd net [--all]",
   "  pathos n1nd read <relative-file> <literal>",
+  "  pathos n1nd review-process <queryId> <child|timeout|other>  (observed diagnosis only)",
   "  pathos n1nd correct <review.json>  (trusted semantic feedback for this workspace)",
   "  pathos n1nd assemble --write <batch.jobs.json>  (trusted pathos-assemble-v1, new files only)",
   "  pathos n1nd group <trusted.json>",
@@ -1680,6 +1681,11 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   if (action === "read") {
     if (args.length!==2 || !/\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html)$/i.test(args[0])) throw Error("Expected relative source file and literal");
     console.log(JSON.stringify(await readLiteral(args[0],args[1])));
+    return 0;
+  }
+  if(action==="review-process"){
+    if(args.length!==2)throw Error(help);
+    console.log(JSON.stringify(reviewProcess(catalog(cwd,env,"n1nd-metrics"),args[0],args[1],env)));
     return 0;
   }
   if (action === "net") {
