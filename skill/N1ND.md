@@ -94,3 +94,5 @@ Em sessão dedicada com contadores disponíveis, use pathos n1nd advise "<pedido
 Também reconhece o pedido delimitado “Faça um inventário das funções Python: `foo`, `bar`” com aceite “JSON por função: [linha def, linha final, returns, raises, posicionais obrigatórios]”. Exigências extras usam contexto. Confira a rota antes de delegar.
 
 O comando `pathos n1nd advise "Conte as linhas de src/a.py"` também resolve pedidos completos sem criar um brief. Outros exemplos são `Calcule o SHA-256 de a.py`, `Liste as chaves JSON de package.json` e `Compare byte a byte a.py e b.py`. Requer execução automática ativa e caminho local. Confira `receipt.route` e `answer`.
+
+Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`.

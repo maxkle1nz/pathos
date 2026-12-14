@@ -244,3 +244,5 @@ Start in [the CLI](skill/bin/), [tests](skill/test/) or [system map](docs/system
 PATHOS is released under the [MIT License](LICENSE). The bundled [agy bridge](skill/agy/VENDORED.md) carries its [own MIT notice](skill/agy/LICENSE). Keep both notices when distributing the bundle.
 
 Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks without a brief. Also supported are `Compute SHA-256 of a.py`, `List JSON keys in package.json` and `Compare bytes of a.py and b.py`. Automatic execution must be enabled. Verify `receipt.route` and `answer`.
+
+N1ND can answer `Get the SHA256 and line count for package.json` with both results in `answer.operations`.

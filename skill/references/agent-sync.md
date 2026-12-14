@@ -27,4 +27,5 @@ Antes de validar uma integração, use `pathos n1nd preflight test` e `pathos n1
 O N1ND combina duas leituras locais validadas, por exemplo `Conte linhas em package.json e identifique o executor de testes npm`. Reutilize os dois resultados em `answer.operations`. Se faltar uma resposta, confira cada parte separadamente. Nenhum script é executado.
 
 N1ND em teste. Consulte `pathos n1nd --help`. Reporte falhas com `pathos n1nd report <cliente> <projeto> <operação> "esperado e observado sem dados privados"` e confirme o ID em pathos-next-prompt. A cada atualização de PATHOS ou N1ND, sincronize e confira manuais, skills e orientação global de todos os perfis instalados. Preserve instruções locais e faça backup.
+Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`.
 <!-- /pathos-guidance -->

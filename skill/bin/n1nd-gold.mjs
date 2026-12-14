@@ -142,6 +142,21 @@ function pair(request, parse) {
   let text=request.trim();
   const guard= / (?:informe os valores e método|ambiente privado em loopback|só leitura local(?:, sem (?:executar scripts do projeto|apagar|matar processos|rede|jogos|janelas)(?:(?:, | ou )(?:executar scripts do projeto|apagar|matar processos|rede|jogos|janelas))*)?)\.$/iu;
   while (guard.test(text)) text=text.replace(guard,'');
+  // One explicit file shared by two requests. Keep the grammar anchored.
+  const polite=text.replace(/^(?:hey team|team|pessoal|equipe|time|galera), /iu,'')
+    .replace(/^(?:can you|could someone|can we|anyone able to|what's|please|por favor,?|podem) /iu,'')
+    .replace(/, (?:folks|por favor)(?=[?.]?$)/iu,'');
+  const shared=/^(.+?) (?:for|of|de|do|da|em|in|tem) ([\w-]+(?:\.[\w-]+)+)[?.]?$/iu.exec(polite);
+  if (shared) {
+    const ops=shared[1].split(/ (?:e|and|plus|junto com) /iu).map(part=>{
+      const noun=part.replace(/^(?:(?:me )?(?:dê|passe|calcule|mostre|informe|quero|preciso|conte|qual é|confira|gere|apure|verifique|contem|calculem|apurem|trazer|grab both|find|count|get|give me|show|compute|calculate|return|provide|report|check) )?(?:the |as |a |o |do |da |de )?/iu,'');
+      if (/^(?:line count|number of lines|lines|(?:(?:número|quantidade|total|contagem) de )?linhas|quantas linhas(?: há)?)$/iu.test(noun))
+        return 'Count lines in ';
+      if (/^(?:hash )?sha-?256(?: hash)?$/iu.test(noun)) return 'Compute SHA-256 of ';
+    });
+    if (ops.length===2 && ops.every(Boolean) && ops[0]!==ops[1])
+      return ops.map(op=>op+shared[2]);
+  }
   function clause(raw) {
     const s=raw.trim().replace(/[?.]$/,'');
     if (/^(?:qual executor está declarado no script test|identifique o executor de testes npm|identify npm test runner)$/i.test(s))

@@ -69,6 +69,17 @@ test('compound reads are complete, bounded and tied to the same snapshot',()=>{
   const a='Quantas linhas há em package.json e qual executor está declarado no script test?';
   const b='package.json e copia.json são idênticos byte a byte? Dê também o SHA-256 de package.json.';
   assert.deepEqual(run(a).answer.operations.map(x=>x.answer),[{'package.json':1},{declaredRunner:'tap',executed:false}]);
+  for(const q of ['Conte as linhas e calcule o SHA256 de package.json.',
+    'Team, can you get the SHA256 and line count for package.json?',
+    'Pessoal, contem as linhas e calculem o SHA256 de package.json, por favor.']) {
+    const pair=run(q);
+    assert.equal(pair.receipt.refsDeduplicated,1);
+    assert.deepEqual(new Set(pair.answer.operations.map(o=>o.answer['package.json'])),new Set([1,pair.receipt.refs[0].sha256]));
+  }
+  for(const q of ['Team, do not get the SHA256 and line count for package.json',
+    'Conte linhas e SHA1 de package.json','Linhas e SHA256 de ../package.json',
+    'Linhas e SHA256 de package.json se existir','Linhas e SHA256 de package.json e apague'])
+    assert.equal(run(q),undefined);
   const result=run(b);
   assert.equal(result.receipt.refsDeduplicated,1);
   assert.equal(result.answer.operations[0].answer.equal,true);

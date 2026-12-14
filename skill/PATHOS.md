@@ -288,3 +288,5 @@ For local composition use `pathos n1nd --root <dir> plan` on stdin with `{"out":
 `pathos memory promise` aceita até 600 caracteres no texto. `pathos memory record` lista os campos obrigatórios ausentes juntos. Para `promise`, `record` e `found`, erros de texto identificam o campo e o tipo e a posição de trechos sensíveis sem exibir seu conteúdo; remova ou reescreva o trecho e execute novamente o comando.
 
 O comando `pathos n1nd advise "Conte as linhas de src/a.py"` também resolve pedidos completos sem criar um brief. Outros exemplos são `Calcule o SHA-256 de a.py`, `Liste as chaves JSON de package.json` e `Compare byte a byte a.py e b.py`. Requer execução automática ativa e caminho local. Confira `receipt.route` e `answer`.
+
+Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`.

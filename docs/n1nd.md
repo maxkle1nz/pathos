@@ -602,3 +602,5 @@ Run `pathos n1nd analyze <kind> data.json` on a trusted, unique-key UTF-8 JSON f
 - `stats.syntaxAdoption.crossAgent` counts cached syntax outcomes with different known producer and executor labels. Neither identity nor financial savings are proven by a label.
 
 Na raiz do repositório, pathos mission plan "Contexto Git" compara HEAD ao primeiro pai. Use "Contexto Git desde <SHA completo>" para outra base ancestral. Considere somente commits. Sem a base no agente receptor, forneça contexto completo. Se a prova de sintaxe já veio na consulta, não repita --query.
+
+Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`.
