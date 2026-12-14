@@ -157,3 +157,19 @@ test("global adoption counts partial syntax proofs once and skips lab and legacy
   assert.equal(r.completedLocal,0);
   assert.equal(r.savingsUsd,null);
 });
+
+test('direct syntax items exclude lab, keep failed items separate and never inflate linked adoption',()=>{
+  const root=mkdtempSync(join(tmpdir(),'recipes-'));
+  for(const origin of ['work','lab']){
+    const dir=join(root,(origin==='work'?'a':'b').repeat(64));
+    const env={PATHOS_N1ND_CLIENT:'codex',PATHOS_N1ND_ORIGIN:origin};
+    for(const proof of [undefined,{syntaxOk:false},{syntaxOk:true,reused:true,producer:'hermes'}])
+      assert.ok(recordMetric(dir,'syntaxRecipe',{mode:'batch',proof},env));
+    assert.ok(recordMetric(dir,'syntaxRecipe',{mode:'single',proof:{syntaxOk:true}},env));
+    assert.equal(readMetrics(dir).syntaxRecipes.items,4);
+  }
+  const r=allMetrics(root);
+  assert.equal(r.syntaxAdoption.queries,0);
+  assert.deepEqual(r.syntaxRecipes,{items:4,batchItems:3,compiled:1,cached:1,crossAgent:1,
+    pending:0,running:0,failed:1,unavailable:1});
+});

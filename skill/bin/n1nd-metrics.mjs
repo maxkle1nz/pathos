@@ -68,7 +68,7 @@ export function metricClient(env = {}, detail={}) {
 export function recordMetric(directory, kind, result, env = {}) {
   try {
     const row = counters(kind, kind === "autoHash" ? {...result,origin:env} : result);
-    if (!row && kind!=="preflight") return false;
+    if (!row && kind!=="preflight" && kind!=="syntaxRecipe") return false;
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const db = new DatabaseSync(join(directory, filename), { timeout: kind === "advice" ? 30 : 1500 });
     try {
@@ -83,6 +83,17 @@ export function recordMetric(directory, kind, result, env = {}) {
       }
       const detail={};
       const client = metricClient(env,detail);
+      if(kind==="syntaxRecipe"){
+        const {proof,mode}=result;
+        if(!['single','fresh','batch'].includes(mode))return false;
+        const outcome=!proof?'unavailable':!proof.syntaxOk?'failed':proof.reused?'cached':'compiled';
+        const producer=outcome==='cached' && ['codex','claude','hermes'].includes(proof.producer)?proof.producer:'unknown';
+        db.exec('CREATE TABLE IF NOT EXISTS syntax_recipes(executor TEXT,mode TEXT,outcome TEXT,producer TEXT,n INTEGER, PRIMARY KEY(executor,mode,outcome,producer))');
+        db.prepare('INSERT INTO syntax_recipes VALUES(?,?,?,?,1) ON CONFLICT DO UPDATE SET n=n+1')
+          .run(client,mode,outcome,producer);
+        db.exec('COMMIT');
+        return true;
+      }
       if(kind==="preflight"||kind==="compare"||kind==="autoHash"){
         const op=kind==="compare"?"compare":result.operation;
         const state=kind==="preflight"?result.state:"completed";
@@ -241,8 +252,13 @@ export function classifyPlan(directory, cwd, plan, reason) {
 // A batch can be routed again after learning. Count proposals per call and
 // distinguish repeated calls from distinct batches and distinct receipts.
 // No project names, paths, prompts or receipt identifiers in the cross-project view.
+function recipeTotals(rows=[]){
+  const {queries,...counts}=adoption(rows);
+  return {items:queries,batchItems:rows.reduce((n,r)=>n+(r.mode==='batch'?r.n:0),0),...counts};
+}
+
 export function allMetrics(root,excluded=new Set()) {
-  const totals = { syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
@@ -254,6 +270,7 @@ export function allMetrics(root,excluded=new Set()) {
       if(r.origin||excluded.has(entry.name)){totals.excludedNonWork=(totals.excludedNonWork||0)+1;continue;}
       const syntax = adoption(r.syntaxLinks);
       for (const key of Object.keys(syntax)) totals.syntaxAdoption[key] += syntax[key];
+      for(const [key,value] of Object.entries(r.syntaxRecipes))totals.syntaxRecipes[key]+=value;
       totals.catalogs++;
       totals.completedLocal+=r.completedLocal;
       totals.catalogReceipts+=r.catalogReceipts;
@@ -292,7 +309,7 @@ export function readMetrics(directory) {
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
     schema: "pathos-n1nd-metrics-v1",
-    completedLocal:0, catalogReceipts:0, syntaxLinks:[], learnedAnswers:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
+    completedLocal:0, catalogReceipts:0, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -308,6 +325,10 @@ export function readMetrics(directory) {
   const db = new DatabaseSync(path, { readOnly: true, timeout: 1500 });
   try {
     const has=name=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+    if(has('syntax_recipes')){
+      report.syntaxRecipesByClient=db.prepare('SELECT executor,mode,outcome,producer,n FROM syntax_recipes').all();
+      report.syntaxRecipes=recipeTotals(report.syntaxRecipesByClient);
+    }
     if(has('metric_origin'))report.origin=db.prepare('SELECT origin FROM metric_origin').get()?.origin;
     if(has('consultations')){
       if(has('syntax_links'))report.syntaxLinks=db.prepare("SELECT c.client,c.channel,s.executor,coalesce(s.outcome,'pending') outcome,s.producer,count(*) n FROM syntax_links s JOIN consultations c USING(id) GROUP BY c.client,c.channel,s.executor,s.outcome,s.producer").all();

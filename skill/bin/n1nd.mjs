@@ -1486,9 +1486,14 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       try{
         const st=lstatSync(root);
         if(!st.isDirectory() || st.isSymbolicLink())throw Error();
-        const proof=syntaxProof(root,proofEnv(root,env),metricClient(env));
-        return {folder,proof};
       }catch{return {folder,error:'unavailable'};}
+      try{
+        const proof=syntaxProof(root,proofEnv(root,env),metricClient(env));
+        metric(root,env,'syntaxRecipe',{mode:'batch',proof});
+        return {folder,proof};
+      }catch{
+        metric(root,env,'syntaxRecipe',{mode:'batch'});
+        return {folder,error:'unavailable'};}
     });
     const ok=results.every(r=>r.proof?.syntaxOk===true);
     emit(JSON.stringify({ok,results}));
@@ -1511,7 +1516,10 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     return proof.syntaxOk?0:1;
   }
   if(action==="recipe" && args[0]==="syntax" && (args.length===1 || (args.length===2 && args[1]==="--fresh"))){
-    const proof=syntaxProof(cwd,proofEnv(cwd,env),metricClient(env),args[1]?"fresh":"normal");
+    const mode=args[1]?'fresh':'single';
+    let proof;
+    try{proof=syntaxProof(cwd,proofEnv(cwd,env),metricClient(env),args[1]?'fresh':'normal');}
+    finally{metric(cwd,env,'syntaxRecipe',{mode,proof});}
     emit(JSON.stringify(proof));
     return proof.syntaxOk?0:1;
   }
