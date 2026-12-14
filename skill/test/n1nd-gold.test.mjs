@@ -278,3 +278,17 @@ test('syntax followup is scoped, one-use, cross-client and invalidated on edit',
  env.PATHOS_N1ND_METRICS='0';
  assert.equal((await ask())?.followup,undefined);
 });
+
+test('package initializer is a static isolation risk and invalidates the receipt',()=>{
+ const root=mkdtempSync(join(tmpdir(),'localpkg-'));
+ mkdirSync(join(root,'helper'));
+ const init=join(root,'helper','__init__.py');
+ writeFileSync(init,'raise RuntimeError()');
+ writeFileSync(join(root,'test_x.py'),'import helper\r\n');
+ const plan=preflight(root);
+ assert.equal(plan.answer.isolationRisk,true);
+ assert.equal(plan.answer.executed,false);
+ assert.deepEqual(plan.answer.recipes[0].siblingImports,['helper/__init__.py']);
+ writeFileSync(init,'x=2');
+ assert.notEqual(preflight(root).receipt.answerSha256,plan.receipt.answerSha256);
+});

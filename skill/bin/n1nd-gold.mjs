@@ -267,14 +267,20 @@ export function preflight(root) {
           }
         }
         for(const id of candidates){
-          const sibling=id+'.py';
-          const dep=path.join(folder,sibling);
-          const st=fs.lstatSync(dep,{throwIfNoEntry:false});
-          if(!st || siblings.includes(sibling))continue;
-          if(!st.isFile()||st.isSymbolicLink()||st.size>MAX){skipped.push(dir||'.');continue;}
-          if(siblings.length>=8){incomplete=true;break;}
-          siblings.push(sibling);
-          dependencies[sibling]=hash(fs.readFileSync(dep));
+          // Check both candidates without importing or following package links.
+          const pkg=fs.lstatSync(path.join(folder,id),{throwIfNoEntry:false});
+          if(pkg?.isSymbolicLink())incomplete=true;
+          const files=[id+'.py'];
+          if(pkg?.isDirectory() && !pkg.isSymbolicLink())files.push(id+'/__init__.py');
+          for(const sibling of files){
+            const dep=path.join(folder,sibling);
+            const st=fs.lstatSync(dep,{throwIfNoEntry:false});
+            if(!st || siblings.includes(sibling))continue;
+            if(!st.isFile()||st.isSymbolicLink()||st.size>MAX){incomplete=true;continue;}
+            if(siblings.length>=8){incomplete=true;break;}
+            siblings.push(sibling);
+            dependencies[sibling]=hash(fs.readFileSync(dep));
+          }
         }
         if(incomplete)skipped.push('python-imports');
         recipes.push({source:dir?dir+'/'+name:name,kind:name.startsWith('test_')||name.endsWith('_test.py')?'python-test':'python-build',
