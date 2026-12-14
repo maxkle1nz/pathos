@@ -96,6 +96,10 @@ export function recordMetric(directory, kind, result, env = {}) {
           db.prepare("INSERT OR IGNORE INTO consultations VALUES(?,unixepoch(),?,?,?,?,?,NULL,NULL)")
             .run(result.query,client,result.discovered?"discovered":row[1],result.status,result.elapsed,
               result.suggested?digest(result.preview):null);
+          if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound)\/v1$/.test(result.localOperation)){
+            db.exec("CREATE TABLE IF NOT EXISTS local_answers(id TEXT PRIMARY KEY,operation TEXT)");
+            db.prepare("INSERT OR IGNORE INTO local_answers VALUES(?,?)").run(result.query,result.localOperation);
+          }
           if(result.adviceBatch){
             const {id,index,size}=result.adviceBatch;
             if(/^[a-f0-9]{32}$/.test(id)&&Number.isInteger(size)&&size>=2&&size<=12&&Number.isInteger(index)&&index>=0&&index<size){
@@ -223,7 +227,7 @@ export function classifyPlan(directory, cwd, plan, reason) {
 // distinguish repeated calls from distinct batches and distinct receipts.
 // No project names, paths, prompts or receipt identifiers in the cross-project view.
 export function allMetrics(root) {
-  const totals = { catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
@@ -233,6 +237,8 @@ export function allMetrics(root) {
       if (!existsSync(join(dir, filename)) || !lstatSync(join(dir, filename)).isFile()) continue;
       const r = readMetrics(dir);
       totals.catalogs++;
+      totals.completedLocal+=r.completedLocal;
+      totals.catalogReceipts+=r.catalogReceipts;
       if (r.autoHashes) for (const [key,n] of Object.entries(r.autoHashes)) {
         totals.autoHashes ??= {};
         totals.autoHashes[key]=(totals.autoHashes[key] || 0)+n;
@@ -268,6 +274,7 @@ export function readMetrics(directory) {
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
     schema: "pathos-n1nd-metrics-v1",
+    completedLocal:0, catalogReceipts:0, localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -282,6 +289,18 @@ export function readMetrics(directory) {
   if (!existsSync(path)) return report;
   const db = new DatabaseSync(path, { readOnly: true, timeout: 1500 });
   try {
+    const has=name=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+    if(has('consultations')){
+      report.localByClient=db.prepare("SELECT client,channel,count(*) n FROM consultations WHERE state='completed' GROUP BY client,channel").all();
+      report.completedLocal=report.localByClient.reduce((n,r)=>n+r.n,0);
+    }
+    if(has('local_answers')){
+      report.localByOperation=db.prepare("SELECT operation,count(*) n FROM local_answers GROUP BY operation").all();
+      report.catalogReceipts=report.localByOperation.reduce((n,r)=>n+r.n,0);
+    }
+    if(has('verified_hashes')){
+      report.observedHashes=db.prepare("SELECT client,count(*) n,count(distinct target) targets FROM verified_hashes GROUP BY client").all();
+    }
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ready_plans'").get())
       report.proposals = { ...db.prepare("SELECT COALESCE(SUM(calls),0) calls,COUNT(*) distinctPlans,COALESCE(SUM(matched),0) assembledWithin30m FROM ready_plans").get() };
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage_daily'").get())
@@ -324,4 +343,23 @@ export function readMetrics(directory) {
   } finally {
     db.close();
   }
+}
+
+// Only a verified digest and opaque identifiers survive the tool event.
+export function hashHistory(directory,file,observation){
+  let db;
+  try{
+    const path=join(directory,filename);
+    if(!observation && !existsSync(path))return 0;
+    if(observation)mkdirSync(directory,{recursive:true,mode:0o700});
+    db=new DatabaseSync(path,{timeout:30,readOnly:!observation});
+    if(observation){
+      const {client,event,sha}=observation;
+      if(!['codex','claude'].includes(client)||!event||!/^[a-f0-9]{64}$/.test(sha))return 0;
+      db.exec("CREATE TABLE IF NOT EXISTS verified_hashes(event TEXT PRIMARY KEY, target TEXT, client TEXT, sha TEXT, at INTEGER)");
+      db.prepare("INSERT OR IGNORE INTO verified_hashes VALUES(?,?,?,?,unixepoch())").run(digest(event),digest(file),client,sha);
+      db.exec("DELETE FROM verified_hashes WHERE at<unixepoch()-2592000");
+    }
+    return db.prepare("SELECT count(*) n FROM verified_hashes WHERE target=? AND at>=unixepoch()-2592000").get(digest(file)).n;
+  }catch{return 0;}finally{db?.close();}
 }

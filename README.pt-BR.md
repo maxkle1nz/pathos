@@ -86,6 +86,8 @@ Vai delegar uma revisão? Confira a prévia local com `pathos n1nd brief mission
 
 Use `pathos n1nd capabilities` para listar as operações locais em JSON. O pool pode calcular SHA-256, comparar dois arquivos, contar linhas, listar chaves JSON e localizar texto literal sem chamar um modelo. [Operações em arquivos](docs/n1nd.md#local-file-operations)
 
+Em pathos n1nd stats, completedLocal conta consultas concluídas localmente, catalogReceipts detalha novos recibos do catálogo e apply conta alterações. Compare scope.catalog entre pastas. stats, net e mine aceitam --project apenas na pasta correspondente. Em pathos mission plan use uma leitura por linha com "- ". Após dois sha256sum verificados no mesmo arquivo, tente "hash arquivo.cfg".
+
 Use pathos n1nd recipe syntax para compartilhar a verificação de sintaxe dos scripts Python descobertos. --fresh ignora o cache. Não executa testes nem garante isolamento.
 
 Antes de validar uma integração, use `pathos n1nd preflight test` e `pathos n1nd recipe find build`. Com `choice=hybrid`, aproveite o inventário e confira as pendências em `remaining`. `pathos n1nd recipe verify <answerSha256>` compara o inventário atual. Um hash igual não prova aprovação, isolamento ou sucesso dos testes.

@@ -85,6 +85,17 @@ async function run(e, client) {
     fs.writeFileSync(state, JSON.stringify(m.slice(1)), {flag:"wx", mode:0o600});
     return;
   }
+  if(e.hook_event_name==="PostToolUse" && process.env.PATHOS_N1ND_AUTO!=="0" &&
+      process.env.PATHOS_N1ND_METRICS!=="0" && !e.error && !e.tool_response?.is_error &&
+      e.tool_response?.exit_code===0 && e.tool_use_id && /^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name)){
+    const t=e.tool_input||{};
+    const cmd=/^sha256sum ([\w./-]{1,180})$/.exec(t.command||t.cmd||"");
+    const output=/^([a-fA-F0-9]{64}) [ *]([\w./-]{1,180})$/.exec(String(e.tool_response.stdout||e.tool_response.output||"").trim());
+    if(cmd && output && output[2]===cmd[1] && !t.workdir && !t.cwd){
+      const {observeVerifiedHash}=await import("./n1nd.mjs");
+      observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client},cmd[1],id+":"+e.tool_use_id,output[1].toLowerCase());
+    }
+  }
   if (e.hook_event_name !== "PostToolUse" || !fs.existsSync(state)) return;
   if (Date.now() - fs.statSync(state).mtimeMs > 900000) return fs.unlinkSync(state);
   const raw = fs.readFileSync(state,"utf8");

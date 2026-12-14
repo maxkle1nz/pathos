@@ -115,8 +115,31 @@ export async function buildMissionPlan(input, {
   if (!TASKS.includes(task)) throw new Error("--task aceita code, review ou summary.");
   if (risk !== null && !["low", "med", "high"].includes(risk)) throw new Error("--risk aceita low, med ou high.");
   const { brief, text } = briefFingerprint(input, cwd);
+  let checklist;
+  if(brief.kind==="text" && env.PATHOS_N1ND_AUTO!=="0" && input.length<=4096){
+    const items=input.trim().split(/\r?\n/);
+    if(items.length>=2 && items.length<=12 && items.every(item=>/^[-*] \S/.test(item))){
+      const {localCatalog,catalogRequest}=await import("./n1nd.mjs");
+      const results=[];
+      for(const [i,line] of items.entries()){
+        const request=line.slice(2);
+        const spec=catalogRequest(request);
+        if(!spec || spec.goal==="List JSON keys")break;
+        try{
+          const result=localCatalog(cwd,env,request);
+          if(result?.receipt.route!=="local")break;
+          results.push({item:i+1,...result});
+        }catch{break;}
+      }
+      if(results.length){
+        checklist={local:results.length,pending:items.length-results.length,results};
+        if(!checklist.pending)return {schema:MISSION_PLAN_SCHEMA,command:"plan",id:randomUUID(),
+          createdAt:new Date(now).toISOString(),task,risk,brief,routing:checklist,options:[],excluded:[]};
+      }
+    }
+  }
   const hint = brief.kind === "text" ? (await import("./n1nd.mjs")).policyHint(cwd, env, input, "inline") : await fileHint(cwd, env, text);
-  let routing;
+  let routing=checklist;
   if (brief.kind === "file" && input.endsWith(".jobs.json")) {
     const { routeBatch } = await import("./n1nd.mjs");
     const result = routeBatch("route", [input], cwd, env);
@@ -250,7 +273,9 @@ export function missionPlanHistory(history) {
 }
 
 export function formatMissionPlan(plan) {
-  const label = plan.hint ? plan.hint + "\n" : plan.routing ? "N1ND · " + plan.routing.local + " locais, " + plan.routing.pending + " para o agente. " : "";
+  const label = (plan.hint ? plan.hint + "\n" : "") + (plan.routing ? "N1ND · " + plan.routing.local + " locais, " + plan.routing.pending + " para o agente. " : "") +
+    (plan.routing?.results ? JSON.stringify(plan.routing.results.map(({item,answer})=>({item,answer})))+"\n" : "");
+  if(plan.routing?.results && !plan.routing.pending)return label+"Leituras locais concluídas. Plano "+plan.id;
   if (plan.routing?.pending === 0) return label + "Confira com pathos agent route. Plano " + plan.id;
   const numbers = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 2 });
   const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

@@ -138,3 +138,40 @@ test('syntax proof shared only on unchanged inputs',t=>{
   assert.equal(hybrid(root,'validate tests',env,'claude').proof,undefined);
   for(const client of ['hermes','claude'])assert.equal(syntaxProof(root,env,client).syntaxOk,false);
 });
+
+import {observeVerifiedHash} from '../bin/n1nd.mjs';
+import {buildMissionPlan,formatMissionPlan} from '../bin/mission-plan.mjs';
+test('verified hashes transfer across clients, deduplicate events and recompute',async()=>{
+  const cwd=mkdtempSync(join(tmpdir(),'verified-'));
+  const env={PATHOS_MEMORY_HOME:join(cwd,'state'),PATHOS_N1ND_CLIENT:'codex'};
+  writeFileSync(join(cwd,'file.cfg'),'first');
+  const hash=()=>localCatalog(cwd,{...env,PATHOS_N1ND_CLIENT:'hermes'},'hash file.cfg');
+  const expected=localCatalog(cwd,env,'Compute SHA-256 of file.cfg').answer['file.cfg'];
+  for(const event of ['a','a'])observeVerifiedHash(cwd,env,'file.cfg',event,expected);
+  observeVerifiedHash(cwd,env,'file.cfg','b','0'.repeat(64));
+  assert.equal(hash(),undefined);
+  observeVerifiedHash(cwd,env,'file.cfg','c',expected);
+  assert.equal(hash().receipt.learnedAlias,true);
+  writeFileSync(join(cwd,'file.cfg'),'second');
+  assert.notEqual(hash().answer['file.cfg'],expected);
+  const plan=await buildMissionPlan('- Conte linhas em file.cfg\n- Calcule SHA-256 de file.cfg',{cwd,env,runAgyFn:()=>assert.fail()});
+  assert.equal(plan.options.length,0);
+  assert.equal(plan.routing.local,2);
+  assert.match(formatMissionPlan(plan),/2 locais/);
+});
+
+import {runN1nd,projectKey} from '../bin/n1nd.mjs';
+import {readMetrics,allMetrics} from '../bin/n1nd-metrics.mjs';
+test('catalog answers are separate from apply and mismatched scopes fail', async()=>{
+  const cwd=mkdtempSync(join(tmpdir(),'answers-'));
+  const env={PATHOS_MEMORY_HOME:join(cwd,'state'),PATHOS_N1ND_REPORTS:'0'};
+  for(const op of ['net','stats','mine'])await assert.rejects(runN1nd([op,'--project','wrong'],cwd,env),/pasta cadastrada/);
+  writeFileSync(join(cwd,'example.cfg'),'one');
+  await runN1nd(['advise','Conte linhas em example.cfg'],cwd,env);
+  const root=join(env.PATHOS_MEMORY_HOME,'n1nd-metrics');
+  const report=readMetrics(join(root,projectKey(cwd,env)));
+  assert.equal(report.completedLocal,1);
+  assert.equal(report.catalogReceipts,1);
+  assert.equal(report.apply.calls,0);
+  assert.equal(allMetrics(root).catalogReceipts,1);
+});
