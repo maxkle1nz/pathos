@@ -16,6 +16,8 @@ Na raiz do repositório, pathos mission plan "Contexto Git" compara HEAD ao prim
 
 Use pathos n1nd recipe syntax para compartilhar a verificação de sintaxe dos scripts Python descobertos. --fresh ignora o cache. Não executa testes nem garante isolamento.
 
+Use pathos n1nd advise "Encontrar teste de regressão do executor job" para localizar candidatos Python por palavras do nome. Confira cobertura e isolamento. Nenhum teste roda.
+
 Antes de validar uma integração, use `pathos n1nd preflight test` e `pathos n1nd recipe find build`. Com `choice=hybrid`, aproveite o inventário e confira as pendências em `remaining`. `pathos n1nd recipe verify <answerSha256>` compara o inventário atual. Um hash igual não prova aprovação, isolamento ou sucesso dos testes.
 
 O N1ND combina duas leituras locais validadas, por exemplo `Conte linhas em package.json e identifique o executor de testes npm`. Reutilize os dois resultados em `answer.operations`. Se faltar uma resposta, confira cada parte separadamente. Nenhum script é executado.

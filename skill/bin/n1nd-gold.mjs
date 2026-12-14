@@ -330,14 +330,29 @@ export function preflight(root) {
 }
 
 export function hybrid(root,request,env,client) {
+  const search=typeof request==='string' && request.length<=180 &&
+    /^(?:encontrar|encontre|localizar|localize|buscar|achar|find|locate) (?:o |os |the )?(?:testes?(?: de regress[aã]o)?|(?:regression )?tests?) (?:do |de |da |para |for )?([a-z0-9_-]+(?: [a-z0-9_-]+){0,5})[.?!]?$/i.exec(request);
   const syntax=typeof request==='string' && /^(?:verificar|verifique|validar|valide|conferir|confira|check|verify|validate) (?:a |the )?(?:sintaxe python|python syntax)(?: (?:dos testes descobertos|of discovered scripts))?[.!]?$/i.test(request);
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
-    !syntax &&
+    !syntax && !search &&
     !/^(?:validar?|valide|verifique|verificar|confira|conferir|validate|verify|check) (?:a |the )?(?:integração|integracao|integration|testes|tests|build|fixture|executor|replay|preflight|pacote|offline|módulo|modulo|CLI)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
     /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const result=preflight(root);
     if(!result.answer.recipes.length)return;
+    if(search){
+      const terms=search[1].toLowerCase().split(/[ _-]+/).filter(Boolean);
+      if(!terms.length)return;
+      const matches=result.answer.recipes.filter(({kind,source})=>{
+        if(kind!=='python-test'||!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\.py$/i.test(source))return false;
+        const words=source.slice(0,-3).toLowerCase().split(/[_/-]/);
+        return terms.every(term=>words.includes(term));
+      }).map(r=>r.source);
+      if(!matches.length)return;
+      return {choice:'hybrid',partial:true,...result,matches,
+        remaining:'Python test candidates by filename: '+matches.slice(0,3).join(', ')+
+          '. Check coverage and isolation before running. No test ran.'};
+    }
     const eligible=!result.answer.skipped.length && result.answer.recipes.some(r=>['python-test','python-build'].includes(r.kind));
     let proof;
     if(eligible && env && env.PATHOS_N1ND_AUTO!=='0'){

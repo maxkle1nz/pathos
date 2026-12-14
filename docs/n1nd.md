@@ -567,6 +567,8 @@ N1ND combines two validated local reads, for example `Count lines in package.jso
 
 ### Read-only integration inventory
 
+Use pathos n1nd advise "Find regression tests for executor job" to find Python candidates by filename tokens. Check coverage and isolation. No test runs.
+
 Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
 
 Try `pathos n1nd advise "Validate integration"`. The preflight scans npm and Make targets and Python test/build filenames in the root, server, client, tests, scripts and tools. Bounds are 2048 entries, 48 candidates, 256 KiB per file and eight simple sibling imports per Python candidate. This is a partial discovery aid. Check skipped items and dynamic dependencies separately. The receipt covers discovered data only. Verification returns nonzero on drift, empty or skipped inventory. No scripts run. Use `pathos n1nd dispatch --help` for the batch schema.

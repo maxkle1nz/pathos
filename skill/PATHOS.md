@@ -41,6 +41,8 @@ At the repo root, pathos mission plan "Git context" compares HEAD to its first p
 
 Use pathos n1nd recipe syntax to share syntax checks for discovered Python scripts. --fresh bypasses the cache. This does not run tests or guarantee isolation.
 
+Use pathos n1nd advise "Find regression tests for executor job" to find Python candidates by filename tokens. Check coverage and isolation. No test runs.
+
 Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
 
 N1ND combines two validated local reads, for example `Count lines in package.json and identify npm test runner`. Reuse both results in `answer.operations`. If either result is unavailable, check each part separately. No scripts run.

@@ -387,3 +387,20 @@ test('prompt groups explicit sibling syntax checks and returns only unresolved n
  for(const bad of ['../a e app2','app1 e APP1','app1 e app2 e rode testes','app1; app2'])
   assert.doesNotMatch(beforeAgent(root,env,'Verificar sintaxe Python em '+bad)||'',/Review remaining folders/);
 });
+
+test('find regression tests by complete filename tokens without execution',async()=>{
+  const {hybrid}=await import('../bin/n1nd-gold.mjs');
+  const root=mkdtempSync(join(tmpdir(),'find-test-'));
+  for(const file of ['test_executor_job.py','test_executor_jobs.py','test_executor.py'])
+    writeFileSync(join(root,file),'raise RuntimeError()');
+  for(const query of ['Encontrar teste de regressão do executor job','Find regression tests for job executor']){
+    assert.match(policyHint(root,{PATHOS_MEMORY_HOME:root,PATHOS_N1ND_METRICS:'0'},query),/candidates by filename: test_executor_job/);
+    const plan=hybrid(root,query);
+    assert.deepEqual(plan.matches,['test_executor_job.py']);
+    assert.equal(plan.answer.executed,false);
+    assert.equal(plan.answer.passed,null);
+    assert.equal(plan.receipt.answerSha256,hybrid(root,'Validate integration').receipt.answerSha256);
+  }
+  for(const q of ['Find tests for missing','Find tests for ../executor','Find tests for exec','Find tests for executor except job'])
+    assert.equal(hybrid(root,q),undefined);
+});
