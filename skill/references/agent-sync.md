@@ -8,6 +8,8 @@ pathos n1nd bind-root <projeto> <work|lab|proof> associa a pasta e subpastas som
 
 Em stats, directReasons agrupa motivos e learnedAnswers conta respostas por atalho aprendido, sem inferir economia. Use advise --brief "Verificar testes offline" para inventário parcial. Confira módulos irmãos e sys.path com Python -I antes de confiar no resultado.
 
+Para scripts descobertos, pathos n1nd advise "Verificar sintaxe Python" compila sem executar e reaproveita provas válidas. Em inventários parciais use o followup indicado (pathos n1nd recipe syntax --query <queryId>) uma vez na mesma pasta. stats.syntaxLinks distingue consulta, executor e resultado. Sintaxe não prova testes nem economia.
+
 Use pathos n1nd recipe syntax para compartilhar a verificação de sintaxe dos scripts Python descobertos. --fresh ignora o cache. Não executa testes nem garante isolamento.
 
 Antes de validar uma integração, use `pathos n1nd preflight test` e `pathos n1nd recipe find build`. Com `choice=hybrid`, aproveite o inventário e confira as pendências em `remaining`. `pathos n1nd recipe verify <answerSha256>` compara o inventário atual. Um hash igual não prova aprovação, isolamento ou sucesso dos testes.

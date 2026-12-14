@@ -296,17 +296,20 @@ export function preflight(root) {
 }
 
 export function hybrid(root,request,env,client) {
+  const syntax=typeof request==='string' && /^(?:verificar|verifique|validar|valide|conferir|confira|check|verify|validate) (?:a |the )?(?:sintaxe python|python syntax)(?: (?:dos testes descobertos|of discovered scripts))?[.!]?$/i.test(request);
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
-    !/^(?:validar?|valide|verifique|verificar|confira|conferir|validate|verify|check) (?:a |the )?(?:integração|integration|testes|tests|build)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
+    !syntax &&
+    !/^(?:validar?|valide|verifique|verificar|confira|conferir|validate|verify|check) (?:a |the )?(?:integração|integracao|integration|testes|tests|build|fixture|executor|replay|preflight|pacote|offline|módulo|modulo|CLI)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
     /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const result=preflight(root);
     if(!result.answer.recipes.length)return;
+    const eligible=!result.answer.skipped.length && result.answer.recipes.some(r=>['python-test','python-build'].includes(r.kind));
     let proof;
-    if(env && env.PATHOS_N1ND_AUTO!=='0'){
-      try{proof=syntaxProof(root,env,client,'lookup',result);}catch{}
+    if(eligible && env && env.PATHOS_N1ND_AUTO!=='0'){
+      try{proof=syntaxProof(root,env,client,syntax?'normal':'lookup',result);}catch{}
     }
-    return {choice:'hybrid',partial:true,...result,...(proof?{proof}:{}),
+    return {choice:'hybrid',partial:true,syntaxEligible:eligible,...result,...(proof?{proof}:{}),
       remaining:(result.answer.isolationRisk?'Check sibling imports and sys.path under Python -I. ':'')+'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
   }catch{return;}
 }
@@ -326,7 +329,7 @@ export function syntaxProof(root,env,client,mode='normal',inventory=preflight(ro
     const s=fs.statSync(file,{bigint:true});
     return [file,String(s.ino),String(s.size),String(s.mtimeNs),String(s.ctimeNs)];
   });
-  const identity=()=>sha(JSON.stringify(['syntax/v1',fs.realpathSync(root),receipt.answerSha256,checker,stamp()]));
+  const identity=()=>sha(JSON.stringify(['syntax/v1',env.PATHOS_N1ND_ORIGIN||'work',fs.realpathSync(root),receipt.answerSha256,checker,stamp()]));
   const key=identity();
   const label=x=>['codex','claude','hermes'].includes(x)?x:'unknown';
   const result={receipt,operation:'syntax/v1',key,client:label(client),filesChecked:recipes.length,testsExecuted:false};
@@ -340,7 +343,11 @@ export function syntaxProof(root,env,client,mode='normal',inventory=preflight(ro
         db=new DatabaseSync(file,{timeout:250,readOnly:mode==='lookup'});
         if(mode!=='lookup')db.exec('CREATE TABLE IF NOT EXISTS proofs(id TEXT PRIMARY KEY, producer TEXT)');
         const row=db.prepare('SELECT producer FROM proofs WHERE id=?').get(key);
-        if(row)return {...result,syntaxOk:true,reused:true,producer:label(row.producer),compilerRuns:0};
+        if(row){
+          if(identity()!==key || preflight(root).receipt.answerSha256!==receipt.answerSha256)
+            throw Error('Changed during proof lookup');
+          return {...result,syntaxOk:true,reused:true,producer:label(row.producer),compilerRuns:0};
+        }
       }catch{db?.close();db=undefined;}
     }
     if(mode==='lookup')return;

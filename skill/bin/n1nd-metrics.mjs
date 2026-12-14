@@ -108,6 +108,12 @@ export function recordMetric(directory, kind, result, env = {}) {
             db.exec('CREATE TABLE IF NOT EXISTS learned_answers(id TEXT PRIMARY KEY)');
             db.prepare('INSERT OR IGNORE INTO learned_answers VALUES(?)').run(result.query);
           }
+          if(result.syntaxLink && /^[a-f0-9]{64}$/.test(result.syntaxLink)){
+            db.exec('CREATE TABLE IF NOT EXISTS syntax_links(id TEXT PRIMARY KEY, binding TEXT, executor TEXT, outcome TEXT, producer TEXT)');
+            const proof=result.syntaxProof;
+            db.prepare('INSERT OR IGNORE INTO syntax_links VALUES(?,?,?,?,?)').run(result.query,result.syntaxLink,
+              proof?client:null,proof?(proof.reused?'cached':proof.syntaxOk?'compiled':'failed'):null,proof?.producer??null);
+          }
           if(result.adviceBatch){
             const {id,index,size}=result.adviceBatch;
             if(/^[a-f0-9]{32}$/.test(id)&&Number.isInteger(size)&&size>=2&&size<=12&&Number.isInteger(index)&&index>=0&&index<size){
@@ -283,7 +289,7 @@ export function readMetrics(directory) {
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
     schema: "pathos-n1nd-metrics-v1",
-    completedLocal:0, catalogReceipts:0, learnedAnswers:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
+    completedLocal:0, catalogReceipts:0, syntaxLinks:[], learnedAnswers:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -301,6 +307,7 @@ export function readMetrics(directory) {
     const has=name=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
     if(has('metric_origin'))report.origin=db.prepare('SELECT origin FROM metric_origin').get()?.origin;
     if(has('consultations')){
+      if(has('syntax_links'))report.syntaxLinks=db.prepare("SELECT c.client,c.channel,s.executor,coalesce(s.outcome,'pending') outcome,s.producer,count(*) n FROM syntax_links s JOIN consultations c USING(id) GROUP BY c.client,c.channel,s.executor,s.outcome,s.producer").all();
       if(has('learned_answers'))report.learnedAnswers=db.prepare("SELECT client,channel,operation,count(*) n FROM learned_answers JOIN consultations USING(id) JOIN local_answers USING(id) GROUP BY client,channel,operation").all();
       if(has('direct_reasons'))report.directReasons=db.prepare("SELECT client,channel,reason,count(*) n FROM direct_reasons JOIN consultations USING(id) GROUP BY client,channel,reason").all();
       report.localByClient=db.prepare("SELECT client,channel,count(*) n FROM consultations WHERE state='completed' GROUP BY client,channel").all();
@@ -378,4 +385,18 @@ export function hashHistory(directory,file,observation){
     }
     return db.prepare("SELECT count(*) n FROM verified_hashes WHERE target=? AND at>=unixepoch()-2592000").get(digest(file)).n;
   }catch{return 0;}finally{db?.close();}
+}
+
+export function syntaxLink(directory,id,binding,executor,proof){
+  if(!/^[a-f0-9]{32}$/.test(id))return false;
+  const file=join(directory,filename);
+  if(!existsSync(file))return false;
+  let db;
+  try{
+    db=new DatabaseSync(file,{timeout:300});
+    if(!proof)return db.prepare("UPDATE syntax_links SET outcome='running' WHERE id=? AND binding=? AND outcome IS NULL").run(id,binding).changes===1;
+    const outcome=proof.unavailable?'unavailable':proof.reused?'cached':proof.syntaxOk?'compiled':'failed';
+    return db.prepare("UPDATE syntax_links SET executor=?,outcome=?,producer=? WHERE id=? AND binding=? AND outcome='running'")
+      .run(executor,outcome,proof.producer??null,id,binding).changes===1;
+  }catch{return false;}finally{db?.close();}
 }

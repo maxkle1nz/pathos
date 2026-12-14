@@ -236,3 +236,41 @@ test('brief attribution separates learned shortcuts from ordinary answers and di
  assert.equal(stats.learnedAnswers[0].client,'hermes');
  assert.equal(stats.directReasons[0].reason,'integration');
 });
+
+test('syntax followup is scoped, one-use, cross-client and invalidated on edit',async t=>{
+ const cwd=mkdtempSync(join(tmpdir(),'syntax-link-'));
+ const file=join(cwd,'test_demo.py');
+ const env={PATHOS_MEMORY_HOME:join(cwd,'state'),PATHOS_N1ND_CLIENT:'codex',PATHOS_N1ND_REPORTS:'0'};
+ writeFileSync(file,'raise RuntimeError()');
+ async function run(...args){
+   const log=console.log;let out;
+   try{console.log=s=>{out=s==="direct"?s:JSON.parse(s)};await runN1nd(args,cwd,env);return out;}
+   finally{console.log=log;}
+ }
+ const ask=()=>run('advise','--brief','Validar fixture offline');
+ const use=id=>run('recipe','syntax','--query',id);
+ const a=await ask();
+ assert.ok(a.followup.includes(a.queryId));
+ env.PATHOS_N1ND_CLIENT='claude';
+ try{assert.equal((await use(a.queryId)).linked,true);}catch(e){
+   if(e.code==='ENOENT')return t.skip('Python unavailable');
+   throw e;
+ }
+ await assert.rejects(use(a.queryId),/pending validation/);
+ env.PATHOS_N1ND_CLIENT='hermes';
+ const check=()=>run('advise','--brief','Conferir sintaxe Python');
+ assert.equal((await check()).proof.compilerRuns,0);
+ writeFileSync(file,'if :');
+ assert.equal((await check()).proof.syntaxOk,false);
+ const b=await ask();
+ writeFileSync(file,'pass');
+ await assert.rejects(use(b.queryId),/pending validation/);
+ const rows=readMetrics(join(env.PATHOS_MEMORY_HOME,'n1nd-metrics',projectKey(cwd,env))).syntaxLinks;
+ assert.ok(rows.some(r=>r.client==='codex' && r.executor==='claude' && r.outcome==='compiled'));
+ assert.ok(rows.some(r=>r.client==='hermes' && r.producer==='claude' && r.outcome==='cached'));
+ env.PATHOS_N1ND_AUTO='0';
+ assert.equal((await check())?.proof,undefined);
+ env.PATHOS_N1ND_AUTO='1';
+ env.PATHOS_N1ND_METRICS='0';
+ assert.equal((await ask())?.followup,undefined);
+});

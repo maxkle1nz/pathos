@@ -92,6 +92,8 @@ pathos n1nd bind-root <project> <work|lab|proof> links a directory tree for reci
 
 In stats, directReasons groups reasons and learnedAnswers counts learned shortcuts, without inferring savings. Use advise --brief "Verify tests offline" for a partial inventory. Check sibling modules and sys.path under Python -I before relying on it.
 
+For discovered scripts, pathos n1nd advise "Check Python syntax" compiles without execution and reuses valid proofs. For partial inventories use the indicated followup (pathos n1nd recipe syntax --query <queryId>) once in the same folder. stats.syntaxLinks separates requester, executor and outcome. Syntax proves neither test success nor savings.
+
 Use pathos n1nd recipe syntax to share syntax checks for discovered Python scripts. --fresh bypasses the cache. This does not run tests or guarantee isolation.
 
 Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.

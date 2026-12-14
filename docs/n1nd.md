@@ -580,3 +580,5 @@ Codex e Claude exigem PostToolUse com exit_code zero, stdout SHA-256 conferido, 
 pathos n1nd bind-root <projeto> <work|lab|proof> associa a pasta e subpastas somente à biblioteca de receitas. Confira scope.library e recipeEvidence em stats. Após duas leituras integrais verificadas, tente "linhas arquivo.cfg". O destino é relido. Use PATHOS_N1ND_ORIGIN=lab nos ensaios.
 
 Em stats, directReasons agrupa motivos e learnedAnswers conta respostas por atalho aprendido, sem inferir economia. Use advise --brief "Verificar testes offline" para inventário parcial. Confira módulos irmãos e sys.path com Python -I antes de confiar no resultado.
+
+Para scripts descobertos, pathos n1nd advise "Verificar sintaxe Python" compila sem executar e reaproveita provas válidas. Em inventários parciais use o followup indicado (pathos n1nd recipe syntax --query <queryId>) uma vez na mesma pasta. stats.syntaxLinks distingue consulta, executor e resultado. Sintaxe não prova testes nem economia.
