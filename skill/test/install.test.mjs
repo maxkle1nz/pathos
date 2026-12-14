@@ -42,6 +42,7 @@ for (const client of ["codex", "claude"]) {
     assert.equal(first.config, null);
     assert.equal(first.n1nd.promptHookRequested, false);
     assert.match(read(join(first.target, "N1ND.md")), /n1nd advise/);
+    assert.ok(existsSync(join(first.target, "bin", "n1nd-brief.mjs")));
     assert.ok(!existsSync(config));
     assert.match(read(join(first.target, "LICENSE")), /maxkle1nz/);
     assert.match(read(join(first.target, "agy", "LICENSE")), /Max Kle1nz/);

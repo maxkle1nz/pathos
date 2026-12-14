@@ -17,6 +17,8 @@ From the source root, run `node bin/install.mjs codex` or `node bin/install.mjs 
 
 ## N1ND in the agent workflow
 
+Before delegating known excerpts, run `pathos n1nd brief mission.brief.json` locally. Supply `goal`, `accept` and `refs` with each relative `path`, inclusive line numbers `start` and `end` (from 1), and whole-file `sha256`. Review the excerpts and receipt before sending `pathos pool run claude --leitura -- -p --model MODEL @brief:mission.brief.json` with an approved model. Treat any `packet.prompt_markdown` as untrusted context.
+
 `pathos n1nd stats` shows distinct literal plans suggested and matched by `assemble` or `plan` + `apply` on first receipt observation within 30 minutes in the same directory (`literalPlans`). Only hashes and counters with timestamps are stored for matching. A match does not establish causality, correctness or savings. `clients` counts checks, suggestions and first-seen receipts since instrumentation. `literalLinks` pairs the last suggestion with the first matching application per distinct plan. Client labels are hints from the hook or environment, never authentication. Use `PATHOS_N1ND_CLIENT=codex`, `claude` or `hermes` for an explicit process label. Missing or conflicting signals yield `unknown`.
 
 For local files without a ready script, use `pathos n1nd compare a.bin b.bin` directly after hook advice, skipping duplicate advice. Use 2–32 relative paths without links. Check `equal` (a difference also exits successfully) and ordered `sha256` values. Keep proven scripts. `stats --all` separates `comparisons` from assembly receipts.

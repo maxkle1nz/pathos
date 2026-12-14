@@ -1,5 +1,26 @@
 # N1ND in PATHOS
 
+## Brief by reference
+
+When you know which lines matter, put the goal, acceptance criteria and source locations in `mission.brief.json`. Replace the placeholder with the SHA-256 of the **whole file** in hexadecimal.
+
+```json
+{
+  "goal": "Review the retry limit",
+  "accept": ["Identify the final attempt and cite the line"],
+  "refs": [
+    {"path": "src/retry.js", "start": 5, "end": 18, "sha256": "<64 hex digits>"}
+  ]
+}
+```
+
+1. Run `pathos n1nd brief mission.brief.json` locally. Check the numbered excerpts and receipt. If the file changed, inspect the new ranges before updating the hash.
+2. For an authorized handoff, replace `MODEL` with the chosen model and run `pathos pool run claude --leitura -- -p --model MODEL @brief:mission.brief.json`. The recipient sees the expanded prompt, so include only material approved for sharing.
+
+Use 1–12 relative references with forward slashes and inclusive line numbers starting at 1. Files must be UTF-8, at most 1 MiB each, without links. Overlapping ranges merge. The prompt limit is 64 KiB. Optional M1ND `packet.prompt_markdown` (up to 8 KiB) adds quoted context and L1GHT bindings. It grants no permissions. The receipt records bytes and hashes. Measure savings separately against an equivalent accepted result, including coordination.
+
+## Local operations and telemetry
+
 `pathos n1nd stats` shows distinct literal plans suggested and matched by `assemble` or `plan` + `apply` on first receipt observation within 30 minutes in the same directory (`literalPlans`). Only hashes and counters with timestamps are stored for matching. A match does not establish causality, correctness or savings. `clients` counts checks, suggestions and first-seen receipts since instrumentation. `literalLinks` pairs the last suggestion with the first matching application per distinct plan. Client labels are hints from the hook or environment, never authentication. Use `PATHOS_N1ND_CLIENT=codex`, `claude` or `hermes` for an explicit process label. Missing or conflicting signals yield `unknown`.
 
 For local files without a ready script, use `pathos n1nd compare a.bin b.bin` directly after hook advice, skipping duplicate advice. Use 2–32 relative paths without links. Check `equal` (a difference also exits successfully) and ordered `sha256` values. Keep proven scripts. `stats --all` separates `comparisons` from assembly receipts.

@@ -30,6 +30,7 @@ import {registered,lookup,readStats} from "./n1nd-read.mjs";
 import {accounting,ledger,netReport,recordStop} from "./n1nd-net.mjs";
 export function projectKey(cwd,env){return catalog(cwd,env).slice(-64);}
 const help = [
+  "  pathos n1nd brief <mission.brief.json>  (local prompt and receipt; pool --leitura with @brief:mission.brief.json)",
   "  pathos n1nd [--client codex|claude|hermes] read-stream",
   "  pathos n1nd net [--all]",
   "  pathos n1nd read <relative-file> <literal>",
@@ -1254,10 +1255,29 @@ export function readSource(cwd,env,file,query){
   const {sha256}=compareLocal(cwd,[file],1,chunks);
   return lookup(missionDataHome(env),cwd,metricClient(env),Buffer.concat(chunks),sha256[0],query,env.PATHOS_N1ND_METRICS!=="0",projectKey(cwd,env));
 }
+export async function prepareBrief(file, cwd) {
+  if (!file?.endsWith(".brief.json")) throw new Error("Expected a workspace-relative *.brief.json");
+  const chunks = [];
+  let spec;
+  try {
+    compareLocal(cwd, [file], 1, chunks, 262144n);
+    spec = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+  } catch {
+    throw new Error("Expected a local UTF-8 *.brief.json without links, at most 256 KiB.");
+  }
+  const { composeBrief } = await import("./n1nd-brief.mjs");
+  return composeBrief(cwd, spec);
+}
+
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
   if (!action || ["help", "-h", "--help"].includes(action)) {
     console.log(help);
+    return 0;
+  }
+  if (action === "brief") {
+    if (args.length !== 1) throw new Error(help);
+    emit(JSON.stringify(await prepareBrief(args[0], cwd)));
     return 0;
   }
   if (action === "edit") {

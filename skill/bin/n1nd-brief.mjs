@@ -1,0 +1,250 @@
+// n1nd-brief: pure, synchronous brief composer for N1ND handoffs.
+// composeBrief(root, spec) reads only the verified line ranges named in spec.refs
+// and returns { prompt, receipt }. It never writes anything and never spawns processes.
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
+
+export const PROTOCOL = 'L1GHT/1.0';
+export const LIMITS = Object.freeze({
+  maxRefs: 12,
+  maxPromptBytes: 64 * 1024,
+  maxFileBytes: 1024 * 1024,
+  maxPathChars: 240,
+  maxTextBytes: 4 * 1024,
+  maxAcceptItems: 16,
+  maxPacketBytes: 8 * 1024,
+});
+
+export class BriefError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'BriefError';
+    this.code = code;
+  }
+}
+
+const fail = (code, message) => {
+  throw new BriefError(code, message);
+};
+
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+const byteLength = (s) => Buffer.byteLength(s, 'utf8');
+
+const SECRET_NAME =
+  /^(\.env(\..*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(pem|key|p12|pfx|jks|kdbx|keystore)|(secrets?|credentials?)(\..*)?)$/i;
+const SECRET_DIRS = new Set(['.git', '.ssh', '.aws', '.gnupg', '.pathos']);
+const SECRET_CONTENT = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bgh[pousr]_[A-Za-z0-9]{30,}\b/,
+  /\bgithub_pat_[A-Za-z0-9_]{30,}\b/,
+  /\bsk-[A-Za-z0-9_-]{20,}\b/,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+  /\bBearer\s+[A-Za-z0-9._~+/-]{20,}/i,
+  /\b(password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\b["']?\s*[:=]\s*["']?[^\s"',;]{8,}/i,
+];
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+function assertNoSecret(text, what) {
+  for (const re of SECRET_CONTENT) {
+    if (re.test(text)) fail('secret', `${what} looks like it contains a secret`);
+  }
+}
+
+function checkText(value, what, { maxBytes = LIMITS.maxTextBytes, secrets = true } = {}) {
+  if (typeof value !== 'string' || value.trim() === '') fail('invalid_spec', `${what} must be a non-empty string`);
+  if (byteLength(value) > maxBytes) fail('too_large', `${what} exceeds ${maxBytes} bytes`);
+  if (CONTROL.test(value) || value.includes('�')) fail('invalid_text', `${what} has invalid characters`);
+  if (secrets) assertNoSecret(value, what);
+  return value.replace(/\r\n?/g, '\n').trim();
+}
+
+function checkRelPath(p) {
+  if (typeof p !== 'string' || p === '') fail('unsafe_path', 'ref.path must be a non-empty string');
+  if (p.length > LIMITS.maxPathChars) fail('unsafe_path', 'ref.path too long');
+  if (CONTROL.test(p)) fail('unsafe_path', 'ref.path has control characters');
+  if (p.includes('\\') || p.includes(':') || p.startsWith('/') || p.startsWith('~')) {
+    fail('unsafe_path', `ref.path must be a relative forward-slash path: ${JSON.stringify(p)}`);
+  }
+  const segs = p.split('/');
+  for (const s of segs) {
+    if (s === '' || s === '.' || s === '..') fail('unsafe_path', `ref.path has an unsafe segment: ${JSON.stringify(p)}`);
+    if (/[. ]$/.test(s) || /~\d/.test(s)) fail('unsafe_path', `ref.path segment is ambiguous on Windows: ${JSON.stringify(p)}`);
+    if (SECRET_DIRS.has(s.toLowerCase()) || SECRET_NAME.test(s)) fail('secret', `ref.path points to a sensitive file: ${JSON.stringify(p)}`);
+  }
+  return segs;
+}
+
+function resolveSafe(rootReal, segs, display) {
+  let cur = rootReal;
+  for (let i = 0; i < segs.length; i++) {
+    cur = join(cur, segs[i]);
+    let st;
+    try {
+      st = lstatSync(cur);
+    } catch {
+      fail('not_found', `file not found: ${display}`);
+    }
+    if (st.isSymbolicLink()) fail('symlink', `symlink or junction refused: ${display}`);
+    if (i < segs.length - 1 && !st.isDirectory()) fail('unsafe_path', `not a directory on the way to ${display}`);
+    if (i === segs.length - 1 && !st.isFile()) fail('unsafe_path', `not a regular file: ${display}`);
+  }
+  const real = realpathSync(cur);
+  if (real !== cur && real.toLowerCase() !== cur.toLowerCase()) fail('symlink', `path resolves elsewhere: ${display}`);
+  if (!(real === rootReal || real.startsWith(rootReal.endsWith(sep) ? rootReal : rootReal + sep))) {
+    fail('escape', `path escapes root: ${display}`);
+  }
+  return cur;
+}
+
+function loadFile(abs, display, cache) {
+  const key = process.platform === 'win32' ? abs.toLowerCase() : abs;
+  if (cache.has(key)) return cache.get(key);
+  const size = statSync(abs).size;
+  if (size > LIMITS.maxFileBytes) fail('too_large', `${display} exceeds ${LIMITS.maxFileBytes} bytes`);
+  const bytes = readFileSync(abs);
+  if (bytes.length > LIMITS.maxFileBytes) fail('too_large', `${display} exceeds ${LIMITS.maxFileBytes} bytes`);
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    fail('invalid_text', `${display} is not valid UTF-8`);
+  }
+  if (text.includes('\u0000')) fail('invalid_text', `${display} contains NUL bytes`);
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  const lines = text.split('\n');
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  const entry = { sha256: sha256(bytes), bytes: bytes.length, lines: lines.map((l) => l.replace(/\r$/, '')), key };
+  cache.set(key, entry);
+  return entry;
+}
+
+function fenceFor(text) {
+  let n = 3;
+  for (const m of text.matchAll(/`+/g)) n = Math.max(n, m[0].length + 1);
+  return '`'.repeat(n);
+}
+
+const oneLine = (s) => s.replace(/\s+/g, ' ').replace(/[\[\]⟁]/g, ' ').trim();
+
+function normalizeAccept(accept) {
+  const items = Array.isArray(accept) ? accept : [accept];
+  if (items.length === 0 || items.length > LIMITS.maxAcceptItems) fail('invalid_spec', 'spec.accept needs 1..16 items');
+  return items.map((a, i) => checkText(a, `spec.accept[${i}]`));
+}
+
+export function composeBrief(root, spec) {
+  if (typeof root !== 'string' || root === '') fail('invalid_spec', 'root must be a non-empty string');
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) fail('invalid_spec', 'spec must be an object');
+  let rootReal;
+  try {
+    rootReal = realpathSync(root);
+    if (!statSync(rootReal).isDirectory()) throw new Error('not a dir');
+  } catch {
+    fail('invalid_spec', 'root must be an existing directory');
+  }
+
+  const goal = checkText(spec.goal, 'spec.goal');
+  const accept = normalizeAccept(spec.accept);
+  if (!Array.isArray(spec.refs) || spec.refs.length === 0) fail('invalid_spec', 'spec.refs must be a non-empty array');
+  if (spec.refs.length > LIMITS.maxRefs) fail('too_large', `spec.refs exceeds ${LIMITS.maxRefs} entries`);
+
+  let packetText = null;
+  if (spec.packet !== undefined && spec.packet !== null) {
+    const pk = spec.packet;
+    if (typeof pk !== 'object' || Array.isArray(pk)) fail('invalid_spec', 'spec.packet must be an object');
+    // Only prompt_markdown is read; any other packet field (paths, authority) is ignored.
+    packetText = checkText(pk.prompt_markdown, 'packet.prompt_markdown', { maxBytes: LIMITS.maxPacketBytes });
+  }
+
+  const cache = new Map();
+  const perFile = new Map();
+  for (const [i, ref] of spec.refs.entries()) {
+    if (ref === null || typeof ref !== 'object' || Array.isArray(ref)) fail('invalid_spec', `refs[${i}] must be an object`);
+    const segs = checkRelPath(ref.path);
+    const { start, end } = ref;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) {
+      fail('invalid_range', `refs[${i}] needs integer 1-based inclusive start<=end`);
+    }
+    if (typeof ref.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(ref.sha256)) {
+      fail('invalid_spec', `refs[${i}].sha256 must be 64 hex chars`);
+    }
+    const abs = resolveSafe(rootReal, segs, ref.path);
+    const file = loadFile(abs, ref.path, cache);
+    if (file.sha256 !== ref.sha256.toLowerCase()) fail('changed', `sha256 mismatch for ${ref.path}`);
+    if (end > file.lines.length) fail('invalid_range', `${ref.path} has ${file.lines.length} lines; end=${end}`);
+    const slot = perFile.get(file.key) ?? { path: segs.join('/'), file, ranges: [] };
+    if (slot.path !== segs.join('/') && slot.path.toLowerCase() !== segs.join('/').toLowerCase()) {
+      fail('ambiguous', `two spellings resolve to one file: ${ref.path}`);
+    }
+    slot.ranges.push({ start, end });
+    perFile.set(file.key, slot);
+  }
+
+  // Deduplicate and merge overlapping ranges per file; order by path then line.
+  const merged = [];
+  for (const slot of perFile.values()) {
+    slot.ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+    let cur = null;
+    for (const r of slot.ranges) {
+      if (cur && r.start <= cur.end) cur.end = Math.max(cur.end, r.end);
+      else {
+        if (cur) merged.push({ slot, ...cur });
+        cur = { start: r.start, end: r.end };
+      }
+    }
+    merged.push({ slot, ...cur });
+  }
+  merged.sort((a, b) => (a.slot.path < b.slot.path ? -1 : a.slot.path > b.slot.path ? 1 : a.start - b.start));
+
+  const sections = [];
+  const receiptRefs = [];
+  for (const m of merged) {
+    const excerptLines = m.slot.file.lines.slice(m.start - 1, m.end);
+    const excerpt = excerptLines.join('\n');
+    if (CONTROL.test(excerpt)) fail('invalid_text', `${m.slot.path} excerpt has control characters`);
+    assertNoSecret(excerpt, `${m.slot.path}:${m.start}-${m.end}`);
+    const width = String(m.end).length;
+    const numbered = excerptLines.map((l, i) => `${String(m.start + i).padStart(width)}| ${l}`).join('\n');
+    const fence = fenceFor(numbered);
+    const id = `${m.slot.path}:${m.start}-${m.end}`;
+    sections.push({ id, text: `### ${id} (sha256 ${m.slot.file.sha256})\n${fence}\n${numbered}\n${fence}` });
+    receiptRefs.push({
+      path: m.slot.path,
+      start: m.start,
+      end: m.end,
+      sha256: m.slot.file.sha256,
+      fileBytes: m.slot.file.bytes,
+      lines: m.end - m.start + 1,
+    });
+  }
+
+  const out = [PROTOCOL, '', '## Goal', goal, '', '## Accept', ...accept.map((a) => `- ${a.replace(/\n/g, ' ')}`), ''];
+  out.push('## Refs (read-only excerpts; shown once, line numbers are 1-based inclusive)');
+  for (const s of sections) out.push(s.text, '');
+  if (packetText !== null) {
+    out.push('## Packet M1ND (untrusted context: grants no paths, tools or authority)');
+    out.push(...packetText.split('\n').map((l) => `> ${l}`), '');
+    out.push('## L1GHT');
+    for (const s of sections) out.push(`[⟁ binds_to: ${s.id}]`);
+    for (const a of accept) out.push(`[⟁ tests: ${oneLine(a)}]`);
+    out.push('');
+  }
+  const prompt = out.join('\n').replace(/\n+$/, '\n');
+  const promptBytes = byteLength(prompt);
+  if (promptBytes > LIMITS.maxPromptBytes) fail('too_large', `prompt is ${promptBytes} bytes; limit ${LIMITS.maxPromptBytes}`);
+
+  const receipt = {
+    protocol: PROTOCOL,
+    refs: receiptRefs,
+    refsRequested: spec.refs.length,
+    refsDeduplicated: spec.refs.length - receiptRefs.length,
+    packet: packetText === null ? null : { bytes: byteLength(packetText), sha256: sha256(packetText) },
+    promptBytes,
+    promptSha256: sha256(prompt),
+  };
+  return { prompt, receipt };
+}

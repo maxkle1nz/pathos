@@ -1677,25 +1677,33 @@ async function runPoolMeasured(tool, rawChildArgs, {
   }
   // Only a dedicated, complete job prompt may short-circuit model dispatch.
   // Fail closed on extra prompts, stdin, resume and output/mission obligations.
-  if (rawChildArgs.some(arg => /^@(jobs|assemble):/.test(arg))) {
-    const { jobsFile, dispatchJobs, dispatchAssembly } = await import("./n1nd.mjs");
+  if (rawChildArgs.some(arg => /^@(jobs|assemble|brief):/.test(arg))) {
+    const { jobsFile, dispatchJobs, dispatchAssembly, prepareBrief } = await import("./n1nd.mjs");
     const last = rawChildArgs.at(-1);
+    const brief = last.startsWith("@brief:");
+    if (brief && (!readOnly || allowPaid)) throw new Error("@brief requires --leitura without --allow-paid.");
     const assemble = last.startsWith("@assemble:");
     if (assemble && readOnly) throw new Error("@assemble authorizes local writes and requires a writable workspace.");
-    const file = jobsFile(last.replace(/^@assemble:/, "@jobs:"));
+    const file = brief ? last.slice(7) : jobsFile(last.replace(/^@assemble:/, "@jobs:"));
     const flags = rawChildArgs.slice(1, -1);
     const allowed = tool === "codex" ? ["-m", "--model", "-C", "--cd"] : ["--model"];
     const names = flags.filter((_, i) => i % 2 === 0);
     const models = names.filter(arg => arg === "-m" || arg === "--model");
     if (!file || report !== null || mission !== null || models.length !== 1 || names.length > 2 || rawChildArgs[0] !== (tool === "codex" ? "exec" : "-p")
-        || flags.length % 2 || flags.some((arg, i) => i % 2 ? (!arg.trim() || /^(?:-|@jobs:|@assemble:)/.test(arg)) : !allowed.includes(arg)))
-      throw new Error("Use exec -m <model> or -p --model <model> with one @jobs:<file.jobs.json>, without mission/report.");
+        || flags.length % 2 || flags.some((arg, i) => i % 2 ? (!arg.trim() || /^(?:-|@jobs:|@assemble:|@brief:)/.test(arg)) : !allowed.includes(arg)))
+      throw new Error("Use exec -m <model> or -p --model <model> with one @jobs:<file.jobs.json> or @brief:<file.brief.json>, without mission/report.");
     const root=poolWorkspace(tool,rawChildArgs,cwd);
     const pm=await import("./n1nd-pool.mjs");
     const local=pm.attempt(tool,root,env,true,await pm.coordinator(env));
     let prompt,completed=false;
     try{
-      prompt=(assemble ? dispatchAssembly : dispatchJobs)(file,root,{...env,PATHOS_N1ND_CLIENT:tool},stdout,stderr);
+      if (brief) {
+        const result = await prepareBrief(file, root);
+        prompt = result.prompt;
+        stderr.write(`[n1nd brief] ${result.receipt.promptSha256} ${result.receipt.promptBytes} bytes\n`);
+      } else {
+        prompt=(assemble ? dispatchAssembly : dispatchJobs)(file,root,{...env,PATHOS_N1ND_CLIENT:tool},stdout,stderr);
+      }
       completed=true;
     }finally{await local.finish(completed);}
     if (!prompt) return 0;

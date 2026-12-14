@@ -95,7 +95,7 @@ function install() {
     "__init__", "__main__", "agent", "anchors", "automatic", "build", "collective", "discovery", "edit", "safe_copy", "engine",
     "declarations", "semantic", "free_refs", "intent", "learning", "multi", "operations", "parts", "rpc", "select_text", "selective", "storage", "transfer",
   ];
-  const engine = [...modules.map(name => "bin/n1nd/" + name + ".py"), "bin/n1nd.mjs", ...["auto","hermes","loop","net","pool","post","read","results","shared","worker"].map(name => `bin/n1nd-${name}.mjs`), "bin/n1nd-repeat.mjs", "bin/n1nd-reasons.mjs", "bin/n1nd-policy.mjs", "bin/n1nd-metrics.mjs", "bin/n1nd-meter.mjs"];
+  const engine = [...modules.map(name => "bin/n1nd/" + name + ".py"), "bin/n1nd.mjs", ...["auto","brief","hermes","loop","net","pool","post","read","results","shared","worker"].map(name => `bin/n1nd-${name}.mjs`), "bin/n1nd-repeat.mjs", "bin/n1nd-reasons.mjs", "bin/n1nd-policy.mjs", "bin/n1nd-metrics.mjs", "bin/n1nd-meter.mjs"];
   for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
     if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);
   }
