@@ -280,14 +280,72 @@ export function preflight(root) {
   return {answer,receipt:{operation:'preflight/v1',route:'local',answerSha256:hash(JSON.stringify(answer))}};
 }
 
-export function hybrid(root,request) {
+export function hybrid(root,request,env,client) {
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
     !/^(?:validar?|valide|verifique|conferir|validate|check) (?:a |the )?(?:integração|integration|testes|tests|build)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
     /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const result=preflight(root);
     if(!result.answer.recipes.length)return;
-    return {choice:'hybrid',partial:true,...result,
+    let proof;
+    if(env && env.PATHOS_N1ND_AUTO!=='0'){
+      try{proof=syntaxProof(root,env,client,'lookup',result);}catch{}
+    }
+    return {choice:'hybrid',partial:true,...result,...(proof?{proof}:{}),
       remaining:'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
   }catch{return;}
+}
+
+import {spawnSync} from 'node:child_process';
+
+const checker='import json,base64,sys\nfor s in json.load(sys.stdin): compile(base64.b64decode(s),"<input>","exec",dont_inherit=True)';
+const sha=data=>createHash('sha256').update(data).digest('hex');
+
+export function syntaxProof(root,env,client,mode='normal',inventory=preflight(root)){
+  const {answer,receipt}=inventory;
+  const recipes=answer.recipes.filter(r=>['python-test','python-build'].includes(r.kind));
+  if(!recipes.length || answer.skipped.length)throw Error('No complete Python recipe inventory');
+  const win=process.platform==='win32';
+  const exe=win?path.join(process.env.LOCALAPPDATA,'Programs','Python','Python310','python.exe'):'/usr/bin/python3';
+  const stamp=()=>[exe,...(win?[path.join(path.dirname(exe),'python310.dll')]:[])].map(file=>{
+    const s=fs.statSync(file,{bigint:true});
+    return [file,String(s.ino),String(s.size),String(s.mtimeNs),String(s.ctimeNs)];
+  });
+  const identity=()=>sha(JSON.stringify(['syntax/v1',fs.realpathSync(root),receipt.answerSha256,checker,stamp()]));
+  const key=identity();
+  const label=x=>['codex','claude','hermes'].includes(x)?x:'unknown';
+  const result={receipt,operation:'syntax/v1',key,client:label(client),filesChecked:recipes.length,testsExecuted:false};
+  let db;
+  try{
+    if(env.PATHOS_N1ND_METRICS!=='0' && mode!=='fresh'){
+      try{
+        const dir=missionDataHome(env),file=path.join(dir,'n1nd-syntax.sqlite');
+        if(mode==='lookup' && !fs.existsSync(file))return;
+        if(mode!=='lookup')fs.mkdirSync(dir,{recursive:true});
+        db=new DatabaseSync(file,{timeout:250,readOnly:mode==='lookup'});
+        if(mode!=='lookup')db.exec('CREATE TABLE IF NOT EXISTS proofs(id TEXT PRIMARY KEY, producer TEXT)');
+        const row=db.prepare('SELECT producer FROM proofs WHERE id=?').get(key);
+        if(row)return {...result,syntaxOk:true,reused:true,producer:label(row.producer),compilerRuns:0};
+      }catch{db?.close();db=undefined;}
+    }
+    if(mode==='lookup')return;
+    let size=0;
+    const inputs=recipes.map(r=>{
+      const data=readSafe(root,r.source);
+      if(data===null || sha(data)!==r.sha256 || (size+=Buffer.byteLength(data))>2097152)
+        throw Error('Changed, oversized or unsupported source');
+      return Buffer.from(data).toString('base64');
+    });
+    const run=spawnSync(exe,['-I','-S','-B','-c',checker],{
+      input:JSON.stringify(inputs),timeout:5000,windowsHide:true,shell:false,cwd:path.dirname(exe)
+    });
+    if(run.error || run.status===null)throw Error('Python compiler unavailable');
+    if(identity()!==key || preflight(root).receipt.answerSha256!==receipt.answerSha256)
+      throw Error('Changed during compilation');
+    const syntaxOk=run.status===0;
+    if(syntaxOk && db){
+      try{db.prepare('INSERT OR IGNORE INTO proofs VALUES(?,?)').run(key,result.client);}catch{}
+    }
+    return {...result,syntaxOk,reused:false,compilerRuns:1};
+  }finally{db?.close();}
 }

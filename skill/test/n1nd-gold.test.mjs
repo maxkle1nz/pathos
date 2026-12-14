@@ -117,3 +117,24 @@ test('hybrid inventories without importing scripts and invalidates sibling edits
  writeFileSync(dep,'x=1');
  assert.notEqual(preflight(root).receipt.answerSha256,plan.receipt.answerSha256);
 });
+
+import {syntaxProof} from '../bin/n1nd-gold.mjs';
+test('syntax proof shared only on unchanged inputs',t=>{
+  const root=mkdtempSync(join(tmpdir(),'syntax-'));
+  const env={PATHOS_MEMORY_HOME:join(root,'state')};
+  const file=join(root,'test_sample.py');
+  writeFileSync(file,'raise RuntimeError()');
+  let first;
+  try{first=syntaxProof(root,env,'codex');}catch(e){
+    if(e.code==='ENOENT')return t.skip('Python unavailable');
+    throw e;
+  }
+  assert.equal(first.syntaxOk,true);
+  assert.equal(first.compilerRuns,1);
+  assert.equal(syntaxProof(root,env,'hermes').producer,'codex');
+  assert.equal(hybrid(root,'validate tests',env,'claude').proof.compilerRuns,0);
+  assert.equal(syntaxProof(root,env,'claude','fresh').compilerRuns,1);
+  writeFileSync(file,'def :');
+  assert.equal(hybrid(root,'validate tests',env,'claude').proof,undefined);
+  for(const client of ['hermes','claude'])assert.equal(syntaxProof(root,env,client).syntaxOk,false);
+});

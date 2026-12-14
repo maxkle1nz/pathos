@@ -86,6 +86,8 @@ Delegating a review? Preview `pathos n1nd brief mission.brief.json` locally, the
 
 Run `pathos n1nd capabilities` to list local operations in JSON. The pool can compute SHA-256, compare two files, count lines, list JSON keys and locate literal text without a model. [File operations](docs/n1nd.md#local-file-operations)
 
+Use pathos n1nd recipe syntax to share syntax checks for discovered Python scripts. --fresh bypasses the cache. This does not run tests or guarantee isolation.
+
 Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
 
 N1ND combines two validated local reads, for example `Count lines in package.json and identify npm test runner`. Reuse both results in `answer.operations`. If either result is unavailable, check each part separately. No scripts run.
