@@ -404,3 +404,20 @@ test('find regression tests by complete filename tokens without execution',async
   for(const q of ['Find tests for missing','Find tests for ../executor','Find tests for exec','Find tests for executor except job'])
     assert.equal(hybrid(root,q),undefined);
 });
+
+test('diagnostics use exact exception assertions from the same inventory bytes',async()=>{
+  const {hybrid}=await import('../bin/n1nd-gold.mjs');
+  const root=mkdtempSync(join(tmpdir(),'diagnostic-'));
+  const env={PATHOS_MEMORY_HOME:root,PATHOS_N1ND_METRICS:'0'};
+  const file=join(root,'test_storage.py');
+  writeFileSync(file,"# quota_limit\r\n    with self.assertRaisesRegex(io.Error, r'^quota_limit$'):\r\n        pass");
+  writeFileSync(join(root,'test_other.py'),"# self.assertRaisesRegex(Error, 'quota_limit')");
+  for(const q of ['Erro quota_limit na gravação','Blocked: quota_limit','Error quota_limit during save']){
+    assert.deepEqual(hybrid(root,q).matches,['test_storage.py:2']);
+    assert.match(policyHint(root,env,q),/test_storage.py:2/);
+  }
+  for(const q of ['Erro quota','Erro QUOTA_LIMIT','Erro quota_limit sem testes','Erro desconhecido'])
+    assert.equal(hybrid(root,q),undefined);
+  writeFileSync(file,"# quota_limit");
+  assert.equal(hybrid(root,'Erro quota_limit'),undefined);
+});

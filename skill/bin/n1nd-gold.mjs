@@ -227,7 +227,7 @@ function single(root,env,project,request,parse) {
 }
 
 // Inventory only. A digest proves file identity, never that the program is safe or passed.
-export function preflight(root) {
+export function preflight(root, diagnostic) {
   if(fs.lstatSync(root).isSymbolicLink())throw Error('Expected a regular workspace');
   const recipes=[];
   const hash=data=>createHash('sha256').update(data).digest('hex');
@@ -251,6 +251,16 @@ export function preflight(root) {
         const stat=fs.lstatSync(file);
         if(!stat.isFile()||stat.isSymbolicLink()||stat.size>MAX){skipped.push(dir||'.');continue;}
         const bytes=fs.readFileSync(file);
+        if(diagnostic){
+          const lines=bytes.toString('utf8').split(/\r?\n/);
+          for(let i=0;i<lines.length;i++){
+            const assertion=/^\s*(?:with\s+)?self\.assertRaisesRegex\(\s*[\w.]+\s*,\s*r?(['"])\^?([a-zA-Z]\w{2,79})\$?\1\s*\)/.exec(lines[i]);
+            if(assertion && assertion[2]===diagnostic.code){
+              diagnostic.lines.set(dir?dir+'/'+name:name,i+1);
+              break;
+            }
+          }
+        }
         const siblings=[],dependencies={};
         // Static candidates only. Never import a project module or assume Python's search path.
         const candidates=new Set(),children=new Map();
@@ -330,27 +340,31 @@ export function preflight(root) {
 }
 
 export function hybrid(root,request,env,client) {
+  const error=typeof request==='string' && request.length<=180 &&
+    /^(?:erro|error|falha|failure|bloqueado|blocked)[: ]+[\x60'"]?([a-z]\w{2,79})[\x60'"]?(?: (?:na|no|ao|em|during|in|on) [\p{L}\w -]+)?[.!?]?$/iu.exec(request);
   const search=typeof request==='string' && request.length<=180 &&
     /^(?:encontrar|encontre|localizar|localize|buscar|achar|find|locate) (?:o |os |the )?(?:testes?(?: de regress[aã]o)?|(?:regression )?tests?) (?:do |de |da |para |for )?([a-z0-9_-]+(?: [a-z0-9_-]+){0,5})[.?!]?$/i.exec(request);
   const syntax=typeof request==='string' && /^(?:verificar|verifique|validar|valide|conferir|confira|check|verify|validate) (?:a |the )?(?:sintaxe python|python syntax)(?: (?:dos testes descobertos|of discovered scripts))?[.!]?$/i.test(request);
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
-    !syntax && !search &&
+    !syntax && !search && !error &&
     !/^(?:validar?|valide|verifique|verificar|confira|conferir|validate|verify|check) (?:a |the )?(?:integração|integracao|integration|testes|tests|build|fixture|executor|replay|preflight|pacote|offline|módulo|modulo|CLI)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
     /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
-    const result=preflight(root);
+    const diagnostic=error?{code:error[1],lines:new Map()}:undefined;
+    const result=preflight(root,diagnostic);
     if(!result.answer.recipes.length)return;
-    if(search){
-      const terms=search[1].toLowerCase().split(/[ _-]+/).filter(Boolean);
+    if(search||error){
+      const terms=(search||error)[1].toLowerCase().split(/[ _-]+/).filter(Boolean);
       if(!terms.length)return;
       const matches=result.answer.recipes.filter(({kind,source})=>{
         if(kind!=='python-test'||!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\.py$/i.test(source))return false;
+        if(error)return diagnostic.lines.has(source);
         const words=source.slice(0,-3).toLowerCase().split(/[_/-]/);
         return terms.every(term=>words.includes(term));
-      }).map(r=>r.source);
+      }).map(r=>error?r.source+':'+diagnostic.lines.get(r.source):r.source);
       if(!matches.length)return;
       return {choice:'hybrid',partial:true,...result,matches,
-        remaining:'Python test candidates by filename: '+matches.slice(0,3).join(', ')+
+        remaining:(error?'Python test candidates by error assertion: ':'Python test candidates by filename: ')+matches.slice(0,3).join(', ')+
           '. Check coverage and isolation before running. No test ran.'};
     }
     const eligible=!result.answer.skipped.length && result.answer.recipes.some(r=>['python-test','python-build'].includes(r.kind));
