@@ -583,7 +583,7 @@ Em stats, directReasons agrupa motivos e learnedAnswers conta respostas por atal
 
 Para scripts descobertos, pathos n1nd advise "Verificar sintaxe Python" compila sem executar e reaproveita provas válidas. Em inventários parciais use o followup indicado (pathos n1nd recipe syntax --query <queryId>) uma vez na mesma pasta. stats.syntaxLinks distingue consulta, executor e resultado. Sintaxe não prova testes nem economia.
 
-Use pathos mission plan "Analisar contexto dados.json" ou pathos n1nd analyze context dados.json antes de delegar com base conhecida. Também aceita manifest, regression, economy e routing. Somente leitura na pasta atual, sem envio ao Jev. Veja docs/n1nd.md para os formatos. stats.syntaxAdoption conta reutilizações entre clientes identificados.
+Use pathos mission plan "Analisar contexto dados.json" ou pathos n1nd analyze context dados.json antes de delegar com base conhecida. Também aceita manifest, regression, economy e routing. Somente leitura na pasta atual, sem envio ao Jev. Veja docs/n1nd.md para os formatos. stats.syntaxAdoption conta reutilizações entre clientes identificados. Use pathos n1nd stats --all para ver syntaxAdoption nos catálogos de trabalho, inclusive consultas parciais. Reuso por si só não comprova economia.
 
 ### Local analysis
 

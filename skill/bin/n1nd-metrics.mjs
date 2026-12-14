@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { adoption } from "./n1nd-adoption.mjs";
 import { DIRECT_REASONS } from "./n1nd-reasons.mjs";
 const filename = "metrics.sqlite";
 const channels = ["prompt", "brief", "inline", "manual"];
@@ -241,7 +242,7 @@ export function classifyPlan(directory, cwd, plan, reason) {
 // distinguish repeated calls from distinct batches and distinct receipts.
 // No project names, paths, prompts or receipt identifiers in the cross-project view.
 export function allMetrics(root,excluded=new Set()) {
-  const totals = { completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
@@ -251,6 +252,8 @@ export function allMetrics(root,excluded=new Set()) {
       if (!existsSync(join(dir, filename)) || !lstatSync(join(dir, filename)).isFile()) continue;
       const r = readMetrics(dir);
       if(r.origin||excluded.has(entry.name)){totals.excludedNonWork=(totals.excludedNonWork||0)+1;continue;}
+      const syntax = adoption(r.syntaxLinks);
+      for (const key of Object.keys(syntax)) totals.syntaxAdoption[key] += syntax[key];
       totals.catalogs++;
       totals.completedLocal+=r.completedLocal;
       totals.catalogReceipts+=r.catalogReceipts;

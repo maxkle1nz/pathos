@@ -94,7 +94,7 @@ In stats, directReasons groups reasons and learnedAnswers counts learned shortcu
 
 For discovered scripts, pathos n1nd advise "Check Python syntax" compiles without execution and reuses valid proofs. For partial inventories use the indicated followup (pathos n1nd recipe syntax --query <queryId>) once in the same folder. stats.syntaxLinks separates requester, executor and outcome. Syntax proves neither test success nor savings.
 
-Use pathos mission plan "Analyze context data.json" or pathos n1nd analyze context data.json before delegation with a known baseline. Also accepts manifest, regression, economy and routing. Read-only in the current folder, no Jev calls. See docs/n1nd.md for formats. stats.syntaxAdoption counts reuse across identified clients.
+Use pathos mission plan "Analyze context data.json" or pathos n1nd analyze context data.json before delegation with a known baseline. Also accepts manifest, regression, economy and routing. Read-only in the current folder, no Jev calls. See docs/n1nd.md for formats. stats.syntaxAdoption counts reuse across identified clients. Use pathos n1nd stats --all for syntaxAdoption across work catalogs, including partial queries. Cache hits alone do not establish savings.
 
 At the repo root, pathos mission plan "Git context" compares HEAD to its first parent. Use "Git context since <full SHA>" for another ancestor. Commits only. Supply full context if the recipient lacks the base. Never repeat --query when a syntax proof was already returned.
 

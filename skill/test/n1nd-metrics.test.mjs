@@ -141,3 +141,19 @@ test("advice is separate from execution and accepts only fixed channel counts", 
   assert.equal(report.route.calls + report.apply.calls, 0);
   for (const file of readdirSync(dir)) assert.equal(readFileSync(join(dir, file)).includes("PRIVATE-SENTINEL"), false);
 });
+
+test("global adoption counts partial syntax proofs once and skips lab and legacy catalogs", () => {
+  const root = mkdtempSync(join(tmpdir(), "syntax-global-"));
+  for (const name of ["a","b","c","d"]) {
+    const env = { PATHOS_N1ND_CLIENT:"hermes", PATHOS_N1ND_ORIGIN:name==="c"?"lab":"work" };
+    const event = {channel:"manual", detected:true, suggested:false, elapsed:1, query:name.repeat(32), status:"partial",
+      syntaxLink:name.repeat(64), syntaxProof:{producer:name==="b"?"hermes":"codex", reused:true}};
+    for (let i=0;i<2;i++) assert.ok(recordMetric(join(root,name.repeat(64)), "advice", event, env));
+  }
+  const r = allMetrics(root,new Set(["d".repeat(64)]));
+  assert.equal(r.syntaxAdoption.queries,2);
+  assert.equal(r.syntaxAdoption.cached,2);
+  assert.equal(r.syntaxAdoption.crossAgent,1);
+  assert.equal(r.completedLocal,0);
+  assert.equal(r.savingsUsd,null);
+});
