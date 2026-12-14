@@ -1125,3 +1125,30 @@ test("mission done leaves DONE unchanged: no refusal, no warning, no mark", asyn
   assert.equal(result.mission.forcedWhileAlive, undefined);
   assert.doesNotMatch(warning, /parada/);
 });
+
+test("paid Codex receipt belongs only to the registered interval and includes incomplete output", (t) => {
+  const { ws, env } = sandbox(t);
+  const log = join(ws, "trial.usage");
+  const mission = { id:"trial", model:"terra", agent:{client:"codex",log}, account:{paid:true},
+    log:{path:log,baseline:{present:false}},startedAtMs:Date.now()-5000 };
+  const u = {input_tokens:10, output_tokens:8,total_tokens:18,input_tokens_details:{cached_tokens:3},
+    output_tokens_details:{reasoning_tokens:4}};
+  const measure = (patch={}) => missionUsage({...mission,...patch},null,{env,now:Date.now()+1000});
+  for(const state of ["completed","incomplete"]){
+    writeFileSync(log,JSON.stringify(["terra",u,state]));
+    const result=measure();
+    assert.equal(result.totalTokens,18);
+    assert.equal(result.receiptStatus,state);
+    assert.equal(result.reasoningOutputTokens,4);
+    assert.equal(result.cacheReadTokens,3);
+    assert.equal(result.costUsd,null);
+  }
+  for(const patch of [{id:"other"},{account:{paid:false}},{log:{path:log,baseline:{present:true}}},
+    {model:"other"},{archivedAt:new Date(Date.now()-3000).toISOString()},{startedAtMs:Date.now()+5000}])
+    assert.equal(measure(patch),null);
+  for(const patch of [{total_tokens:22},{output_tokens_details:{reasoning_tokens:9}},
+    {input_tokens_details:{cached_tokens:11}},{input_tokens:-1,total_tokens:7}]){
+    writeFileSync(log,JSON.stringify(["terra",{...u,...patch},"completed"]));
+    assert.equal(measure(),null);
+  }
+});

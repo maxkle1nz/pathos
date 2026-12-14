@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { runAgy } from "./agy-bridge.mjs";
 import { defaultAccountHome, loadPoolConfig, readAccountQuota } from "./pool.mjs";
@@ -214,8 +214,44 @@ export function missionUsageRoots(client, home, env = process.env) {
   return homes.map((item) => homeRoots(client, item));
 }
 
+// One receipt per registered paid run. A token receipt is not an invoice.
+function paidReceipt(mission, now) {
+  const log = mission.agent.log;
+  const end = mission.archivedAt ? Date.parse(mission.archivedAt) : now ?? Date.now();
+  if (!mission.account?.paid || mission.automaticPool || mission.log?.baseline?.present !== false ||
+      mission.log.path !== log || basename(log) !== mission.id + ".usage" ||
+      !Number.isFinite(mission.startedAtMs) || !Number.isFinite(end)) return null;
+  try {
+    const st = lstatSync(log);
+    if (!st.isFile() || st.size > 16384 || st.mtimeMs < mission.startedAtMs ||
+        Math.floor(st.mtimeMs) > end) return null;
+    const data = JSON.parse(readFileSync(log, "utf8"));
+    if (!Array.isArray(data) || data.length !== 3) return null;
+    const [model, u, status] = data;
+    if (typeof model !== "string" || !model || model !== mission.model ||
+        !["completed", "incomplete"].includes(status)) return null;
+    const inputTokens = u.input_tokens, outputTokens = u.output_tokens, totalTokens = u.total_tokens;
+    const cacheReadTokens = u.input_tokens_details?.cached_tokens;
+    const cacheCreationTokens = u.input_tokens_details?.cache_write_tokens ?? 0;
+    const reasoningOutputTokens = u.output_tokens_details?.reasoning_tokens;
+    if (![inputTokens, outputTokens, totalTokens, cacheReadTokens, cacheCreationTokens, reasoningOutputTokens]
+        .every(n => Number.isSafeInteger(n) && n >= 0) || !totalTokens ||
+        inputTokens + outputTokens !== totalTokens || cacheReadTokens + cacheCreationTokens > inputTokens ||
+        reasoningOutputTokens > outputTokens) return null;
+    return { source: "api-receipt", receiptStatus: status, sessionId: null, model, models: [model],
+      totalTokens, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, reasoningOutputTokens,
+      costStatus: "unpriced", costUsd: null, coveredUsd: 0 };
+  } catch { return null; }
+}
+
 export function missionUsage(mission, sessionId, { now, env = process.env, stream: liveStream } = {}) {
   const client = missionClient(mission.agent);
+  if (client === "codex" && !liveStream && !sessionId && !mission.sessionId &&
+      !mission.poolRun?.sessionId && mission.agent.log?.endsWith(".usage"))
+  {
+    const receipt = paidReceipt(mission, now);
+    if (receipt) return receipt;
+  }
   // An archived mission cannot own a stream modified after it was closed.
   // A live stream is captured by the running pool and is not a reread.
   if (!liveStream && mission.archivedAt && mission.agent?.log) {
