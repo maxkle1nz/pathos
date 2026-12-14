@@ -432,6 +432,6 @@ test('process symptoms require evidence in a single test and respect negatives',
   writeFileSync(join(root,'test_beta.py'),'def test_lingering_subprocess(): pass\ndef test_job_timeout(): pass');
   assert.match(policyHint(root,env,q),/test_beta.py:1/);
   assert.deepEqual(hybrid(root,'The job timed out').matches,['test_beta.py:2']);
-  for(const msg of ['O compilador não deixou um processo aberto','O compilador deixou um arquivo aberto','O navegador deixou um processo ativo','The job never timed out','O processo ficou ativo'])
+  for(const msg of ['A compilação ainda está em andamento e o auxiliar segue ativo','The build is in progress and the child is still running','O compilador não deixou um processo aberto','O compilador deixou um arquivo aberto','O navegador deixou um processo ativo','The job never timed out','O processo ficou ativo'])
     assert.equal(hybrid(root,msg),undefined);
 });

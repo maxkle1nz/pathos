@@ -353,6 +353,7 @@ function processSymptom(request){
   const text=request.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
   if(!/^[a-z0-9 ,.-]+[!?]?$/.test(text)||
     /\b(nao|nenhum|sem|nunca|no|not|never|without|zero|ignore|exceto|except|arquivo|file|socket|janela|window|browser|navegador)\b/.test(text))return;
+  if(/\b(em andamento|em curso|ainda compilando|ainda esta compilando|still compiling|in progress|ongoing|still building)\b/.test(text))return;
   if(!/\b(compilador|compilacao|compiler|build|job|executor|subprocesso|subprocess|processo filho|child process)\b/.test(text))return;
   if(/\b(estourou o prazo|excedeu o tempo|passou do limite de tempo|timed out|exceeded the time limit)\b/.test(text))
     return words=>/\btimeout\b/.test(words)&&/\b(job|process|tree|subprocess|executor)\b/.test(words);
