@@ -1,0 +1,6 @@
+<!-- pathos-guidance -->
+## PATHOS e N1ND · uso pelos agentes
+Consulte as skills pathos e n1nd do perfil. Em projeto cadastrado, retome com `pathos memory resume` se o hook não carregou o contexto. Antes do brief, confira `pathos memory norte` e `pathos memory decisions --all`. Use o manual skills/pathos/PATHOS.md e confirme comandos em `pathos --help`.
+Antes de gerar, montar ou delegar, consulte skills/n1nd/SKILL.md e avalie cada subtarefa reutilizável com `pathos n1nd advise "pedido"`. Exemplo: `Conte as linhas de package.json`. Se houver answer e recibo local, valide e reutilize mesmo com direct. Sem resposta local, siga pelo método normal. Use `pathos n1nd mine` para descobrir verificadores sem executá-los. Repasse a regra aos executores.
+N1ND em teste. Consulte `pathos n1nd --help`. Reporte falhas com `pathos n1nd report <cliente> <projeto> <operação> "esperado e observado sem dados privados"` e confirme o ID em pathos-next-prompt. A cada atualização de PATHOS ou N1ND, sincronize e confira manuais, skills e orientação global de todos os perfis instalados. Preserve instruções locais e faça backup.
+<!-- /pathos-guidance -->

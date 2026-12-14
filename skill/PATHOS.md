@@ -1,5 +1,7 @@
 # PATHOS field manual
 
+After a PATHOS or N1ND update, refresh both skills and the managed global guidance for every installed agent. Verify the installed CLI, not just the checkout. For N1ND read N1ND.md, including how to distinguish a local answer from an unanswered direct route.
+
 Short operating notes for agents that call the `pathos` CLI. Each line comes from a real mistake agents made: a week of sessions logged 318 failed calls out of 1,502. The CLI now explains its own syntax (`pathos <group> <command> --help`), accepts `--project <slug>` on project commands and points to the fix when a folder is not enrolled. This manual covers what the CLI cannot tell you.
 
 ## First install and upgrades

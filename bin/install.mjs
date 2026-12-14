@@ -9,7 +9,7 @@ import { profiles, planHooks } from "../skill/bin/hook-config.mjs";
 import { shimBodies } from "../skill/bin/pathos-shims.mjs";
 
 const usage = `Usage: node bin/install.mjs codex|claude [options]
-  Default      Preview the skill, N1ND, CLI and launchers. Writes nothing.
+  Default      Preview skills, global guidance, CLI and launchers. Writes nothing.
   --apply      Install into the selected client profile
   --hooks      Also merge PATHOS session hooks into that client's configuration
   --bin-dir    Launcher folder (default ~/.local/bin). PATH is never edited.
@@ -95,7 +95,7 @@ function install() {
     "__init__", "__main__", "agent", "anchors", "automatic", "build", "collective", "discovery", "edit", "safe_copy", "engine",
     "declarations", "semantic", "free_refs", "intent", "learning", "multi", "operations", "parts", "rpc", "select_text", "selective", "storage", "transfer",
   ];
-  const engine = [...modules.map(name => "bin/n1nd/" + name + ".py"), "bin/n1nd.mjs", ...["auto","brief","hermes","loop","net","pool","post","read","results","shared","worker"].map(name => `bin/n1nd-${name}.mjs`), "bin/n1nd-repeat.mjs", "bin/n1nd-reasons.mjs", "bin/n1nd-policy.mjs", "bin/n1nd-metrics.mjs", "bin/n1nd-meter.mjs"];
+  const engine = [...modules.map(name => "bin/n1nd/" + name + ".py"), "bin/n1nd.mjs", ...["auto","brief","gold","hermes","loop","net","pool","post","read","results","shared","worker"].map(name => `bin/n1nd-${name}.mjs`), "bin/n1nd-repeat.mjs", "bin/n1nd-reasons.mjs", "bin/n1nd-policy.mjs", "bin/n1nd-metrics.mjs", "bin/n1nd-meter.mjs"];
   for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
     if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);
   }
@@ -106,6 +106,23 @@ function install() {
   const license = read(join(source, "..", "LICENSE"));
   if (!license) throw new Error("Missing PATHOS license.");
   for (const name of files) add(join(target, name), read(join(source, name)), "skill/" + name, name.endsWith(".sh") ? 0o700 : 0o600);
+  const manual = read(join(source, "N1ND.md"));
+  const skill = join(profile, "skills", "n1nd", "SKILL.md");
+  const previous = read(skill);
+  if (previous && !/^name:\s*n1nd\s*$/m.test(previous.toString())) throw new Error("Unrecognized skill at " + skill);
+  add(skill, manual, "skill/n1nd/SKILL.md");
+  const globalFile = join(profile, client === "codex" ? "AGENTS.md" : "CLAUDE.md");
+  const prior = read(globalFile);
+  const globalText = prior?.toString() ?? "";
+  if (globalText.includes("\u0000") || globalText.includes("\ufffd")) throw new Error("Expected UTF-8 global instructions");
+  const rule = read(join(source, "references", "agent-sync.md")).toString().trim();
+  const start = "<!-- pathos-guidance -->", end = "<!-- /pathos-guidance -->";
+  const a = globalText.indexOf(start), z = globalText.indexOf(end);
+  if ((a < 0) !== (z < 0) || z < a || a !== globalText.lastIndexOf(start) || z !== globalText.lastIndexOf(end))
+    throw new Error("Ambiguous managed PATHOS guidance");
+  const updated = a < 0 ? globalText + (globalText ? "\n\n" : "") + rule + "\n"
+    : globalText.slice(0,a) + rule + globalText.slice(z+end.length);
+  add(globalFile,Buffer.from(updated),"global/"+basename(globalFile),0o600,prior);
   add(join(target, "LICENSE"), license, "skill/LICENSE");
   if (bin) {
     for (const [name, body] of Object.entries(shimBodies(cli))) {

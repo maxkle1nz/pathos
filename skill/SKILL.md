@@ -11,6 +11,8 @@ description: >-
   chat/agent, coordinate parallel sessions, or prevent drift between sessions.
 ---
 
+Read PATHOS.md for command contracts and N1ND.md before reusable work. Check installed commands with `pathos --help` and `pathos n1nd --help`. Refresh both manuals and global agent guidance together on every update.
+
 # PATHOS
 
 PATHOS is a total handoff protocol for preserving the observable continuity of a

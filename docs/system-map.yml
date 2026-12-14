@@ -10,7 +10,7 @@ linhas:
 unidades:
   .github: { papel: CI e publicacao das paginas }
   bin: { papel: entrada do CLI e instalação local }
-  bin/install.mjs: { papel: conferência dos módulos N1ND e instalação da skill e dos lançadores com backup e hooks opcionais }
+  bin/install.mjs: { papel: conferência dos módulos N1ND e instalação das skills PATHOS e N1ND, seção global gerenciada e lançadores com backup e hooks opcionais }
   docs/n1nd/GUIA.md: { papel: N1ND → montagem passo a passo }
   docs/n1nd/GUIDE.md: { papel: N1ND → quick start }
   docs/n1nd/README.md: { papel: N1ND → guia ilustrado }

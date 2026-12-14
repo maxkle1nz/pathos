@@ -88,6 +88,9 @@ Use `pathos n1nd capabilities` para listar as operações locais em JSON. O pool
 
 Use `pathos n1nd mine` para listar verificações npm e Makefile sem executá-las. Tente `Identifique o executor de testes npm` ou `Conte as linhas de package.json` no `n1nd advise` ou em pedido único ao pool com `--leitura`. A resposta identifica apenas o executor declarado. [Evidências, limites e custo](docs/n1nd.md#local-evidence).
 
+O instalador mostra e atualiza as skills PATHOS e N1ND e uma seção delimitada nas instruções globais do perfil escolhido. Arquivos alterados recebem backup.
+
+
 Use `advise --brief --batch` para consultas independentes em um processo. `net` identifica os lotes em `adviceBatches`. `complete` confirma apenas o registro de todos os itens.
 
 `pathos n1nd stats` mostra em `literalPlans` planos distintos sugeridos e montados por `assemble` ou `plan` + `apply` com recibo visto pela primeira vez na mesma pasta em até 30 minutos. A correlação usa hashes, contadores e horários. Não prova causalidade, acerto ou economia. `clients` conta consultas, sugestões e primeiros recibos desde a ativação. `literalLinks` associa a última sugestão à primeira aplicação correspondente por plano. Os rótulos vêm do hook ou ambiente, sem autenticação. Defina `PATHOS_N1ND_CLIENT` como `codex`, `claude` ou `hermes` para identificar o processo explicitamente. Sinais ausentes ou conflitantes viram `unknown`.

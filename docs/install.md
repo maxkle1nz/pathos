@@ -41,3 +41,6 @@ node scripts/check-pr.mjs --base origin/main
 ```
 
 Include OS, build, test totals and any skips in the pull request. Keep English and Brazilian Portuguese commands in sync. Use only the demonstration catalog for images. Preserve [PATHOS](../LICENSE) and [agy](../skill/agy/LICENSE) notices in redistributed copies.
+
+
+The installer also manages skills/n1nd/SKILL.md and a marked PATHOS section in AGENTS.md or CLAUDE.md. Review the preview before applying. Other instructions are preserved. Existing files are backed up. Repeat for each independent profile. Hermes is managed separately.

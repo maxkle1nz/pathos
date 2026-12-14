@@ -5,7 +5,9 @@ description: Antes de gerar, delegar ou repetir trabalho, avaliar montagem por r
 
 # N1ND em teste · Codex, Claude e Hermes
 
-Use `pathos n1nd mine` para listar verificações npm e Makefile sem executá-las. Tente `Identifique o executor de testes npm` ou `Conte as linhas de package.json` no `n1nd advise` ou em pedido único ao pool com `--leitura`. A resposta identifica apenas o executor declarado. [Evidências, limites e custo](docs/n1nd.md#local-evidence).
+Use `pathos n1nd mine` para listar verificações npm e Makefile sem executá-las. Tente `Identifique o executor de testes npm` ou `Conte as linhas de package.json` no `n1nd advise` ou em pedido único ao pool com `--leitura`. A resposta identifica apenas o executor declarado. Para custos, `pathos n1nd cost` compara estimativas com preços fornecidos, sem trocar a sessão nem medir a cobrança.
+
+Em `advise`, procure primeiro `answer` e `receipt.route` igual a `local`, mesmo com `choice=direct`. Valide o resultado e evite repetir a tarefa. Sem resposta local, `direct` permite continuar pelo método normal. Uma sugestão não comprova execução. Para ajuda, use `pathos n1nd --help`. `dispatch` recebe um manifesto JSON, não use `dispatch --help` como arquivo.
 
 Ao delegar trechos conhecidos, use `pathos n1nd brief mission.brief.json` para conferir a prévia local e o recibo. No JSON, informe `goal`, `accept` e `refs` com `path` relativo, `start` e `end` inclusivos a partir de 1 e `sha256` do arquivo inteiro. Se o arquivo mudou, revise as linhas antes de atualizar o hash. Com envio autorizado, use `pathos pool run claude --leitura -- -p --model MODEL @brief:mission.brief.json`, substituindo `MODEL` pelo modelo escolhido.
 

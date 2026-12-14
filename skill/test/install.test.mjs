@@ -40,6 +40,10 @@ for (const client of ["codex", "claude"]) {
     assert.ok(!existsSync(root) && !existsSync(preview.bin));
     const first = ok("--apply");
     assert.equal(first.config, null);
+    const global = join(root, client === "codex" ? "AGENTS.md" : "CLAUDE.md");
+    assert.match(read(global), /pathos n1nd advise/);
+    assert.equal(read(join(root,"skills","n1nd","SKILL.md")), read(join(first.target,"N1ND.md")));
+    assert.ok(existsSync(join(first.target,"bin","n1nd-gold.mjs")));
     assert.equal(first.n1nd.promptHookRequested, false);
     assert.match(read(join(first.target, "N1ND.md")), /n1nd advise/);
     assert.ok(existsSync(join(first.target, "bin", "n1nd-brief.mjs")));
@@ -126,4 +130,19 @@ test("missing N1ND modules block installation before any profile change", () => 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing runtime file bin\/n1nd\/__init__.py/);
   assert.ok(!existsSync(root));
+});
+
+test("global upgrade preserves owner text, backs up and refuses broken markers",()=>{
+  const {root,ok,install}=fixture();
+  mkdirSync(root);
+  const file=join(root,"AGENTS.md");
+  const text="owner rules\r\n<!-- pathos-guidance -->old<!-- /pathos-guidance -->\r\nfooter";
+  writeFileSync(file,text);
+  const result=ok("--apply","--upgrade");
+  assert.equal(read(result.files.find(x=>x.file===file).backup),text);
+  assert.ok(read(file).startsWith("owner rules\r\n"));
+  assert.ok(read(file).endsWith("\r\nfooter"));
+  assert.equal(ok("--apply","--upgrade").count,0);
+  writeFileSync(file,"<!-- pathos-guidance -->");
+  assert.match(install("--apply","--upgrade").stderr,/Ambiguous/);
 });
