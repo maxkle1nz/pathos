@@ -1,0 +1,2452 @@
+{
+  "protocol": "Independent Portuguese requests on 30 CPython targets. Frozen ranking before adjustment, then replay.",
+  "frozen": {
+    "lessons": [
+      {
+        "source": "posixpath.py",
+        "revision": "2c770bac0680a5a180b1310102d14e1e120f2f2e8e47925b1574ec808cb8ad6d",
+        "name": "expanduser",
+        "request": "Documente quando o til inicial vira o diretório pessoal e quando permanece intacto."
+      },
+      {
+        "source": "posixpath.py",
+        "revision": "2c770bac0680a5a180b1310102d14e1e120f2f2e8e47925b1574ec808cb8ad6d",
+        "name": "relpath",
+        "request": "Explique como calcular o caminho relativo a partir de um diretório inicial opcional."
+      },
+      {
+        "source": "posixpath.py",
+        "revision": "2c770bac0680a5a180b1310102d14e1e120f2f2e8e47925b1574ec808cb8ad6d",
+        "name": "commonpath",
+        "request": "Descreva como obter o ancestral comum de vários caminhos e quais combinações geram erro."
+      },
+      {
+        "source": "parse.py",
+        "revision": "1f840c8962b0cef795c67759bd80fe988bfb360e8841da66cb0929048514edad",
+        "name": "urljoin",
+        "request": "Explique como resolver uma referência relativa contra uma URL base e quando o domínio muda."
+      },
+      {
+        "source": "parse.py",
+        "revision": "1f840c8962b0cef795c67759bd80fe988bfb360e8841da66cb0929048514edad",
+        "name": "unquote_plus",
+        "request": "Documente a conversão de sinais de mais em espaços e a decodificação de escapes percentuais."
+      },
+      {
+        "source": "parse.py",
+        "revision": "1f840c8962b0cef795c67759bd80fe988bfb360e8841da66cb0929048514edad",
+        "name": "parse_qsl",
+        "request": "Descreva como a consulta de uma URL vira uma lista ordenada de pares com chaves repetidas."
+      },
+      {
+        "source": "tokenize.py",
+        "revision": "b76fe3cc91541b872f16a879db6c9ff44c7ba4c2df366d40a3a211948edafba5",
+        "name": "detect_encoding",
+        "request": "Explique como identificar a codificação do código-fonte pelas duas primeiras linhas e devolver os bytes já lidos."
+      },
+      {
+        "source": "tokenize.py",
+        "revision": "b76fe3cc91541b872f16a879db6c9ff44c7ba4c2df366d40a3a211948edafba5",
+        "name": "untokenize",
+        "request": "Documente quais partes da sequência de tokens sobrevivem à reconstrução do código-fonte."
+      },
+      {
+        "source": "tokenize.py",
+        "revision": "b76fe3cc91541b872f16a879db6c9ff44c7ba4c2df366d40a3a211948edafba5",
+        "name": "generate_tokens",
+        "request": "Descreva os tokens produzidos ao ler linhas de texto Unicode em vez de bytes."
+      },
+      {
+        "source": "traceback.py",
+        "revision": "f760b03de3e8e3653f946d62be00d03e25a6ec810a57dd598432eecd21f6cacd",
+        "name": "format_exception_only",
+        "request": "Explique como formatar apenas o tipo e a mensagem da exceção e o tratamento especial de erros de sintaxe."
+      },
+      {
+        "source": "traceback.py",
+        "revision": "f760b03de3e8e3653f946d62be00d03e25a6ec810a57dd598432eecd21f6cacd",
+        "name": "walk_stack",
+        "request": "Documente em que ordem o gerador percorre os quadros da pilha e fornece números de linha."
+      },
+      {
+        "source": "traceback.py",
+        "revision": "f760b03de3e8e3653f946d62be00d03e25a6ec810a57dd598432eecd21f6cacd",
+        "name": "extract_tb",
+        "request": "Descreva como obter um resumo dos quadros de um rastreamento de exceção com limite opcional."
+      },
+      {
+        "source": "os.py",
+        "revision": "70e420e105d021d5ba2ec4d8a9b2131561db6d93e800e8580ddeb86cbd6959c3",
+        "name": "makedirs",
+        "request": "Explique a criação recursiva de diretórios e o comportamento quando o destino já existe."
+      },
+      {
+        "source": "os.py",
+        "revision": "70e420e105d021d5ba2ec4d8a9b2131561db6d93e800e8580ddeb86cbd6959c3",
+        "name": "removedirs",
+        "request": "Documente até onde a remoção de uma pasta vazia prossegue pelos diretórios pais."
+      },
+      {
+        "source": "os.py",
+        "revision": "70e420e105d021d5ba2ec4d8a9b2131561db6d93e800e8580ddeb86cbd6959c3",
+        "name": "walk",
+        "request": "Descreva os trios produzidos ao percorrer uma árvore de diretórios e como podar a busca."
+      },
+      {
+        "source": "tempfile.py",
+        "revision": "50065da96ff7437151098b576de9d00bfb86496fb8c411d8bb7c99d014797672",
+        "name": "mkstemp",
+        "request": "Explique quem fecha o descritor e remove o arquivo temporário criado de forma segura."
+      },
+      {
+        "source": "tempfile.py",
+        "revision": "50065da96ff7437151098b576de9d00bfb86496fb8c411d8bb7c99d014797672",
+        "name": "mkdtemp",
+        "request": "Documente o caminho devolvido ao criar um diretório temporário privado e quem deve removê-lo."
+      },
+      {
+        "source": "tempfile.py",
+        "revision": "50065da96ff7437151098b576de9d00bfb86496fb8c411d8bb7c99d014797672",
+        "name": "NamedTemporaryFile",
+        "request": "Descreva quando o arquivo temporário com nome visível é apagado ao fechar o objeto."
+      },
+      {
+        "source": "difflib.py",
+        "revision": "0c6afc23568d55b3e9ac914f9c5361e3033e778aa5b58d3cc82835fc5c638679",
+        "name": "unified_diff",
+        "request": "Explique como gerar diferenças em formato unificado e controlar o número de linhas de contexto."
+      },
+      {
+        "source": "difflib.py",
+        "revision": "0c6afc23568d55b3e9ac914f9c5361e3033e778aa5b58d3cc82835fc5c638679",
+        "name": "restore",
+        "request": "Documente como reconstruir cada uma das duas sequências originais a partir das linhas de diferenças."
+      },
+      {
+        "source": "difflib.py",
+        "revision": "0c6afc23568d55b3e9ac914f9c5361e3033e778aa5b58d3cc82835fc5c638679",
+        "name": "get_close_matches",
+        "request": "Descreva como o limite de resultados e a similaridade mínima afetam as palavras sugeridas."
+      },
+      {
+        "source": "ntpath.py",
+        "revision": "ad0799b417b2d0246869768bea784702c6838be1f2151ed99fa8132327f66387",
+        "name": "splitdrive",
+        "request": "Explique como separar a unidade ou o compartilhamento de rede do restante de um caminho Windows."
+      },
+      {
+        "source": "ntpath.py",
+        "revision": "ad0799b417b2d0246869768bea784702c6838be1f2151ed99fa8132327f66387",
+        "name": "expandvars",
+        "request": "Documente a expansão de variáveis de ambiente em caminhos Windows e o tratamento de nomes desconhecidos."
+      },
+      {
+        "source": "ntpath.py",
+        "revision": "ad0799b417b2d0246869768bea784702c6838be1f2151ed99fa8132327f66387",
+        "name": "ismount",
+        "request": "Descreva quando uma raiz de unidade ou de compartilhamento conta como ponto de montagem no Windows."
+      },
+      {
+        "source": "ipaddress.py",
+        "revision": "7868f0b3f21270719534601ee94de4d20efb67f97627e2c8c1233ef4265e5227",
+        "name": "ip_network",
+        "request": "Explique como interpretar uma rede IPv4 ou IPv6 e quando os bits de host provocam erro."
+      },
+      {
+        "source": "ipaddress.py",
+        "revision": "7868f0b3f21270719534601ee94de4d20efb67f97627e2c8c1233ef4265e5227",
+        "name": "collapse_addresses",
+        "request": "Documente como combinar blocos de endereços adjacentes e eliminar redes já cobertas."
+      },
+      {
+        "source": "ipaddress.py",
+        "revision": "7868f0b3f21270719534601ee94de4d20efb67f97627e2c8c1233ef4265e5227",
+        "name": "summarize_address_range",
+        "request": "Descreva como representar um intervalo inclusivo de endereços IP por uma sequência de redes."
+      },
+      {
+        "source": "zipfile.py",
+        "revision": "ed791415638c69c83a2c2536d0da9643ebd05c2812dd5fe158bd355c05a6b715",
+        "name": "is_zipfile",
+        "request": "Explique o que a verificação de formato ZIP garante ao receber um caminho ou objeto de arquivo."
+      },
+      {
+        "source": "zipfile.py",
+        "revision": "ed791415638c69c83a2c2536d0da9643ebd05c2812dd5fe158bd355c05a6b715",
+        "name": "_get_compressor",
+        "request": "Documente como o método e o nível de compressão determinam o objeto compressor devolvido."
+      },
+      {
+        "source": "zipfile.py",
+        "revision": "ed791415638c69c83a2c2536d0da9643ebd05c2812dd5fe158bd355c05a6b715",
+        "name": "_strip_extra",
+        "request": "Descreva como remover campos extras do cabeçalho ZIP pelos identificadores sem alterar os demais."
+      }
+    ],
+    "rows": [
+      {
+        "target": "expanduser",
+        "request": "Evite consultar o cadastro de usuários quando o caminho não começar com til.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 8339,
+          "candidates": 1490
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 7793,
+          "candidates": 1490
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 7431,
+          "candidates": 1489
+        },
+        "changed": true
+      },
+      {
+        "target": "relpath",
+        "request": "Melhore o erro para destino vazio ao calcular um caminho relativo ao diretório inicial.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 8339,
+          "candidates": 1408
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 8339,
+          "candidates": 1408
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 7431,
+          "candidates": 1407
+        },
+        "changed": false
+      },
+      {
+        "target": "commonpath",
+        "request": "Ao buscar o diretório comum, informe qual entrada mistura caminhos absolutos e relativos.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 6208,
+          "candidates": 1413
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 6208,
+          "candidates": 1413
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 6208,
+          "candidates": 1413
+        },
+        "changed": false
+      },
+      {
+        "target": "urljoin",
+        "request": "Preserve a barra final ao resolver uma referência relativa terminada em dois pontos de diretório contra a URL base.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 12387,
+          "candidates": 1145
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 12387,
+          "candidates": 1145
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 12387,
+          "candidates": 1145
+        },
+        "changed": false
+      },
+      {
+        "target": "unquote_plus",
+        "request": "Adicione uma opção para preservar sinais de mais literais ao decodificar campos de formulário.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 11875,
+          "candidates": 1271
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11875,
+          "candidates": 1271
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 11875,
+          "candidates": 1271
+        },
+        "changed": false
+      },
+      {
+        "target": "parse_qsl",
+        "request": "Ao converter a consulta em pares ordenados, indique o índice do campo inválido no modo estrito.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11913,
+          "candidates": 1109
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11913,
+          "candidates": 1103
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11913,
+          "candidates": 1100
+        },
+        "changed": false
+      },
+      {
+        "target": "detect_encoding",
+        "request": "Informe a linha da declaração de codificação quando ela conflitar com a assinatura UTF-8.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 19619,
+          "candidates": 1266
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 19619,
+          "candidates": 1266
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 19619,
+          "candidates": 1266
+        },
+        "changed": false
+      },
+      {
+        "target": "untokenize",
+        "request": "Preserve o tipo de quebra de linha ao reconstruir o código a partir dos tokens.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 15937,
+          "candidates": 1358
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 15937,
+          "candidates": 1358
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 15750,
+          "candidates": 1358
+        },
+        "changed": false
+      },
+      {
+        "target": "generate_tokens",
+        "request": "Melhore o diagnóstico quando o leitor de linhas de texto devolver bytes ao analisador léxico.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 15937,
+          "candidates": 1266
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 15937,
+          "candidates": 1266
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 10348,
+          "candidates": 1266
+        },
+        "changed": false
+      },
+      {
+        "target": "format_exception_only",
+        "request": "Permita omitir o indicador de coluna ao formatar uma falha de sintaxe sem a pilha de chamadas.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1619
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1619
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1608
+        },
+        "changed": false
+      },
+      {
+        "target": "walk_stack",
+        "request": "Aceite um limite de profundidade ao percorrer os quadros a partir da chamada atual.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 3853,
+          "candidates": 1532
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 3853,
+          "candidates": 1517
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 3853,
+          "candidates": 1517
+        },
+        "changed": false
+      },
+      {
+        "target": "extract_tb",
+        "request": "Adicione uma opção para adiar a leitura das linhas de código ao extrair o resumo do rastreamento de uma exceção.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1532
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 3390,
+          "candidates": 1520
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1532
+        },
+        "changed": false
+      },
+      {
+        "target": "makedirs",
+        "request": "Ao criar diretórios intermediários, informe qual componente do caminho já existe como arquivo.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "changed": false
+      },
+      {
+        "target": "removedirs",
+        "request": "Permita definir um diretório limite ao apagar pastas ancestrais que ficaram vazias.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 30781,
+          "candidates": 1547
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 28229,
+          "candidates": 1546
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 30781,
+          "candidates": 1543
+        },
+        "changed": true
+      },
+      {
+        "target": "walk",
+        "request": "Ofereça ordenação opcional dos arquivos e subpastas durante a travessia da árvore de diretórios.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 28229,
+          "candidates": 1661
+        },
+        "changed": false
+      },
+      {
+        "target": "mkstemp",
+        "request": "Permita exigir um sufixo não vazio ao criar um arquivo temporário que devolve descritor e caminho.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 2047
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 2047
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 2047
+        },
+        "changed": false
+      },
+      {
+        "target": "mkdtemp",
+        "request": "Inclua o diretório base no erro de esgotamento das tentativas de criar uma pasta temporária exclusiva.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 1979
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 1979
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 1979
+        },
+        "changed": false
+      },
+      {
+        "target": "NamedTemporaryFile",
+        "request": "Permita manter o arquivo temporário com nome após fechar o objeto e removê-lo apenas ao sair do contexto.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 8646,
+          "candidates": 1763
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 8646,
+          "candidates": 1763
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 8646,
+          "candidates": 1763
+        },
+        "changed": false
+      },
+      {
+        "target": "unified_diff",
+        "request": "Permita omitir os horários dos cabeçalhos no formato de diferenças com linhas iniciadas por mais e menos.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 7226,
+          "candidates": 2011
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 7226,
+          "candidates": 2011
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 7226,
+          "candidates": 2011
+        },
+        "changed": false
+      },
+      {
+        "target": "restore",
+        "request": "Informe o número da linha inválida ao reconstruir uma das versões a partir das diferenças anotadas.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 7839,
+          "candidates": 2014
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 7839,
+          "candidates": 2014
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 7839,
+          "candidates": 2014
+        },
+        "changed": false
+      },
+      {
+        "target": "get_close_matches",
+        "request": "Desempate sugestões com a mesma pontuação de semelhança pela ordem original dos candidatos.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 7839,
+          "candidates": 2011
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 7839,
+          "candidates": 2011
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 7839,
+          "candidates": 2011
+        },
+        "changed": false
+      },
+      {
+        "target": "splitdrive",
+        "request": "Corrija a separação da unidade e do restante do caminho para compartilhamentos UNC com barras mistas.",
+        "base": {
+          "visible": true,
+          "candidate": false,
+          "views": 20034,
+          "candidates": 1400
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 18160,
+          "candidates": 1397
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": false,
+          "views": 20034,
+          "candidates": 1400
+        },
+        "changed": true
+      },
+      {
+        "target": "expandvars",
+        "request": "Preserve pares de sinais de porcentagem escapados ao substituir variáveis de ambiente em caminhos do Windows.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 23393,
+          "candidates": 1519
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 20345,
+          "candidates": 1519
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 18160,
+          "candidates": 1519
+        },
+        "changed": true
+      },
+      {
+        "target": "ismount",
+        "request": "Reconheça a raiz de um compartilhamento de rede como ponto de montagem mesmo sem barra final.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 23393,
+          "candidates": 1725
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 18706,
+          "candidates": 1725
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 23393,
+          "candidates": 1725
+        },
+        "changed": true
+      },
+      {
+        "target": "ip_network",
+        "request": "Ao rejeitar bits de host em uma rede no modo estrito, sugira o endereço de rede corrigido.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 34153,
+          "candidates": 2794
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 34153,
+          "candidates": 2794
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 34153,
+          "candidates": 2794
+        },
+        "changed": false
+      },
+      {
+        "target": "collapse_addresses",
+        "request": "Ao agregar blocos contíguos, indique o primeiro item que mistura IPv4 e IPv6.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 36489,
+          "candidates": 2875
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 36489,
+          "candidates": 2875
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 36489,
+          "candidates": 2875
+        },
+        "changed": false
+      },
+      {
+        "target": "summarize_address_range",
+        "request": "Melhore o diagnóstico quando o último endereço for menor que o primeiro na conversão de um intervalo em blocos CIDR.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 17834,
+          "candidates": 2889
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 17834,
+          "candidates": 2889
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 17834,
+          "candidates": 2889
+        },
+        "changed": false
+      },
+      {
+        "target": "is_zipfile",
+        "request": "Preserve a posição original do fluxo após verificar se ele contém um arquivo ZIP válido.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 13088,
+          "candidates": 1746
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 11962,
+          "candidates": 1746
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 13088,
+          "candidates": 1746
+        },
+        "changed": true
+      },
+      {
+        "target": "_get_compressor",
+        "request": "Valide o nível de compressão antes de instanciar o codificador do método escolhido.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 11506,
+          "candidates": 1640
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 11506,
+          "candidates": 1640
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 11506,
+          "candidates": 1640
+        },
+        "changed": false
+      },
+      {
+        "target": "_strip_extra",
+        "request": "Ao remover campos extras pelos identificadores, preserve a cauda truncada sem tentar interpretar outro cabeçalho.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 10952,
+          "candidates": 1636
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 10952,
+          "candidates": 1636
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 10952,
+          "candidates": 1636
+        },
+        "changed": false
+      }
+    ],
+    "editHash": "e7cc00f56558cfff33f21a54b9a6a765a61e26c1f31a0af839161bc9d27a4996"
+  },
+  "adjusted": {
+    "lessons": [
+      {
+        "source": "posixpath.py",
+        "revision": "2c770bac0680a5a180b1310102d14e1e120f2f2e8e47925b1574ec808cb8ad6d",
+        "name": "expanduser",
+        "request": "Documente quando o til inicial vira o diretório pessoal e quando permanece intacto."
+      },
+      {
+        "source": "posixpath.py",
+        "revision": "2c770bac0680a5a180b1310102d14e1e120f2f2e8e47925b1574ec808cb8ad6d",
+        "name": "relpath",
+        "request": "Explique como calcular o caminho relativo a partir de um diretório inicial opcional."
+      },
+      {
+        "source": "posixpath.py",
+        "revision": "2c770bac0680a5a180b1310102d14e1e120f2f2e8e47925b1574ec808cb8ad6d",
+        "name": "commonpath",
+        "request": "Descreva como obter o ancestral comum de vários caminhos e quais combinações geram erro."
+      },
+      {
+        "source": "parse.py",
+        "revision": "1f840c8962b0cef795c67759bd80fe988bfb360e8841da66cb0929048514edad",
+        "name": "urljoin",
+        "request": "Explique como resolver uma referência relativa contra uma URL base e quando o domínio muda."
+      },
+      {
+        "source": "parse.py",
+        "revision": "1f840c8962b0cef795c67759bd80fe988bfb360e8841da66cb0929048514edad",
+        "name": "unquote_plus",
+        "request": "Documente a conversão de sinais de mais em espaços e a decodificação de escapes percentuais."
+      },
+      {
+        "source": "parse.py",
+        "revision": "1f840c8962b0cef795c67759bd80fe988bfb360e8841da66cb0929048514edad",
+        "name": "parse_qsl",
+        "request": "Descreva como a consulta de uma URL vira uma lista ordenada de pares com chaves repetidas."
+      },
+      {
+        "source": "tokenize.py",
+        "revision": "b76fe3cc91541b872f16a879db6c9ff44c7ba4c2df366d40a3a211948edafba5",
+        "name": "detect_encoding",
+        "request": "Explique como identificar a codificação do código-fonte pelas duas primeiras linhas e devolver os bytes já lidos."
+      },
+      {
+        "source": "tokenize.py",
+        "revision": "b76fe3cc91541b872f16a879db6c9ff44c7ba4c2df366d40a3a211948edafba5",
+        "name": "untokenize",
+        "request": "Documente quais partes da sequência de tokens sobrevivem à reconstrução do código-fonte."
+      },
+      {
+        "source": "tokenize.py",
+        "revision": "b76fe3cc91541b872f16a879db6c9ff44c7ba4c2df366d40a3a211948edafba5",
+        "name": "generate_tokens",
+        "request": "Descreva os tokens produzidos ao ler linhas de texto Unicode em vez de bytes."
+      },
+      {
+        "source": "traceback.py",
+        "revision": "f760b03de3e8e3653f946d62be00d03e25a6ec810a57dd598432eecd21f6cacd",
+        "name": "format_exception_only",
+        "request": "Explique como formatar apenas o tipo e a mensagem da exceção e o tratamento especial de erros de sintaxe."
+      },
+      {
+        "source": "traceback.py",
+        "revision": "f760b03de3e8e3653f946d62be00d03e25a6ec810a57dd598432eecd21f6cacd",
+        "name": "walk_stack",
+        "request": "Documente em que ordem o gerador percorre os quadros da pilha e fornece números de linha."
+      },
+      {
+        "source": "traceback.py",
+        "revision": "f760b03de3e8e3653f946d62be00d03e25a6ec810a57dd598432eecd21f6cacd",
+        "name": "extract_tb",
+        "request": "Descreva como obter um resumo dos quadros de um rastreamento de exceção com limite opcional."
+      },
+      {
+        "source": "os.py",
+        "revision": "70e420e105d021d5ba2ec4d8a9b2131561db6d93e800e8580ddeb86cbd6959c3",
+        "name": "makedirs",
+        "request": "Explique a criação recursiva de diretórios e o comportamento quando o destino já existe."
+      },
+      {
+        "source": "os.py",
+        "revision": "70e420e105d021d5ba2ec4d8a9b2131561db6d93e800e8580ddeb86cbd6959c3",
+        "name": "removedirs",
+        "request": "Documente até onde a remoção de uma pasta vazia prossegue pelos diretórios pais."
+      },
+      {
+        "source": "os.py",
+        "revision": "70e420e105d021d5ba2ec4d8a9b2131561db6d93e800e8580ddeb86cbd6959c3",
+        "name": "walk",
+        "request": "Descreva os trios produzidos ao percorrer uma árvore de diretórios e como podar a busca."
+      },
+      {
+        "source": "tempfile.py",
+        "revision": "50065da96ff7437151098b576de9d00bfb86496fb8c411d8bb7c99d014797672",
+        "name": "mkstemp",
+        "request": "Explique quem fecha o descritor e remove o arquivo temporário criado de forma segura."
+      },
+      {
+        "source": "tempfile.py",
+        "revision": "50065da96ff7437151098b576de9d00bfb86496fb8c411d8bb7c99d014797672",
+        "name": "mkdtemp",
+        "request": "Documente o caminho devolvido ao criar um diretório temporário privado e quem deve removê-lo."
+      },
+      {
+        "source": "tempfile.py",
+        "revision": "50065da96ff7437151098b576de9d00bfb86496fb8c411d8bb7c99d014797672",
+        "name": "NamedTemporaryFile",
+        "request": "Descreva quando o arquivo temporário com nome visível é apagado ao fechar o objeto."
+      },
+      {
+        "source": "difflib.py",
+        "revision": "0c6afc23568d55b3e9ac914f9c5361e3033e778aa5b58d3cc82835fc5c638679",
+        "name": "unified_diff",
+        "request": "Explique como gerar diferenças em formato unificado e controlar o número de linhas de contexto."
+      },
+      {
+        "source": "difflib.py",
+        "revision": "0c6afc23568d55b3e9ac914f9c5361e3033e778aa5b58d3cc82835fc5c638679",
+        "name": "restore",
+        "request": "Documente como reconstruir cada uma das duas sequências originais a partir das linhas de diferenças."
+      },
+      {
+        "source": "difflib.py",
+        "revision": "0c6afc23568d55b3e9ac914f9c5361e3033e778aa5b58d3cc82835fc5c638679",
+        "name": "get_close_matches",
+        "request": "Descreva como o limite de resultados e a similaridade mínima afetam as palavras sugeridas."
+      },
+      {
+        "source": "ntpath.py",
+        "revision": "ad0799b417b2d0246869768bea784702c6838be1f2151ed99fa8132327f66387",
+        "name": "splitdrive",
+        "request": "Explique como separar a unidade ou o compartilhamento de rede do restante de um caminho Windows."
+      },
+      {
+        "source": "ntpath.py",
+        "revision": "ad0799b417b2d0246869768bea784702c6838be1f2151ed99fa8132327f66387",
+        "name": "expandvars",
+        "request": "Documente a expansão de variáveis de ambiente em caminhos Windows e o tratamento de nomes desconhecidos."
+      },
+      {
+        "source": "ntpath.py",
+        "revision": "ad0799b417b2d0246869768bea784702c6838be1f2151ed99fa8132327f66387",
+        "name": "ismount",
+        "request": "Descreva quando uma raiz de unidade ou de compartilhamento conta como ponto de montagem no Windows."
+      },
+      {
+        "source": "ipaddress.py",
+        "revision": "7868f0b3f21270719534601ee94de4d20efb67f97627e2c8c1233ef4265e5227",
+        "name": "ip_network",
+        "request": "Explique como interpretar uma rede IPv4 ou IPv6 e quando os bits de host provocam erro."
+      },
+      {
+        "source": "ipaddress.py",
+        "revision": "7868f0b3f21270719534601ee94de4d20efb67f97627e2c8c1233ef4265e5227",
+        "name": "collapse_addresses",
+        "request": "Documente como combinar blocos de endereços adjacentes e eliminar redes já cobertas."
+      },
+      {
+        "source": "ipaddress.py",
+        "revision": "7868f0b3f21270719534601ee94de4d20efb67f97627e2c8c1233ef4265e5227",
+        "name": "summarize_address_range",
+        "request": "Descreva como representar um intervalo inclusivo de endereços IP por uma sequência de redes."
+      },
+      {
+        "source": "zipfile.py",
+        "revision": "ed791415638c69c83a2c2536d0da9643ebd05c2812dd5fe158bd355c05a6b715",
+        "name": "is_zipfile",
+        "request": "Explique o que a verificação de formato ZIP garante ao receber um caminho ou objeto de arquivo."
+      },
+      {
+        "source": "zipfile.py",
+        "revision": "ed791415638c69c83a2c2536d0da9643ebd05c2812dd5fe158bd355c05a6b715",
+        "name": "_get_compressor",
+        "request": "Documente como o método e o nível de compressão determinam o objeto compressor devolvido."
+      },
+      {
+        "source": "zipfile.py",
+        "revision": "ed791415638c69c83a2c2536d0da9643ebd05c2812dd5fe158bd355c05a6b715",
+        "name": "_strip_extra",
+        "request": "Descreva como remover campos extras do cabeçalho ZIP pelos identificadores sem alterar os demais."
+      }
+    ],
+    "rows": [
+      {
+        "target": "expanduser",
+        "request": "Evite consultar o cadastro de usuários quando o caminho não começar com til.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 8339,
+          "candidates": 1490
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 7793,
+          "candidates": 1490
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 8339,
+          "candidates": 1490
+        },
+        "changed": true
+      },
+      {
+        "target": "relpath",
+        "request": "Melhore o erro para destino vazio ao calcular um caminho relativo ao diretório inicial.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 8339,
+          "candidates": 1408
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 8339,
+          "candidates": 1408
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 8339,
+          "candidates": 1408
+        },
+        "changed": false
+      },
+      {
+        "target": "commonpath",
+        "request": "Ao buscar o diretório comum, informe qual entrada mistura caminhos absolutos e relativos.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 6208,
+          "candidates": 1413
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 6208,
+          "candidates": 1413
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 6208,
+          "candidates": 1413
+        },
+        "changed": false
+      },
+      {
+        "target": "urljoin",
+        "request": "Preserve a barra final ao resolver uma referência relativa terminada em dois pontos de diretório contra a URL base.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 12387,
+          "candidates": 1145
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 12387,
+          "candidates": 1145
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 12387,
+          "candidates": 1145
+        },
+        "changed": false
+      },
+      {
+        "target": "unquote_plus",
+        "request": "Adicione uma opção para preservar sinais de mais literais ao decodificar campos de formulário.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 11875,
+          "candidates": 1271
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11875,
+          "candidates": 1271
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 11875,
+          "candidates": 1271
+        },
+        "changed": false
+      },
+      {
+        "target": "parse_qsl",
+        "request": "Ao converter a consulta em pares ordenados, indique o índice do campo inválido no modo estrito.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11913,
+          "candidates": 1109
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11913,
+          "candidates": 1103
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11913,
+          "candidates": 1109
+        },
+        "changed": false
+      },
+      {
+        "target": "detect_encoding",
+        "request": "Informe a linha da declaração de codificação quando ela conflitar com a assinatura UTF-8.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 19619,
+          "candidates": 1266
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 19619,
+          "candidates": 1266
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 19619,
+          "candidates": 1266
+        },
+        "changed": false
+      },
+      {
+        "target": "untokenize",
+        "request": "Preserve o tipo de quebra de linha ao reconstruir o código a partir dos tokens.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 15937,
+          "candidates": 1358
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 15937,
+          "candidates": 1358
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 15937,
+          "candidates": 1358
+        },
+        "changed": false
+      },
+      {
+        "target": "generate_tokens",
+        "request": "Melhore o diagnóstico quando o leitor de linhas de texto devolver bytes ao analisador léxico.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 15937,
+          "candidates": 1266
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 15937,
+          "candidates": 1266
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 10348,
+          "candidates": 1253
+        },
+        "changed": false
+      },
+      {
+        "target": "format_exception_only",
+        "request": "Permita omitir o indicador de coluna ao formatar uma falha de sintaxe sem a pilha de chamadas.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1619
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1619
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1619
+        },
+        "changed": false
+      },
+      {
+        "target": "walk_stack",
+        "request": "Aceite um limite de profundidade ao percorrer os quadros a partir da chamada atual.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 3853,
+          "candidates": 1532
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 3853,
+          "candidates": 1517
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 3853,
+          "candidates": 1517
+        },
+        "changed": false
+      },
+      {
+        "target": "extract_tb",
+        "request": "Adicione uma opção para adiar a leitura das linhas de código ao extrair o resumo do rastreamento de uma exceção.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1532
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 3390,
+          "candidates": 1520
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 3390,
+          "candidates": 1532
+        },
+        "changed": false
+      },
+      {
+        "target": "makedirs",
+        "request": "Ao criar diretórios intermediários, informe qual componente do caminho já existe como arquivo.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "changed": false
+      },
+      {
+        "target": "removedirs",
+        "request": "Permita definir um diretório limite ao apagar pastas ancestrais que ficaram vazias.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 30781,
+          "candidates": 1547
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 28229,
+          "candidates": 1533
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 30781,
+          "candidates": 1547
+        },
+        "changed": true
+      },
+      {
+        "target": "walk",
+        "request": "Ofereça ordenação opcional dos arquivos e subpastas durante a travessia da árvore de diretórios.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 30781,
+          "candidates": 1662
+        },
+        "changed": false
+      },
+      {
+        "target": "mkstemp",
+        "request": "Permita exigir um sufixo não vazio ao criar um arquivo temporário que devolve descritor e caminho.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 2047
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 2047
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 2047
+        },
+        "changed": false
+      },
+      {
+        "target": "mkdtemp",
+        "request": "Inclua o diretório base no erro de esgotamento das tentativas de criar uma pasta temporária exclusiva.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 1979
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 1979
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 10488,
+          "candidates": 1979
+        },
+        "changed": false
+      },
+      {
+        "target": "NamedTemporaryFile",
+        "request": "Permita manter o arquivo temporário com nome após fechar o objeto e removê-lo apenas ao sair do contexto.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 8646,
+          "candidates": 1763
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 8646,
+          "candidates": 1763
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 8646,
+          "candidates": 1763
+        },
+        "changed": false
+      },
+      {
+        "target": "unified_diff",
+        "request": "Permita omitir os horários dos cabeçalhos no formato de diferenças com linhas iniciadas por mais e menos.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 7226,
+          "candidates": 2011
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 7226,
+          "candidates": 2011
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 7226,
+          "candidates": 2011
+        },
+        "changed": false
+      },
+      {
+        "target": "restore",
+        "request": "Informe o número da linha inválida ao reconstruir uma das versões a partir das diferenças anotadas.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 7839,
+          "candidates": 2014
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 7839,
+          "candidates": 2014
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 7839,
+          "candidates": 2014
+        },
+        "changed": false
+      },
+      {
+        "target": "get_close_matches",
+        "request": "Desempate sugestões com a mesma pontuação de semelhança pela ordem original dos candidatos.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 7839,
+          "candidates": 2011
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 7839,
+          "candidates": 2011
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 7839,
+          "candidates": 2011
+        },
+        "changed": false
+      },
+      {
+        "target": "splitdrive",
+        "request": "Corrija a separação da unidade e do restante do caminho para compartilhamentos UNC com barras mistas.",
+        "base": {
+          "visible": true,
+          "candidate": false,
+          "views": 20034,
+          "candidates": 1400
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 18160,
+          "candidates": 1389
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": false,
+          "views": 20034,
+          "candidates": 1400
+        },
+        "changed": true
+      },
+      {
+        "target": "expandvars",
+        "request": "Preserve pares de sinais de porcentagem escapados ao substituir variáveis de ambiente em caminhos do Windows.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 23393,
+          "candidates": 1519
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 20345,
+          "candidates": 1519
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 18160,
+          "candidates": 1513
+        },
+        "changed": true
+      },
+      {
+        "target": "ismount",
+        "request": "Reconheça a raiz de um compartilhamento de rede como ponto de montagem mesmo sem barra final.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 23393,
+          "candidates": 1725
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 18706,
+          "candidates": 1725
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 23393,
+          "candidates": 1725
+        },
+        "changed": true
+      },
+      {
+        "target": "ip_network",
+        "request": "Ao rejeitar bits de host em uma rede no modo estrito, sugira o endereço de rede corrigido.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 34153,
+          "candidates": 2794
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 34153,
+          "candidates": 2794
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 34153,
+          "candidates": 2794
+        },
+        "changed": false
+      },
+      {
+        "target": "collapse_addresses",
+        "request": "Ao agregar blocos contíguos, indique o primeiro item que mistura IPv4 e IPv6.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 36489,
+          "candidates": 2875
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 36489,
+          "candidates": 2875
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 36489,
+          "candidates": 2875
+        },
+        "changed": false
+      },
+      {
+        "target": "summarize_address_range",
+        "request": "Melhore o diagnóstico quando o último endereço for menor que o primeiro na conversão de um intervalo em blocos CIDR.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 17834,
+          "candidates": 2889
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 17834,
+          "candidates": 2889
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 17834,
+          "candidates": 2889
+        },
+        "changed": false
+      },
+      {
+        "target": "is_zipfile",
+        "request": "Preserve a posição original do fluxo após verificar se ele contém um arquivo ZIP válido.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 13088,
+          "candidates": 1746
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 13088,
+          "candidates": 1746
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 13088,
+          "candidates": 1746
+        },
+        "changed": false
+      },
+      {
+        "target": "_get_compressor",
+        "request": "Valide o nível de compressão antes de instanciar o codificador do método escolhido.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 11506,
+          "candidates": 1640
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 11506,
+          "candidates": 1640
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 11506,
+          "candidates": 1640
+        },
+        "changed": false
+      },
+      {
+        "target": "_strip_extra",
+        "request": "Ao remover campos extras pelos identificadores, preserve a cauda truncada sem tentar interpretar outro cabeçalho.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 10952,
+          "candidates": 1636
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 10952,
+          "candidates": 1636
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 10952,
+          "candidates": 1636
+        },
+        "changed": false
+      }
+    ],
+    "editHash": "bd11c491c9759dd7cb7bf5a2acfaeb30f1da48dadd39f21725ac8094750fffa9"
+  },
+  "developmentReplay": {
+    "rows": [
+      {
+        "target": "b32hexencode",
+        "request": "Permita remover o preenchimento final com sinais de igual ao gerar Base32 com alfabeto hexadecimal estendido.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 9284,
+          "candidates": 1201
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 9284,
+          "candidates": 1201
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 9284,
+          "candidates": 1201
+        },
+        "changed": false
+      },
+      {
+        "target": "b16decode",
+        "request": "Inclua a posição do primeiro dígito inválido no erro de leitura de bytes em Base16.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 9284,
+          "candidates": 1218
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 9284,
+          "candidates": 1218
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 9284,
+          "candidates": 1218
+        },
+        "changed": false
+      },
+      {
+        "target": "weekday",
+        "request": "Aceite uma opção para numerar os dias da semana a partir de domingo ao consultar uma data.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 4696,
+          "candidates": 1258
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 4696,
+          "candidates": 1258
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 4696,
+          "candidates": 1258
+        },
+        "changed": false
+      },
+      {
+        "target": "_deepcopy_method",
+        "request": "Ao clonar um método vinculado, preserve a subclasse do método ao reconstruí-lo com a nova instância.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 7784,
+          "candidates": 1238
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 7784,
+          "candidates": 1238
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 7784,
+          "candidates": 1238
+        },
+        "changed": false
+      },
+      {
+        "target": "_siftup_max",
+        "request": "Na descida pelo heap máximo, interrompa o percurso assim que o item já superar os dois filhos.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 16361,
+          "candidates": 1709
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 16361,
+          "candidates": 1709
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 16361,
+          "candidates": 1709
+        },
+        "changed": false
+      },
+      {
+        "target": "encodestring",
+        "request": "Na conversão de bytes para quoted-printable em memória, permita escolher se as quebras de linha serão normalizadas para CRLF.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 7107,
+          "candidates": 1749
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 7107,
+          "candidates": 1749
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 7107,
+          "candidates": 1749
+        },
+        "changed": false
+      },
+      {
+        "target": "harmonic_mean",
+        "request": "Na média dos recíprocos invertida, ignore observações com peso zero mesmo quando o valor for negativo.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11060,
+          "candidates": 2197
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11060,
+          "candidates": 2196
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11060,
+          "candidates": 2197
+        },
+        "changed": false
+      },
+      {
+        "target": "median_grouped",
+        "request": "Permita especificar a largura das classes com Decimal ao interpolar a mediana de frequências agrupadas.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 13527,
+          "candidates": 2331
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 13527,
+          "candidates": 2331
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 13527,
+          "candidates": 2331
+        },
+        "changed": false
+      },
+      {
+        "target": "quantiles",
+        "request": "Ofereça uma opção para devolver os cortes de uma distribuição como tupla em vez de lista.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11020,
+          "candidates": 2160
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 11020,
+          "candidates": 2160
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11020,
+          "candidates": 2160
+        },
+        "changed": false
+      },
+      {
+        "target": "copy2",
+        "request": "Ao duplicar um arquivo com seus metadados, permita preservar a data de modificação anterior do destino.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11848,
+          "candidates": 1262
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11848,
+          "candidates": 1253
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11848,
+          "candidates": 1262
+        },
+        "changed": false
+      },
+      {
+        "target": "_make_zipfile",
+        "request": "Na montagem do pacote ZIP, ordene as entradas de cada pasta para produzir uma sequência reproduzível.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 11848,
+          "candidates": 1405
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11848,
+          "candidates": 1405
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 11848,
+          "candidates": 1405
+        },
+        "changed": false
+      },
+      {
+        "target": "get_terminal_size",
+        "request": "Aceite números com espaços nas variáveis de ambiente que definem a largura e a altura do console.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 11848,
+          "candidates": 1436
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11848,
+          "candidates": 1436
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 11848,
+          "candidates": 1436
+        },
+        "changed": false
+      },
+      {
+        "target": "_iterdir",
+        "request": "Ao enumerar entradas de uma pasta para expansão de curingas, permita excluir links simbólicos no modo de listar apenas diretórios.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 3044,
+          "candidates": 975
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 3044,
+          "candidates": 975
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 2925,
+          "candidates": 962
+        },
+        "changed": false
+      },
+      {
+        "target": "filter",
+        "request": "Na seleção em lote de nomes por máscara de arquivo, acrescente a opção de devolver apenas os que não combinam.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 7686,
+          "candidates": 1398
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 6821,
+          "candidates": 1398
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 6821,
+          "candidates": 1398
+        },
+        "changed": true
+      },
+      {
+        "target": "_safe_tuple",
+        "request": "Na preparação de pares de dicionário para ordenação segura, permita desativar o desempate pelo valor.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 25403,
+          "candidates": 1337
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 25403,
+          "candidates": 1337
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 25403,
+          "candidates": 1337
+        },
+        "changed": false
+      },
+      {
+        "target": "b85encode",
+        "request": "Na geração de Base85 compatível com Git, aceite uma largura opcional para quebrar a saída entre grupos completos.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 9284,
+          "candidates": 1142
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 8671,
+          "candidates": 1128
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 9284,
+          "candidates": 1127
+        },
+        "changed": true
+      },
+      {
+        "target": "a85decode",
+        "request": "Ao decifrar Ascii85 com marcadores Adobe, aceite uma quebra de linha antes do delimitador inicial.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 9284,
+          "candidates": 1227
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 9284,
+          "candidates": 1220
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 9284,
+          "candidates": 1227
+        },
+        "changed": false
+      },
+      {
+        "target": "monthrange",
+        "request": "Na consulta que retorna o dia inicial da semana e o total de dias do mês, inclua o ano na mensagem de mês inválido.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 4696,
+          "candidates": 1226
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 4696,
+          "candidates": 1226
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 4618,
+          "candidates": 1226
+        },
+        "changed": false
+      },
+      {
+        "target": "_deepcopy_tuple",
+        "request": "Ao copiar profundamente uma tupla vazia, devolva o original antes de criar a lista temporária.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 6337,
+          "candidates": 1149
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 6337,
+          "candidates": 1149
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 6337,
+          "candidates": 1149
+        },
+        "changed": false
+      },
+      {
+        "target": "merge",
+        "request": "Na união preguiçosa de iteradores ordenados, permita descartar valores consecutivos com a mesma chave.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 15607,
+          "candidates": 1709
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 15607,
+          "candidates": 1695
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 15607,
+          "candidates": 1709
+        },
+        "changed": false
+      },
+      {
+        "target": "decodestring",
+        "request": "No decodificador quoted-printable que recebe bytes e devolve bytes, adicione um modo estrito para escapes incompletos no final.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 7107,
+          "candidates": 1749
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 7107,
+          "candidates": 1749
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 7107,
+          "candidates": 1749
+        },
+        "changed": false
+      },
+      {
+        "target": "geometric_mean",
+        "request": "Ao calcular a média pela exponencial da média dos logaritmos, ofereça uma opção para aceitar zeros e devolver zero.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11040,
+          "candidates": 2171
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11040,
+          "candidates": 2161
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11040,
+          "candidates": 2171
+        },
+        "changed": false
+      },
+      {
+        "target": "median_high",
+        "request": "Na mediana que prefere o elemento superior em caso de empate, permita informar que a sequência já está ordenada.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 11878,
+          "candidates": 2455
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 11878,
+          "candidates": 2455
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 11878,
+          "candidates": 2455
+        },
+        "changed": false
+      },
+      {
+        "target": "pvariance",
+        "request": "Ao calcular a dispersão quadrática da população inteira, aceite pesos opcionais para cada observação.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 17514,
+          "candidates": 2448
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 17514,
+          "candidates": 2448
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 17514,
+          "candidates": 2448
+        },
+        "changed": false
+      },
+      {
+        "target": "copytree",
+        "request": "Na duplicação recursiva de uma árvore de pastas, valide se a função de cópia é chamável antes de criar o destino.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11848,
+          "candidates": 1271
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 11848,
+          "candidates": 1256
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11848,
+          "candidates": 1269
+        },
+        "changed": false
+      },
+      {
+        "target": "which",
+        "request": "Na localização de comandos pelo PATH, permita excluir o diretório atual mesmo quando houver uma entrada vazia.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11677,
+          "candidates": 1302
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 11677,
+          "candidates": 1302
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11677,
+          "candidates": 1302
+        },
+        "changed": false
+      },
+      {
+        "target": "make_archive",
+        "request": "Na criação de arquivos compactados por nome de formato, aceite extensões de formato em maiúsculas antes de consultar o registro.",
+        "base": {
+          "visible": false,
+          "candidate": false,
+          "views": 11848,
+          "candidates": 1440
+        },
+        "learned": {
+          "visible": false,
+          "candidate": false,
+          "views": 11848,
+          "candidates": 1440
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": false,
+          "views": 11848,
+          "candidates": 1440
+        },
+        "changed": false
+      },
+      {
+        "target": "has_magic",
+        "request": "Na verificação rápida de curingas de caminho, permita desconsiderar colchetes de abertura sem fechamento.",
+        "base": {
+          "visible": false,
+          "candidate": true,
+          "views": 2792,
+          "candidates": 915
+        },
+        "learned": {
+          "visible": false,
+          "candidate": true,
+          "views": 2792,
+          "candidates": 915
+        },
+        "unseen": {
+          "visible": false,
+          "candidate": true,
+          "views": 2792,
+          "candidates": 915
+        },
+        "changed": false
+      },
+      {
+        "target": "translate",
+        "request": "Ao compilar uma máscara de nomes de arquivo em expressão regular, ofereça uma opção para impedir que a estrela atravesse separadores de diretório.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 6821,
+          "candidates": 1398
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 6821,
+          "candidates": 1398
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 6821,
+          "candidates": 1398
+        },
+        "changed": false
+      },
+      {
+        "target": "isreadable",
+        "request": "Na consulta booleana sobre reconstruir um objeto a partir da impressão formatada, trate falhas de representação como resultado falso.",
+        "base": {
+          "visible": true,
+          "candidate": true,
+          "views": 25135,
+          "candidates": 1382
+        },
+        "learned": {
+          "visible": true,
+          "candidate": true,
+          "views": 25135,
+          "candidates": 1382
+        },
+        "unseen": {
+          "visible": true,
+          "candidate": true,
+          "views": 25135,
+          "candidates": 1382
+        },
+        "changed": false
+      }
+    ],
+    "editHash": "bd11c491c9759dd7cb7bf5a2acfaeb30f1da48dadd39f21725ac8094750fffa9"
+  }
+}

@@ -8,7 +8,7 @@ import { checksNotice } from "./memory-checks-notice.mjs";
 import { activeDecisionsNotice, markDelivered, promisesNotice, sintoniaNotice, rotationHook, rotationHookOutput, rotationPendingNotice, runMemory } from "./memory.mjs";
 import { responseLine } from "./usage-quota.mjs";
 import { foundNoticeForCwd, renewRoleForSession } from "./found.mjs";
-import { n1ndNotice, policyHint } from "./n1nd.mjs";
+import { n1ndNotice, policyHint, trackStop } from "./n1nd.mjs";
 import { poolDispatchNotice } from "./pool.mjs";
 import { headlightErrorNotice, shouldRollHeadlight, spawnHeadlight, spawnSweep } from "./memory-headlight.mjs";
 
@@ -76,6 +76,7 @@ try {
     if (event === "Stop" && session && cwd) {
       try {
         const sample = runMemory({ _: ["usage", "sample", "auto-stop"], automatic: true, client, session, transcript }, cwd);
+        trackStop(cwd,process.env,sample,session);
         const usageLine = ["claude", "codex"].includes(client)
           ? process.env.PATHOS_USAGE_LINE !== "0"
           : client === "antigravity" && process.env.PATHOS_USAGE_LINE === "1";
@@ -152,7 +153,7 @@ try {
     }
   }
   const toolsText = event === "SessionStart" ? n1ndNotice(cwd)
-    : event === "UserPromptSubmit" && ["codex", "claude"].includes(client) ? policyHint(cwd, process.env, payload.prompt) : "";
+    : event === "UserPromptSubmit" && ["codex", "claude"].includes(client) ? policyHint(cwd, { ...process.env, PATHOS_N1ND_CLIENT: client }, payload.prompt) : "";
   if (!lean?.text && toolsText && event === "UserPromptSubmit") {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: toolsText } }));
     process.exit(0);

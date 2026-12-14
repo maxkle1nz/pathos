@@ -1,0 +1,707 @@
+{
+  "scope": "Reanalysis of B/C in n1nd-expand-20261213.json. Session IDs replaced with document-local labels. Model from experiment manifest. Shared Astra unpriced. No new calls.",
+  "cohorts": [
+    {
+      "id": "expand-20261213",
+      "model": "gpt-6.1-terra low",
+      "rates": {
+        "fresh": 1,
+        "cached": 0.05,
+        "write": 1.25,
+        "output": 5,
+        "jev": 0.042
+      },
+      "local": {
+        "calls": [
+          {
+            "session": "run-001",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t01",
+              "t14",
+              "t27"
+            ],
+            "promptSha": "b1b8898d29baa697bbde17de31970c2631b620e7e4301c6c8348cc4f34faaaaa",
+            "phase": "first",
+            "prep": 0.020738242004881613,
+            "delivery": {
+              "calls": 1,
+              "total": 27074,
+              "fresh": 14565,
+              "cached": 12288,
+              "write": 0,
+              "output": 221,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-002",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t02",
+              "t15",
+              "t28"
+            ],
+            "promptSha": "0a2f25e2190d0e65d1400186e6b5bbded1d107fce2634166baf31be448c21177",
+            "phase": "first",
+            "prep": 0.012617044005310163,
+            "delivery": {
+              "calls": 1,
+              "total": 29619,
+              "fresh": 17125,
+              "cached": 12288,
+              "write": 0,
+              "output": 206,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-003",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t03",
+              "t16",
+              "t29"
+            ],
+            "promptSha": "10de9ca98feb80b745145f7d7a804aaf20597a724a48bd9a752444b3f655fa6a",
+            "phase": "first",
+            "prep": 0.01815338499727659,
+            "delivery": {
+              "calls": 1,
+              "total": 26925,
+              "fresh": 13037,
+              "cached": 13696,
+              "write": 0,
+              "output": 192,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-004",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t04",
+              "t17",
+              "t30"
+            ],
+            "promptSha": "f0c7770588f096af5a72ae1657abea7c7d2cbf2b3ce52c9435c42638fc293eef",
+            "phase": "first",
+            "prep": 0.01185516599798575,
+            "delivery": {
+              "calls": 1,
+              "total": 22192,
+              "fresh": 8318,
+              "cached": 13696,
+              "write": 0,
+              "output": 178,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-005",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t05",
+              "t18",
+              "t21"
+            ],
+            "promptSha": "5329e332eb1b5cb74cf82151159e20c87cbf8789caf49ae0a3b2377024237db5",
+            "phase": "first",
+            "prep": 0.011569298003450967,
+            "delivery": {
+              "calls": 1,
+              "total": 24344,
+              "fresh": 10483,
+              "cached": 13696,
+              "write": 0,
+              "output": 165,
+              "reason": 37
+            }
+          },
+          {
+            "session": "run-006",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t06",
+              "t19",
+              "t22"
+            ],
+            "promptSha": "df8dd8f3289e86ce4ac121697756c622d3bac34d700091e7293eef0e1f10162d",
+            "phase": "first",
+            "prep": 0.011533961005625315,
+            "delivery": {
+              "calls": 1,
+              "total": 26697,
+              "fresh": 12823,
+              "cached": 13696,
+              "write": 0,
+              "output": 178,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-007",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t07",
+              "t20",
+              "t23"
+            ],
+            "promptSha": "0ce91d99741114ae151d9b6d693a4b575a0d58e65015b2228d7e0b123ed03225",
+            "phase": "first",
+            "prep": 0.013098833995172754,
+            "delivery": {
+              "calls": 1,
+              "total": 29577,
+              "fresh": 15738,
+              "cached": 13696,
+              "write": 0,
+              "output": 143,
+              "reason": 30
+            }
+          },
+          {
+            "session": "run-008",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t08",
+              "t11",
+              "t24"
+            ],
+            "promptSha": "acd75d0c80dca490fdbfae968d63c44103e0021ffb8ff75890843cfe044ac853",
+            "phase": "first",
+            "prep": 0.013638074990012683,
+            "delivery": {
+              "calls": 1,
+              "total": 28465,
+              "fresh": 14553,
+              "cached": 13696,
+              "write": 0,
+              "output": 216,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-009",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t09",
+              "t12",
+              "t25"
+            ],
+            "promptSha": "ccc2a0b9c34ae0e862795e3299f232f10c4123ab685311d7a185191bedabf407",
+            "phase": "first",
+            "prep": 0.013224840993643738,
+            "delivery": {
+              "calls": 1,
+              "total": 22321,
+              "fresh": 8439,
+              "cached": 13696,
+              "write": 0,
+              "output": 186,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-010",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t10",
+              "t13",
+              "t26"
+            ],
+            "promptSha": "fe3c21748ac8a0beb44b1d98fc61ec22392a7c0d4b23257a41a330e32554523b",
+            "phase": "first",
+            "prep": 0.015925783998682164,
+            "delivery": {
+              "calls": 1,
+              "total": 28869,
+              "fresh": 14959,
+              "cached": 13696,
+              "write": 0,
+              "output": 214,
+              "reason": 26
+            }
+          },
+          {
+            "session": "run-011",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t02",
+              "t05",
+              "t20",
+              "t13",
+              "t26"
+            ],
+            "promptSha": "5f4c7f5f1e68464bf4f78869c7fc4dd8f43ccf25962da4059ebba1e257fdea08",
+            "phase": "repair",
+            "prep": 0.056895538000389934,
+            "delivery": {
+              "calls": 1,
+              "total": 25082,
+              "fresh": 12460,
+              "cached": 12288,
+              "write": 0,
+              "output": 334,
+              "reason": 22
+            }
+          }
+        ],
+        "verified": [
+          "t01",
+          "t02",
+          "t03",
+          "t04",
+          "t05",
+          "t06",
+          "t07",
+          "t08",
+          "t09",
+          "t10",
+          "t11",
+          "t12",
+          "t13",
+          "t14",
+          "t15",
+          "t16",
+          "t17",
+          "t18",
+          "t19",
+          "t20",
+          "t21",
+          "t22",
+          "t23",
+          "t24",
+          "t25",
+          "t26",
+          "t27",
+          "t28",
+          "t29",
+          "t30"
+        ],
+        "seconds": {
+          "rank": 5.2693,
+          "jev": 0,
+          "build": 0.1844,
+          "validation": 2.8945
+        },
+        "decisions": []
+      },
+      "jev": {
+        "calls": [
+          {
+            "session": "run-012",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t01",
+              "t14",
+              "t27"
+            ],
+            "promptSha": "b1b8898d29baa697bbde17de31970c2631b620e7e4301c6c8348cc4f34faaaaa",
+            "phase": "first",
+            "prep": 0.020183457003440708,
+            "delivery": {
+              "calls": 1,
+              "total": 27074,
+              "fresh": 14565,
+              "cached": 12288,
+              "write": 0,
+              "output": 221,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-013",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t02",
+              "t15",
+              "t28"
+            ],
+            "promptSha": "0a2f25e2190d0e65d1400186e6b5bbded1d107fce2634166baf31be448c21177",
+            "phase": "first",
+            "prep": 0.011182409987668507,
+            "delivery": {
+              "calls": 1,
+              "total": 29617,
+              "fresh": 17123,
+              "cached": 12288,
+              "write": 0,
+              "output": 206,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-014",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t03",
+              "t16",
+              "t29"
+            ],
+            "promptSha": "b2231e19cb93bcad66909a82094492cc08d5a8aaae57507bbde65059987c6924",
+            "phase": "first",
+            "prep": 0.012656273000175133,
+            "delivery": {
+              "calls": 1,
+              "total": 26917,
+              "fresh": 13048,
+              "cached": 13696,
+              "write": 0,
+              "output": 173,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-015",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t04",
+              "t17",
+              "t30"
+            ],
+            "promptSha": "951cac858d249e497b59df9489c8b92f19e2d7e9c6e98cf0474768e85b5d1b40",
+            "phase": "first",
+            "prep": 0.01568747201235965,
+            "delivery": {
+              "calls": 1,
+              "total": 22194,
+              "fresh": 8321,
+              "cached": 13696,
+              "write": 0,
+              "output": 177,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-016",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t05",
+              "t18",
+              "t21"
+            ],
+            "promptSha": "1bebee8b12c8ad69289eb992bba00ce5cdeacde9cb60b0773b07cce573210040",
+            "phase": "first",
+            "prep": 0.011699202004820108,
+            "delivery": {
+              "calls": 1,
+              "total": 24393,
+              "fresh": 10524,
+              "cached": 13696,
+              "write": 0,
+              "output": 173,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-017",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t06",
+              "t19",
+              "t22"
+            ],
+            "promptSha": "df8dd8f3289e86ce4ac121697756c622d3bac34d700091e7293eef0e1f10162d",
+            "phase": "first",
+            "prep": 0.01144607798778452,
+            "delivery": {
+              "calls": 1,
+              "total": 26693,
+              "fresh": 12819,
+              "cached": 13696,
+              "write": 0,
+              "output": 178,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-018",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t07",
+              "t20",
+              "t23"
+            ],
+            "promptSha": "0ce91d99741114ae151d9b6d693a4b575a0d58e65015b2228d7e0b123ed03225",
+            "phase": "first",
+            "prep": 0.017658281009062193,
+            "delivery": {
+              "calls": 1,
+              "total": 29547,
+              "fresh": 15740,
+              "cached": 13696,
+              "write": 0,
+              "output": 111,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-019",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t08",
+              "t11",
+              "t24"
+            ],
+            "promptSha": "acd75d0c80dca490fdbfae968d63c44103e0021ffb8ff75890843cfe044ac853",
+            "phase": "first",
+            "prep": 0.01185956600238569,
+            "delivery": {
+              "calls": 1,
+              "total": 28466,
+              "fresh": 14553,
+              "cached": 13696,
+              "write": 0,
+              "output": 217,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-020",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t09",
+              "t12",
+              "t25"
+            ],
+            "promptSha": "ccc2a0b9c34ae0e862795e3299f232f10c4123ab685311d7a185191bedabf407",
+            "phase": "first",
+            "prep": 0.011430967002524994,
+            "delivery": {
+              "calls": 1,
+              "total": 22321,
+              "fresh": 8439,
+              "cached": 13696,
+              "write": 0,
+              "output": 186,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-021",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t10",
+              "t13",
+              "t26"
+            ],
+            "promptSha": "0b95ff944988a7382927c84c5419e8e6c67fdd7a522e69bb26eecd3df671cc1a",
+            "phase": "first",
+            "prep": 0.012105934001738206,
+            "delivery": {
+              "calls": 1,
+              "total": 28890,
+              "fresh": 14986,
+              "cached": 13696,
+              "write": 0,
+              "output": 208,
+              "reason": 0
+            }
+          },
+          {
+            "session": "run-022",
+            "model": "gpt-6.1-terra low",
+            "ids": [
+              "t02",
+              "t20",
+              "t26"
+            ],
+            "promptSha": "c3a9a12c029b7fa71f306ea904677158871b8ef67b3339e68125334df5293ced",
+            "phase": "repair",
+            "prep": 0.04221944099117536,
+            "delivery": {
+              "calls": 1,
+              "total": 23377,
+              "fresh": 10832,
+              "cached": 12288,
+              "write": 0,
+              "output": 257,
+              "reason": 50
+            }
+          }
+        ],
+        "verified": [
+          "t01",
+          "t02",
+          "t03",
+          "t04",
+          "t05",
+          "t06",
+          "t07",
+          "t08",
+          "t09",
+          "t10",
+          "t11",
+          "t12",
+          "t13",
+          "t14",
+          "t15",
+          "t16",
+          "t17",
+          "t18",
+          "t19",
+          "t20",
+          "t21",
+          "t22",
+          "t23",
+          "t24",
+          "t25",
+          "t26",
+          "t27",
+          "t28",
+          "t29",
+          "t30"
+        ],
+        "seconds": {
+          "rank": 5.3473,
+          "jev": 1.9310756000000002,
+          "build": 0.168,
+          "validation": 2.9941
+        },
+        "decisions": [
+          {
+            "id": "t03",
+            "inputTokens": 864
+          },
+          {
+            "id": "t01",
+            "inputTokens": 1018
+          },
+          {
+            "id": "t02",
+            "inputTokens": 1028
+          },
+          {
+            "id": "t04",
+            "inputTokens": 802
+          },
+          {
+            "id": "t06",
+            "inputTokens": 899
+          },
+          {
+            "id": "t05",
+            "inputTokens": 951
+          },
+          {
+            "id": "t08",
+            "inputTokens": 1138
+          },
+          {
+            "id": "t07",
+            "inputTokens": 815
+          },
+          {
+            "id": "t09",
+            "inputTokens": 905
+          },
+          {
+            "id": "t10",
+            "inputTokens": 823
+          },
+          {
+            "id": "t11",
+            "inputTokens": 796
+          },
+          {
+            "id": "t12",
+            "inputTokens": 795
+          },
+          {
+            "id": "t13",
+            "inputTokens": 858
+          },
+          {
+            "id": "t14",
+            "inputTokens": 956
+          },
+          {
+            "id": "t15",
+            "inputTokens": 842
+          },
+          {
+            "id": "t16",
+            "inputTokens": 879
+          },
+          {
+            "id": "t17",
+            "inputTokens": 837
+          },
+          {
+            "id": "t18",
+            "inputTokens": 853
+          },
+          {
+            "id": "t19",
+            "inputTokens": 808
+          },
+          {
+            "id": "t20",
+            "inputTokens": 871
+          },
+          {
+            "id": "t21",
+            "inputTokens": 757
+          },
+          {
+            "id": "t22",
+            "inputTokens": 857
+          },
+          {
+            "id": "t24",
+            "inputTokens": 848
+          },
+          {
+            "id": "t23",
+            "inputTokens": 680
+          },
+          {
+            "id": "t25",
+            "inputTokens": 761
+          },
+          {
+            "id": "t26",
+            "inputTokens": 790
+          },
+          {
+            "id": "t27",
+            "inputTokens": 678
+          },
+          {
+            "id": "t28",
+            "inputTokens": 852
+          },
+          {
+            "id": "t29",
+            "inputTokens": 1044
+          },
+          {
+            "id": "t30",
+            "inputTokens": 822
+          }
+        ]
+      }
+    }
+  ],
+  "history": [
+    {
+      "id": "expand-20261213",
+      "tasks": 30,
+      "localVerified": 30,
+      "jevVerified": 30,
+      "localUsd": 0.1609866,
+      "jevUsd": 0.15989133400000002,
+      "localSeconds": 8.547450167992432,
+      "jevSeconds": 10.618604681003136,
+      "identicalDeltaUsd": 0.00015900000000000115
+    }
+  ],
+  "neutral": {
+    "tasks": 30,
+    "savedUsd": 0.0009362659999999825,
+    "extraSeconds": 2.071154513010704,
+    "netUsd": 0.0009362659999999825,
+    "worthIt": true
+  }
+}

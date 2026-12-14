@@ -1,0 +1,479 @@
+{
+  "scope": "Controlled transfer on 30 accepted B tasks. Different line offsets and new unrelated functions. Compared all bytes with independently transformed known outputs. No model delivery for misses. Timings exclude initial acceptance and subsequent tests. Includes writing previews. Tests on actual returned previews. TestMain and CommandLineTestCase excluded.",
+  "seconds": 6.735190612000002,
+  "verified": 30,
+  "plansRequested": 0,
+  "localCalls": 30,
+  "results": [
+    {
+      "id": "t01",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t02",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t03",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t04",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t05",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t06",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t07",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t08",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t09",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t10",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t11",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t12",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t13",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t14",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t15",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t16",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t17",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t18",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t19",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t20",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t21",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t22",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t23",
+      "learned": true,
+      "verified": true
+    },
+    {
+      "id": "t24",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t25",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t26",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t27",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t28",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t29",
+      "learned": false,
+      "verified": true
+    },
+    {
+      "id": "t30",
+      "learned": false,
+      "verified": true
+    }
+  ],
+  "checks": {
+    "movet01": {
+      "accept": true,
+      "hash": {
+        "base64.py": "80b8496312f073a3e00986da16140e6ec4312612ec5fa75b33886ecd363bc683"
+      },
+      "suite": true,
+      "counts": [
+        30,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.21128529999987222
+    },
+    "movet02": {
+      "accept": true,
+      "hash": {
+        "heapq.py": "4f6a6842d93c012b2caee816b06c7467b82f18d8a65874292f9bb2391901b881"
+      },
+      "suite": true,
+      "counts": [
+        51,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.3688719000056153
+    },
+    "movet03": {
+      "accept": true,
+      "hash": {
+        "textwrap.py": "bbf9634a2562de49bc9ab667852eef81f5883bc2b92a47da8c1a1372abaa9cd9"
+      },
+      "suite": true,
+      "counts": [
+        66,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.17448349999904167
+    },
+    "movet04": {
+      "accept": true,
+      "hash": {
+        "imghdr.py": "4f0cb0f3fbb1fb801ce1331600adaaeff8dc9deb1ee1efc754f7ac7b4a94514d"
+      },
+      "suite": true,
+      "counts": [
+        11,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.17988820000027772
+    },
+    "movet05": {
+      "accept": true,
+      "hash": {
+        "quopri.py": "9f2c4365fb46e6698dcf841a4e6e5493d7723dbe14a393dd4b9a0e470bbee1a9"
+      },
+      "seconds": 0.06744339999568183
+    },
+    "movet06": {
+      "accept": true,
+      "hash": {
+        "filecmp.py": "bc35bec99308bb4e79ae0b590e6cd74a3ca98f224c193c8730fd89910f223ae8"
+      },
+      "seconds": 0.06599769998865668
+    },
+    "movet07": {
+      "accept": true,
+      "hash": {
+        "glob.py": "bfc8018ab2b1085864a96abb83f91321bf33ab2918e54d94fde48b7f3b0bdfeb"
+      },
+      "seconds": 0.07261940000171307
+    },
+    "movet08": {
+      "accept": true,
+      "hash": {
+        "base64.py": "194cd7b4eaa7a842796ae1337fe68cae91e15e6cc0e055a9ab44cc55d828eac3",
+        "_alphabet.py": "148664fd4a40d117b84922c1fb856b8cd46e44654f96a42eeb7de6d7f1b3bb64"
+      },
+      "suite": true,
+      "counts": [
+        30,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.20937749999575317
+    },
+    "movet09": {
+      "accept": true,
+      "hash": {
+        "filecmp.py": "1329d753f06ecb788a3235d08a4506b12e6f17d2a5c7f077749fd71d91ac70be",
+        "_exclude_names.py": "8806617f9cb61cfdb411a71b33d4fc7cb51c2dc4d8a2ae94f41ab17689652e24"
+      },
+      "seconds": 0.06862489999912214
+    },
+    "movet10": {
+      "accept": true,
+      "hash": {
+        "glob.py": "4a4418aab1918c24903efff9d1d5267eff2fd39467640f32882d7a18882ca9bf",
+        "_hidden_names.py": "3ef9c2978112ad86dcaff4ad5ba1571934f9898d00dee494908d80b82c5f19ca"
+      },
+      "seconds": 0.06898739999451209
+    },
+    "movet11": {
+      "accept": true,
+      "hash": {
+        "calendar.py": "cc4738a00f09b9aa2a7fff07c82f702739d66d9aa722a691f5b47f8c05bf10ba"
+      },
+      "suite": true,
+      "counts": [
+        57,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.22694639999826904
+    },
+    "movet12": {
+      "accept": true,
+      "hash": {
+        "sndhdr.py": "c4af96b7a8ecc852a6c64150ce2fa5ab97007353703ccc405d700e3c2eda432a"
+      },
+      "suite": true,
+      "counts": [
+        2,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.18622350000077859
+    },
+    "movet13": {
+      "accept": true,
+      "hash": {
+        "pprint.py": "6af08138b7d7b990994d40c4fe901042872ec20fb12d7ba6cdaa99d3cdee00dd"
+      },
+      "suite": true,
+      "counts": [
+        43,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.24907819999498315
+    },
+    "movet14": {
+      "accept": true,
+      "hash": {
+        "uuid.py": "365bb3d0d601c9da278ab43c5b08f4f19293c0fbbe8db755c3ff668d4f3b21d6"
+      },
+      "seconds": 0.08740190000389703
+    },
+    "movet15": {
+      "accept": true,
+      "hash": {
+        "copy.py": "138a802a1285bbde3e229b651f6b40c2a06c2745199e9fa0e7da3c4b7690e53d"
+      },
+      "suite": true,
+      "counts": [
+        76,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.21318649999739137
+    },
+    "movet16": {
+      "accept": true,
+      "hash": {
+        "linecache.py": "e0fb213bdbf8bf00fb24324880a0e28259bf47861cf72d99870b93b1b5a7cf90"
+      },
+      "suite": true,
+      "counts": [
+        24,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.22875869998824783
+    },
+    "movet17": {
+      "accept": true,
+      "hash": {
+        "copyreg.py": "68745f4c9552b45ffff8ddbd4d128d34388b4bd0f1e80b23cc924fad8f52f67c"
+      },
+      "suite": true,
+      "counts": [
+        6,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.25307669999892823
+    },
+    "movet18": {
+      "accept": true,
+      "hash": {
+        "calendar.py": "e6ca6fe57a8107bfa426805c9b30f8cfc76de2243e34c48802e40ead6b05a026",
+        "_advance_month.py": "8229632ef54717520177be8485442edc8be760af6abbd76d7210c87ede4e1b50"
+      },
+      "suite": true,
+      "counts": [
+        57,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.22407989999919664
+    },
+    "movet19": {
+      "accept": true,
+      "hash": {
+        "sndhdr.py": "a2897f1f26079799fc0289e28b40eec25d5babe64ea85d4037ac6ae0b541bb5e",
+        "_audio_words.py": "0e6ecc1b42b7ad5c6e2b4170440da344371de9a4ec661534d847b1f51334564f"
+      },
+      "suite": true,
+      "counts": [
+        2,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.17266739999467973
+    },
+    "movet20": {
+      "accept": true,
+      "hash": {
+        "stringprep.py": "66acddaf36ff7f0fc37b954096e6d3a0903ec9474fac0da66ac022fe8bf6549e",
+        "_ascii_controls.py": "6471808c614fa60989a11983f7f515376d6db7e1d2772aba6f299d94521baa4e"
+      },
+      "suite": true,
+      "counts": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "seconds": 0.1624026000063168
+    },
+    "movet21": {
+      "accept": true,
+      "hash": {
+        "_functools.py": "0522471c2a4450aeecc172da6b977e142fc4c9a68b455ae946a48f295931e90d"
+      },
+      "seconds": 0.06465240000397898
+    },
+    "movet22": {
+      "accept": true,
+      "hash": {
+        "math2.py": "8b36711c7fc36470dac58fe07a7511fdbe1104a07208f80b8b9674ebcff8b019"
+      },
+      "seconds": 0.06670630000007804
+    },
+    "movet23": {
+      "accept": true,
+      "hash": {
+        "intranges.py": "31f935bf10f09f25b6df35e09c6d59929de997c2474eda87051b8a385716e650"
+      },
+      "seconds": 0.0882082000025548
+    },
+    "movet24": {
+      "accept": true,
+      "hash": {
+        "math2.py": "a2668322307db5b58d6b6b5da79e6dddbd6cef0c769152046825b8d7b5dee343"
+      },
+      "seconds": 0.07030729998950846
+    },
+    "movet25": {
+      "accept": true,
+      "hash": {
+        "_binary.py": "51ec254432c4b1e7d2fff81ef9706a2330f6a2c9c8a870d4346e23ddc873882d"
+      },
+      "seconds": 0.06547499999578577
+    },
+    "movet26": {
+      "accept": true,
+      "hash": {
+        "_functools.py": "f6fa598e13b5bf85d7706e9f865b298165e37c4b278541da1cf00fef85cc942c"
+      },
+      "seconds": 0.06742260001192335
+    },
+    "movet27": {
+      "accept": true,
+      "hash": {
+        "intranges.py": "b052c5edc8c657f04dd198426141dde384ded73c57a19a928f6874a910421a8a",
+        "_bounds.py": "d42e0db95d742914a42c7437a01fee36de2c42bb468d9feae7f212b6d78b3e00"
+      },
+      "seconds": 0.0668227999994997
+    },
+    "movet28": {
+      "accept": true,
+      "hash": {
+        "math2.py": "c7184be5ece4bb43d7f7c7a1ad35821b70689f86ffcfab9db3605e53316fc34e",
+        "_horner.py": "c79d51a2f663c1805c6c1c467bee8c6e82eeacba470af74ffbc2c85485b0f440"
+      },
+      "seconds": 0.069654899998568
+    },
+    "movet29": {
+      "accept": true,
+      "hash": {
+        "_binary.py": "704cd3c4aab8d0f8ba911528d020a91e0033cf0e78bec060c6eda40c9022d8f2",
+        "_network_word.py": "a72e8e07e31898f66a707fc54d66690a479c73dcc4b73ef4b753549cd297093f"
+      },
+      "seconds": 0.06551580000086688
+    },
+    "movet30": {
+      "accept": true,
+      "hash": {
+        "_binary.py": "c30bad87335f668374a591b22266efb8faacb3c39f24d90c516e51b5406d0eb4",
+        "_little_writer.py": "c8739b5f97a83cb7b7cf70ce4c5560a5aa88c5b67c21799596dac717fab1ae8c"
+      },
+      "seconds": 0.06596779999381397
+    }
+  }
+}

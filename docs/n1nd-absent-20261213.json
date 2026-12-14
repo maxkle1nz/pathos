@@ -1,0 +1,98 @@
+{
+  "wall": 5.744795446997159,
+  "budget": 4096,
+  "model": "gpt-6.1-terra low",
+  "cutoffs": {
+    "named": 1,
+    "jev": 0.55,
+    "absent": 0.77
+  },
+  "frozen": [
+    "535f62a6e0695ffe7d0d7bd4285c0dba4da65143369967cac3346a8f0be19af3 set.json",
+    "25a95ff9cb5a72b830ff3203c12cc88d3e578beb9482fb6595b5771ed02d3cc5 train-keys.json",
+    "c3227ed8c03231ce4faafbae55c910a6e15befdc7561fbafabd6a22e07496d87 train.json",
+    "9426b93df8849f14b80898d118840e21495bea5d6a99cd1d299b2d52d5816c4a test-keys.json",
+    "afabea73967d16babf73ec574af0fdd063dc0a551b9de7a49cb7c9e37c4ce21f test.json",
+    "3ff7945b88278afc5bcd994c2ecfa39bbfafc5b4122b418b33300c599c37aeae bench.py",
+    "cda870ac21e4c42110df626ee06e2a00734ad3fa81b8a0d9e00699f6f51db984 prepare.py",
+    "7ea4aa4824adc9a40950e76b5ea8ce16f419a851dd1162a8e4745e961db0fc84 run.py",
+    "a1f600b5d814a8bdf4c7144ec1860bd253689f468d64eb448c43b69d9840280c jev.mjs",
+    "765692334d2b1d1994140871997affa7ebfa728731b0b99d43bfd32de4d6d780 n1nd.mjs"
+  ],
+  "train": {
+    "model": [
+      "jev-1.14.0"
+    ],
+    "calls": 10,
+    "tokens": 7341,
+    "output": 1471,
+    "usd": 0.000308322,
+    "ms": 1848.2490000000003
+  },
+  "test": {
+    "model": [
+      "jev-1.14.0"
+    ],
+    "calls": 10,
+    "tokens": 7254,
+    "output": 1470,
+    "usd": 0.000304668,
+    "ms": 1816.6216000000002
+  },
+  "A": {
+    "sizes": [
+      3523,
+      3754,
+      1959
+    ],
+    "local": {},
+    "localBad": [],
+    "firstBad": [],
+    "failed": [],
+    "falseAbsent": 0,
+    "gptSessions": 3,
+    "usage": {
+      "calls": 3,
+      "total": 43119,
+      "fresh": 6006,
+      "cached": 36864,
+      "output": 249
+    },
+    "coordTurns": {},
+    "coordUSD": 0.0,
+    "gptUSD": 0.0090942,
+    "totalUSD": 0.0090942,
+    "wallSum": 15.610144943988416,
+    "validationWriteMs": 248.15665099595208,
+    "planMs": 1.0194000000000187
+  },
+  "B": {
+    "sizes": [
+      2250
+    ],
+    "local": {
+      "named": 10,
+      "jev": 9,
+      "absent": 7
+    },
+    "localBad": [],
+    "firstBad": [],
+    "failed": [],
+    "falseAbsent": 0,
+    "gptSessions": 1,
+    "usage": {
+      "calls": 1,
+      "total": 14115,
+      "fresh": 1793,
+      "cached": 12288,
+      "output": 34
+    },
+    "coordTurns": {},
+    "coordUSD": 0.00061299,
+    "gptUSD": 0.0025774,
+    "totalUSD": 0.00319039,
+    "wallSum": 4.3780874039948685,
+    "validationWriteMs": 165.51241700653918,
+    "planMs": 1961.7631000000001
+  }
+}

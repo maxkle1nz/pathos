@@ -1,0 +1,122 @@
+{
+  "source": "n1nd-expand-20261213.json",
+  "scope": "Reanalysis only. Local time includes prompt preparation. Mock transport on archived plans without margin or coverage metadata. Identical messages normalized. Astra unpriced.",
+  "totals": {
+    "A": {
+      "usd": 0.2094666,
+      "seconds": 3.4934669380067382,
+      "gpt": 0.20946659999999998,
+      "final": 30,
+      "calls": 11,
+      "jev": 0
+    },
+    "B": {
+      "usd": 0.1609866,
+      "seconds": 8.547450167992432,
+      "gpt": 0.1609866,
+      "final": 30,
+      "calls": 11,
+      "jev": 0
+    },
+    "C": {
+      "usd": 0.159891334,
+      "seconds": 10.618604681003136,
+      "gpt": 0.1588066,
+      "final": 30,
+      "calls": 11,
+      "jev": 30
+    }
+  },
+  "history": [
+    {
+      "id": "expand-20261213",
+      "tasks": 30,
+      "localVerified": 30,
+      "jevVerified": 30,
+      "localUsd": 0.1609866,
+      "jevUsd": 0.159891334,
+      "localSeconds": 8.547450167992432,
+      "jevSeconds": 10.618604681003136,
+      "identicalDeltaUsd": 0.00015900000000000115
+    }
+  ],
+  "fee": 0.0010847340000000002,
+  "same": [
+    0,
+    1,
+    5,
+    6,
+    7,
+    8
+  ],
+  "neutral": {
+    "tasks": 30,
+    "savedUsd": 0.0009362660000000102,
+    "extraSeconds": 2.071154513010704,
+    "netUsd": 0.0009362660000000102,
+    "worthIt": true
+  },
+  "hourlyBreakEven": 1.6273810470569259,
+  "estimates": [
+    {
+      "hourly": 0,
+      "attempts": 30,
+      "tasks": 30,
+      "savedUsd": 0.0009362660000000102,
+      "extraSeconds": 2.071154513010704,
+      "netUsd": 0.0009362660000000102,
+      "worthIt": true
+    },
+    {
+      "hourly": 1,
+      "attempts": 30,
+      "tasks": 30,
+      "savedUsd": 0.0009362660000000102,
+      "extraSeconds": 2.071154513010704,
+      "netUsd": 0.00036094530194148136,
+      "worthIt": true
+    },
+    {
+      "hourly": 2,
+      "attempts": 0,
+      "tasks": 30,
+      "savedUsd": 0.0009362660000000102,
+      "extraSeconds": 2.071154513010704,
+      "netUsd": -0.00021437539611704752,
+      "worthIt": false
+    },
+    {
+      "hourly": 5,
+      "attempts": 0,
+      "tasks": 30,
+      "savedUsd": 0.0009362660000000102,
+      "extraSeconds": 2.071154513010704,
+      "netUsd": -0.0019403374902926345,
+      "worthIt": false
+    }
+  ],
+  "shared": {
+    "model": "gpt-6.3-astra",
+    "activity": "Experimental design, 3 task authors, development, supervision and audit up to cutoff. Shared token counts, no validated USD rate. Equal thirds are accounting allocations only.",
+    "models": [
+      "gpt-6.3-astra"
+    ],
+    "untilUTC": "2026-12-13T23:38:48.036Z",
+    "usage": {
+      "total": 5223062,
+      "calls": 64,
+      "fresh": 169382,
+      "cache": 5034368,
+      "output": 19312,
+      "reason": 562
+    },
+    "allocatedPerArm": {
+      "total": 1741020.67,
+      "calls": 21.33,
+      "fresh": 56460.67,
+      "cache": 1678122.67,
+      "output": 6437.33,
+      "reason": 187.33
+    }
+  }
+}

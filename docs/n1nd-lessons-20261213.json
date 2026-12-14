@@ -1,0 +1,695 @@
+{
+  "rows": [
+    {
+      "target": "b32hexencode",
+      "request": "Permita remover o preenchimento final com sinais de igual ao gerar Base32 com alfabeto hexadecimal estendido.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 9284,
+        "candidates": 1201
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 9284,
+        "candidates": 1201
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 8461,
+        "candidates": 1199
+      },
+      "changed": false
+    },
+    {
+      "target": "b16decode",
+      "request": "Inclua a posição do primeiro dígito inválido no erro de leitura de bytes em Base16.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 9284,
+        "candidates": 1218
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 9284,
+        "candidates": 1209
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 9284,
+        "candidates": 1218
+      },
+      "changed": false
+    },
+    {
+      "target": "weekday",
+      "request": "Aceite uma opção para numerar os dias da semana a partir de domingo ao consultar uma data.",
+      "base": {
+        "visible": false,
+        "candidate": true,
+        "views": 4696,
+        "candidates": 1258
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 4696,
+        "candidates": 1258
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": true,
+        "views": 4696,
+        "candidates": 1258
+      },
+      "changed": false
+    },
+    {
+      "target": "_deepcopy_method",
+      "request": "Ao clonar um método vinculado, preserve a subclasse do método ao reconstruí-lo com a nova instância.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 7784,
+        "candidates": 1238
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 7784,
+        "candidates": 1238
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 6703,
+        "candidates": 1238
+      },
+      "changed": false
+    },
+    {
+      "target": "_siftup_max",
+      "request": "Na descida pelo heap máximo, interrompa o percurso assim que o item já superar os dois filhos.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 16361,
+        "candidates": 1709
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 16361,
+        "candidates": 1709
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 16361,
+        "candidates": 1709
+      },
+      "changed": false
+    },
+    {
+      "target": "encodestring",
+      "request": "Na conversão de bytes para quoted-printable em memória, permita escolher se as quebras de linha serão normalizadas para CRLF.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 7107,
+        "candidates": 1749
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 7107,
+        "candidates": 1749
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 7107,
+        "candidates": 1749
+      },
+      "changed": false
+    },
+    {
+      "target": "harmonic_mean",
+      "request": "Na média dos recíprocos invertida, ignore observações com peso zero mesmo quando o valor for negativo.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 11060,
+        "candidates": 2197
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 11060,
+        "candidates": 2196
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 11060,
+        "candidates": 2197
+      },
+      "changed": false
+    },
+    {
+      "target": "median_grouped",
+      "request": "Permita especificar a largura das classes com Decimal ao interpolar a mediana de frequências agrupadas.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 13527,
+        "candidates": 2331
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 13527,
+        "candidates": 2331
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 13527,
+        "candidates": 2331
+      },
+      "changed": false
+    },
+    {
+      "target": "quantiles",
+      "request": "Ofereça uma opção para devolver os cortes de uma distribuição como tupla em vez de lista.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 11020,
+        "candidates": 2160
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 11020,
+        "candidates": 2145
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 11020,
+        "candidates": 2160
+      },
+      "changed": false
+    },
+    {
+      "target": "copy2",
+      "request": "Ao duplicar um arquivo com seus metadados, permita preservar a data de modificação anterior do destino.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 11848,
+        "candidates": 1262
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 11848,
+        "candidates": 1253
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 11848,
+        "candidates": 1262
+      },
+      "changed": false
+    },
+    {
+      "target": "_make_zipfile",
+      "request": "Na montagem do pacote ZIP, ordene as entradas de cada pasta para produzir uma sequência reproduzível.",
+      "base": {
+        "visible": false,
+        "candidate": true,
+        "views": 11848,
+        "candidates": 1405
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 11848,
+        "candidates": 1405
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": true,
+        "views": 11848,
+        "candidates": 1405
+      },
+      "changed": false
+    },
+    {
+      "target": "get_terminal_size",
+      "request": "Aceite números com espaços nas variáveis de ambiente que definem a largura e a altura do console.",
+      "base": {
+        "visible": false,
+        "candidate": true,
+        "views": 11848,
+        "candidates": 1436
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 11848,
+        "candidates": 1436
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": true,
+        "views": 11848,
+        "candidates": 1436
+      },
+      "changed": false
+    },
+    {
+      "target": "_iterdir",
+      "request": "Ao enumerar entradas de uma pasta para expansão de curingas, permita excluir links simbólicos no modo de listar apenas diretórios.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 3044,
+        "candidates": 975
+      },
+      "learned": {
+        "visible": false,
+        "candidate": false,
+        "views": 3044,
+        "candidates": 975
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 2925,
+        "candidates": 949
+      },
+      "changed": false
+    },
+    {
+      "target": "filter",
+      "request": "Na seleção em lote de nomes por máscara de arquivo, acrescente a opção de devolver apenas os que não combinam.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 7686,
+        "candidates": 1398
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 6821,
+        "candidates": 1398
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 6821,
+        "candidates": 1398
+      },
+      "changed": true
+    },
+    {
+      "target": "_safe_tuple",
+      "request": "Na preparação de pares de dicionário para ordenação segura, permita desativar o desempate pelo valor.",
+      "base": {
+        "visible": false,
+        "candidate": true,
+        "views": 25403,
+        "candidates": 1337
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 25403,
+        "candidates": 1337
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": true,
+        "views": 25403,
+        "candidates": 1337
+      },
+      "changed": false
+    },
+    {
+      "target": "b85encode",
+      "request": "Na geração de Base85 compatível com Git, aceite uma largura opcional para quebrar a saída entre grupos completos.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 9284,
+        "candidates": 1142
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 8671,
+        "candidates": 1141
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 9284,
+        "candidates": 1127
+      },
+      "changed": true
+    },
+    {
+      "target": "a85decode",
+      "request": "Ao decifrar Ascii85 com marcadores Adobe, aceite uma quebra de linha antes do delimitador inicial.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 9284,
+        "candidates": 1227
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 9284,
+        "candidates": 1220
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 9284,
+        "candidates": 1227
+      },
+      "changed": false
+    },
+    {
+      "target": "monthrange",
+      "request": "Na consulta que retorna o dia inicial da semana e o total de dias do mês, inclua o ano na mensagem de mês inválido.",
+      "base": {
+        "visible": false,
+        "candidate": true,
+        "views": 4696,
+        "candidates": 1226
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 4696,
+        "candidates": 1226
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": true,
+        "views": 4618,
+        "candidates": 1226
+      },
+      "changed": false
+    },
+    {
+      "target": "_deepcopy_tuple",
+      "request": "Ao copiar profundamente uma tupla vazia, devolva o original antes de criar a lista temporária.",
+      "base": {
+        "visible": false,
+        "candidate": true,
+        "views": 6337,
+        "candidates": 1149
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 6337,
+        "candidates": 1149
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": true,
+        "views": 6337,
+        "candidates": 1149
+      },
+      "changed": false
+    },
+    {
+      "target": "merge",
+      "request": "Na união preguiçosa de iteradores ordenados, permita descartar valores consecutivos com a mesma chave.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 15607,
+        "candidates": 1709
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 15607,
+        "candidates": 1695
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 15607,
+        "candidates": 1709
+      },
+      "changed": false
+    },
+    {
+      "target": "decodestring",
+      "request": "No decodificador quoted-printable que recebe bytes e devolve bytes, adicione um modo estrito para escapes incompletos no final.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 7107,
+        "candidates": 1749
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 7107,
+        "candidates": 1749
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 7107,
+        "candidates": 1749
+      },
+      "changed": false
+    },
+    {
+      "target": "geometric_mean",
+      "request": "Ao calcular a média pela exponencial da média dos logaritmos, ofereça uma opção para aceitar zeros e devolver zero.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 11040,
+        "candidates": 2171
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 11040,
+        "candidates": 2161
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 11040,
+        "candidates": 2160
+      },
+      "changed": false
+    },
+    {
+      "target": "median_high",
+      "request": "Na mediana que prefere o elemento superior em caso de empate, permita informar que a sequência já está ordenada.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 11878,
+        "candidates": 2455
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 11878,
+        "candidates": 2455
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 11878,
+        "candidates": 2455
+      },
+      "changed": false
+    },
+    {
+      "target": "pvariance",
+      "request": "Ao calcular a dispersão quadrática da população inteira, aceite pesos opcionais para cada observação.",
+      "base": {
+        "visible": false,
+        "candidate": true,
+        "views": 17514,
+        "candidates": 2448
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 14194,
+        "candidates": 2433
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": true,
+        "views": 14194,
+        "candidates": 2433
+      },
+      "changed": true
+    },
+    {
+      "target": "copytree",
+      "request": "Na duplicação recursiva de uma árvore de pastas, valide se a função de cópia é chamável antes de criar o destino.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 11848,
+        "candidates": 1271
+      },
+      "learned": {
+        "visible": false,
+        "candidate": true,
+        "views": 11848,
+        "candidates": 1256
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 11848,
+        "candidates": 1269
+      },
+      "changed": false
+    },
+    {
+      "target": "which",
+      "request": "Na localização de comandos pelo PATH, permita excluir o diretório atual mesmo quando houver uma entrada vazia.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 11677,
+        "candidates": 1302
+      },
+      "learned": {
+        "visible": false,
+        "candidate": false,
+        "views": 11677,
+        "candidates": 1302
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 11677,
+        "candidates": 1302
+      },
+      "changed": false
+    },
+    {
+      "target": "make_archive",
+      "request": "Na criação de arquivos compactados por nome de formato, aceite extensões de formato em maiúsculas antes de consultar o registro.",
+      "base": {
+        "visible": false,
+        "candidate": false,
+        "views": 11848,
+        "candidates": 1440
+      },
+      "learned": {
+        "visible": false,
+        "candidate": false,
+        "views": 11848,
+        "candidates": 1440
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": false,
+        "views": 11848,
+        "candidates": 1440
+      },
+      "changed": false
+    },
+    {
+      "target": "has_magic",
+      "request": "Na verificação rápida de curingas de caminho, permita desconsiderar colchetes de abertura sem fechamento.",
+      "base": {
+        "visible": false,
+        "candidate": true,
+        "views": 2792,
+        "candidates": 915
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 2733,
+        "candidates": 915
+      },
+      "unseen": {
+        "visible": false,
+        "candidate": true,
+        "views": 2792,
+        "candidates": 912
+      },
+      "changed": true
+    },
+    {
+      "target": "translate",
+      "request": "Ao compilar uma máscara de nomes de arquivo em expressão regular, ofereça uma opção para impedir que a estrela atravesse separadores de diretório.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 6821,
+        "candidates": 1398
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 6821,
+        "candidates": 1398
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 6821,
+        "candidates": 1398
+      },
+      "changed": false
+    },
+    {
+      "target": "isreadable",
+      "request": "Na consulta booleana sobre reconstruir um objeto a partir da impressão formatada, trate falhas de representação como resultado falso.",
+      "base": {
+        "visible": true,
+        "candidate": true,
+        "views": 25135,
+        "candidates": 1382
+      },
+      "learned": {
+        "visible": true,
+        "candidate": true,
+        "views": 25135,
+        "candidates": 1382
+      },
+      "unseen": {
+        "visible": true,
+        "candidate": true,
+        "views": 25135,
+        "candidates": 1382
+      },
+      "changed": false
+    }
+  ],
+  "editHash": "3fdcb9c9eb010b1835be85227a26d83eed7a34862c70142d21863befb747c61b"
+}

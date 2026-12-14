@@ -1,0 +1,327 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, lstatSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { DIRECT_REASONS } from "./n1nd-reasons.mjs";
+const filename = "metrics.sqlite";
+const channels = ["prompt", "brief", "inline", "manual"];
+const actions = ["route", "accept", "apply", "undo"];
+const object = value => value && typeof value === "object" && !Array.isArray(value);
+const digest = id => typeof id === "string" && id.trim()
+  ? createHash("sha256").update(id).digest("hex") : null;
+
+// Only fixed categories, hashes and counts cross the storage boundary.
+function counters(kind, result) {
+  if (kind === "error") {
+    const action = actions.includes(result?.action) ? result.action : "other";
+    return ["error", action, 0, 0, 0, 0, 0];
+  }
+  if (!object(result)) return null;
+  if (kind === "advice") {
+    if (!channels.includes(result.channel) || typeof result.detected !== "boolean" ||
+        typeof result.suggested !== "boolean" || (result.suggested && !result.detected)) return null;
+    return [kind, result.channel, Number(result.detected), Number(result.suggested), 0, 0, 0];
+  }
+  if (kind === "autoHash" && ["compare","verify"].includes(result.operation))
+    return [kind, result.operation + "-" + metricClient(result.origin), 0, 0, 0, 0, 0];
+  if (kind === "compare") return [kind, "", 0, 0, 0, 0, 0];
+  if (kind === "route") {
+    const key = digest(result.batch);
+    if (!key || !Array.isArray(result.local) || !Array.isArray(result.pending)) return null;
+    return [kind, key, result.local.length, result.pending.length, 0, 0, 0];
+  }
+  if (kind === "accept") {
+    const { learned, skipped, candidates = {} } = result;
+    if (!object(learned) || !Array.isArray(skipped) || !object(candidates)) return null;
+    return [kind, "", 0, 0, Object.keys(learned).length, skipped.length, Object.keys(candidates).length];
+  }
+  if (kind === "apply" || kind === "undo") {
+    const key = digest(result.receipt);
+    if (key) return [kind, key, 0, 0, 0, 0, 0];
+  }
+  return null;
+}
+
+// Hooks pass the client explicitly. In shells use only runtime markers, never
+// installation directories, inherited profile names or API credentials.
+export function metricClient(env = {}, detail={}) {
+  detail.reason="invalid";
+  if (env.PATHOS_N1ND_CLIENT)
+    return ["codex","claude","hermes"].includes(env.PATHOS_N1ND_CLIENT) ? env.PATHOS_N1ND_CLIENT : "unknown";
+  const present = (...keys) => keys.some(key =>
+    typeof env[key] === "string" && !/^(?:0|false|off|no)?$/i.test(env[key].trim()));
+  const signals = [
+    present("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID", "CODEX_SANDBOX") && "codex",
+    present("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID") && "claude",
+    present("HERMES_SESSION_ID") && "hermes",
+    present("ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID") && "unknown",
+  ].filter(Boolean);
+  if(!signals.length && present("CODEX_APP_RUNTIME_CLI_PATH") && present("CODEX_APP_TOOLS_PIPE_PATH")) return "codex";
+  if(!signals.length && present("CODEX_TOOL_CALL_ID","CODEX_APP_RUNTIME_CLI_PATH","CODEX_VERSION") && present("CODEX_INTERNAL_ORIGINATOR_OVERRIDE","CODEX_WINDOWS_REGISTERED_CORE"))return "codex";
+  detail.reason=signals.length>1?"conflict":signals.length?"unsupported":"missing";
+  return signals.length === 1 ? signals[0] : "unknown";
+}
+
+// A telemetry failure must never turn a completed file operation into a retry.
+export function recordMetric(directory, kind, result, env = {}) {
+  try {
+    const row = counters(kind, kind === "autoHash" ? {...result,origin:env} : result);
+    if (!row && kind!=="preflight") return false;
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const db = new DatabaseSync(join(directory, filename), { timeout: kind === "advice" ? 30 : 1500 });
+    try {
+      db.exec(`CREATE TABLE IF NOT EXISTS counts (
+        kind TEXT, bucket TEXT, calls INTEGER, proposals INTEGER, pending INTEGER,
+        learned INTEGER, skipped INTEGER, candidates INTEGER, PRIMARY KEY(kind, bucket)
+      ) WITHOUT ROWID`);
+      db.exec("BEGIN IMMEDIATE");
+      const detail={};
+      const client = metricClient(env,detail);
+      if(kind==="preflight"||kind==="compare"||kind==="autoHash"){
+        const op=kind==="compare"?"compare":result.operation;
+        const state=kind==="preflight"?result.state:"completed";
+        const channel=kind==="preflight"?(["mixedPrompt","mixedManual","discovered","learnedRead"].includes(result.channel)?result.channel:"prompt"):kind==="compare"?"manual":"autoHash";
+        if(!["locate","compare","verify"].includes(op)||!["completed","refused","partial"].includes(state))return false;
+        db.exec("CREATE TABLE IF NOT EXISTS operations(client TEXT, channel TEXT,operation TEXT,state TEXT,n INTEGER, PRIMARY KEY(client,channel,operation,state))");
+        db.prepare("INSERT INTO operations VALUES(?,?,?,?,1) ON CONFLICT DO UPDATE SET n=n+1").run(client,channel,op,state);
+        if(kind==="preflight"){db.exec("COMMIT");return true;}
+      }
+      if(["advice","apply","undo"].includes(kind)){
+        db.exec(`CREATE TABLE IF NOT EXISTS consultations(
+          id TEXT PRIMARY KEY, at INTEGER, client TEXT, channel TEXT, state TEXT, ms INTEGER,
+          preview TEXT, receipt TEXT UNIQUE, executor TEXT)`);
+        if(kind==="advice" && /^[a-f0-9]{32}$/.test(result.query) &&
+            ["completed","partial","refused","suggested","direct"].includes(result.status)){
+          db.prepare("INSERT OR IGNORE INTO consultations VALUES(?,unixepoch(),?,?,?,?,?,NULL,NULL)")
+            .run(result.query,client,result.discovered?"discovered":row[1],result.status,result.elapsed,
+              result.suggested?digest(result.preview):null);
+          if(result.adviceBatch){
+            const {id,index,size}=result.adviceBatch;
+            if(/^[a-f0-9]{32}$/.test(id)&&Number.isInteger(size)&&size>=2&&size<=12&&Number.isInteger(index)&&index>=0&&index<size){
+              db.exec("CREATE TABLE IF NOT EXISTS advice_batches(id TEXT PRIMARY KEY,group_id TEXT,position INTEGER,size INTEGER,UNIQUE(group_id,position))");
+              db.prepare("INSERT OR IGNORE INTO advice_batches VALUES(?,?,?,?)").run(result.query,id,index,size);
+            }
+          }
+          if(result.status==="direct"&&DIRECT_REASONS.includes(result.reason)){
+            db.exec("CREATE TABLE IF NOT EXISTS direct_reasons(id TEXT PRIMARY KEY,reason TEXT)");
+            db.prepare("INSERT OR IGNORE INTO direct_reasons VALUES(?,?)").run(result.query,result.reason);
+          }
+          if(Array.isArray(result.checks)){
+            db.exec("CREATE TABLE IF NOT EXISTS query_checks(id TEXT,seq INTEGER,op TEXT,state TEXT,PRIMARY KEY(id,seq))");
+            const add=db.prepare("INSERT OR IGNORE INTO query_checks VALUES(?,?,?,?)");
+            for(const [i,[op,s]] of result.checks.slice(0,3).entries())
+              if(["compare","verify","locate"].includes(op)&&["completed","partial","refused"].includes(s))
+                add.run(result.query,i,op,s);
+          }
+        }
+      }
+      if(client==="unknown" && kind==="advice"){
+        db.exec("CREATE TABLE IF NOT EXISTS attribution(reason TEXT PRIMARY KEY,n INTEGER)");
+        db.prepare("INSERT INTO attribution VALUES(?,1) ON CONFLICT(reason) DO UPDATE SET n=n+1").run(detail.reason);
+      }
+      const update = db.prepare(`INSERT INTO counts VALUES (?, ?, 1, ?, ?, ?, ?, ?)
+        ON CONFLICT(kind, bucket) DO UPDATE SET
+          calls=calls+1, proposals=proposals+excluded.proposals, pending=pending+excluded.pending,
+          learned=learned+excluded.learned, skipped=skipped+excluded.skipped,
+          candidates=candidates+excluded.candidates RETURNING calls`).get(...row);
+      if(kind==="apply" && update.calls===1 && /^ready-[a-f0-9]{32}$/.test(result.link?.key)){
+        db.prepare("UPDATE consultations SET receipt=?,executor=?,state='applied' WHERE id=? AND preview=? AND state='suggested' AND receipt IS NULL")
+          .run(row[1],client,result.link.key.slice(6),digest(result.link.preview));
+      }
+      if(kind==="undo" && update.calls===1 && result.link?.original)
+        db.prepare("UPDATE consultations SET state='reverted' WHERE receipt=?").run(digest(result.link.original));
+      if (kind === "advice" || (["apply", "undo"].includes(kind) && update.calls === 1)) {
+        db.exec(`CREATE TABLE IF NOT EXISTS usage_daily (
+          day TEXT, client TEXT, channel TEXT, checks INTEGER, suggestions INTEGER,
+          subtasks INTEGER, receipts INTEGER, undos INTEGER, PRIMARY KEY(day,client,channel)
+        ) WITHOUT ROWID`);
+        const advice = kind === "advice";
+        db.prepare(`INSERT INTO usage_daily VALUES(date('now'),?,?,?,?,?,?,?)
+          ON CONFLICT(day,client,channel) DO UPDATE SET checks=checks+excluded.checks,
+          suggestions=suggestions+excluded.suggestions, subtasks=subtasks+excluded.subtasks,
+          receipts=receipts+excluded.receipts, undos=undos+excluded.undos`)
+          .run(client, advice ? row[1] : kind === "apply" && result.automatic === true ? "automatic" : "execution", Number(advice), Number(advice && result.suggested),
+            Number(Boolean(advice && result.suggested && result.partial)), Number(kind === "apply"), Number(kind === "undo"));
+      }
+      if (kind === "advice" || (kind === "apply" && update.calls === 1)) {
+        db.exec("CREATE TABLE IF NOT EXISTS client_counts (client TEXT PRIMARY KEY, checks INTEGER, suggestions INTEGER, receipts INTEGER) WITHOUT ROWID");
+        db.prepare(`INSERT INTO client_counts VALUES (?,?,?,?) ON CONFLICT(client) DO UPDATE SET
+          checks=checks+excluded.checks,suggestions=suggestions+excluded.suggestions,receipts=receipts+excluded.receipts`)
+          .run(client, Number(kind === "advice"), Number(kind === "advice" && result.suggested), Number(kind === "apply"));
+      }
+      if (kind === "advice" && result.suggested && result.plan?.generic && result.cwd) {
+        db.exec("CREATE TABLE IF NOT EXISTS generic_advice(key TEXT PRIMARY KEY, suggested INTEGER, reason TEXT) WITHOUT ROWID");
+        db.prepare("DELETE FROM generic_advice WHERE suggested < unixepoch()-1800 AND reason IS NULL").run();
+        const genericKey = digest(JSON.stringify([result.cwd, result.plan.generic]));
+        // Count before refreshing the rolling window, including previously classified suggestions.
+        db.prepare(`INSERT INTO counts VALUES ('generic','plan',1,
+          EXISTS(SELECT 1 FROM generic_advice WHERE key=? AND suggested BETWEEN unixepoch()-1800 AND unixepoch()),0,0,0,0)
+          ON CONFLICT(kind,bucket) DO UPDATE SET calls=calls+1, proposals=proposals+excluded.proposals`).run(genericKey);
+        db.prepare("INSERT OR REPLACE INTO generic_advice VALUES (?,unixepoch(),NULL)").run(genericKey);
+      }
+      const key = result?.plan && !result.plan.generic && result.cwd ? digest(JSON.stringify([result.cwd, result.plan.out, result.plan.use]))
+        : kind === "apply" && /^[a-f0-9]{64}$/.test(result?.literalDigest) ? result.literalDigest : null;
+      if (key && ((kind === "advice" && result.ready && result.suggested) || (kind === "apply" && update.calls === 1))) {
+        db.exec("CREATE TABLE IF NOT EXISTS ready_plans (key TEXT PRIMARY KEY, offered INTEGER, calls INTEGER, matched INTEGER) WITHOUT ROWID");
+        if (kind === "advice")
+          db.prepare("INSERT INTO ready_plans VALUES (?,unixepoch(),1,0) ON CONFLICT(key) DO UPDATE SET offered=unixepoch(),calls=calls+1").run(key);
+        else db.prepare("UPDATE ready_plans SET matched=1 WHERE key=? AND offered BETWEEN unixepoch()-1800 AND unixepoch()").run(key);
+      }
+      if (key && ((kind === "apply" && update.calls === 1) || (kind === "advice" && result.suggested))) {
+        db.exec("CREATE TABLE IF NOT EXISTS literal_matches (key TEXT PRIMARY KEY, suggested INTEGER, matched INTEGER) WITHOUT ROWID");
+        db.exec("CREATE TABLE IF NOT EXISTS client_links (key TEXT PRIMARY KEY, advisor TEXT, executor TEXT) WITHOUT ROWID");
+        if (kind === "advice") {
+          db.prepare(`INSERT INTO client_links SELECT ?,?,NULL WHERE NOT EXISTS
+            (SELECT 1 FROM literal_matches WHERE key=? AND matched=1)
+            ON CONFLICT(key) DO UPDATE SET advisor=excluded.advisor WHERE executor IS NULL`).run(key, client, key);
+          if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='outcomes'").get())
+            db.prepare("DELETE FROM outcomes WHERE key=?").run(key);
+          db.prepare("INSERT INTO literal_matches VALUES (?,unixepoch(),0) ON CONFLICT(key) DO UPDATE SET suggested=unixepoch()").run(key);
+        } else {
+          const match = db.prepare("UPDATE literal_matches SET matched=1 WHERE key=? AND matched=0 AND suggested BETWEEN unixepoch()-1800 AND unixepoch()").run(key);
+          if (match.changes) db.prepare("UPDATE client_links SET executor=? WHERE key=? AND executor IS NULL").run(client, key);
+        }
+      }
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Only classify a recent suggestion. Never infer waste from silence.
+export function classifyPlan(directory, cwd, plan, reason) {
+  if (!plan || !["format","scope","safety","script","possibleRepeat"].includes(reason)) return false;
+  const path = join(directory, filename);
+  if (!existsSync(path)) return false;
+  const db = new DatabaseSync(path, { timeout: 1500 });
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    if (plan.generic) {
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='generic_advice'").get()) return false;
+      const key = digest(JSON.stringify([cwd, plan.generic]));
+      const result = db.prepare("UPDATE generic_advice SET reason=? WHERE key=? AND suggested BETWEEN unixepoch()-1800 AND unixepoch()").run(reason, key);
+      db.exec("COMMIT");
+      return result.changes === 1;
+    }
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='literal_matches'").get()) return false;
+    const key = digest(JSON.stringify([cwd, plan.out, plan.use]));
+    db.exec("CREATE TABLE IF NOT EXISTS outcomes (key TEXT PRIMARY KEY, reason TEXT) WITHOUT ROWID");
+    const result = db.prepare(`INSERT INTO outcomes SELECT key, ? FROM literal_matches
+      WHERE key=? AND matched=0 AND suggested BETWEEN unixepoch()-1800 AND unixepoch()
+      ON CONFLICT(key) DO UPDATE SET reason=excluded.reason`).run(reason, key);
+    db.exec("COMMIT");
+    return result.changes === 1;
+  } finally { db.close(); }
+}
+
+// A batch can be routed again after learning. Count proposals per call and
+// distinguish repeated calls from distinct batches and distinct receipts.
+// No project names, paths, prompts or receipt identifiers in the cross-project view.
+export function allMetrics(root) {
+  const totals = { catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+    routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
+  const days = new Map();
+  for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
+    if (!entry.isDirectory() || !/^[0-9a-f]{64}$/.test(entry.name)) continue;
+    const dir = join(root, entry.name);
+    try {
+      if (!existsSync(join(dir, filename)) || !lstatSync(join(dir, filename)).isFile()) continue;
+      const r = readMetrics(dir);
+      totals.catalogs++;
+      if (r.autoHashes) for (const [key,n] of Object.entries(r.autoHashes)) {
+        totals.autoHashes ??= {};
+        totals.autoHashes[key]=(totals.autoHashes[key] || 0)+n;
+      }
+      if (r.comparisons) totals.comparisons = (totals.comparisons || 0) + r.comparisons;
+      totals.ready += r.proposals.calls;
+      totals.uniqueReady += r.proposals.distinctPlans;
+      totals.readyMatched += r.proposals.assembledWithin30m;
+      for (const row of Object.values(r.advice)) {
+        totals.checks += row.checks;
+        totals.suggestions += row.suggested;
+      }
+      totals.receipts += r.apply.uniqueReceipts;
+      totals.undos += r.undo.uniqueReceipts;
+      totals.routeCalls += r.route.calls;
+      totals.localProposals += r.route.localProposals;
+      totals.learned += r.accept.learned;
+      totals.linkedPlans += r.literalPlans.assembledWithin30m;
+      for (const row of r.dailyUTC) {
+        const key = JSON.stringify([row.day, row.client, row.channel]);
+        if (!days.has(key)) days.set(key, { ...row });
+        else for (const field of ["checks","suggestions","subtasks","receipts","undos"])
+          days.get(key)[field] += row[field];
+      }
+    } catch { totals.unavailable++; }
+  }
+  totals.dailyUTC = [...days.values()].sort((a,b) => a.day.localeCompare(b.day));
+  return totals;
+}
+
+export function readMetrics(directory) {
+  const report = { dailyUTC: [], proposals: { calls: 0, distinctPlans: 0, assembledWithin30m: 0 },
+    genericActivity: { calls: 0, repeatsWithin30m: 0 },
+    genericSkips: { format: 0, scope: 0, safety: 0 },
+    schema: "pathos-n1nd-metrics-v1",
+    clients: [], literalLinks: [],
+    unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
+    literalPlans: { suggested: 0, assembledWithin30m: 0 },
+    advice: Object.fromEntries(channels.map(c => [c, { checks: 0, detected: 0, suggested: 0 }])),
+    route: { calls: 0, uniqueBatches: 0, localProposals: 0, pending: 0 },
+    accept: { calls: 0, learned: 0, skipped: 0, candidates: 0 },
+    apply: { calls: 0, uniqueReceipts: 0 },
+    undo: { calls: 0, uniqueReceipts: 0 },
+    errors: { route: 0, accept: 0, apply: 0, undo: 0, other: 0 },
+  };
+  const path = join(directory, filename);
+  if (!existsSync(path)) return report;
+  const db = new DatabaseSync(path, { readOnly: true, timeout: 1500 });
+  try {
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ready_plans'").get())
+      report.proposals = { ...db.prepare("SELECT COALESCE(SUM(calls),0) calls,COUNT(*) distinctPlans,COALESCE(SUM(matched),0) assembledWithin30m FROM ready_plans").get() };
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage_daily'").get())
+      report.dailyUTC = db.prepare("SELECT day, client, channel, checks, suggestions, subtasks, receipts, undos FROM usage_daily ORDER BY day,client,channel").all().map(r => ({...r}));
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='generic_advice'").get()) {
+      for (const row of db.prepare("SELECT reason, COUNT(*) AS n FROM generic_advice WHERE reason IS NOT NULL GROUP BY reason").all())
+        if (Object.hasOwn(report.genericSkips, row.reason)) report.genericSkips[row.reason] = row.n;
+    }
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='literal_matches'").get()) {
+      const hasReasons = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='outcomes'").get();
+      const sql = hasReasons ? "SELECT COALESCE(reason,'unknown') AS reason, COUNT(*) AS n FROM literal_matches LEFT JOIN outcomes USING(key) WHERE matched=0 GROUP BY 1"
+        : "SELECT 'unknown' AS reason, COUNT(*) AS n FROM literal_matches WHERE matched=0";
+      for (const { reason, n } of db.prepare(sql).all())
+        if (Object.hasOwn(report.unmatched, reason)) report.unmatched[reason] = n;
+      report.literalPlans = { ...db.prepare("SELECT COUNT(*) suggested, COALESCE(SUM(matched),0) assembledWithin30m FROM literal_matches").get() };
+    }
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='client_counts' AND type='table'").get())
+      report.clients = db.prepare("SELECT client, checks, suggestions, receipts FROM client_counts ORDER BY client").all().map(row => ({ ...row }));
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='client_links' AND type='table'").get())
+      report.literalLinks = db.prepare(`SELECT advisor, executor, count(*) AS plans FROM client_links
+        WHERE executor IS NOT NULL GROUP BY advisor, executor ORDER BY advisor, executor`).all().map(row => ({ ...row }));
+    const rows = db.prepare(`SELECT kind, CASE WHEN kind IN ('error','advice') THEN bucket ELSE '' END AS action,
+      count(*) AS distinctKeys, sum(calls) AS calls, sum(proposals) AS proposals,
+      sum(pending) AS pending, sum(learned) AS learned, sum(skipped) AS skipped,
+      sum(candidates) AS candidates FROM counts GROUP BY kind, action`).all();
+    for (const { kind, action, distinctKeys, calls, proposals, pending, learned, skipped, candidates } of rows) {
+      if (kind === "autoHash") {
+        report.autoHashes=Object.fromEntries(db.prepare("SELECT bucket,calls FROM counts WHERE kind='autoHash'").all().filter(r=>/^(compare|verify)-(codex|claude|hermes|unknown)$/.test(r.bucket)).map(r=>[r.bucket,r.calls]));
+      }
+      if (kind === "compare") report.comparisons = calls;
+      if (kind === "generic") report.genericActivity = { calls, repeatsWithin30m: proposals };
+      if (kind === "advice" && channels.includes(action))
+        report.advice[action] = { checks: calls, detected: proposals, suggested: pending };
+      if (kind === "route") report.route = { calls, uniqueBatches: distinctKeys, localProposals: proposals, pending };
+      if (kind === "accept") report.accept = { calls, learned, skipped, candidates };
+      if (kind === "apply" || kind === "undo") report[kind] = { calls, uniqueReceipts: distinctKeys };
+      if (kind === "error" && Object.hasOwn(report.errors, action)) report.errors[action] = calls;
+    }
+    return report;
+  } finally {
+    db.close();
+  }
+}

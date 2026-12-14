@@ -1,0 +1,130 @@
+{
+  "scope": "Exact duplicates from accepted B runs. Local SHA-256 equality to previously tested outputs only. No new blind tasks, no inferred production frequency.",
+  "seconds": 8.867490986,
+  "replays": 30,
+  "localCalls": 30,
+  "selectorCalls": 0,
+  "gptCalls": 0,
+  "results": [
+    {
+      "id": "t01",
+      "digest": "c9c11687663ad7a0cbe388fca27482200985975141739862ff7c6f034c005c34"
+    },
+    {
+      "id": "t02",
+      "digest": "9f4ff59ecea3918d1c36ba81eaafcb87e37859c0145d0a097689f5f34875aa71"
+    },
+    {
+      "id": "t03",
+      "digest": "27cc7f15c317855858302b582980c0d4bfe5cdebfba9464313642f22217b17b4"
+    },
+    {
+      "id": "t04",
+      "digest": "0344e1348a950acf98b7745558026412b71095752d6979acbfaea75875fa77ee"
+    },
+    {
+      "id": "t05",
+      "digest": "7febb070df5c3a73ea8017590897e03b5b610251d7de583c89a97ba1c7e846bf"
+    },
+    {
+      "id": "t06",
+      "digest": "cc901cdf6827365eeaba23eb53e5465b20e4f2aa24f92adb7842cbca2f994a03"
+    },
+    {
+      "id": "t07",
+      "digest": "70d9adfce76271353a3d5287dc2b629bd607357a1d2031fce8e186f3b8aef836"
+    },
+    {
+      "id": "t08",
+      "digest": "ffb6294f73b36924a13f3293be83f9a5ea5ca6eb9e396e718549d35600b50cd7"
+    },
+    {
+      "id": "t09",
+      "digest": "767ed7959fa5dc5583b9173a7b2b5ade3015f4ec5e398021de3a91f43e0e6b5d"
+    },
+    {
+      "id": "t10",
+      "digest": "27d204ac58269883958e75825683279183d3a342603a1deb19eba681a8392b05"
+    },
+    {
+      "id": "t11",
+      "digest": "13914a7a0771d49dee2472e123a4a8962cca060940674d5d066bb8e9f824887f"
+    },
+    {
+      "id": "t12",
+      "digest": "685a35cba130d1dc41e02b530728efe04b3115fca7fd7037ba5c846fbe14ca51"
+    },
+    {
+      "id": "t13",
+      "digest": "856b3ff68a4e0cce61a9270221c02509579a9a3a18a158d8df83427560f8cdc3"
+    },
+    {
+      "id": "t14",
+      "digest": "0129226a97b10692db043ad1014d65027c9d12e20aa73f192068e3c3858915c5"
+    },
+    {
+      "id": "t15",
+      "digest": "d8d825db2e9fb226ff07d958ba9cc08c6df70bf20faa55a41d3cc91874c452d3"
+    },
+    {
+      "id": "t16",
+      "digest": "718741bd28661037921760f35d462875df9fa550955e6cec243d63608b69d002"
+    },
+    {
+      "id": "t17",
+      "digest": "c11e35ab427c6da407135267f55b4c5dc65d1cb76e5ed2e5cff4da82a494b7ab"
+    },
+    {
+      "id": "t18",
+      "digest": "7463ae8c125c7195ad148ac79fbe813ad506f4a5b441de25901cb7d4f90f5c5a"
+    },
+    {
+      "id": "t19",
+      "digest": "ea8347c5a7c28ac2a18f88952573f7a910c048e7447ea875bf50969e7b1cccfe"
+    },
+    {
+      "id": "t20",
+      "digest": "16b941e65471db86d99c9f67442926c4a51969ea6e4e184eab5a841c89df86ef"
+    },
+    {
+      "id": "t21",
+      "digest": "549e95646df6512fb5d7c23dbf8dee2001614eab111c8a508ee6b792dc32bb29"
+    },
+    {
+      "id": "t22",
+      "digest": "90b2e60b9ad6b9f3355c167b5b2f41aa78fe2d121b983ceefba57a15121aeffa"
+    },
+    {
+      "id": "t23",
+      "digest": "a25aa4757b9c87ee96f96fe85ec623dd26b839b192ebe3b9e367842ea6d021ea"
+    },
+    {
+      "id": "t24",
+      "digest": "d82e2c3921259e9d090e95395ff569fe397fc7747d567368bbeb5e8e94f8021e"
+    },
+    {
+      "id": "t25",
+      "digest": "b4a9191f9912444fb7993c9c64311338a8494a379278d42028b06c0404d9ff08"
+    },
+    {
+      "id": "t26",
+      "digest": "e575318f8b8db83ca03820e3e0160ef9bc7018f5b95f8e471d322cabf30ef2a8"
+    },
+    {
+      "id": "t27",
+      "digest": "8ffca0a90ccda88fc7ff8c2b7ee5989bee149e5d82eaf070d1a9840e8f6cd458"
+    },
+    {
+      "id": "t28",
+      "digest": "644b6c1ddfbebc42d029e7359b60767cac6aadef944857447ac50d8d58096e24"
+    },
+    {
+      "id": "t29",
+      "digest": "d960c1429fdc73b1bacc12e8e4dda396e3fb2c594312ce617a0ed47afe8eea98"
+    },
+    {
+      "id": "t30",
+      "digest": "cd9b3776a9e992f6a292b9cd37675c64b48ff667d52f4cabb531432438c6d3f1"
+    }
+  ]
+}

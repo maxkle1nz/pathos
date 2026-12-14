@@ -177,6 +177,7 @@ Mostra a variável de ambiente da conta escolhida.`,
   run: `Usage:
   pathos pool run codex|claude [--account <nome>] [--allow-paid] [--allow-windows-uac] [--mission <id> | --no-mission] [--profile enxuto|completo] [--no-watch] [--watch-silence <s>] [--leitura] [--report <arquivo>] -- <args...>
 
+@assemble:<arquivo.jobs.json> autoriza criar novos arquivos locais e envia apenas exceções ao modelo.
 Com um único pedido @jobs:<arquivo.jobs.json>, PATHOS busca operações aceitas antes de chamar o modelo.
 Use exec -m <modelo> ou -p --model <modelo> sem --mission e --report. Consulte pathos n1nd --help.
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
@@ -1627,7 +1628,14 @@ function poolWorkspace(tool, args, cwd) {
   return resolve(cwd, workspace);
 }
 
-export async function runPool(tool, rawChildArgs, {
+export async function runPool(tool,rawChildArgs,options={}){
+  const {runResult}=await import("./n1nd-results.mjs");
+  return runResult(tool,poolWorkspace(tool,rawChildArgs,options.cwd??process.cwd()),options.env??process.env,
+    env=>runPoolMeasured(tool,rawChildArgs,{...options,env,guardInbox:options.guardInbox===undefined?
+      ((options.env??process.env)===process.env && process.env.PATHOS_GUARD_INBOX!=="0"?defaultGuardInbox:null):options.guardInbox}));
+}
+
+async function runPoolMeasured(tool, rawChildArgs, {
   account = null,
   allowPaid = false,
   allowWindowsUac = false,
@@ -1648,19 +1656,48 @@ export async function runPool(tool, rawChildArgs, {
   guardInbox = env === process.env && env.PATHOS_GUARD_INBOX !== "0" ? defaultGuardInbox : null,
 } = {}) {
   assertTool(tool);
+  if (!mission && !report && env.PATHOS_N1ND_AUTO !== "0" &&
+      /^(copy function |copie a fun|(?:find|locate|busque|localize|procure|encontre) |(?:compare|comparar|verify|verifique|confira) sha-?256 )/i.test(rawChildArgs.at(-1) || "")) {
+    const { copyRequest, executeCopy } = await import("./n1nd-auto.mjs");
+    const job = copyRequest(tool, rawChildArgs, cwd);
+    if (job && (!readOnly || job.files || job.literal)) {
+      const poolMeter=await import("./n1nd-pool.mjs");
+      const meter=poolMeter.attempt(tool,job.root,env,true,await poolMeter.coordinator(env));
+      let result;
+      try {
+        result=executeCopy(tool,job,env);
+        if(env.n1ndRun && (result.receipt || result.equal || job.literal))
+          env.n1ndRun.receipt=(await import("node:crypto")).createHash("sha256").update(JSON.stringify(job.literal?result:result.receipt||result.sha256)).digest("hex");
+      }
+      finally {await meter.finish(Boolean(job.literal?result?.lines:job.files?result?.equal:result?.receipt));}
+      if (!job.files && !job.literal && !result.receipt) throw new Error("N1ND refused this copy. Check the source and choose a new destination.");
+      stdout.write(JSON.stringify(result) + "\n");
+      return job.files && !result.equal ? 1 : 0;
+    }
+  }
   // Only a dedicated, complete job prompt may short-circuit model dispatch.
   // Fail closed on extra prompts, stdin, resume and output/mission obligations.
-  if (rawChildArgs.some(arg => arg.startsWith("@jobs:"))) {
-    const { jobsFile, dispatchJobs } = await import("./n1nd.mjs");
-    const file = jobsFile(rawChildArgs.at(-1));
+  if (rawChildArgs.some(arg => /^@(jobs|assemble):/.test(arg))) {
+    const { jobsFile, dispatchJobs, dispatchAssembly } = await import("./n1nd.mjs");
+    const last = rawChildArgs.at(-1);
+    const assemble = last.startsWith("@assemble:");
+    if (assemble && readOnly) throw new Error("@assemble authorizes local writes and requires a writable workspace.");
+    const file = jobsFile(last.replace(/^@assemble:/, "@jobs:"));
     const flags = rawChildArgs.slice(1, -1);
     const allowed = tool === "codex" ? ["-m", "--model", "-C", "--cd"] : ["--model"];
     const names = flags.filter((_, i) => i % 2 === 0);
     const models = names.filter(arg => arg === "-m" || arg === "--model");
     if (!file || report !== null || mission !== null || models.length !== 1 || names.length > 2 || rawChildArgs[0] !== (tool === "codex" ? "exec" : "-p")
-        || flags.length % 2 || flags.some((arg, i) => i % 2 ? (!arg.trim() || /^(?:-|@jobs:)/.test(arg)) : !allowed.includes(arg)))
+        || flags.length % 2 || flags.some((arg, i) => i % 2 ? (!arg.trim() || /^(?:-|@jobs:|@assemble:)/.test(arg)) : !allowed.includes(arg)))
       throw new Error("Use exec -m <model> or -p --model <model> with one @jobs:<file.jobs.json>, without mission/report.");
-    const prompt = dispatchJobs(file, poolWorkspace(tool, rawChildArgs, cwd), env, stdout, stderr);
+    const root=poolWorkspace(tool,rawChildArgs,cwd);
+    const pm=await import("./n1nd-pool.mjs");
+    const local=pm.attempt(tool,root,env,true,await pm.coordinator(env));
+    let prompt,completed=false;
+    try{
+      prompt=(assemble ? dispatchAssembly : dispatchJobs)(file,root,{...env,PATHOS_N1ND_CLIENT:tool},stdout,stderr);
+      completed=true;
+    }finally{await local.finish(completed);}
     if (!prompt) return 0;
     const limits = tool === "codex" ? ["-s", "read-only"] : ["--tools", "", "--permission-mode", "plan"];
     rawChildArgs = [...rawChildArgs.slice(0, -1), ...limits, prompt];
@@ -1805,6 +1842,7 @@ export async function runPool(tool, rawChildArgs, {
       stderr.write(`[pool] ${tool} na conta ${acc.name}${activeProfile === "enxuto" ? " (perfil enxuto)" : ""}\n`);
       // The mission id reaches the child so `pathos found` counts findings against it without a flag.
       const childEnv = envForAccount(tool, acc, env, { withKey: true });
+      if (tool === "codex" || tool === "claude") childEnv.PATHOS_N1ND_CLIENT = tool;
       if (mission) childEnv.PATHOS_MISSION = mission;
       if (noMission) delete childEnv.PATHOS_MISSION;
       const resolvedBin = resolveCliBinary(tool, childEnv);
@@ -1829,10 +1867,13 @@ export async function runPool(tool, rawChildArgs, {
       if (captureFile) rmSync(captureFile, { force: true });
       const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
       let streamSessionId = null;
+      const poolMeter=await import("./n1nd-pool.mjs");
+      const n1ndMeter=poolMeter.attempt(tool,workspace??currentCwd,env,false,await poolMeter.coordinator(env));
       const earlyNotes = [];
       let lastMessage = "";
       const agentCommands = new Set();
       const onStdoutLine = (line) => {
+        n1ndMeter.line(line);
         if (guardInbox) for (const cmd of extractAgentCommands(line)) if (agentCommands.size < 2000) agentCommands.add(cmd);
         if (tool === "claude") {
           captureClaudeQuotaLine(line, acc, env, nowFn);
@@ -1857,9 +1898,10 @@ export async function runPool(tool, rawChildArgs, {
         blindLines: expectsJsonStream(tool, currentArgs) ? WATCH_BLIND_LINES : 0,
         expectWrites,
       }) : null;
-      const res = await spawnAttempt(resolvedBin, currentArgs, {
+      let res;
+      try {res = await spawnAttempt(resolvedBin, currentArgs, {
         cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
-      });
+      });} finally {await n1ndMeter.finish(res?.exitCode===0&&!res.watchStop);}
       await Promise.allSettled(earlyNotes);
       if (guardInbox && agentCommands.size) await noticeGuardWarnings([...agentCommands], guardInbox, {
         cwd: workspace ?? currentCwd, agent: `${tool}/${acc.name}${mission ? ` (${mission})` : ""}`, env, stderr,

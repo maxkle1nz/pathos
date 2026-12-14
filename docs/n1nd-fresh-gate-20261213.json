@@ -1,0 +1,522 @@
+{
+  "freeze": {
+    "fresh-en.txt": "e94abc3d267d49659fa249d1ece2aafbffc94b9dab025085c8e34d8a162d036f",
+    "fresh-pt.txt": "88970f02ab49a7ddcd18d7e86a8a0897ab3d6be239152d0d8b6761be6ea78dcf",
+    "n1nd.mjs": "63c2b7791ca3def1eb4dc5dd9cde3799825a947a1e4c9b1309e04fbc77bcad5f",
+    "edit.py": "14094cff9af261e059c31f173d91b2fd731ede81a8a3d2c1b700f8329d126452",
+    "n1nd-gate-20261213.json": "77cd0bf947673f13d786a4857705149e9e8fcb98b896a6d1fac91ea140baf5d7"
+  },
+  "rows": [
+    {
+      "language": "en",
+      "module": "base64.py",
+      "request": "Extend the alternate Base32 alphabet writer to accept an optional lowercase output flag without affecting regular RFC encoding.",
+      "target": "b32hexencode",
+      "visible": false,
+      "rank": 5,
+      "gap": 0.013211381021922763,
+      "decision": "query",
+      "ms": 371.989,
+      "sha": "108aaee81d7b9d1ceeb5d64d299ad8b9f78b6358c14a34d29ea11389f676cc91",
+      "paired": {
+        "request": "Amplie o codificador de Base32 de alfabeto alternativo com uma opção de saída minúscula sem afetar a codificação RFC comum.",
+        "visible": true,
+        "rank": 2
+      }
+    },
+    {
+      "language": "en",
+      "module": "base64.py",
+      "request": "Add a strict mode for converting hexadecimal text into bytes that rejects any whitespace before unhexlify.",
+      "target": "b16decode",
+      "visible": false,
+      "rank": null,
+      "gap": 0.010186865185237148,
+      "decision": "query",
+      "ms": 9.234,
+      "sha": "108aaee81d7b9d1ceeb5d64d299ad8b9f78b6358c14a34d29ea11389f676cc91",
+      "paired": {
+        "request": "Adicione um modo estrito à conversão de texto hexadecimal em bytes que rejeite espaços antes da conversão binária.",
+        "visible": false,
+        "rank": null
+      }
+    },
+    {
+      "language": "en",
+      "module": "calendar.py",
+      "request": "Support large negative years when returning a Monday-based integer for one full date, preserving the 400-year mapping.",
+      "target": "weekday",
+      "visible": false,
+      "rank": 8,
+      "gap": 0.028722421339637427,
+      "decision": "query",
+      "ms": 67.0,
+      "sha": "69bce110ecb19bf03d90fceddeb4f6704091c6f615ed6e8870fce5116ea2130e",
+      "paired": {
+        "request": "Aceite anos negativos grandes ao devolver o índice semanal iniciado na segunda para uma data completa, mantendo o mapeamento de 400 anos.",
+        "visible": false,
+        "rank": 8
+      }
+    },
+    {
+      "language": "en",
+      "module": "copy.py",
+      "request": "Retain a bound callable's function object but bind it to a recursively duplicated receiver using the memo.",
+      "target": "_deepcopy_method",
+      "visible": true,
+      "rank": 3,
+      "gap": 0.007856879522051496,
+      "decision": "query",
+      "ms": 68.841,
+      "sha": "27dcfc53a4b9d4fbc3d90c74e549eb6eca9301524d6d2fbff9a6589cf51b6fd5",
+      "paired": {
+        "request": "Mantenha a função de um método vinculado mas associe a uma cópia recursiva da instância usando a memória de objetos.",
+        "visible": true,
+        "rank": 3
+      }
+    },
+    {
+      "language": "en",
+      "module": "heapq.py",
+      "request": "When repairing a max heap after replacement, choose the left child on equal keys while moving the vacancy toward a leaf.",
+      "target": "_siftup_max",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.024221001305081313,
+      "decision": "query",
+      "ms": 205.411,
+      "sha": "0351667ed3afd3310ebd353526824d6f6f34d641ef0a785552c6893b7f95fdf3",
+      "paired": {
+        "request": "Ao reparar um heap máximo depois de substituir um item, escolha o filho esquerdo em empate ao mover a vaga até uma folha.",
+        "visible": true,
+        "rank": 5
+      }
+    },
+    {
+      "language": "en",
+      "module": "quopri.py",
+      "request": "Allow a memory view when producing quoted printable bytes in memory while preserving header escaping.",
+      "target": "encodestring",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.0059867739358305805,
+      "decision": "query",
+      "ms": 125.192,
+      "sha": "7070b61e5a582423a1bb405e3d23cb3e26c4faafcb142a8cbb88ec3f2d6104e9",
+      "paired": {
+        "request": "Aceite uma visão de memória ao produzir bytes quoted printable em memória preservando o escape de cabeçalhos.",
+        "visible": true,
+        "rank": 1
+      }
+    },
+    {
+      "language": "en",
+      "module": "statistics.py",
+      "request": "Validate frequency weights before the early zero return in the reciprocal-based average.",
+      "target": "harmonic_mean",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.007657695076192184,
+      "decision": "query",
+      "ms": 380.959,
+      "sha": "88678d0406c9b3a1acff23d36eb35db88a2c6ca379c3a665226cea8d56c223ca",
+      "paired": {
+        "request": "Valide os pesos de frequência antes do retorno antecipado de zero na média baseada em recíprocos.",
+        "visible": false,
+        "rank": null
+      }
+    },
+    {
+      "language": "en",
+      "module": "statistics.py",
+      "request": "Protect interpolation at the middle bin against a nonpositive class width.",
+      "target": "median_grouped",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.024729063131527673,
+      "decision": "query",
+      "ms": 9.88,
+      "sha": "88678d0406c9b3a1acff23d36eb35db88a2c6ca379c3a665226cea8d56c223ca",
+      "paired": {
+        "request": "Proteja a interpolação no intervalo central contra uma largura de classe não positiva.",
+        "visible": true,
+        "rank": 3
+      }
+    },
+    {
+      "language": "en",
+      "module": "statistics.py",
+      "request": "Report the offending cut count when dividing sorted data into equally probable intervals.",
+      "target": "quantiles",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.022352936818348934,
+      "decision": "query",
+      "ms": 10.461,
+      "sha": "88678d0406c9b3a1acff23d36eb35db88a2c6ca379c3a665226cea8d56c223ca",
+      "paired": {
+        "request": "Informe a quantidade de cortes inválida ao dividir dados ordenados em intervalos equiprováveis.",
+        "visible": true,
+        "rank": 1
+      }
+    },
+    {
+      "language": "en",
+      "module": "shutil.py",
+      "request": "Add an option to suppress copying metadata after duplicating a single file and still return the destination.",
+      "target": "copy2",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.004562369215556306,
+      "decision": "query",
+      "ms": 575.512,
+      "sha": "4cab312042bfca2f6ce26d7240b6762c64169f602b7d8c6629f601a956b43f1b",
+      "paired": {
+        "request": "Adicione uma opção de omitir a cópia dos metadados após duplicar um arquivo e continue retornando o destino.",
+        "visible": false,
+        "rank": null
+      }
+    },
+    {
+      "language": "en",
+      "module": "shutil.py",
+      "request": "Allow compression level selection when creating a ZIP archive while walking a base directory.",
+      "target": "_make_zipfile",
+      "visible": true,
+      "rank": 3,
+      "gap": 0.016803991326645673,
+      "decision": "query",
+      "ms": 15.912,
+      "sha": "4cab312042bfca2f6ce26d7240b6762c64169f602b7d8c6629f601a956b43f1b",
+      "paired": {
+        "request": "Permita escolher o nível de compressão na criação de arquivo ZIP percorrendo um diretório base.",
+        "visible": false,
+        "rank": 5
+      }
+    },
+    {
+      "language": "en",
+      "module": "shutil.py",
+      "request": "Ignore zero values from the console and fall back to the default column and row counts.",
+      "target": "get_terminal_size",
+      "visible": false,
+      "rank": null,
+      "gap": 0.008549139960868701,
+      "decision": "query",
+      "ms": 20.038,
+      "sha": "4cab312042bfca2f6ce26d7240b6762c64169f602b7d8c6629f601a956b43f1b",
+      "paired": {
+        "request": "Ignore valores zero do console e use os valores padrão de colunas e linhas.",
+        "visible": false,
+        "rank": null
+      }
+    },
+    {
+      "language": "en",
+      "module": "glob.py",
+      "request": "Ignore permission errors when scanning a single directory for names while supporting an optional directory descriptor.",
+      "target": "_iterdir",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.010840476146207312,
+      "decision": "query",
+      "ms": 153.683,
+      "sha": "bfedf57df8753377352059f500ffc6780fda3a2381450d1a3822b4714745ceaf",
+      "paired": {
+        "request": "Ignore erros de permissão ao percorrer os nomes de um único diretório com suporte a descritor opcional.",
+        "visible": false,
+        "rank": null
+      }
+    },
+    {
+      "language": "en",
+      "module": "fnmatch.py",
+      "request": "Keep the original spelling of matching filenames while normalizing the pattern only once for the entire collection.",
+      "target": "filter",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.016765517929512974,
+      "decision": "covered",
+      "ms": 69.144,
+      "sha": "8a47ad23c243c6af0314bca4fc59b077035b6074f1915b6fc2b7c00864a7c16d",
+      "paired": {
+        "request": "Mantenha a grafia original dos arquivos correspondentes e normalize o padrão uma única vez para a coleção inteira.",
+        "visible": true,
+        "rank": 3
+      }
+    },
+    {
+      "language": "en",
+      "module": "pprint.py",
+      "request": "Protect the value tie breaker when ordering dictionary entries by safe comparisons between their keys.",
+      "target": "_safe_tuple",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.04921984109300759,
+      "decision": "local-margin",
+      "ms": 52.735,
+      "sha": "1f7c72d37dca932cd875eb3c732d17c01de6273fd30f8b38f85e236ed94cd2e3",
+      "paired": {
+        "request": "Proteja o desempate por valor ao ordenar entradas do dicionário por comparação segura das chaves.",
+        "visible": true,
+        "rank": 3
+      }
+    },
+    {
+      "language": "pt",
+      "module": "base64.py",
+      "request": "Na codificação Base85 usada em diffs do Git, valide a opção de completar o último bloco com zeros e preserve a saída sem delimitadores Adobe.",
+      "target": "b85encode",
+      "visible": false,
+      "rank": null,
+      "gap": 0.01799362084912548,
+      "decision": "query",
+      "ms": 8.339,
+      "sha": "108aaee81d7b9d1ceeb5d64d299ad8b9f78b6358c14a34d29ea11389f676cc91",
+      "paired": {
+        "request": "In the Base85 encoder for Git diffs, validate padding the last block with zeros and preserve output without Adobe delimiters.",
+        "visible": true,
+        "rank": 1
+      }
+    },
+    {
+      "language": "pt",
+      "module": "base64.py",
+      "request": "Ao ler Ascii85 de um PDF, melhore o erro de fechamento ausente no modo Adobe sem alterar a tolerância a espaços entre os grupos.",
+      "target": "a85decode",
+      "visible": false,
+      "rank": null,
+      "gap": 0.022934872293746023,
+      "decision": "query",
+      "ms": 8.706,
+      "sha": "108aaee81d7b9d1ceeb5d64d299ad8b9f78b6358c14a34d29ea11389f676cc91",
+      "paired": {
+        "request": "When reading Ascii85 from a PDF, improve the missing closing marker error in Adobe mode without changing whitespace tolerance between groups.",
+        "visible": true,
+        "rank": 1
+      }
+    },
+    {
+      "language": "pt",
+      "module": "calendar.py",
+      "request": "Simplifique a validação do mês na rotina que devolve o dia da semana do primeiro dia e a duração do mês, mantendo fevereiro correto nos anos bissextos.",
+      "target": "monthrange",
+      "visible": false,
+      "rank": 5,
+      "gap": 0.02055441244296119,
+      "decision": "query",
+      "ms": 9.961,
+      "sha": "69bce110ecb19bf03d90fceddeb4f6704091c6f615ed6e8870fce5116ea2130e",
+      "paired": {
+        "request": "Simplify month validation in the routine returning the first day's weekday and length of a month while preserving leap February.",
+        "visible": false,
+        "rank": 4
+      }
+    },
+    {
+      "language": "pt",
+      "module": "copy.py",
+      "request": "Na cópia profunda de tuplas, evite recriar o contêiner quando nenhum elemento mudou de identidade e preserve ciclos que passam por listas.",
+      "target": "_deepcopy_tuple",
+      "visible": false,
+      "rank": 5,
+      "gap": 0.009109767532668456,
+      "decision": "query",
+      "ms": 6.553,
+      "sha": "27dcfc53a4b9d4fbc3d90c74e549eb6eca9301524d6d2fbff9a6589cf51b6fd5",
+      "paired": {
+        "request": "When deep copying tuples avoid recreating the container if no element changed identity and preserve cycles through lists.",
+        "visible": true,
+        "rank": 1
+      }
+    },
+    {
+      "language": "pt",
+      "module": "heapq.py",
+      "request": "Na intercalação preguiçosa de várias sequências ordenadas, reduza comparações quando só restar uma entrada e mantenha a ordem estável mesmo em modo decrescente.",
+      "target": "merge",
+      "visible": false,
+      "rank": null,
+      "gap": 0.011854073324670145,
+      "decision": "query",
+      "ms": 8.218,
+      "sha": "0351667ed3afd3310ebd353526824d6f6f34d641ef0a785552c6893b7f95fdf3",
+      "paired": {
+        "request": "When lazily interleaving sorted sequences, reduce comparisons once one input remains and preserve stable order even in reverse.",
+        "visible": true,
+        "rank": 1
+      }
+    },
+    {
+      "language": "pt",
+      "module": "quopri.py",
+      "request": "No atalho que recebe bytes em memória e devolve o conteúdo quoted-printable decodificado, preserve o tratamento de sublinhados em cabeçalhos quando a implementação acelerada estiver indisponível.",
+      "target": "decodestring",
+      "visible": true,
+      "rank": 1,
+      "gap": 0.03554877901286313,
+      "decision": "query",
+      "ms": 7.53,
+      "sha": "7070b61e5a582423a1bb405e3d23cb3e26c4faafcb142a8cbb88ec3f2d6104e9",
+      "paired": {
+        "request": "In the in-memory shortcut decoding quoted-printable bytes, preserve underscore handling for headers when acceleration is unavailable.",
+        "visible": false,
+        "rank": 4
+      }
+    },
+    {
+      "language": "pt",
+      "module": "statistics.py",
+      "request": "Na média calculada por logaritmos, diferencie o erro de uma amostra vazia daquele causado por um valor negativo sem percorrer o gerador duas vezes.",
+      "target": "geometric_mean",
+      "visible": false,
+      "rank": null,
+      "gap": 0.013121805761850958,
+      "decision": "query",
+      "ms": 11.078,
+      "sha": "88678d0406c9b3a1acff23d36eb35db88a2c6ca379c3a665226cea8d56c223ca",
+      "paired": {
+        "request": "For the average computed via logarithms, distinguish empty sample errors from negatives without traversing a generator twice.",
+        "visible": false,
+        "rank": 5
+      }
+    },
+    {
+      "language": "pt",
+      "module": "statistics.py",
+      "request": "Ao calcular a medida central que escolhe o maior dos dois elementos centrais em amostras pares, mantenha o suporte a dados ordinais e evite alterar a lista original.",
+      "target": "median_high",
+      "visible": true,
+      "rank": 3,
+      "gap": 0.0117242708072971,
+      "decision": "query",
+      "ms": 14.8,
+      "sha": "88678d0406c9b3a1acff23d36eb35db88a2c6ca379c3a665226cea8d56c223ca",
+      "paired": {
+        "request": "When choosing the higher of two central elements for even samples, keep ordinal data support and avoid changing the original list.",
+        "visible": false,
+        "rank": 4
+      }
+    },
+    {
+      "language": "pt",
+      "module": "statistics.py",
+      "request": "Na variância da população completa, melhore a mensagem para amostras vazias e preserve a possibilidade de fornecer a média previamente calculada.",
+      "target": "pvariance",
+      "visible": true,
+      "rank": 2,
+      "gap": 0.011843592606647135,
+      "decision": "query",
+      "ms": 10.614,
+      "sha": "88678d0406c9b3a1acff23d36eb35db88a2c6ca379c3a665226cea8d56c223ca",
+      "paired": {
+        "request": "Improve the empty sample message for full population variance and preserve the option to supply a precomputed mean.",
+        "visible": true,
+        "rank": 1
+      }
+    },
+    {
+      "language": "pt",
+      "module": "shutil.py",
+      "request": "Na entrada pública que duplica diretórios recursivamente, valide a opção de aceitar destinos já existentes antes de iniciar a cópia, preservando o tratamento de links simbólicos.",
+      "target": "copytree",
+      "visible": false,
+      "rank": null,
+      "gap": 0.017759365621975887,
+      "decision": "query",
+      "ms": 14.631,
+      "sha": "4cab312042bfca2f6ce26d7240b6762c64169f602b7d8c6629f601a956b43f1b",
+      "paired": {
+        "request": "In the public entry for recursive directory copying, validate the existing destination option before copying and preserve symlink handling.",
+        "visible": true,
+        "rank": 1
+      }
+    },
+    {
+      "language": "pt",
+      "module": "shutil.py",
+      "request": "Na busca de executáveis pelo caminho do sistema, elimine consultas repetidas ao mesmo diretório sem mudar a prioridade das extensões no Windows.",
+      "target": "which",
+      "visible": false,
+      "rank": null,
+      "gap": 0.019840110852927362,
+      "decision": "query",
+      "ms": 14.574,
+      "sha": "4cab312042bfca2f6ce26d7240b6762c64169f602b7d8c6629f601a956b43f1b",
+      "paired": {
+        "request": "When searching for executables on the system path, eliminate repeated directory checks without changing Windows extension priority.",
+        "visible": false,
+        "rank": null
+      }
+    },
+    {
+      "language": "pt",
+      "module": "shutil.py",
+      "request": "Na rotina pública que cria pacotes a partir de um diretório, melhore o diagnóstico de formato desconhecido e preserve o modo de simulação sem gravar arquivos.",
+      "target": "make_archive",
+      "visible": false,
+      "rank": 8,
+      "gap": 0.03491364937788233,
+      "decision": "query",
+      "ms": 14.509,
+      "sha": "4cab312042bfca2f6ce26d7240b6762c64169f602b7d8c6629f601a956b43f1b",
+      "paired": {
+        "request": "In the public routine creating archives from a directory improve the unknown format diagnostic and preserve dry-run mode without writing files.",
+        "visible": true,
+        "rank": 2
+      }
+    },
+    {
+      "language": "pt",
+      "module": "glob.py",
+      "request": "Na detecção de padrões de caminho, adicione uma saída rápida para entradas vazias e mantenha o reconhecimento de curingas tanto em bytes quanto em texto.",
+      "target": "has_magic",
+      "visible": true,
+      "rank": 3,
+      "gap": 0.006502003636111864,
+      "decision": "query",
+      "ms": 6.05,
+      "sha": "bfedf57df8753377352059f500ffc6780fda3a2381450d1a3822b4714745ceaf",
+      "paired": {
+        "request": "When detecting path patterns, add a fast exit for empty inputs and keep wildcard recognition for both bytes and text.",
+        "visible": false,
+        "rank": 4
+      }
+    },
+    {
+      "language": "pt",
+      "module": "fnmatch.py",
+      "request": "Na conversão de curingas de nomes de arquivo em expressão regular, simplifique o tratamento de asteriscos consecutivos sem mudar os intervalos entre colchetes.",
+      "target": "translate",
+      "visible": true,
+      "rank": 3,
+      "gap": 0.044322667454740894,
+      "decision": "query",
+      "ms": 10.991,
+      "sha": "8a47ad23c243c6af0314bca4fc59b077035b6074f1915b6fc2b7c00864a7c16d",
+      "paired": {
+        "request": "When converting filename wildcards to a regular expression, simplify consecutive asterisks without changing bracket ranges.",
+        "visible": true,
+        "rank": 4
+      }
+    },
+    {
+      "language": "pt",
+      "module": "pprint.py",
+      "request": "Na verificação pública de que a representação formatada de um objeto pode ser reconstruída pelo interpretador, explicite o tratamento de estruturas recursivas sem imprimir nada.",
+      "target": "isreadable",
+      "visible": false,
+      "rank": 6,
+      "gap": 0.04130831115398459,
+      "decision": "query",
+      "ms": 9.843,
+      "sha": "1f7c72d37dca932cd875eb3c732d17c01de6273fd30f8b38f85e236ed94cd2e3",
+      "paired": {
+        "request": "When publicly checking if formatted object output can be reconstructed by the interpreter, clarify recursive structure handling without printing.",
+        "visible": false,
+        "rank": 5
+      }
+    }
+  ],
+  "protocol": "CPython 3.10, a5453c3. First 30 requests frozen before ranking. Paired translations added after inspection. No paid requests or edits. A null rank means outside the candidate list. Time in ms includes local planning with cached embeddings."
+}

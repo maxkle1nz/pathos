@@ -1,0 +1,27 @@
+{
+  "py": {
+    "addedBytes": 44772,
+    "substantial": 80,
+    "priorIdentical": 0,
+    "samePath": 0,
+    "modifiedFiles": 25,
+    "copyRanges": 2,
+    "copyBytes": 191,
+    "refBytes": 20,
+    "wholeDiffRepeatedAt": []
+  },
+  "js-family": {
+    "addedBytes": 1003515,
+    "substantial": 2228,
+    "priorIdentical": 6,
+    "samePath": 1,
+    "modifiedFiles": 445,
+    "copyRanges": 56,
+    "copyBytes": 14718,
+    "refBytes": 653,
+    "wholeDiffRepeatedAt": []
+  },
+  "revision": "77a81b8ba3ee61222caa15b7b7facfd0fbc4e060",
+  "sourceCommits": 123,
+  "scope": "First-parent modified files only. Exact zero-context edit lines, ignoring offsets. Substantial hunks have at least 40 stripped changed bytes. Only strictly earlier commits count. No prompts or session data."
+}

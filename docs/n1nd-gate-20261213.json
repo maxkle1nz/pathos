@@ -1,0 +1,502 @@
+{
+  "limit": 0.044987504596501804,
+  "training": 26,
+  "checked": 419,
+  "skipped": [
+    "t09",
+    "t12",
+    "t14",
+    "t21",
+    "t26",
+    "t27"
+  ],
+  "calls": 24,
+  "retained": 4,
+  "savedTokens": 4881,
+  "sets": [
+    [
+      {
+        "id": "t01",
+        "margin": 0.03323672603559036,
+        "eligible": true,
+        "changed": false,
+        "tokens": 1087,
+        "checked": 8
+      },
+      {
+        "id": "t02",
+        "margin": 0.0055471491752071556,
+        "eligible": true,
+        "changed": false,
+        "tokens": 1084,
+        "checked": 8
+      },
+      {
+        "id": "t03",
+        "margin": 0.037819918604586444,
+        "eligible": true,
+        "changed": false,
+        "tokens": 887,
+        "checked": 5
+      },
+      {
+        "id": "t04",
+        "margin": 0.012723215358725448,
+        "eligible": true,
+        "changed": true,
+        "tokens": 807,
+        "checked": 8
+      },
+      {
+        "id": "t05",
+        "margin": 0.017928987885451164,
+        "eligible": true,
+        "changed": false,
+        "tokens": 955,
+        "checked": 8
+      },
+      {
+        "id": "t06",
+        "margin": 0.042544810141099565,
+        "eligible": true,
+        "changed": false,
+        "tokens": 903,
+        "checked": 5
+      },
+      {
+        "id": "t07",
+        "margin": 0.0046850503704949364,
+        "eligible": true,
+        "changed": false,
+        "tokens": 923,
+        "checked": 8
+      },
+      {
+        "id": "t08",
+        "margin": 0.018818350498450043,
+        "eligible": true,
+        "changed": false,
+        "tokens": 870,
+        "checked": 8
+      },
+      {
+        "id": "t09",
+        "margin": 0.04382428844576214,
+        "eligible": true,
+        "changed": false,
+        "tokens": 817,
+        "checked": 8
+      },
+      {
+        "id": "t10",
+        "margin": 0.01878966563530593,
+        "eligible": true,
+        "changed": false,
+        "tokens": 1016,
+        "checked": 8
+      },
+      {
+        "id": "t11",
+        "margin": 0.00884291606613663,
+        "eligible": true,
+        "changed": false,
+        "tokens": 822,
+        "checked": 8
+      },
+      {
+        "id": "t12",
+        "margin": 0.02257471256045751,
+        "eligible": true,
+        "changed": false,
+        "tokens": 859,
+        "checked": 6
+      },
+      {
+        "id": "t13",
+        "margin": 0.020626536564749998,
+        "eligible": true,
+        "changed": false,
+        "tokens": 823,
+        "checked": 8
+      },
+      {
+        "id": "t14",
+        "margin": 0.01677459246199209,
+        "eligible": true,
+        "changed": false,
+        "tokens": 848,
+        "checked": 8
+      },
+      {
+        "id": "t15",
+        "margin": 0.006782598738092727,
+        "eligible": true,
+        "changed": false,
+        "tokens": 825,
+        "checked": 8
+      },
+      {
+        "id": "t16",
+        "margin": 0.020553984517096002,
+        "eligible": true,
+        "changed": false,
+        "tokens": 868,
+        "checked": 8
+      },
+      {
+        "id": "t17",
+        "margin": 0.021478721534453404,
+        "eligible": true,
+        "changed": false,
+        "tokens": 860,
+        "checked": 8
+      },
+      {
+        "id": "t18",
+        "margin": 0.04120380525647949,
+        "eligible": true,
+        "changed": false,
+        "tokens": 854,
+        "checked": 8
+      },
+      {
+        "id": "t19",
+        "margin": 0.014408554428015363,
+        "eligible": true,
+        "changed": false,
+        "tokens": 1086,
+        "checked": 8
+      },
+      {
+        "id": "t20",
+        "margin": 0.011185083623577619,
+        "eligible": true,
+        "changed": false,
+        "tokens": 900,
+        "checked": 8
+      },
+      {
+        "id": "t21",
+        "margin": 0.011748505910014306,
+        "eligible": true,
+        "changed": false,
+        "tokens": 938,
+        "checked": 8
+      },
+      {
+        "id": "t22",
+        "margin": 0.007552140246374184,
+        "eligible": true,
+        "changed": true,
+        "tokens": 865,
+        "checked": 8
+      },
+      {
+        "id": "t23",
+        "margin": 0.02432680377119023,
+        "eligible": true,
+        "changed": false,
+        "tokens": 758,
+        "checked": 4
+      },
+      {
+        "id": "t24",
+        "margin": 0.04911424041111856,
+        "eligible": true,
+        "changed": false,
+        "tokens": 696,
+        "checked": 4
+      },
+      {
+        "id": "t25",
+        "margin": 1,
+        "eligible": false,
+        "changed": false,
+        "tokens": 693,
+        "checked": 3
+      },
+      {
+        "id": "t26",
+        "margin": 1,
+        "eligible": false,
+        "changed": false,
+        "tokens": 640,
+        "checked": 3
+      },
+      {
+        "id": "t27",
+        "margin": 0.014306769351544069,
+        "eligible": true,
+        "changed": false,
+        "tokens": 897,
+        "checked": 8
+      },
+      {
+        "id": "t28",
+        "margin": 1,
+        "eligible": false,
+        "changed": false,
+        "tokens": 648,
+        "checked": 3
+      },
+      {
+        "id": "t29",
+        "margin": 0.044987504596501804,
+        "eligible": true,
+        "changed": true,
+        "tokens": 734,
+        "checked": 4
+      },
+      {
+        "id": "t30",
+        "margin": 1,
+        "eligible": false,
+        "changed": false,
+        "tokens": 670,
+        "checked": 3
+      }
+    ],
+    [
+      {
+        "id": "t01",
+        "margin": 0.0401291251998136,
+        "eligible": true,
+        "changed": false,
+        "tokens": 1018,
+        "checked": 8
+      },
+      {
+        "id": "t02",
+        "margin": 0.01258571160739208,
+        "eligible": true,
+        "changed": false,
+        "tokens": 1028,
+        "checked": 8
+      },
+      {
+        "id": "t03",
+        "margin": 0.02819603832366835,
+        "eligible": true,
+        "changed": false,
+        "tokens": 864,
+        "checked": 5
+      },
+      {
+        "id": "t04",
+        "margin": 0.03471699781090953,
+        "eligible": true,
+        "changed": false,
+        "tokens": 802,
+        "checked": 8
+      },
+      {
+        "id": "t05",
+        "margin": 0.02346303572334041,
+        "eligible": true,
+        "changed": true,
+        "tokens": 951,
+        "checked": 8
+      },
+      {
+        "id": "t06",
+        "margin": 0.031739777538985714,
+        "eligible": true,
+        "changed": false,
+        "tokens": 899,
+        "checked": 8
+      },
+      {
+        "id": "t07",
+        "margin": 0.014715031680263224,
+        "eligible": true,
+        "changed": false,
+        "tokens": 815,
+        "checked": 8
+      },
+      {
+        "id": "t08",
+        "margin": 0.022395435029615496,
+        "eligible": true,
+        "changed": false,
+        "tokens": 1138,
+        "checked": 8
+      },
+      {
+        "id": "t09",
+        "margin": 0.0659719915627579,
+        "eligible": true,
+        "changed": false,
+        "tokens": 905,
+        "checked": 8
+      },
+      {
+        "id": "t10",
+        "margin": 0.036323089108079576,
+        "eligible": true,
+        "changed": false,
+        "tokens": 823,
+        "checked": 8
+      },
+      {
+        "id": "t11",
+        "margin": 0.012390613083826496,
+        "eligible": true,
+        "changed": false,
+        "tokens": 796,
+        "checked": 8
+      },
+      {
+        "id": "t12",
+        "margin": 0.048542640215342825,
+        "eligible": true,
+        "changed": false,
+        "tokens": 795,
+        "checked": 8
+      },
+      {
+        "id": "t13",
+        "margin": 0.010796985151780958,
+        "eligible": true,
+        "changed": true,
+        "tokens": 858,
+        "checked": 8
+      },
+      {
+        "id": "t14",
+        "margin": 0.05890574046768593,
+        "eligible": true,
+        "changed": false,
+        "tokens": 956,
+        "checked": 8
+      },
+      {
+        "id": "t15",
+        "margin": 0.003964540364903568,
+        "eligible": true,
+        "changed": false,
+        "tokens": 842,
+        "checked": 8
+      },
+      {
+        "id": "t16",
+        "margin": 0.007459976925292877,
+        "eligible": true,
+        "changed": false,
+        "tokens": 879,
+        "checked": 6
+      },
+      {
+        "id": "t17",
+        "margin": 0.013520261194590821,
+        "eligible": true,
+        "changed": true,
+        "tokens": 837,
+        "checked": 8
+      },
+      {
+        "id": "t18",
+        "margin": 0.04053485860082506,
+        "eligible": true,
+        "changed": false,
+        "tokens": 853,
+        "checked": 8
+      },
+      {
+        "id": "t19",
+        "margin": 0.018364827724765664,
+        "eligible": true,
+        "changed": false,
+        "tokens": 808,
+        "checked": 8
+      },
+      {
+        "id": "t20",
+        "margin": 0.01767292428329925,
+        "eligible": true,
+        "changed": false,
+        "tokens": 871,
+        "checked": 8
+      },
+      {
+        "id": "t21",
+        "margin": 0.06669907807768372,
+        "eligible": true,
+        "changed": false,
+        "tokens": 757,
+        "checked": 4
+      },
+      {
+        "id": "t22",
+        "margin": 0.013061402674504285,
+        "eligible": true,
+        "changed": false,
+        "tokens": 857,
+        "checked": 8
+      },
+      {
+        "id": "t23",
+        "margin": 0.04145325894665974,
+        "eligible": true,
+        "changed": false,
+        "tokens": 680,
+        "checked": 4
+      },
+      {
+        "id": "t24",
+        "margin": 0.004924490661116887,
+        "eligible": true,
+        "changed": false,
+        "tokens": 848,
+        "checked": 8
+      },
+      {
+        "id": "t25",
+        "margin": 0.010447223334393518,
+        "eligible": true,
+        "changed": false,
+        "tokens": 761,
+        "checked": 8
+      },
+      {
+        "id": "t26",
+        "margin": 0.10273376355152031,
+        "eligible": true,
+        "changed": false,
+        "tokens": 790,
+        "checked": 4
+      },
+      {
+        "id": "t27",
+        "margin": 0.05952141288661228,
+        "eligible": true,
+        "changed": false,
+        "tokens": 678,
+        "checked": 4
+      },
+      {
+        "id": "t28",
+        "margin": 0.031131210016886235,
+        "eligible": true,
+        "changed": false,
+        "tokens": 852,
+        "checked": 8
+      },
+      {
+        "id": "t29",
+        "margin": 0.007867160141604601,
+        "eligible": true,
+        "changed": true,
+        "tokens": 1044,
+        "checked": 8
+      },
+      {
+        "id": "t30",
+        "margin": 0.005843489952816139,
+        "eligible": true,
+        "changed": false,
+        "tokens": 822,
+        "checked": 8
+      }
+    ]
+  ]
+}

@@ -1,0 +1,925 @@
+{
+  "first": {
+    "wall": 5.981566775008105,
+    "budget": 16384,
+    "model": "gpt-6.1-terra low",
+    "cutoffs": {
+      "named": 1,
+      "jev": null,
+      "absent": null
+    },
+    "frozen": [
+      "c3227ed8c03231ce4faafbae55c910a6e15befdc7561fbafabd6a22e07496d87 train.json",
+      "25a95ff9cb5a72b830ff3203c12cc88d3e578beb9482fb6595b5771ed02d3cc5 train-keys.json",
+      "b3c175317e90161ee3da25eec6296b444f1952581a9cd5a669861e78b87ab80f test.json",
+      "c20b00728dbce2dd8c80243b9e87224955053a05f99e0333e452469ad7a5bced test-keys.json",
+      "4fc37c182a4f061e889529504befb2eda5aadb549f8940d8c962f5c326ca3dfd make.py",
+      "3ff7945b88278afc5bcd994c2ecfa39bbfafc5b4122b418b33300c599c37aeae bench.py",
+      "7e568672ac9af2ca9527a39130e1bc868bb7bc702653ce56699092d617168b07 run.py",
+      "f99b46a72731153ac069eac6c73f14394d60ea79ded28f04f9da4cadeb22bda7 jev.mjs",
+      "6d076375f54d2c5321bb1792131088d943250cddc58cddc9615300243436d874 n1nd.mjs"
+    ],
+    "routes": [
+      {
+        "id": "p0",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.00023160904988662128
+      },
+      {
+        "id": "p1",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.00012425560090702947
+      },
+      {
+        "id": "p2",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.00012403130385487527
+      },
+      {
+        "id": "p3",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.00023430646485260768
+      },
+      {
+        "id": "p4",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.0001812542675736961
+      },
+      {
+        "id": "p5",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.0001921176020408163
+      },
+      {
+        "id": "p6",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.00017778053061224487
+      },
+      {
+        "id": "p7",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.00018326937641723352
+      },
+      {
+        "id": "p8",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.00014686562585034012
+      },
+      {
+        "id": "p9",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.55,
+          "absent": 0.77
+        },
+        "coverage": 0.9047619047619048,
+        "estimate": 0.0001405394342403628
+      }
+    ],
+    "sources": {
+      "p0": {
+        "project": "packaging",
+        "version": "21.3",
+        "module": "pip/_vendor/packaging/utils.py",
+        "sha256": "7498de6addc14be4d89f546b505570b9f50c6ac6edccb7d8468cbf1d710d7854",
+        "inventory_bytes": 3350,
+        "lines": {
+          "canonicalize_name": [
+            32,
+            35
+          ],
+          "canonicalize_version": [
+            38,
+            78
+          ],
+          "parse_sdist_filename": [
+            117,
+            136
+          ],
+          "parse_wheel_filename": [
+            81,
+            114
+          ]
+        }
+      },
+      "p1": {
+        "project": "requests",
+        "version": "2.28.2",
+        "module": "pip/_vendor/requests/utils.py",
+        "sha256": "d20cd239cc7d61ae258806c79c7bb0b788ccefc9730996680c58249ac2273548",
+        "inventory_bytes": 1534,
+        "lines": {
+          "is_ipv4_address": [
+            702,
+            710
+          ],
+          "is_valid_cidr": [
+            713,
+            734
+          ],
+          "dotted_netmask": [
+            691,
+            699
+          ],
+          "address_in_network": [
+            676,
+            688
+          ]
+        }
+      },
+      "p2": {
+        "project": "distlib",
+        "version": "0.3.6",
+        "module": "pip/_vendor/distlib/util.py",
+        "sha256": "df574f5e7dd17dab74c592de568169ba78b285eeafb1b97dfd037ea9df4b8659",
+        "inventory_bytes": 1542,
+        "lines": {
+          "split_filename": [
+            845,
+            867
+          ],
+          "ensure_slash": [
+            804,
+            807
+          ],
+          "path_to_cache_dir": [
+            787,
+            801
+          ],
+          "is_string_sequence": [
+            830,
+            838
+          ]
+        }
+      },
+      "p3": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/textwrap.py",
+        "sha256": "288d890d5440f4536ea74e75284c89931ecef9d74d9033e8e9fa772c78789623",
+        "inventory_bytes": 3509,
+        "lines": {
+          "wrap": [
+            376,
+            387
+          ],
+          "shorten": [
+            401,
+            414
+          ],
+          "indent": [
+            473,
+            488
+          ],
+          "dedent": [
+            422,
+            470
+          ]
+        }
+      },
+      "p4": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/urllib/parse.py",
+        "sha256": "a70a09cd0cf91d735ae6b121d0f790fc9a8f497918794a72485f1deab360dbc2",
+        "inventory_bytes": 2579,
+        "lines": {
+          "unquote_plus": [
+            779,
+            786
+          ],
+          "urldefrag": [
+            592,
+            606
+          ],
+          "unquote_to_bytes": [
+            611,
+            639
+          ],
+          "quote_plus": [
+            871,
+            886
+          ]
+        }
+      },
+      "p5": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/inspect.py",
+        "sha256": "a9340ed8296aa4c38def7e69a1236a866c2f1d85c59fd48d788cac85bd095401",
+        "inventory_bytes": 2757,
+        "lines": {
+          "getmodulename": [
+            801,
+            811
+          ],
+          "cleandoc": [
+            744,
+            771
+          ],
+          "getfile": [
+            773,
+            799
+          ],
+          "indentsize": [
+            648,
+            651
+          ]
+        }
+      },
+      "p6": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/posixpath.py",
+        "sha256": "089ca943fe970634b2d9171e19e34cabf2cf7a43d23bd8738a89f334bbd971d4",
+        "inventory_bytes": 2513,
+        "lines": {
+          "split": [
+            100,
+            109
+          ],
+          "normpath": [
+            338,
+            374
+          ],
+          "join": [
+            71,
+            92
+          ],
+          "splitext": [
+            117,
+            125
+          ]
+        }
+      },
+      "p7": {
+        "project": "requests",
+        "version": "2.28.2",
+        "module": "pip/_vendor/requests/utils.py",
+        "sha256": "d20cd239cc7d61ae258806c79c7bb0b788ccefc9730996680c58249ac2273548",
+        "inventory_bytes": 2496,
+        "lines": {
+          "iter_slices": [
+            575,
+            582
+          ],
+          "get_encoding_from_headers": [
+            533,
+            555
+          ],
+          "guess_json_utf": [
+            950,
+            979
+          ],
+          "stream_decode_response_unicode": [
+            558,
+            572
+          ]
+        }
+      },
+      "p8": {
+        "project": "idna",
+        "version": "3.4",
+        "module": "pip/_vendor/idna/core.py",
+        "sha256": "d49c5c8702b39310529fb47fa02135da806edde56ec74573771a2598869ddb83",
+        "inventory_bytes": 2017,
+        "lines": {
+          "check_hyphen_ok": [
+            126,
+            131
+          ],
+          "check_label": [
+            224,
+            252
+          ],
+          "check_initial_combiner": [
+            120,
+            123
+          ],
+          "check_nfc": [
+            134,
+            136
+          ]
+        }
+      },
+      "p9": {
+        "project": "urllib3",
+        "version": "1.26.14",
+        "module": "pip/_vendor/urllib3/util/wait.py",
+        "sha256": "7ce5f4fdf6a8cc6d8fee25688d0a04d666f277078dc93726fa15c47c5ad3b4b2",
+        "inventory_bytes": 1828,
+        "lines": {
+          "select_wait_for_socket": [
+            70,
+            86
+          ],
+          "poll_wait_for_socket": [
+            89,
+            106
+          ],
+          "wait_for_write": [
+            148,
+            152
+          ],
+          "wait_for_read": [
+            141,
+            145
+          ]
+        }
+      }
+    },
+    "train": {
+      "model": [
+        "jev-1.14.0"
+      ],
+      "calls": 20,
+      "tokens": 13650,
+      "output": 2941,
+      "usd": 0.0005733000000000001,
+      "ms": 3664.0486999999994
+    },
+    "test": {
+      "model": [
+        "jev-1.14.0"
+      ],
+      "calls": 10,
+      "tokens": 13178,
+      "output": 1475,
+      "usd": 0.000553476,
+      "ms": 1765.7802999999994
+    },
+    "A": {
+      "sizes": [
+        15424,
+        14459
+      ],
+      "local": {},
+      "localBad": [],
+      "firstBad": [],
+      "failed": [],
+      "falseAbsent": 0,
+      "gptSessions": 2,
+      "usage": {
+        "calls": 2,
+        "total": 35262,
+        "fresh": 10443,
+        "cached": 24576,
+        "output": 243
+      },
+      "coordTurns": {},
+      "coordUSD": 0.0,
+      "gptUSD": 0.012886799999999999,
+      "totalUSD": 0.012886799999999999,
+      "wallSum": 11.601574237996829,
+      "validationWriteMs": 249.14949800586328,
+      "planMs": 1.6929000000000087
+    },
+    "B": {
+      "sizes": [
+        14499,
+        13639
+      ],
+      "local": {
+        "named": 10,
+        "absent": 2,
+        "jev": 7
+      },
+      "localBad": [],
+      "firstBad": [],
+      "failed": [],
+      "falseAbsent": 0,
+      "gptSessions": 2,
+      "usage": {
+        "calls": 2,
+        "total": 34690,
+        "fresh": 10019,
+        "cached": 24576,
+        "output": 95
+      },
+      "coordTurns": {},
+      "coordUSD": 0.0011267760000000001,
+      "gptUSD": 0.011722799999999998,
+      "totalUSD": 0.012849575999999998,
+      "wallSum": 8.934413896000478,
+      "validationWriteMs": 162.03070600749925,
+      "planMs": 1778.3102999999999,
+      "warmUSD": 0.012276275999999997
+    }
+  },
+  "second": {
+    "wall": 5.539214136995724,
+    "budget": 16384,
+    "model": "gpt-6.1-terra low",
+    "cutoffs": {
+      "named": 1,
+      "jev": null,
+      "absent": null
+    },
+    "frozen": [
+      "c3227ed8c03231ce4faafbae55c910a6e15befdc7561fbafabd6a22e07496d87 train.json",
+      "25a95ff9cb5a72b830ff3203c12cc88d3e578beb9482fb6595b5771ed02d3cc5 train-keys.json",
+      "cec946cb455eeaf5e12588618354497d90d780cd59e319e11a5edab36e565f01 test.json",
+      "c02b0b6c470f69bd782d796a1f47930a66bc579a1af691ccc82f5a1ee65d543c test-keys.json",
+      "95ff3e0ab7dc042e2ccad167ee55065a82a4ef1f91672093125ac61e5294306f make.py",
+      "735f8fca5aaac60353673b2c508a22f48056d6dacf48ef5bc0c1b4deb25ea16d bench.py",
+      "bfc92441923f2a98b438a2b2781b6233561206ad443b1afcd11f7db013ebe826 run.py",
+      "b5dbe0df7879620754655a42e42c91e281136cce9807d9d22e0e932a66e532df jev.mjs",
+      "a53f6f1553918d431c233040f75fbf28c9890cfbb453ac8245a18ad8c51f5b0b short-profile.json",
+      "948e763095b4ba7d4428137778ec93929550fbe22b40e3e0dd66d100c47dc507 prefix-profile.json",
+      "ba21c8fd256dd63b0fc4d4ba0fb860e4be011a05cde08ed81d3b7a85431b88fb n1nd.mjs"
+    ],
+    "prefix": 96,
+    "routes": [
+      {
+        "id": "p0",
+        "view": "gpt",
+        "estimate": 0.000197
+      },
+      {
+        "id": "p1",
+        "view": "gpt",
+        "estimate": 0.00020649999999999998
+      },
+      {
+        "id": "p2",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.51,
+          "absent": 0.76
+        },
+        "coverage": 0.7560975609756098,
+        "closure": 0.18181818181818182,
+        "estimate": 0.00020746731818181816
+      },
+      {
+        "id": "p3",
+        "view": "gpt",
+        "estimate": 0.00019999999999999998
+      },
+      {
+        "id": "p4",
+        "view": "gpt",
+        "estimate": 0.00020275
+      },
+      {
+        "id": "p5",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.51,
+          "absent": 0.76
+        },
+        "coverage": 0.7560975609756098,
+        "closure": 0.18181818181818182,
+        "estimate": 0.00020326472727272727
+      },
+      {
+        "id": "p6",
+        "view": "gpt",
+        "estimate": 0.00021124999999999998
+      },
+      {
+        "id": "p7",
+        "view": "gpt",
+        "estimate": 0.000208
+      },
+      {
+        "id": "p8",
+        "view": "gpt",
+        "estimate": 0.00020674999999999998
+      },
+      {
+        "id": "p9",
+        "view": "full",
+        "cutoffs": {
+          "jev": 0.51,
+          "absent": 0.76
+        },
+        "coverage": 0.7560975609756098,
+        "closure": 0.18181818181818182,
+        "estimate": 0.0002002954090909091
+      }
+    ],
+    "sources": {
+      "p0": {
+        "project": "idna",
+        "version": "3.4",
+        "module": "pip/_vendor/idna/core.py",
+        "sha256": "d49c5c8702b39310529fb47fa02135da806edde56ec74573771a2598869ddb83",
+        "inventory_bytes": 3217,
+        "lines": {
+          "check_bidi": [
+            61,
+            117
+          ],
+          "valid_string_length": [
+            55,
+            58
+          ],
+          "valid_label_length": [
+            49,
+            52
+          ],
+          "alabel": [
+            255,
+            276
+          ]
+        }
+      },
+      "p1": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/difflib.py",
+        "sha256": "f517ae2f8750bd8a1c7a2f5bb14310ca2d961b7402af7a8ab256ef75c91769b6",
+        "inventory_bytes": 3211,
+        "lines": {
+          "get_close_matches": [
+            666,
+            712
+          ],
+          "IS_CHARACTER_JUNK": [
+            1061,
+            1077
+          ],
+          "restore": [
+            2019,
+            2049
+          ],
+          "IS_LINE_JUNK": [
+            1045,
+            1059
+          ]
+        }
+      },
+      "p2": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/statistics.py",
+        "sha256": "aaf6547a24b49197a95977e128ee4ec8f8e8f03498059fb4ae826a036c9b0c7a",
+        "inventory_bytes": 2025,
+        "lines": {
+          "median_high": [
+            482,
+            498
+          ],
+          "multimode": [
+            586,
+            601
+          ],
+          "median_low": [
+            460,
+            479
+          ],
+          "median": [
+            436,
+            457
+          ]
+        }
+      },
+      "p3": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/statistics.py",
+        "sha256": "aaf6547a24b49197a95977e128ee4ec8f8e8f03498059fb4ae826a036c9b0c7a",
+        "inventory_bytes": 3066,
+        "lines": {
+          "covariance": [
+            861,
+            886
+          ],
+          "pstdev": [
+            835,
+            851
+          ],
+          "correlation": [
+            889,
+            919
+          ],
+          "stdev": [
+            816,
+            832
+          ]
+        }
+      },
+      "p4": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/email/utils.py",
+        "sha256": "521840d2f6a4500babaf7df27a2b1fed2e05ac0350baf367d5454c09acbee525",
+        "inventory_bytes": 3041,
+        "lines": {
+          "parsedate_to_datetime": [
+            197,
+            205
+          ],
+          "make_msgid": [
+            174,
+            194
+          ],
+          "format_datetime": [
+            155,
+            171
+          ],
+          "formatdate": [
+            126,
+            153
+          ]
+        }
+      },
+      "p5": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/shutil.py",
+        "sha256": "09b0142b9e9bf996170d05834fca7b466ac7b64f7f6dfceb17cb581cd0e53f08",
+        "inventory_bytes": 1931,
+        "lines": {
+          "copy": [
+            403,
+            419
+          ],
+          "ignore_patterns": [
+            438,
+            448
+          ],
+          "copy2": [
+            421,
+            436
+          ],
+          "copyfileobj": [
+            187,
+            198
+          ]
+        }
+      },
+      "p6": {
+        "project": "requests",
+        "version": "2.28.2",
+        "module": "pip/_vendor/requests/utils.py",
+        "sha256": "d20cd239cc7d61ae258806c79c7bb0b788ccefc9730996680c58249ac2273548",
+        "inventory_bytes": 3421,
+        "lines": {
+          "unquote_header_value": [
+            432,
+            454
+          ],
+          "default_headers": [
+            893,
+            904
+          ],
+          "parse_dict_header": [
+            397,
+            428
+          ],
+          "parse_list_header": [
+            365,
+            393
+          ]
+        }
+      },
+      "p7": {
+        "project": "requests",
+        "version": "2.28.2",
+        "module": "pip/_vendor/requests/cookies.py",
+        "sha256": "903de43447028fe9b16ed7f97c9b12693f3a786a046290f75f4092829ce5ec13",
+        "inventory_bytes": 2752,
+        "lines": {
+          "create_cookie": [
+            455,
+            489
+          ],
+          "extract_cookies_to_jar": [
+            124,
+            137
+          ],
+          "cookiejar_from_dict": [
+            521,
+            539
+          ],
+          "get_cookie_header": [
+            140,
+            148
+          ]
+        }
+      },
+      "p8": {
+        "project": "CPython",
+        "version": "3.10.11",
+        "module": "Lib/base64.py",
+        "sha256": "2bdcb6d9edfd97c91bc8ab325fcc3226c71527aa444adb0a4ed70b60c18c388d",
+        "inventory_bytes": 2560,
+        "lines": {
+          "b64decode": [
+            65,
+            87
+          ],
+          "urlsafe_b64encode": [
+            111,
+            118
+          ],
+          "b64encode": [
+            51,
+            62
+          ],
+          "urlsafe_b64decode": [
+            120,
+            133
+          ]
+        }
+      },
+      "p9": {
+        "project": "packaging",
+        "version": "21.3",
+        "module": "pip/_vendor/packaging/tags.py",
+        "sha256": "966b2718d889f02e03fcf7fd3db334aa06d9bc3f64981f65a590505196b747f6",
+        "inventory_bytes": 1326,
+        "lines": {
+          "interpreter_version": [
+            454,
+            463
+          ],
+          "parse_tag": [
+            96,
+            109
+          ],
+          "interpreter_name": [
+            446,
+            451
+          ],
+          "platform_tags": [
+            434,
+            443
+          ]
+        }
+      }
+    },
+    "train": {
+      "model": [
+        "jev-1.14.0"
+      ],
+      "calls": 20,
+      "tokens": 13650,
+      "output": 2941,
+      "usd": 0.0005733000000000001,
+      "ms": 3664.0486999999994
+    },
+    "test": {
+      "model": [
+        "jev-1.14.0"
+      ],
+      "calls": 3,
+      "tokens": 3439,
+      "output": 443,
+      "usd": 0.00014443800000000002,
+      "ms": 602.7371
+    },
+    "calibrationGPT": 0.0122968,
+    "priorJev": 0.000553476,
+    "A": {
+      "sizes": [
+        13908,
+        13630,
+        5036
+      ],
+      "local": {},
+      "localBad": [],
+      "firstBad": [],
+      "failed": [],
+      "falseAbsent": 0,
+      "gptSessions": 3,
+      "usage": {
+        "calls": 3,
+        "total": 49720,
+        "fresh": 12617,
+        "cached": 36864,
+        "output": 239
+      },
+      "coordTurns": {},
+      "coordUSD": 0.0,
+      "gptUSD": 0.0156552,
+      "totalUSD": 0.0156552,
+      "wallSum": 15.346606236009393,
+      "validationWriteMs": 251.63142899691593,
+      "planMs": 1.869199999999978
+    },
+    "B": {
+      "sizes": [
+        6457
+      ],
+      "local": {
+        "named": 10,
+        "absent": 1,
+        "jev": 4
+      },
+      "localBad": [],
+      "firstBad": [],
+      "failed": [],
+      "falseAbsent": 0,
+      "gptSessions": 1,
+      "usage": {
+        "calls": 1,
+        "total": 15295,
+        "fresh": 2891,
+        "cached": 12288,
+        "output": 116
+      },
+      "coordTurns": {},
+      "coordUSD": 0.013568014000000002,
+      "gptUSD": 0.0040854,
+      "totalUSD": 0.017653414000000003,
+      "wallSum": 5.518642370996531,
+      "validationWriteMs": 166.58178299257997,
+      "planMs": 613.9151,
+      "warmUSD": 0.0042298380000000005
+    }
+  },
+  "controls": [
+    {
+      "tag": "large",
+      "usage": {
+        "calls": 1,
+        "total": 22732,
+        "fresh": 10215,
+        "cached": 12288,
+        "output": 229
+      },
+      "usd": 0.0119744,
+      "bad": []
+    },
+    {
+      "tag": "compact",
+      "usage": {
+        "calls": 1,
+        "total": 15777,
+        "fresh": 3338,
+        "cached": 12288,
+        "output": 151
+      },
+      "usd": 0.0047074,
+      "bad": []
+    }
+  ],
+  "calibration": [
+    {
+      "calls": 1,
+      "total": 16061,
+      "fresh": 3535,
+      "cached": 12288,
+      "write": 0,
+      "output": 238,
+      "reason": 0
+    },
+    {
+      "calls": 1,
+      "total": 17679,
+      "fresh": 5153,
+      "cached": 12288,
+      "write": 0,
+      "output": 238,
+      "reason": 0
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+import { policyHint } from "./n1nd.mjs";
+import { isAbsolute, resolve } from "node:path";
+
+// Hermes includes conversation history in the envelope. Never forward or log it.
+let response = {};
+try {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of process.stdin) {
+    bytes += chunk.length;
+    if (bytes <= 8 * 1024 * 1024) chunks.push(chunk);
+  }
+  if (bytes <= 8 * 1024 * 1024) {
+    const { hook_event_name, cwd, extra } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (hook_event_name === "pre_llm_call" && typeof cwd === "string" && isAbsolute(cwd) &&
+        resolve(cwd) === process.cwd() && !cwd.startsWith("\\\\") && !cwd.startsWith("//")) {
+      const context = policyHint(cwd, { ...process.env, PATHOS_N1ND_CLIENT: "hermes" }, extra?.user_message);
+      if (context) response = { context };
+    }
+  }
+} catch { /* Never interrupt the agent or print private payloads. */ }
+process.stdout.write(JSON.stringify(response) + "\n");

@@ -1,0 +1,20 @@
+{
+  "revision": "77a81b8ba3ee61222caa15b7b7facfd0fbc4e060",
+  "commits": 123,
+  "counts": {
+    "new": {
+      "files": 244,
+      "added": 2782950,
+      "otherRanges": 255,
+      "otherNetBytes": 49078
+    },
+    "modified": {
+      "files": 470,
+      "added": 1048287,
+      "otherRanges": 6,
+      "otherNetBytes": 712,
+      "sameRanges": 73,
+      "sameNetBytes": 16308
+    }
+  }
+}
