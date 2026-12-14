@@ -93,3 +93,27 @@ test('only exact pool guard suffix allows compound hook reuse',()=>{
  assert.match(hint(q),/verified both/);
  assert.doesNotMatch(hint(q+' additional instructions'),/verified both/);
 });
+
+import {preflight,hybrid} from '../bin/n1nd-gold.mjs';
+test('hybrid inventories without importing scripts and invalidates sibling edits',()=>{
+ const root=mkdtempSync(join(tmpdir(),'recipe-'));
+ const q='Validar integração KTX → ezQuake';
+ const env={PATHOS_MEMORY_HOME:root,PATHOS_N1ND_METRICS:'0'};
+ assert.equal(hybrid(root,q),undefined);
+ mkdirSync(join(root,'server'));
+ const dep=join(root,'server','helper.py');
+ writeFileSync(dep,'raise Exception("private")');
+ writeFileSync(join(root,'server','test_a.py'),'from helper import x');
+ const plan=hybrid(root,q);
+ assert.equal(plan.choice,'hybrid');
+ assert.equal(plan.answer.isolationRisk,true);
+ assert.equal(plan.answer.passed,null);
+ assert.equal(JSON.stringify(plan).includes('private'),false);
+ assert.match(policyHint(root,env,q),/sibling imports/);
+ assert.doesNotMatch(policyHint(root,{...env,PATHOS_N1ND_AUTO:'0'},q),/sibling imports/);
+ assert.equal(hybrid(root,q+' sem ler arquivos'),undefined);
+ assert.equal(hybrid(root,'Não '+q),undefined);
+ assert.equal(preflight(root).receipt.answerSha256,plan.receipt.answerSha256);
+ writeFileSync(dep,'x=1');
+ assert.notEqual(preflight(root).receipt.answerSha256,plan.receipt.answerSha256);
+});

@@ -27,6 +27,8 @@ For a local inventory, use `files` alone with the exact goal template ``Python i
 
 Before sending files, read `pathos n1nd capabilities` (JSON). Use an exact goal such as `Count lines` with `files` listing relative UTF-8 files and `accept` set to the string `json`. Omit `packet` and `refs`. The `@brief` pool route returns the local `answer` by path for hashes, line counts, sorted JSON keys or literal line matches (from 1). `Compare files` needs exactly two files and returns `{"equal":true}` for identical bytes or `{"equal":false}` otherwise.
 
+Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
+
 N1ND combines two validated local reads, for example `Count lines in package.json and identify npm test runner`. Reuse both results in `answer.operations`. If either result is unavailable, check each part separately. No scripts run.
 
 Use `pathos n1nd mine` to inventory npm scripts and Makefile targets without executing them. Try `Identify npm test runner` or `Count lines in package.json` with `n1nd advise` or a single read-only pool request. The answer identifies a declared runner only. [Evidence, limits and cost](docs/n1nd.md#local-evidence).

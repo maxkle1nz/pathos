@@ -564,3 +564,9 @@ After two other project keys have independently matched the same runner, `Qual o
 ### compound/v1
 
 N1ND combines two validated local reads, for example `Count lines in package.json and identify npm test runner`. Reuse both results in `answer.operations`. If either result is unavailable, check each part separately. No scripts run. Supported pairs combine line counts, SHA-256, byte comparison and the declared npm runner. Each result carries its source paths. Shared references must match by digest. Unknown clauses, JSON key lists and incomplete pairs do not qualify.
+
+### Read-only integration inventory
+
+Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
+
+Try `pathos n1nd advise "Validate integration"`. The preflight scans npm and Make targets and Python test/build filenames in the root, server, client, tests, scripts and tools. Bounds are 2048 entries, 48 candidates, 256 KiB per file and eight simple sibling imports per Python candidate. This is a partial discovery aid. Check skipped items and dynamic dependencies separately. The receipt covers discovered data only. Verification returns nonzero on drift, empty or skipped inventory. No scripts run. Use `pathos n1nd dispatch --help` for the batch schema.

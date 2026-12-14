@@ -225,3 +225,69 @@ function single(root,env,project,request,parse) {
   }
   return result;
 }
+
+// Inventory only. A digest proves file identity, never that the program is safe or passed.
+export function preflight(root) {
+  if(fs.lstatSync(root).isSymbolicLink())throw Error('Expected a regular workspace');
+  const recipes=[];
+  const hash=data=>createHash('sha256').update(data).digest('hex');
+  const skipped=[];
+  let examined=0;
+  const dirs=['','server','client','tests','scripts','tools'];
+  for(const dir of dirs){
+    const folder=path.join(root,dir);
+    let handle;
+    try {
+      const st=fs.lstatSync(folder);
+      if(!st.isDirectory() || st.isSymbolicLink()) { skipped.push(dir||'.'); continue; }
+      handle=fs.opendirSync(folder);
+      let entry;
+      while((entry=handle.readSync())){
+        if(++examined>2048 || recipes.length>=48){skipped.push('limit');break;}
+        const name=entry.name;
+        if(!entry.isFile() || !/^(?:test_[\w.-]+|[\w.-]+_test|(?:git_)?build(?:_[\w.-]+)?)\.py$/.test(name))continue;
+        if(name.length>96)continue;
+        const file=path.join(folder,name);
+        const stat=fs.lstatSync(file);
+        if(!stat.isFile()||stat.isSymbolicLink()||stat.size>MAX){skipped.push(dir||'.');continue;}
+        const bytes=fs.readFileSync(file);
+        const siblings=[],dependencies={};
+        for(const m of bytes.toString('utf8').matchAll(/^(?:from|import) ([A-Za-z_]\w{0,63})\b/gm)){
+          if(siblings.length>=8)break;
+          const sibling=m[1]+'.py';
+          const dep=path.join(folder,sibling);
+          const st=fs.lstatSync(dep,{throwIfNoEntry:false});
+          if(!st || siblings.includes(sibling))continue;
+          if(!st.isFile()||st.isSymbolicLink()||st.size>MAX){skipped.push(dir||'.');continue;}
+          siblings.push(sibling);
+          dependencies[sibling]=hash(fs.readFileSync(dep));
+        }
+        recipes.push({source:dir?dir+'/'+name:name,kind:name.startsWith('test_')||name.endsWith('_test.py')?'python-test':'python-build',
+          sha256:hash(bytes),siblingImports:siblings,dependencies});
+      }
+    } catch(e){if(e.code!=='ENOENT')skipped.push(dir||'.');}
+    finally{handle?.closeSync();}
+    if(skipped.includes('limit'))break;
+  }
+  for(const item of mine(root)){
+    if(recipes.length>=48){skipped.push('limit');break;}
+    const data=readSafe(root,item.source);
+    if(data!==null)recipes.push({...item,sha256:hash(data)});
+  }
+  recipes.sort((a,b)=>a.source.localeCompare(b.source));
+  const answer={recipes,skipped,executed:false,passed:null,
+    isolationRisk:recipes.some(r=>r.siblingImports?.length>0)};
+  return {answer,receipt:{operation:'preflight/v1',route:'local',answerSha256:hash(JSON.stringify(answer))}};
+}
+
+export function hybrid(root,request) {
+  if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
+    !/^(?:validar?|valide|verifique|conferir|validate|check) (?:a |the )?(?:integração|integration|testes|tests|build)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
+    /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
+  try{
+    const result=preflight(root);
+    if(!result.answer.recipes.length)return;
+    return {choice:'hybrid',partial:true,...result,
+      remaining:'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
+  }catch{return;}
+}
