@@ -298,3 +298,38 @@ test('syntax batches refuse traversal, duplicate names and oversized lists befor
  for(const names of [['one'],['a','A'],['a','../b'],['a','b.'],['a','b/c'],Array.from('abcdefghi')])
    await assert.rejects(runN1nd(['recipe','syntax','--batch',...names],root,{}),/distinct direct child/);
 });
+
+test('syntax batch isolates changed children and never caches a failed check',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'syntax-children-'));
+  const env={PATHOS_MEMORY_HOME:join(root,'state'),PATHOS_N1ND_ORIGIN:'lab'};
+  const names=['one','two','three'];
+  for(const name of names){
+    mkdirSync(join(root,name));
+    writeFileSync(join(root,name,'test_sample.py'),'x=1\r\n');
+  }
+  try{syntaxProof(join(root,'one'),env,'codex','fresh');}
+  catch(e){if(e.code==='ENOENT')return t.skip('Python unavailable');throw e;}
+  async function check(runs,ok=true){
+    const log=console.log;
+    let result,status;
+    try{
+      console.log=line=>{result=JSON.parse(line);};
+      status=await runN1nd(['recipe','syntax','--batch',...names],root,env);
+    }finally{console.log=log;}
+    assert.equal(status,ok?0:1);
+    assert.equal(result.ok,ok);
+    assert.deepEqual(result.results.map(r=>r.folder),names);
+    assert.deepEqual(result.results.map(r=>r.proof.compilerRuns),runs);
+    assert.deepEqual(result.results.map(r=>r.proof.syntaxOk),[true,ok,true]);
+  }
+  await check([1,1,1]);
+  await check([0,0,0]);
+  const file=join(root,'two','test_sample.py');
+  writeFileSync(file,'x=2\r\n');
+  await check([0,1,0]);
+  writeFileSync(file,'x=(\r\n');
+  await check([0,1,0],false);
+  await check([0,1,0],false);
+  writeFileSync(file,'x=2\r\n');
+  await check([0,0,0]);
+});
