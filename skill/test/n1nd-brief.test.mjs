@@ -33,6 +33,26 @@ const code = (fn) => {
   return null;
 };
 
+test('discovers complete top-level functions without executing sources', (t) => {
+  const { root } = fixture(t);
+  const body = 'raise RuntimeError()\r\n@decorate\r\nasync def soma(a, b):\r\n    return a+b\r\n';
+  writeFileSync(join(root, 'a.py'), body);
+  writeFileSync(join(root, 'b.py'), 'def other(): pass\n');
+  const spec = {goal: 'Confira `soma` e `other`', files: ['b.py', 'a.py'], accept: 'OK'};
+  const { receipt, prompt } = composeBrief(root, spec);
+  assert.deepEqual(receipt.refs.map(r => [r.path, r.start, r.end]), [['a.py', 2, 4], ['b.py', 1, 1]]);
+  assert.equal(receipt.refs[0].sha256, sha(body));
+  assert.doesNotMatch(prompt, /RuntimeError/);
+  assert.equal(code(() => composeBrief(root, {...spec, files:['a.py']})), 'not_found');
+  writeFileSync(join(root, 'b.py'), 'def other(): pass\ndef soma(): pass\n');
+  assert.equal(code(() => composeBrief(root, spec)), 'ambiguous');
+  assert.equal(code(() => composeBrief(root, {...spec, files:['../a.py']})), 'unsafe_path');
+  assert.equal(code(() => composeBrief(root, {...spec, refs:[]})), 'invalid_spec');
+  assert.equal(code(() => composeBrief(root, {...spec, goal:'No function'})), 'invalid_spec');
+  writeFileSync(join(root, 'b.py'), 'def broken(: pass\n');
+  assert.equal(code(() => composeBrief(root, spec)), 'parse_failed');
+});
+
 test('composes prompt and receipt without contents', (t) => {
   const { root, hash } = fixture(t);
   const { prompt, receipt } = composeBrief(root, base(hash));

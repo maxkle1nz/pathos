@@ -2,6 +2,18 @@
 
 ## Brief by reference
 
+If you know the Python functions but not their line numbers, use `files` and omit `refs` in `mission.brief.json`.
+
+```json
+{
+  "goal": "Audit `foo` and `bar`",
+  "accept": "List each return path and cite its line.",
+  "files": ["a.py", "b.py"]
+}
+```
+
+List up to 12 relative `.py` files and quote up to 12 distinct ASCII identifiers in backticks. N1ND uses an isolated Python 3.8+ parser to find module-level functions, including async definitions and decorators, without running the files. A missing or ambiguous name stops the handoff. Narrow the file list or supply explicit ranges. Automatic discovery reads the current files on each run. To pin reviewed content, copy the path, range and hash from each receipt entry into `refs` and remove `files`.
+
 When you know which lines matter, put the goal, acceptance criteria and source locations in `mission.brief.json`. Replace the placeholder with the SHA-256 of the **whole file** in hexadecimal.
 
 ```json

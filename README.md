@@ -82,7 +82,7 @@ In your working repository, run `pathos memory init my-project` once. Record a d
 
 [How N1ND works](docs/n1nd/README.en.md) · [Quick start](docs/n1nd/GUIDE.md)
 
-Delegating a review? Preview `pathos n1nd brief mission.brief.json` locally, then pass `@brief:mission.brief.json` as the pool prompt. N1ND checks file hashes and includes overlapping lines only once. [Brief format](docs/n1nd.md#brief-by-reference)
+Delegating a review? Preview `pathos n1nd brief mission.brief.json` locally, then pass `@brief:mission.brief.json` as the pool prompt. N1ND checks file hashes and includes overlapping lines only once. For Python, list candidate files and put function names in backticks in the goal. N1ND finds the lines for you. [Brief format](docs/n1nd.md#brief-by-reference)
 
 Use `advise --brief --batch` for independent consultations in one process. In `net`, `adviceBatches.complete` counts batches with all items recorded. It does not confirm execution.
 

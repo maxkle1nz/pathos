@@ -1,9 +1,9 @@
-// n1nd-brief: pure, synchronous brief composer for N1ND handoffs.
-// composeBrief(root, spec) reads only the verified line ranges named in spec.refs
-// and returns { prompt, receipt }. It never writes anything and never spawns processes.
+// Explicit refs stay in-process. Discovery sends only approved snapshots to an
+// isolated Python AST parser, never imports workspace code or executes it.
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 
 export const PROTOCOL = 'L1GHT/1.0';
 export const LIMITS = Object.freeze({
@@ -136,6 +136,49 @@ function normalizeAccept(accept) {
   return items.map((a, i) => checkText(a, `spec.accept[${i}]`));
 }
 
+const parseFunctions = `
+import ast, json, sys
+names, sources = json.loads(sys.stdin.buffer.read())
+hits = {name: [] for name in names}
+for index, source in enumerate(sources):
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in hits:
+            matches = hits[node.name]
+            if len(matches) < 2:
+                start = min([node.lineno] + [d.lineno for d in node.decorator_list])
+                matches.append([index, start, node.end_lineno])
+print(json.dumps(hits))
+`;
+
+function discoverFunctions(root, goal, paths, cache) {
+  if (!Array.isArray(paths) || !paths.length) fail('invalid_spec', 'Supply refs or a non-empty files list');
+  const names = [...new Set([...goal.matchAll(/`([a-zA-Z_]\w*)`/g)].map(m => m[1]))];
+  if (!names.length || goal.replace(/`[a-zA-Z_]\w*`/g, '').includes('`')) {
+    fail('invalid_spec', 'Quote each Python function name with backticks');
+  }
+  if (paths.length > LIMITS.maxRefs || names.length > LIMITS.maxRefs) fail('too_large', 'Too many files or functions');
+  const snapshots = paths.map(path => {
+    const segs = checkRelPath(path);
+    if (!path.endsWith('.py')) fail('invalid_spec', 'Discovery accepts only .py files');
+    const file = loadFile(resolveSafe(root, segs, path), path, cache);
+    if (file.lines.some(line => line.includes('\r'))) fail('invalid_text', 'Unsupported line endings');
+    return file;
+  });
+  const result = spawnSync(process.platform === 'win32' ? 'python' : 'python3',
+    ['-I', '-S', '-B', '-c', parseFunctions], {
+      windowsHide: true, cwd: dirname(process.execPath), timeout: 5000, maxBuffer: 65536,
+      input: JSON.stringify([names, snapshots.map(file => file.lines.join('\n'))]), encoding: 'utf8',
+    });
+  if (result.error || result.status !== 0) fail('parse_failed', 'Check Python 3.8+ and syntax of all selected files');
+  const hits = JSON.parse(result.stdout);
+  return names.map(name => {
+    if (!hits[name].length) fail('not_found', 'No module function named ' + name);
+    if (hits[name].length !== 1) fail('ambiguous', 'Multiple module functions named ' + name);
+    const [i, start, end] = hits[name][0];
+    return {path: paths[i], start, end, sha256: snapshots[i].sha256};
+  });
+}
+
 export function composeBrief(root, spec) {
   if (typeof root !== 'string' || root === '') fail('invalid_spec', 'root must be a non-empty string');
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) fail('invalid_spec', 'spec must be an object');
@@ -149,8 +192,11 @@ export function composeBrief(root, spec) {
 
   const goal = checkText(spec.goal, 'spec.goal');
   const accept = normalizeAccept(spec.accept);
-  if (!Array.isArray(spec.refs) || spec.refs.length === 0) fail('invalid_spec', 'spec.refs must be a non-empty array');
-  if (spec.refs.length > LIMITS.maxRefs) fail('too_large', `spec.refs exceeds ${LIMITS.maxRefs} entries`);
+  const cache = new Map();
+  if (spec.refs !== undefined && spec.files !== undefined) fail('invalid_spec', 'Use either refs or files');
+  const refs = spec.refs === undefined ? discoverFunctions(rootReal, goal, spec.files, cache) : spec.refs;
+  if (!Array.isArray(refs) || refs.length === 0) fail('invalid_spec', 'spec.refs must be a non-empty array');
+  if (refs.length > LIMITS.maxRefs) fail('too_large', `spec.refs exceeds ${LIMITS.maxRefs} entries`);
 
   let packetText = null;
   if (spec.packet !== undefined && spec.packet !== null) {
@@ -160,9 +206,8 @@ export function composeBrief(root, spec) {
     packetText = checkText(pk.prompt_markdown, 'packet.prompt_markdown', { maxBytes: LIMITS.maxPacketBytes });
   }
 
-  const cache = new Map();
   const perFile = new Map();
-  for (const [i, ref] of spec.refs.entries()) {
+  for (const [i, ref] of refs.entries()) {
     if (ref === null || typeof ref !== 'object' || Array.isArray(ref)) fail('invalid_spec', `refs[${i}] must be an object`);
     const segs = checkRelPath(ref.path);
     const { start, end } = ref;
@@ -240,8 +285,8 @@ export function composeBrief(root, spec) {
   const receipt = {
     protocol: PROTOCOL,
     refs: receiptRefs,
-    refsRequested: spec.refs.length,
-    refsDeduplicated: spec.refs.length - receiptRefs.length,
+    refsRequested: refs.length,
+    refsDeduplicated: refs.length - receiptRefs.length,
     packet: packetText === null ? null : { bytes: byteLength(packetText), sha256: sha256(packetText) },
     promptBytes,
     promptSha256: sha256(prompt),

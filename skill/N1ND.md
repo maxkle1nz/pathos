@@ -7,6 +7,8 @@ description: Antes de gerar, delegar ou repetir trabalho, avaliar montagem por r
 
 Ao delegar trechos conhecidos, use `pathos n1nd brief mission.brief.json` para conferir a prévia local e o recibo. No JSON, informe `goal`, `accept` e `refs` com `path` relativo, `start` e `end` inclusivos a partir de 1 e `sha256` do arquivo inteiro. Se o arquivo mudou, revise as linhas antes de atualizar o hash. Com envio autorizado, use `pathos pool run claude --leitura -- -p --model MODEL @brief:mission.brief.json`, substituindo `MODEL` pelo modelo escolhido.
 
+Sem as linhas, omita `refs`, liste até 12 caminhos relativos `.py` em `files` e escreva até 12 nomes ASCII distintos entre crases em `goal`. O Python 3.8+ isolado localiza funções de módulo, inclusive assíncronas e seus decoradores, sem executar os arquivos. Se faltar uma função ou houver ambiguidade, a montagem para. Refine a lista ou use `refs` para fixar os trechos revisados.
+
 Antes de escrever ou delegar, procure conteúdo existente, transformações repetidas, lotes e verificações iguais entre agentes. Repasse esta orientação aos executores. No Windows use o lançador pathos.cmd da instalação local. Confira a versão local com pathos n1nd --help.
 
 Para comparar arquivos locais sem script pronto, use `pathos n1nd compare a.bin b.bin` diretamente após a orientação do hook, sem repetir a consulta. Aceita 2 a 32 caminhos relativos, sem links. Confira `equal` (diferença também retorna sucesso) e `sha256` na ordem informada. Preserve scripts já validados. `stats --all` separa `comparisons` dos recibos de montagem.
