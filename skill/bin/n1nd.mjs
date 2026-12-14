@@ -160,7 +160,7 @@ const help = [
   "  pathos n1nd mine | cost '<JSON>'",
   "  pathos n1nd bind-root <registered-project> <work|lab|proof> (recipe sharing only)",
   "  pathos n1nd capabilities  (operation catalog, JSON)",
-  "  pathos n1nd preflight [test|build] | recipe find <terms> | recipe verify <answerSha256> | recipe syntax [--fresh | --query <queryId>]",
+  "  pathos n1nd preflight [test|build] | recipe find <terms> | recipe verify <answerSha256> | recipe syntax [--fresh | --query <queryId> | --batch <dir1> <dir2> ... (2-8 child directories)]",
   "  pathos n1nd brief <mission.brief.json>  (local prompt and receipt; pool --leitura with @brief:mission.brief.json)",
   "  pathos n1nd [--client codex|claude|hermes] read-stream",
   "  pathos n1nd net [--all]",
@@ -1475,6 +1475,24 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   if(action==="dispatch" && args.length===1 && ["--help","-h"].includes(args[0])){
     emit('pathos n1nd dispatch <manifest.json>\nRelative manifest, max 512 KiB, 1-32 agents. Interleaves local batches, no model call.\n{"schema":"pathos-dispatch-v1","agents":[{"agent":"a","files":["a.jobs.json"]}]}');
     return 0;
+  }
+  if(action==="recipe" && args[0]==="syntax" && args[1]==="--batch"){
+    const names=args.slice(2);
+    if(names.length<2 || names.length>8 || new Set(names.map(n=>n.toLowerCase())).size!==names.length ||
+       names.some(n=>!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(n) || n.endsWith('.')))
+      throw Error('Expected 2-8 distinct direct child folder names');
+    const results=names.map(folder=>{
+      const root=join(cwd,folder);
+      try{
+        const st=lstatSync(root);
+        if(!st.isDirectory() || st.isSymbolicLink())throw Error();
+        const proof=syntaxProof(root,proofEnv(root,env),metricClient(env));
+        return {folder,proof};
+      }catch{return {folder,error:'unavailable'};}
+    });
+    const ok=results.every(r=>r.proof?.syntaxOk===true);
+    emit(JSON.stringify({ok,results}));
+    return ok?0:1;
   }
   if(action==="recipe" && args[0]==="syntax" && args[1]==="--query" && args.length===3){
     const id=args[2],dir=catalog(cwd,env,"n1nd-metrics"),inventory=preflight(cwd);

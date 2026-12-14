@@ -292,3 +292,9 @@ test('package initializer is a static isolation risk and invalidates the receipt
  writeFileSync(init,'x=2');
  assert.notEqual(preflight(root).receipt.answerSha256,plan.receipt.answerSha256);
 });
+
+test('syntax batches refuse traversal, duplicate names and oversized lists before compiling',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'syntax-batch-'));
+ for(const names of [['one'],['a','A'],['a','../b'],['a','b.'],['a','b/c'],Array.from('abcdefghi')])
+   await assert.rejects(runN1nd(['recipe','syntax','--batch',...names],root,{}),/distinct direct child/);
+});
