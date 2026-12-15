@@ -207,7 +207,7 @@ export function recordMetric(directory, kind, result, env = {}) {
               ["manual","brief"].includes(row[1]) && env.PATHOS_N1ND_METRICS!=="0"){
             try { linkRequest(db,result); } catch { /* Optional shadow evidence must not suppress other metrics. */ }
           }
-          if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing|symbol-location)\/v1$/.test(result.localOperation)){
+          if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing|symbol-location|janitor-status)\/v1$/.test(result.localOperation)){
             if(/^[0-9a-f]{64}$/.test(result.answerKey)){
               db.exec("CREATE TABLE IF NOT EXISTS answer_keys(id TEXT PRIMARY KEY, fingerprint TEXT)");
               db.prepare("INSERT OR IGNORE INTO answer_keys VALUES(?,?)").run(result.query,result.answerKey);
@@ -374,6 +374,7 @@ export function allMetrics(root,excluded=new Set()) {
   const days = new Map();
   const inventoryClients = new Map();
   const usage = new Map();
+  const janitor = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
     if (!entry.isDirectory() || !/^[0-9a-f]{64}$/.test(entry.name)) continue;
     const dir = join(root, entry.name);
@@ -381,6 +382,12 @@ export function allMetrics(root,excluded=new Set()) {
       if (!existsSync(join(dir, filename)) || !lstatSync(join(dir, filename)).isFile()) continue;
       const r = readMetrics(dir);
       if(r.origin||excluded.has(entry.name)){totals.excludedNonWork=(totals.excludedNonWork||0)+1;continue;}
+      for (const row of r.janitorUsage) {
+        const key = row.client + "/" + row.channel;
+        const prior = janitor.get(key);
+        if (prior) prior.n += row.n;
+        else janitor.set(key, row);
+      }
       for(const row of r.usageByClient){
         const key=row.client+"/"+row.channel;
         const prior=usage.get(key);
@@ -437,6 +444,7 @@ export function allMetrics(root,excluded=new Set()) {
   totals.inventoryByClient = [...inventoryClients.keys()].sort().map(key => inventoryClients.get(key));
   totals.inventory = inventoryTotals(totals.inventoryByClient);
   totals.usageByClient = [...usage.keys()].sort().map(key=>usage.get(key));
+  totals.janitorUsage = [...janitor.keys()].sort().map(key => janitor.get(key));
   return totals;
 }
 
@@ -444,7 +452,7 @@ export function readMetrics(directory) {
   const report = { dailyUTC: [], proposals: { calls: 0, distinctPlans: 0, assembledWithin30m: 0 },
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
-    inventory: inventoryTotals([]), inventoryByClient: [], usageByClient: [],
+    inventory: inventoryTotals([]), inventoryByClient: [], usageByClient: [], janitorUsage: [],
     schema: "pathos-n1nd-metrics-v1",
     afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), completedLocal:0, catalogReceipts:0, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
@@ -478,9 +486,16 @@ export function readMetrics(directory) {
     if(has('consultations')){
       const joinBatch=has('advice_batches')?"LEFT JOIN advice_batches b USING(id)":
         "LEFT JOIN (SELECT NULL id,NULL group_id,NULL size) b USING(id)";
+      const usageChannel = "CASE WHEN b.group_id IS NULL THEN c.channel WHEN c.channel='prompt' THEN 'promptBatch' ELSE 'batch' END";
+      if (has("local_answers")) {
+        report.janitorUsage = db.prepare(`SELECT c.client, ${usageChannel} AS channel, count(*) AS n
+          FROM consultations c JOIN local_answers a USING(id) ${joinBatch}
+          WHERE c.state='completed' AND a.operation='janitor-status/v1'
+          GROUP BY 1,2 ORDER BY 1,2`).all().map(row => ({ ...row }));
+      }
       report.usageByClient=db.prepare(`SELECT client,channel,count(*) calls,sum(n) queries,sum(batch) batches,
         sum(done) completed,sum(part) partial,sum(done>0) callsWithCompletion,sum(n<>expected) incompleteBatches
-        FROM (SELECT client,CASE WHEN b.group_id IS NULL THEN c.channel WHEN c.channel='prompt' THEN 'promptBatch' ELSE 'batch' END channel,
+        FROM (SELECT client,${usageChannel} channel,
           b.group_id IS NOT NULL batch,coalesce(b.size,1) expected,count(*) n,
           sum(c.state='completed') done,sum(c.state='partial') part
           FROM consultations c ${joinBatch} GROUP BY c.client,coalesce(b.group_id,c.id))

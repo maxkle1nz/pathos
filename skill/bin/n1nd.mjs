@@ -1,3 +1,4 @@
+import { janitorReceipt } from "./n1nd-janitor.mjs";
 import { openSync, closeSync, readSync, fstatSync, lstatSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -110,6 +111,10 @@ import {economy} from './n1nd-economy.mjs';
 import {routeExceptions} from './n1nd-routing.mjs';
 
 import {gitContext} from './n1nd-git.mjs';
+export function janitorRequest(text) {
+  return typeof text === "string" && text.length < 100 && !/[\r\n]/.test(text) &&
+    /^(?:status (?:do )?janitor|janitor status|(?:últim[ao]|ultim[ao]) (?:revisão|revisao|recibo) do janitor|last janitor (?:review|receipt))\??$/iu.test(text.trim());
+}
 export function analysisRequest(text){
   if(typeof text!=="string" || text.length>250 || /[\r\n]/.test(text))return;
   const git=/^(?:preparar contexto git|analisar contexto git|contexto git|prepare git context|git context)(?: (?:desde|since) ([a-f0-9]{40}|[a-f0-9]{64}))?$/i.exec(text);
@@ -145,6 +150,7 @@ function analyzeLocal(cwd,kind,file){
 }
 
 export function localCatalog(cwd,env,request){
+  if(janitorRequest(request))return env.PATHOS_N1ND_AUTO!=="0" ? janitorReceipt(cwd) : undefined;
   if(env.PATHOS_N1ND_AUTO!=="0" && symbolRequest(request))return symbolLocation(cwd,request);
   const analysis=analysisRequest(request);
   if(analysis && env.PATHOS_N1ND_AUTO!=="0")return analyzeLocal(cwd,...analysis);
@@ -173,6 +179,7 @@ export function observeVerifiedHash(root,env,file,event,expected){
   }
 }
 const help = [
+  "  pathos n1nd advise 'Janitor status' (last recorded run at enabled root, not a fresh check)",
   "  pathos n1nd advise 'Git context [since <full ancestor SHA>]' (commits only, run at repo root)",
   "  pathos n1nd analyze <manifest|context|regression|economy|routing> <local.json> (read-only, current folder, <=512 KiB)",
   "  pathos n1nd mine | cost '<JSON>'",
@@ -609,7 +616,7 @@ function promptReads(cwd,env,query){
   const lines=query.trim().split(/\r?\n/);
   if(lines.length<2||lines.length>12||!lines.every(s=>/^[-*] \S/.test(s)))return;
   const tasks=lines.map(line=>line.slice(2).trim());
-  const allowed=q=>["Count lines","Count LF bytes","Compute SHA-256","Compare files"].includes(catalogRequest(q)?.goal) || symbolRequest(q);
+  const allowed=q=>janitorRequest(q) || ["Count lines","Count LF bytes","Compute SHA-256","Compare files"].includes(catalogRequest(q)?.goal) || symbolRequest(q);
   if(!tasks.every(allowed)||tasks.filter(symbolRequest).length>1)return;
   const results=[],remaining=[],id=randomUUID().replaceAll("-","");
   const items=[...new Set(tasks)];
@@ -649,7 +656,7 @@ export function beforeAgent(cwd,env,request){
       JSON.stringify({queryId:env[trace]?.id,followup:plan.followup,syntaxOk:plan.proof?.syntaxOk,reused:plan.proof?.reused,pythonSyntaxFilesOnly:plan.proof?.filesChecked,sources:[...new Set(recipes.map(r=>r.source))].slice(0,8),checkImports:recipes.filter(r=>r.siblingImports?.length||r.unresolvedImports?.length).slice(0,4).map(r=>r.source),count:recipes.length,inventory:plan.receipt.answerSha256});
   }
   const local=localCatalog(cwd,env,query);
-  if(local && local.receipt.operation!=="json-keys/v1" && (local.receipt.operation==="symbol-location/v1" || JSON.stringify(local.answer).length<=1200)){
+  if(local && local.receipt.operation!=="json-keys/v1" && (local.receipt.operation==="janitor-status/v1" || local.receipt.operation==="symbol-location/v1" || JSON.stringify(local.answer).length<=1200)){
     if(env[trace])env[trace].states.push("completed");
     trackAdvice(cwd,env,"prompt",{family:"literal",learnedAlias:local.receipt.learnedAlias, localOperation:local.receipt.operation,localResult:local},false);
     if(local.receipt.operation==="symbol-location/v1")
@@ -1691,6 +1698,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     const extra=[
       ...["manifest","context","regression","economy","routing"].map(k=>[k+"/v1","advise","Analyze "+k+" data.json"]),
       ["git-context/v1","advise","Git context"],
+      ["janitor-status/v1","advise","Janitor status"],
       ["npm-runner/v1","advise","Identify npm test runner"],
       ["compound/v1","advise","Count lines in package.json and identify npm test runner"],
       ["preflight/v1","preflight","preflight test"],
@@ -1873,7 +1881,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
             inventory:plan.receipt.answerSha256,queryId:env[trace].id}));
           return 0;
         }
-        const explicitRead = symbolRequest(args[0]) ||
+        const explicitRead = janitorRequest(args[0]) || symbolRequest(args[0]) ||
           ["Compute SHA-256","Count lines","Count LF bytes","Compare files"].includes(catalogRequest(args[0])?.goal);
         if(explicitRead || /^(?:hash|linhas|lines) [\w./-]{1,180}$/i.test(args[0])){
           const hit=localCatalog(cwd,env,args[0]);

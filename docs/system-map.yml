@@ -74,6 +74,7 @@ unidades:
   skill/bin/n1nd-auto.mjs: { papel: N1ND → compara SHA256 em advise e pool ou copia função com escrita explícita no pool }
   skill/bin/n1nd/safe_copy.py: { papel: N1ND → valida cópia de função e cria arquivo novo com recibo }
   skill/bin/n1nd-post.mjs: { papel: N1ND → propõe cópia validada na entrada com fonte explícita ou após leitura simples em perfis configurados de Codex e Claude }
+  skill/bin/n1nd-janitor.mjs: { papel: N1ND → recibo local da última revisão JANITOR }
   skill/bin/n1nd.mjs: { papel: N1ND → inspect restringe a prévia à fonte selecionada antes da escrita. compare verifica SHA-256 local e stats conta comparações separadas de aplicações. advise descobre funções e seções em subpastas sem linhas e marca montagem parcial antes de testes. advise e hook preparam prévia local de intervalos exatos e stats --all agrega consultas sugestões subtarefas e recibos por dia UTC e cliente. advise destaca subtarefas sem executar e aceita palavras separadas em modo breve. advise --brief reduz respostas diretas e sinaliza rotinas reutilizáveis. N1ND → advise valida --project pela pasta e mostra ajuda específica. N1ND → destino literal em subpasta existente sem sobrescrita. N1ND → stats.genericActivity conta sugestões genéricas e repetições em 30 minutos / advise --meter e observe capturam consumo nativo de sessão dedicada Codex Claude ou Hermes / observe mede intervalos de usage sample sem sobreposição por projeto / stats.observedCosts calcula consumo por entrega validada incluindo falhas / advise distingue cópia de pasta de montagem de arquivo / skip classifica descartes de sugestões recentes e separa planos genéricos em stats.genericSkips / stats atribui consultas e recibos por cliente e correlaciona planos literais de assemble e apply por primeiro recibo por pasta em 30 minutos / report envia falhas à caixa pathos-next-prompt / resolve reaplica edições e cópias entre arquivos com blocos Python deslocados após nova validação local / expansionEconomics avalia custo pareado incluindo coordenação / editSession mantém lições verificadas em memória ou SQLite por projeto e revisão / edit planeja contexto Python e monta prévias por referência com seleção opcional do Jev / assemble verifica e cria arquivos novos antes do modelo / route para um lote / queue para lotes independentes / dispatch para intercalar agentes confiáveis / group para agrupar exceções por contextBytes com histórico e Jev opcional para detectar ausências em inventários completos / adaptive seleciona contexto e modelo com histórico verificado. Só gerar pendências e validar por destino }
   skill/bin/n1nd: { papel: composição por referência e aprendizado de operações aceitas, incluindo jobs automáticos, candidatos de dois exemplos e referências de catálogo }
   skill/bin/n1nd/__init__.py: { papel: Versão do motor local }
@@ -151,8 +152,14 @@ unidades:
   skill/bin/memory-install.mjs: { papel: Módulo }
   skill/bin/memory-north.mjs: { papel: Módulo }
   skill/bin/memory.mjs: { papel: Módulo }
-  skill/bin/mission-measurement.mjs: { papel: Módulo }
   skill/bin/mission.mjs: { papel: Módulo }
+  skill/bin/n1nd-adoption.mjs: { papel: Módulo }
+  skill/bin/n1nd-context.mjs: { papel: Módulo }
+  skill/bin/n1nd-economy.mjs: { papel: Módulo }
+  skill/bin/n1nd-git.mjs: { papel: Módulo }
+  skill/bin/n1nd-manifest.mjs: { papel: Módulo }
+  skill/bin/n1nd-regression.mjs: { papel: Módulo }
+  skill/bin/n1nd-routing.mjs: { papel: Módulo }
   skill/bin/next-prompt-cli.mjs: { papel: Módulo }
   skill/bin/next-prompt-session.mjs: { papel: Módulo }
   skill/bin/next-prompt.mjs: { papel: Módulo }
@@ -196,7 +203,7 @@ produtos:
   - { nome: cli, de: [bin, skill/bin, skill/test] }
   - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-reader.mjs, skill/bin/janitor-pairs.mjs, skill/bin/janitor-review.mjs, skill/bin/janitor-map.mjs, skill/bin/janitor-map-git.mjs, skill/bin/janitor-map-yaml.mjs, skill/bin/janitor-decision.mjs, skill/bin/janitor-budget.mjs, skill/bin/janitor-model.mjs, skill/bin/janitor-cerebras.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md, docs/janitor-options.txt] }
   - { nome: site, de: [src, public] }
-  - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd-symbol.mjs, skill/bin/n1nd-hermes-stats.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
+  - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd-janitor.mjs, skill/bin/n1nd-symbol.mjs, skill/bin/n1nd-hermes-stats.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
 
 # Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, .yml e .yaml, apenas contagem de linhas e SHA-256.
 # Codex e Claude usam stats.afterDirect para contar a primeira leitura ou SHA256 verificado em até 120 s após pathos n1nd advise manual isolado com direct sem resposta, na mesma sessão e pasta. Sequência não prova economia.

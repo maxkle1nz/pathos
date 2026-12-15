@@ -70,6 +70,14 @@ export function reviewDocument(text, { target, sources, blocks }, review) {
       } else pending.set(item.key, { claim, fact });
     }
   }
+  // Deduplicate only eligible pairs in this pass. Local provenance and
+  // enrollment checks above still apply independently to every destination.
+  for (const key of pending.keys()) {
+    if (!review.n1ndPairs?.has(key)) continue;
+    cache[key] = review.n1ndPairs.get(key);
+    pending.delete(key);
+    report.reusedPairs = (report.reusedPairs ?? 0) + 1;
+  }
   const batch = review.infer ? [...pending].slice(0, review.remaining ?? 5) : [];
   if (batch.length) {
     review.remaining = (review.remaining ?? 5) - batch.length;
@@ -78,7 +86,10 @@ export function reviewDocument(text, { target, sources, blocks }, review) {
     try { decisions = (review.compare ?? compareFacts)(batch.map(([, pair]) => pair)); }
     catch { /* Leave unavailable decisions pending until explicit retry. */ }
     const valid = Array.isArray(decisions) && decisions.length === batch.length && decisions.every(n => [0, 1, 2].includes(n));
-    batch.forEach(([key], i) => { cache[key] = valid ? decisions[i] : -1; });
+    batch.forEach(([key], i) => {
+      cache[key] = valid ? decisions[i] : -1;
+      if (valid) review.n1ndPairs?.set(key, cache[key]);
+    });
   }
   const parts = [];
   let cursor = 0;

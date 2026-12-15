@@ -103,3 +103,22 @@ test("CLI review honors prior manual edits and restore is byte-exact for documen
   assert.equal(call("check", 1).documents[0].manual, 1);
   assert.equal(f.read(), old);
 });
+test("N1ND shares a decision only for eligible identical pairs within one JANITOR pass", () => {
+  const f = fixture(before, after);
+  for (const name of ["second.md", "other.md"]) {
+    f.write(name, name === "other.md" ? "# Windows\n\n" + before : before);
+    f.config.documents.push({ target: name, sources: ["source.txt"] });
+  }
+  let calls = 0;
+  const review = { infer: true, compare(pairs) { calls++; assert.equal(pairs.length,1); return [1]; } };
+  const dry = runJanitor(f.root, f.config, { review });
+  assert.equal(dry.documents[1].reusedPairs, 1);
+  assert.equal(dry.documents[2].ambiguous, 1);
+  assert.equal(calls, 1);
+  const result = runJanitor(f.root, f.config, { review, apply: true });
+  assert.equal(calls, 2);
+  assert.equal(result.documents[1].reusedPairs, 1);
+  assert.equal(f.read(), after);
+  assert.equal(readFileSync(join(f.root, "second.md"), "utf8"), after);
+  assert.equal(readFileSync(join(f.root, "other.md"), "utf8"), "# Windows\n\n" + before);
+});

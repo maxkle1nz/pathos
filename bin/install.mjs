@@ -95,7 +95,7 @@ function install() {
     "__init__", "__main__", "agent", "anchors", "automatic", "build", "collective", "discovery", "edit", "safe_copy", "engine",
     "declarations", "semantic", "free_refs", "intent", "learning", "multi", "operations", "parts", "rpc", "select_text", "selective", "storage", "transfer",
   ];
-  const components = ["adoption", "auto", "brief", "context", "economy", "git", "gold", "hermes", "hermes-stats", "loop", "manifest", "meter", "metrics", "net", "policy", "pool", "post", "read", "reasons", "regression", "repeat", "results", "routing", "shared", "symbol", "worker"];
+  const components = ["adoption", "auto", "brief", "context", "economy", "git", "gold", "hermes", "hermes-stats", "janitor", "loop", "manifest", "meter", "metrics", "net", "policy", "pool", "post", "read", "reasons", "regression", "repeat", "results", "routing", "shared", "symbol", "worker"];
   const engine = [
     ...modules.map(name => "bin/n1nd/" + name + ".py"),
     "bin/n1nd.mjs", "bin/mission-plan.mjs", "references/agent-sync.md",

@@ -118,11 +118,11 @@ export async function buildMissionPlan(input, {
   const { brief, text } = briefFingerprint(input, cwd);
   let checklist;
   if (brief.kind === "text" && env.PATHOS_N1ND_AUTO !== "0" && input.length <= 4096) {
-    const { analysisRequest, catalogRequest, localCatalog } = await import("./n1nd.mjs");
+    const { analysisRequest, janitorRequest, catalogRequest, localCatalog } = await import("./n1nd.mjs");
     const { symbolRequest } = await import("./n1nd-symbol.mjs");
     const { compileReadList } = await import("./n1nd-brief.mjs");
     checklist = compileReadList(input, {
-      specialized: request => analysisRequest(request) || symbolRequest(request),
+      specialized: request => janitorRequest(request) || analysisRequest(request) || symbolRequest(request),
       catalogRequest, resolveRead: request => localCatalog(cwd, env, request),
     });
     if (checklist && (light || !checklist.pending)) return {

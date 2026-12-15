@@ -5,6 +5,8 @@ description: Antes de gerar, delegar ou repetir trabalho, avaliar montagem por r
 
 # N1ND em teste · Codex, Claude e Hermes
 
+**Última revisão do JANITOR.** Na raiz habilitada, use `pathos n1nd advise "Status do JANITOR"` ou inclua o pedido no L1GHT. O recibo resume a última execução registrada sem reler os documentos. Para conferir o conteúdo atual, use `pathos janitor check`. Em uma mesma revisão, o N1ND reaproveita decisões locais sobre pares de frases idênticos entre documentos elegíveis. `stats.janitorUsage` conta respostas do advise e dos hooks por cliente e canal. O agregado de trabalho exclui laboratório e provas. Uma consulta não comprova economia.
+
 **L1GHT para leituras independentes.** Use `pathos mission plan --light --line "Conte as linhas de package.json" --line "Explique README.md"` com 2 a 12 pedidos. Cada resposta aparece uma vez. Resolva `@1` pelo primeiro `answer` com essa referência no mesmo plano. Na mesma pasta, repita o comando com `--verify-plan <id>` para conferir as provas locais. Delegue só os itens autorizados de `routing.remaining` e reúna por `item`. Se a verificação falhar, descarte o resultado. Use `pathos mission plan --json` para opções de conta e recibos detalhados. Preserve pedidos dependentes inteiros. Nenhum agente é despachado.
 
 Em pathos n1nd stats, completedLocal conta consultas concluídas localmente, catalogReceipts detalha novos recibos do catálogo e apply conta alterações. Compare scope.catalog entre pastas. stats, net e mine aceitam --project apenas na pasta correspondente. Em pathos mission plan use uma leitura por linha com "- ". Após dois sha256sum verificados no mesmo arquivo, tente "hash arquivo.cfg".

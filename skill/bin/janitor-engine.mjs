@@ -503,6 +503,8 @@ export function semanticInput(root, config) {
 }
 
 export function runJanitor(root, config, { apply = false, beforeWrite, semantic, review = {}, systemMap } = {}) {
+  // One request-scoped cache, even if the caller reuses its review options.
+  review.n1ndPairs = new Map();
   const realRoot = rootDirectory(root);
   if (beforeWrite !== undefined && typeof beforeWrite !== "function") fail("beforeWrite deve ser funcao");
   if (semantic !== undefined && typeof semantic !== "function") fail("semantic deve ser funcao");
