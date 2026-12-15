@@ -56,4 +56,19 @@ Em uma variação exploratória, o Qwen avaliou cada descrição separadamente. 
 
 Em outro piloto, oito diffs sintéticos curtos pediram revisão de uma frase de manual em português. Inkling 2 Small preservou a opção depreciada e a nova, a exigência de --apply e o escopo limitado do SHA-256 para YAML. GPT-OSS 120B omitiu a opção nova e Qwen a depreciação. Ambos mantiveram a frase sobre JSON sem mencionar o novo suporte ao hash de YAML. A instrução permitia manter a frase quando ainda era válida. A mediana foi 387 ms no Inkling, 308 ms no GPT-OSS e 294 ms no Qwen, em chamadas concorrentes. Os dois primeiros usaram esforço baixo e o último, sem raciocínio. Sem medição de PR longo, saturação ou revisão de imagens. Nenhuma troca automática do JANITOR.
 
+## Manuais extensos e trechos verificados · 15 de dezembro de 2026
+
+Três manuais sintéticos de 216 linhas e aproximadamente 24 KB cada continham 12 mudanças esperadas no total. Um simulador local procurou nomes de opções do diff, incluindo repetições, e passou as linhas ao N1ND para montagem por referência com conferência de SHA-256. Os recortes tinham 6, 30 e 6 linhas. O segundo exigiu três grupos de referências. Cada modelo recebeu os três manuais completos e depois os recortes, alternando a ordem por caso. Foram 18 chamadas ao Cerebras. A saída era um mapa de números de linha e frases, com teto de 1.800 tokens. O avaliador recusou respostas truncadas, descartou linhas byte a byte iguais ao original e comparou a edição inteira com o gabarito preparado antes do ensaio.
+
+| Modelo e entrada | Manuais exatos | Linhas corretas de 12 | Edições indevidas | Tokens de entrada + saída |
+| --- | ---: | ---: | ---: | ---: |
+| Inkling 2 Small integral | 3/3 | 12 | 0 | 20.580 + 2.099 |
+| Inkling 2 Small trechos | 2/3 | 8 | 0, uma resposta truncada | 2.058 + 2.809 |
+| GPT-OSS 120B integral | 1/3 | 11 | 2 | 19.496 + 1.209 |
+| GPT-OSS 120B trechos | 1/3 | 12 | 2 | 1.959 + 1.185 |
+| Qwen 3.8 27B integral | 0/3 | 8 | 3 | 21.335 + 1.226 |
+| Qwen 3.8 27B trechos | 3/3 | 12 | 0 | 1.944 + 283 |
+
+O Qwen com trechos devolveu duas linhas redundantes. Sem descartá-las, apenas dois pacotes eram exatos. A reconstrução local produziu o mesmo texto final dos três resultados integrais aceitos do Inkling. O Qwen usou esforço desativado e os demais esforço baixo. As tarifas diferem. Tokens da API não incluem coordenação. O ensaio favorece correspondências literais, com nomes das opções presentes em todas as frases afetadas. Ainda faltam referências indiretas, alterações espalhadas entre documentos e revisão independente. Nenhuma edição automática foi habilitada.
+
 [Voltar ao N1ND](README.md) · [Conhecer o PATHOS](../../README.pt-BR.md)
