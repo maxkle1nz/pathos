@@ -117,3 +117,14 @@ test("coordinator relation requires two identities and never returns session key
  assert.equal(routeOf({reason:"mixed",local:8,remote:8}),null);
  assert.equal(routeOf({reason:"local",local:1,remote:1}),null);
 });
+
+test('diagnostic uses fixed categories and does not invent legacy reasons',async()=>{
+ const {root,run}=setup();
+ await run('claude',{reason:'child-args',kind:'output'});
+ await run('codex',{reason:'child-args',kind:'untrusted-private-flag'});
+ await run('claude',{reason:'child-args'});
+ await run('codex',{reason:'local',local:1,remote:0,kind:'limits'});
+ assert.deepEqual(routing(root).childArgs,{output:1,unclassified:2});
+ const db=new DatabaseSync(join(root,'n1nd-results.sqlite'),{readOnly:true});
+ try{assert.deepEqual(db.prepare('SELECT kind FROM run_arg_kind').all().map(r=>r.kind),['output']);}finally{db.close();}
+});

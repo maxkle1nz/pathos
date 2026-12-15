@@ -19,6 +19,8 @@ Em `advise --brief` ou no pool, use `Localize "total" em a.py e b.js` para receb
 
 Dentro de uma lista L1GHT, leituras de catálogo podem compartilhar até 12 arquivos e 4 MiB por passagem. A identidade dos arquivos é conferida no reuso e no fechamento. Se houver recusa por possível segredo, revise a fonte localmente. O pool interrompe a lista reconhecida antes de chamar o modelo.
 
+O Claude pode manter `--autocompact 150000` e `--max-turns` de 1 a 1000. Em `routing.childArgs`, o pool conta a categoria da primeira opção incompatível sem gravar valores. Registros antigos sem categoria ficam em `unclassified`.
+
 **L1GHT para leituras independentes.** Use `pathos mission plan --light --line "Conte as linhas de package.json" --line "Explique README.md"` com 2 a 12 pedidos. Cada resposta aparece uma vez. Resolva `@1` pelo primeiro `answer` com essa referência no mesmo plano. Na mesma pasta, repita o comando com `--verify-plan <id>` para conferir as provas locais. Delegue só os itens autorizados de `routing.remaining` e reúna por `item`. Se a verificação falhar, descarte o resultado. Use `pathos mission plan --json` para opções de conta e recibos detalhados. Preserve pedidos dependentes inteiros. Nenhum agente é despachado.
 
 Em pathos n1nd stats, completedLocal conta consultas concluídas localmente, catalogReceipts detalha novos recibos do catálogo e apply conta alterações. Compare scope.catalog entre pastas. stats, net e mine aceitam --project apenas na pasta correspondente. Em pathos mission plan use uma leitura por linha com "- ". Após dois sha256sum verificados no mesmo arquivo, tente "hash arquivo.cfg".

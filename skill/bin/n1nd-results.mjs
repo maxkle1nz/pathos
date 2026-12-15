@@ -1,3 +1,4 @@
+import { READ_ARG_REASONS as ARG_KINDS } from "./n1nd-read-args.mjs";
 import {createHash,randomUUID} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {join} from "node:path";
@@ -16,6 +17,7 @@ function database(home){
     CREATE TABLE IF NOT EXISTS marks(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT,mark TEXT,at INTEGER);
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
       attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);
+    CREATE TABLE IF NOT EXISTS run_arg_kind(id TEXT PRIMARY KEY,kind TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS run_routes(id TEXT PRIMARY KEY,reason TEXT NOT NULL,local INTEGER NOT NULL,remote INTEGER NOT NULL);`);
   return db;
 }
@@ -66,7 +68,11 @@ export async function runResult(tool,cwd,env,execute){
         const updated=end.prepare("UPDATE runs SET ended=?,state=?,attempts=?,tokens=?,missing=?,receipt=? WHERE id=?")
           .run(Date.now(),code===0?(run.receipt?"receipt":"exit-ok"):"failed",run.attempts,run.tokens,run.missing,run.receipt,run.id);
         // Same transaction; a failed route insert never costs the closing update.
-        if(updated.changes===1 && route)try{end.prepare("INSERT OR IGNORE INTO run_routes VALUES(?,?,?,?)").run(run.id,route.reason,route.local,route.remote);}catch{}
+        if(updated.changes===1 && route)try{
+          end.prepare("INSERT OR IGNORE INTO run_routes VALUES(?,?,?,?)").run(run.id,route.reason,route.local,route.remote);
+          if(route.reason==="child-args" && ARG_KINDS.includes(run.route.kind))
+            end.prepare("INSERT OR IGNORE INTO run_arg_kind VALUES(?,?)").run(run.id,run.route.kind);
+        }catch{}
         end.exec("COMMIT");
       }catch(e){try{end.exec("ROLLBACK");}catch{}throw e;}
     }catch{}finally{end?.close();}

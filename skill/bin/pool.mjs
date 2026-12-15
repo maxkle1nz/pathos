@@ -1,5 +1,5 @@
 import { isReadRefusal } from "./n1nd-brief.mjs";
-import { readPromptIndex } from "./n1nd-read-args.mjs";
+import { readPromptIndex, readArgReason } from "./n1nd-read-args.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -106,7 +106,7 @@ const CODEX_EXEC_ONLY_BOOLEAN_FLAGS = new Set([
 const CLAUDE_VALUE_FLAGS = new Set([
   "--model", "--output-format", "--input-format", "--system-prompt",
   "--append-system-prompt", "--permission-mode", "--permission-prompt-tool",
-  "--max-turns", "--max-budget-usd", "--json-schema", "--fallback-model",
+  "--autocompact", "--max-turns", "--max-budget-usd", "--json-schema", "--fallback-model",
   "--agents", "--mcp-config", "--plugin-dir", "--plugin-url",
   "--session-id", "--add-dir", "--allowedTools", "--allowed-tools",
   "--disallowedTools", "--disallowed-tools", "--tools",
@@ -1325,7 +1325,7 @@ export function buildResumeArgs(tool, originalArgs, sessionId, continuation) {
       i += 1;
       continue;
     }
-    if (!afterDash && arg.startsWith("-")) {
+    if (!afterDash && arg.startsWith("-") && !arg.startsWith("- ")) {
       flags.push(arg);
     }
   }
@@ -1350,7 +1350,7 @@ function findPromptIndex(tool, out) {
       i += 1;
       continue;
     }
-    if (!afterDash && arg.startsWith("-")) continue;
+    if (!afterDash && arg.startsWith("-") && !arg.startsWith("- ")) continue;
     promptIdx = i;
   }
   return promptIdx;
@@ -1764,7 +1764,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
   const readRequest = canonicalRead ? rawChildArgs[promptIndex] : "";
   // Record one routing decision per run, even if an account fails and the pool retries.
   const route=(reason,local=0,remote=0)=>{
-    if(env.n1ndRun)env.n1ndRun.route={reason,local,remote};
+    if(env.n1ndRun)env.n1ndRun.route=reason==="child-args"
+      ? {reason,kind:readArgReason(tool,rawChildArgs)} : {reason,local,remote};
   };
   const list=canonicalRead && /^[-*] \S/.test(readRequest);
   route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":

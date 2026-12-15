@@ -1,3 +1,4 @@
+import { READ_ARG_REASONS as ARG_KINDS } from "./n1nd-read-args.mjs";
 import {createHash} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {existsSync,readdirSync,lstatSync,mkdirSync} from "node:fs";
@@ -276,6 +277,13 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
         GROUP BY r.project,r.client,x.reason`).all()){
         if(inScope(id))(project(id).routing??=[]).push(row);
       }
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='run_arg_kind'").get()){
+      for(const {project:id,kind,client,runs} of db.prepare(`SELECT r.project,r.client,k.kind,count(*) runs
+        FROM runs r JOIN run_routes x ON x.id=r.id JOIN run_arg_kind k ON k.id=r.id
+        WHERE x.reason='child-args' GROUP BY r.project,r.client,k.kind`).all()){
+        if(ARG_KINDS.includes(kind) && inScope(id))(project(id).childArgs??=[]).push({kind,client,runs});
+      }
+    }
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='windows'").get())
       for(const {project:id,...row} of db.prepare(`SELECT project,client,count(*) windows,sum(runs) runs,sum(attempts) attempts,
         sum(streamTokens) streamTokens,sum(missing) missing,sum(tokens) observedTokens FROM windows GROUP BY project,client`).all()){
@@ -305,7 +313,7 @@ export function netAggregate(report){
       // Delivered items count only runs that ended in success, per client; no prompts, paths or free text.
       byOrigin:Object.fromEntries(["work","unmarked","lab","proof"].map(k=>[k,{runs:0,attempts:0,missing:0,streamTokens:0}])),
       coordinators:Object.fromEntries(["current","other","unknown"].map(k=>[k,{runs:0,attempts:0,missing:0,streamTokens:0,pendingWithoutStop:0}])),
-      routing:{byReason:Object.fromEntries(["disabled","write-or-unspecified","options","child-args","no-match","list-no-report",
+      routing:{childArgs:{unclassified:0},byReason:Object.fromEntries(["disabled","write-or-unspecified","options","child-args","no-match","list-no-report",
         "list-unresolved","local","mixed","other-local"].map(k=>[k,0])),unclassified:0,deliveredLocalItems:{},deliveredModelItems:{}},
       baseline:null,netTokens:null,savingsUsd:null,
       // Observed delegation windows between two manual usage marks: separate evidence, never summed with
@@ -358,6 +366,10 @@ export function netAggregate(report){
         for(const k of Object.keys(bucket))if(valid(r[k]))bucket[k]+=r[k];
     }
     const ro=agg.pool.routing;let classified=0,total=0;
+    for(const r of p.childArgs||[]){
+      if(ARG_KINDS.includes(r.kind) && valid(r.runs))
+        ro.childArgs[r.kind]=(ro.childArgs[r.kind]||0)+r.runs;
+    }
     for(const r of p.results||[])total+=r.runs;
     for(const r of p.routing||[]){
       if(!Object.hasOwn(ro.byReason,r.reason)||!valid(r.runs))continue;
@@ -377,6 +389,8 @@ export function netAggregate(report){
     const d=agg.pool.delegationWindows;
     for(const k of Object.keys(d)) if(valid(w[k])) d[k]=(d[k]??0)+w[k];
   }
+  const {childArgs,byReason}=agg.pool.routing;
+  childArgs.unclassified=Math.max(0,byReason["child-args"]-Object.values(childArgs).reduce((a,b)=>a+b,0));
   const c=agg.pool.coordination;
   c.coverage=!c.intervals?"none":c.intervals<c.calls?"partial":"complete";
   return agg;
