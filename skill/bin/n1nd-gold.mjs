@@ -466,10 +466,16 @@ export function preflight(root, diagnostic) {
   }
   const npmBuilds=[];
   const checks=inspect(root,(name,body)=>{
-    if(name==='build' && body.includes('&&'))
+    if(name==='build' && body.trim())
       npmBuilds.push({source:'package.json',name,kind:'npm-build',eligible:false,
-        reason:'scripts.build contains &&. Composed npm scripts are excluded from executable recipes.'});
-  });
+        reason:body.includes('&&')
+          ? 'scripts.build contains &&. Composed npm scripts are excluded from executable recipes.'
+          : 'scripts.build is inventory only.'});
+  }).filter(r=>r.source!=='package.json'||r.name!=='build');
+  const knownRunner=checks.some(r=>r.kind==='npm-runner/v1');
+  for(const item of checks){
+    if(item.source==='package.json' && item.name==='test' && !knownRunner)item.eligible=false;
+  }
   for(const item of [...checks,...npmBuilds]){
     if(recipes.length>=48){skipped.push('limit');break;}
     const data=readSafe(root,item.source);
