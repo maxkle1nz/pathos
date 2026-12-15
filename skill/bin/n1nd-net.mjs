@@ -7,6 +7,7 @@ import {join} from "node:path";
 const hash=s=>createHash("sha256").update(s).digest("hex");
 const valid=x=>Number.isSafeInteger(x)&&x>=0;
 const clients=["codex","claude","hermes"];
+const OUTCOME_STATES=["running","receipt","exit-ok","failed"];
 // Origin registry: every writer marks its catalog key BEFORE storing anything, so the aggregate can
 // leave lab/proof data out even when no metrics catalog exists. A failed mark means nothing is written.
 export function markOrigin(home,key,origin){
@@ -225,6 +226,17 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
       FROM runs GROUP BY project,client,state,coverage`).all()){
       if(inScope(id))(project(id).results??=[]).push({...row,netTokens:null});
     }
+    // Outcome per run, grouped without ids. attempts=0 (no recorded attempt) is kept apart from retries.
+    // NULL attempts (damaged history) count as 0 in sums but never as withoutAttempt.
+    for(const {project:id,...row} of db.prepare(`SELECT project,
+      CASE WHEN client IN ('codex','claude','hermes') THEN client ELSE 'unknown' END client,
+      CASE WHEN state IN ('running','receipt','exit-ok','failed') THEN state ELSE 'unknown' END state,count(*) runs,
+      sum(coalesce(attempts,0)) attempts,sum(coalesce(missing,0)) missing,sum(coalesce(tokens,0)) streamTokens,
+      sum(CASE WHEN attempts=0 THEN 1 ELSE 0 END) withoutAttempt,
+      sum(max(coalesce(attempts,0)-1,0)) retries
+      FROM runs GROUP BY project,client,state`).all()){
+      if(inScope(id))(project(id).outcomes??=[]).push({...row,origin:origins.get(id)||"unmarked"});
+    }
     // Classify in SQL without exposing a session, including its hash, in a report.
     if(db.prepare("SELECT 1 FROM pragma_table_info('runs') WHERE name='parent'").get()){
       const stopCheck=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stops'").get()
@@ -328,6 +340,7 @@ export function netAggregate(report){
       "pairs without counter windows (recorded before overlap checks) are excluded from the economy and counted",
       "catalogs without an origin mark are counted in unmarkedCatalogs; an unreadable origin registry excludes every catalog"]};
   let usd=0;
+  const outcomes=new Map();
   for(const p of report.projects) for(const g of p.agents||[]){
     agg.coverage.attempts+=g.attempts;agg.coverage.pairedAttempts+=g.pairedAttempts||0;
     agg.coverage.unpairedAttempts+=g.unpaired;agg.coverage.unpairedTokens+=g.unpairedTokens||0;
@@ -356,6 +369,15 @@ export function netAggregate(report){
       const k=String(r.coverage??"unknown");
       agg.pool.results.byCoverage[k]=(agg.pool.results.byCoverage[k]||0)+r.runs;
       if(r.coverage!=="turn-window")agg.pool.results.withoutTurnWindow+=r.runs;
+    }
+    for(const r of p.outcomes||[]){
+      if(r.origin!=="work"&&r.origin!=="unmarked")continue;
+      const client=clients.includes(r.client)?r.client:"unknown";
+      const state=OUTCOME_STATES.includes(r.state)?r.state:"unknown";
+      const key=client+"|"+r.origin+"|"+state;
+      if(!outcomes.has(key))outcomes.set(key,{client,origin:r.origin,state,runs:0,attempts:0,missing:0,streamTokens:0,withoutAttempt:0,retries:0});
+      const row=outcomes.get(key);
+      for(const k of ["runs","attempts","missing","streamTokens","withoutAttempt","retries"])if(valid(r[k]))row[k]+=r[k];
     }
     for(const r of p.coordinators||[]){
       if(Object.hasOwn(agg.pool.byOrigin,r.origin)){
@@ -390,6 +412,8 @@ export function netAggregate(report){
     const d=agg.pool.delegationWindows;
     for(const k of Object.keys(d)) if(valid(w[k])) d[k]=(d[k]??0)+w[k];
   }
+  agg.pool.results.byOutcome=[...outcomes.values()].sort((a,b)=>
+    a.client.localeCompare(b.client)||a.origin.localeCompare(b.origin)||a.state.localeCompare(b.state));
   const {childArgs,byReason}=agg.pool.routing;
   childArgs.unclassified=Math.max(0,byReason["child-args"]-Object.values(childArgs).reduce((a,b)=>a+b,0));
   const c=agg.pool.coordination;
