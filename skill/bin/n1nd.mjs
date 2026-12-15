@@ -28,7 +28,7 @@ export { meterExpansion };
 import { linkDirect, syntaxStatus, syntaxDiagnosis, syntaxLink, recordMetric, reviewProcess, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
 
 const bin = fileURLToPath(new URL(".", import.meta.url));
-import {registered,lookup,readStats} from "./n1nd-read.mjs";
+import {registered,lookup,readStats,readerHome} from "./n1nd-read.mjs";
 import {accounting,ledger,netReport,netAggregate,recordStop,markOrigin} from "./n1nd-net.mjs";
 export function projectKey(cwd,env){return catalog(cwd,env).slice(-64);}
 // Marks the catalog origin (work/lab/proof, honoring bound roots) before any writer stores data. Throws on failure.
@@ -1658,7 +1658,7 @@ function normalizeAdvice(args, cwd, env, brief) {
 export function readSource(cwd,env,file,query){
   const chunks=[];
   const {sha256}=compareLocal(cwd,[file],1,chunks);
-  return lookup(missionDataHome(env),cwd,metricClient(env),Buffer.concat(chunks),sha256[0],query,env.PATHOS_N1ND_METRICS!=="0",projectKey(cwd,env));
+  return lookup(readerHome(missionDataHome(env),recipeScope(cwd,env).origin),cwd,metricClient(env),Buffer.concat(chunks),sha256[0],query,env.PATHOS_N1ND_METRICS!=="0",projectKey(cwd,env));
 }
 export async function prepareBrief(file, cwd) {
   if (!file?.endsWith(".brief.json")) throw new Error("Expected a workspace-relative *.brief.json");
@@ -1898,7 +1898,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   async function readLiteral(file,query) {
     if(env.PATHOS_N1ND_METRICS!=="0" && env.PATHOS_N1ND_SHARED!=="0"){
       const {warm}=await import("./n1nd-shared.mjs");
-      const result=await warm(cwd,missionDataHome(env),metricClient(env),file,query);
+      const result=await warm(cwd,readerHome(missionDataHome(env),recipeScope(cwd,env).origin),metricClient(env),file,query);
       if(result) return result;
     }
     return readSource(cwd,env,file,query);
@@ -1907,7 +1907,10 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     if(args.length) throw Error(help);
     const {batch}=await import("./n1nd-loop.mjs");
     if(env.PATHOS_N1ND_METRICS==="0" || env.PATHOS_N1ND_SHARED==="0") await batch(cwd,(file,q)=>readSource(cwd,env,file,q));
-    else await (await import("./n1nd-shared.mjs")).shared(cwd,missionDataHome(env),metricClient(env));
+    else {
+      const home=missionDataHome(env),origin=recipeScope(cwd,env).origin;
+      await (await import("./n1nd-shared.mjs")).shared(cwd,readerHome(home,origin),metricClient(env),process.stdin,process.stdout,{home,origin});
+    }
     return 0;
   }
   if (action === "read") {

@@ -11,7 +11,7 @@ test("shared offsets, edits, project isolation, no raw data",()=>{
  const root=join(home,"root"),outside=join(home,"outside"),mem=join(home,"mem");
  mkdirSync(root);mkdirSync(outside);
  function run(cwd,client,...args) {
-  const r=spawnSync(process.execPath,[cli,...args],{cwd,windowsHide:true,encoding:"utf8",env:{...process.env,HOME:home,USERPROFILE:home,PATHOS_MEMORY_HOME:mem,PATHOS_N1ND_CLIENT:client}});
+  const r=spawnSync(process.execPath,[cli,...args],{cwd,windowsHide:true,encoding:"utf8",env:{...process.env,HOME:home,USERPROFILE:home,PATHOS_MEMORY_HOME:mem,PATHOS_N1ND_ORIGIN:"work",PATHOS_N1ND_CLIENT:client}});
   if(r.status) throw Error(r.stderr);
   return JSON.parse(r.stdout);
  }
@@ -22,7 +22,7 @@ test("shared offsets, edits, project isolation, no raw data",()=>{
  const b=read("claude","advise",'Busque "segredoXYZ" em a.js').read;
  assert.ok(b.hit && b.crossClient);
  assert.deepEqual(b.matches,[[2,"const segredoXYZ=1;"]]);
- assert.ok(!readFileSync(join(mem,"n1nd-reads.sqlite")).includes("segredoXYZ"));
+ assert.ok(!readFileSync(join(mem,"n1nd-read-v2","work","n1nd-reads.sqlite")).includes("segredoXYZ"));
  writeFileSync(f,"abc\r\nconst segredoXYZ=2;\n");
  assert.equal(read("hermes","read","a.js","segredoXYZ").hit,false);
  assert.equal(read("codex","stats","--all").sharedReads.length,3);

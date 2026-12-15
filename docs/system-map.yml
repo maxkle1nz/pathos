@@ -67,12 +67,12 @@ unidades:
   skill/test/n1nd-first.test.mjs: { papel: N1ND → localização e SHA antes do agente e isolamento de métricas }
   # For compound prompts, hooks and `advise` preflight up to three leading explicit literal searches or SHA-256 checks. They stop at unknown or editing steps. With `partial`, finish the task and recheck after edits. See `mixedPrompt` and `mixedManual` in `net`.
   # During Codex and Claude execution, `review function sum` triggers literal lookup in up to three distinct files read by the agent. `compare SHA256 of the two files you read` checks the first two eligible distinct files. Read only. Hermes can use `inspect` explicitly. See `consultations` and `recentQueries` in `net`. Keep the proposal key for receipt attribution. Local completion alone cannot establish savings including coordination.
-  skill/bin/n1nd-shared.mjs: { papel: N1ND → compartilhamento por pasta e catálogo }
-  skill/bin/n1nd-worker.mjs: { papel: N1ND → leitor local com expiração }
+  skill/bin/n1nd-shared.mjs: { papel: N1ND → compartilhamento por pasta, catálogo e origem }
+  skill/bin/n1nd-worker.mjs: { papel: N1ND → leitor local com expiração e origem explícita }
   skill/bin/n1nd-loop.mjs: { papel: N1ND → leitor persistente autenticado em loopback }
   skill/bin/n1nd-pool.mjs: { papel: N1ND → custos observados por tentativa do pool }
   skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados com coordenação, exclusão de sobreposições, janelas do delegador, intervalos nativos, rotas, origem e cobertura do pool }
-  skill/bin/n1nd-read.mjs: { papel: N1ND → índice local compartilhado por conteúdo e verificação de projeto externo }
+  skill/bin/n1nd-read.mjs: { papel: N1ND → índice local compartilhado por origem e conteúdo e verificação de projeto externo }
   skill/bin/n1nd-symbol.mjs: { papel: N1ND → localiza função Python única e entrega trecho numerado com recibo }
   skill/bin/n1nd-hermes-stats.mjs: { papel: N1ND → audita próxima rodada Hermes sob demanda em agregados locais }
   skill/bin/n1nd-auto.mjs: { papel: N1ND → compara SHA256 em advise e pool ou copia função com escrita explícita no pool }

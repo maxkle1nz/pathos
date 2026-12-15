@@ -1,3 +1,4 @@
+import {readerHome} from "./n1nd-read.mjs";
 import { READ_ARG_REASONS as ARG_KINDS } from "./n1nd-read-args.mjs";
 import {createHash} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
@@ -197,7 +198,7 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
       });
     }
   }
-  read(join(home,"n1nd-reads.sqlite"),db=>{
+  read(join(readerHome(home,"work"),"n1nd-reads.sqlite"),db=>{
     if(!db.prepare("SELECT 1 FROM sqlite_master WHERE name='read_cost'").get()) return;
     for(const {project:id,...r} of db.prepare("SELECT project,client,bucket,calls,hits,probes,scanMs,indexMs,bypassed FROM read_cost").all()){
       if(/^[a-f0-9]{64}$/.test(id)&&inScope(id)) project(id).reads.push(r);
