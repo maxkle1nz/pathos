@@ -465,11 +465,18 @@ const syntaxQueryHints={
 function syntaxQueryMessage(state){
   return "No matching pending validation ("+state+"). "+(syntaxQueryHints[state]||syntaxQueryHints.unknown);
 }
-function validationPlan(cwd,env,request){
+function inventoryBrief(cwd,env,plan){
+  env[trace].states.push("partial");
+  trackAdvice(cwd,env,"brief",plan,true);
+  return JSON.stringify({choice:"hybrid",commands:plan.commands,proof:plan.proof,followup:plan.followup,remaining:plan.remaining,count:plan.answer.recipes.length,
+    inventory:plan.receipt.answerSha256,queryId:env[trace].id});
+}
+
+function validationPlan(cwd,env,request,batch){
   if(typeof request!=='string'||request.length>180)return;
   // Preparing an inventory is safe even when the actual run needs an agent.
   const requested=/^(?:(?:rode|rodar|execute|executar|faça|fazer) (?:os? )?(testes|build)|(?:run|execute) (?:the )?(tests|build))(?: (?:offline|locais|local))?[.!]?$/i.exec(request.trim());
-  const plan=hybrid(cwd,requested?"Check "+(requested[1]||requested[2]):request,proofEnv(cwd,env),metricClient(env));
+  const plan=hybrid(cwd,requested?"Check "+(requested[1]||requested[2]):request,proofEnv(cwd,env),metricClient(env),batch);
   if(!plan)return;
   if(requested && !plan.answer.recipes.some(r=>/build/i.test(request)?r.kind.includes("build"):[r.kind,r.name].some(n=>/test/i.test(n))))return;
   if(plan.syntaxEligible && !plan.proof && env.PATHOS_N1ND_METRICS!=="0" && env[trace]?.id)
@@ -1671,7 +1678,20 @@ export async function prepareBrief(file, cwd) {
 // may await a tool or change the workspace, and always starts a new boundary.
 function prepareAdviceGroup(cwd,env,requests,start,id){
   if(env.PATHOS_N1ND_AUTO==="0")return;
+  // Inventory only. Do not group execution, diagnostics or syntax requests.
+  const check=/^(?:verificar|verifique|conferir|confira|validar|valide|check|validate|verify) (?:os |a |o |the )?(?:testes|tests|build)(?: (?:locais|local|offline))?[.!]?$/i;
   let end=start;
+  while(end<requests.length && check.test(requests[end]))end++;
+  if(end-start>=2){
+    const batch={};
+    return requests.slice(start,end).map((q,i)=>{
+      const ctx=consultation({...env,[adviceBatch]:{id,index:start+i,size:requests.length}});
+      ctx[trace].request=q;
+      const plan=validationPlan(cwd,ctx,q,batch);
+      return plan ? {ctx,plan} : undefined;
+    });
+  }
+  end=start;
   const files=new Set();
   let repeated=false;
   for(;end<requests.length;end++){
@@ -1952,8 +1972,11 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       try{
         let answer;
         if(!prepared?.length)prepared=prepareAdviceGroup(cwd,env,requests,index,id);
-        if(prepared?.length){
-          const {ctx,hit,failed:refused,error}=prepared.shift();
+        const row=prepared?.shift();
+        if(row?.plan){
+          answer=inventoryBrief(cwd,row.ctx,row.plan);
+        }else if(row){
+          const {ctx,hit,failed:refused,error}=row;
           ctx[trace].states.push(refused?"refused":"completed");
           trackAdvice(cwd,ctx,"brief",{family:"literal",localOperation:hit?.receipt.operation,localResult:hit},false);
           if(refused)throw error??new Error("Read unavailable");
@@ -1998,10 +2021,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
         }
         const plan=validationPlan(cwd,env,args[0]);
         if(plan){
-          env[trace].states.push("partial");
-          trackAdvice(cwd,env,"brief",plan,true);
-          emit(JSON.stringify({choice:"hybrid",commands:plan.commands,proof:plan.proof,followup:plan.followup,remaining:plan.remaining,count:plan.answer.recipes.length,
-            inventory:plan.receipt.answerSha256,queryId:env[trace].id}));
+          emit(inventoryBrief(cwd,env,plan));
           return 0;
         }
         const explicitRead = findManyRequest(args[0]) || janitorRequest(args[0]) || symbolRequest(args[0]) || extraBriefRead(args[0],catalogRequest) ||

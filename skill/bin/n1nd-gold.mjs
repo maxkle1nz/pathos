@@ -31,13 +31,16 @@ function add(res, source, name, body) {
   for (const kind of kindsOf(clean, body)) res.push({ source, name: clean, kind });
 }
 
-function inspect(root, visit) {
+// snap (optional, per call): records the single package.json read so callers reuse it.
+function inspect(root, visit, snap) {
   const res = [];
   if (fs.lstatSync(root).isSymbolicLink()) return res;
   const pkg = readSafe(root, 'package.json');
+  if (snap) snap.pkg = pkg;
   if (pkg) {
     try {
       const scripts = JSON.parse(pkg).scripts;
+      if (snap) snap.scripts = scripts;
       if (scripts && typeof scripts === 'object') {
         for (const [n, v] of Object.entries(scripts)) {
           if (typeof v !== 'string' || res.length>=256) continue;
@@ -339,6 +342,10 @@ function pythonFileLoads(source) {
 
 // Inventory only. A digest proves file identity, never that the program is safe or passed.
 export function preflight(root, diagnostic) {
+  return inventory(root,diagnostic,{});
+}
+
+function inventory(root,diagnostic,snap) {
   if(fs.lstatSync(root).isSymbolicLink())throw Error('Expected a regular workspace');
   const recipes=[];
   const hash=data=>createHash('sha256').update(data).digest('hex');
@@ -476,14 +483,14 @@ export function preflight(root, diagnostic) {
         reason:body.includes('&&')
           ? 'scripts.build contains &&. Composed npm scripts are excluded from executable recipes.'
           : 'scripts.build is inventory only.'});
-  }).filter(r=>r.source!=='package.json'||r.name!=='build');
+  },snap).filter(r=>r.source!=='package.json'||r.name!=='build');
   const knownRunner=checks.some(r=>r.kind==='npm-runner/v1');
   for(const item of checks){
     if(item.source==='package.json' && item.name==='test' && !knownRunner)item.eligible=false;
   }
   for(const item of [...checks,...npmBuilds]){
     if(recipes.length>=48){skipped.push('limit');break;}
-    const data=readSafe(root,item.source);
+    const data=item.source==='package.json'?snap.pkg:readSafe(root,item.source);
     if(data!==null)recipes.push({...item,sha256:hash(data)});
   }
   recipes.sort((a,b)=>a.source.localeCompare(b.source));
@@ -557,7 +564,7 @@ function npmNatural(request) {
   }
 }
 
-export function hybrid(root,request,env,client) {
+export function hybrid(root,request,env,client,batch) {
   const plain=npmDiscovery(request);
   const natural=plain?undefined:npmNatural(request);
   const discovery=plain||natural;
@@ -573,10 +580,13 @@ export function hybrid(root,request,env,client) {
     !natural&&/\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const diagnostic=error||symptom?{code:error?.[1],symptom,lines:new Map()}:undefined;
-    const result=preflight(root,diagnostic);
+    const snap={};
+    const result=batch && !discovery && !diagnostic && !search && !syntax
+      ? (batch.inventory ??= preflight(root))
+      : inventory(root,diagnostic,snap);
     if(!result.answer.recipes.length)return;
     if(discovery){
-      const {scripts}=JSON.parse(readSafe(root,'package.json'));
+      const scripts=snap.scripts;
       if(!discovery.every(name=>typeof scripts?.[name]==='string' && scripts[name].trim() &&
         result.answer.recipes.some(r=>r.source==='package.json'&&r.name===name)))return;
       const commands=discovery.map(name=>name==='test'?'npm test':'npm run build');
