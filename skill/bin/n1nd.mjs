@@ -1416,7 +1416,7 @@ async function submitIssue(args) {
 }
 
 // Last resort for sanitized shells. Inspect executable names only, never command lines.
-function parentClient(){
+function parentClient(nearest=false){
   if(process.platform!=="win32"||!process.env.LOCALAPPDATA)return;
   const base=join(process.env.LOCALAPPDATA,"Programs","Python");
   if(!isAbsolute(base)||base.startsWith("\\\\"))return;
@@ -1442,9 +1442,11 @@ seen=set()
 for _ in range(6):
  if i not in rows:break
  i,name=rows[i]
- if name in ("codex.exe","claude.exe","hermes.exe"):seen.add(name[:-4])
+ if name in ("codex.exe","claude.exe","hermes.exe"):
+  seen.add(name[:-4])
+  if sys.argv[2]=="nearest":break
 if len(seen)==1:print(seen.pop())`;
-  const r=spawnSync(py,["-I","-S","-B","-c",code,String(process.ppid)],{windowsHide:true,timeout:450,encoding:"utf8",maxBuffer:1024});
+  const r=spawnSync(py,["-I","-S","-B","-c",code,String(process.ppid),nearest?"nearest":"unique"],{windowsHide:true,timeout:450,encoding:"utf8",maxBuffer:1024});
   const name=r.stdout?.trim();
   if(!r.status&&!r.error&&["codex","claude","hermes"].includes(name))return name;
 }
@@ -1457,9 +1459,19 @@ export async function runN1nd(argv, cwd = process.cwd(), env = process.env) {
   }
   if(["advise","compare","read","read-stream"].includes(argv[0]) && env===process.env){
     const detail={};
-    if(metricClient(env,detail)==="unknown" && detail.reason==="missing"){
-      const client=parentClient();
-      if(client)env={...env,PATHOS_N1ND_CLIENT:client};
+    if(metricClient(env,detail)==="unknown"){
+      if(detail.reason==="missing"){
+        const client=parentClient();
+        if(client)env={...env,PATHOS_N1ND_CLIENT:client};
+      }else if(detail.reason==="conflict" && process.platform==="win32"){
+        // A nested client can inherit the outer client's session markers.
+        // Removing one family must leave exactly the other, with no third signal.
+        const withoutClaude=metricClient({...env,CLAUDECODE:"",CLAUDE_CODE_ENTRYPOINT:"",CLAUDE_SESSION_ID:"",CLAUDE_CODE_SESSION_ID:""});
+        if(withoutClaude==="codex"){
+          const client=parentClient(true);
+          if(client==="codex" || client==="claude")env={...env,PATHOS_N1ND_CLIENT:client};
+        }
+      }
     }
   }
   if (argv[0] === "report") {
