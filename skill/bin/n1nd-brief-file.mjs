@@ -172,3 +172,72 @@ export async function combineReports(cwd, request, expected) {
     throw Error("Fontes alteradas durante a consolidação.");
   return entries.map(({file,sha256,report}) => "## " + file + "\nSHA256 " + sha256 + "\n\n" + report + "\n").join("\n");
 }
+
+// Extract only complete local code names. Never resolve a basename by searching other folders.
+export function reviewPaths(body){
+  if(typeof body!=="string" || body.length>65536 || body.includes("\0")) return [];
+  const names=new Set();
+  const plain=body.replace(/`[^`\r\n]*`|"[^"\r\n]*"/g,s=>/\s/.test(s)?" ":s.slice(1,-1));
+  for(const word of plain.split(/[\s,;()]+/)){
+    const name=word.replace(/\.$/,"");
+    if(name.length>200 || !/^[a-z0-9_][a-z0-9_.\/-]*\.(?:py|c|h|js|mjs|ts|rs|go)$/i.test(name) ||
+       name.includes("..") || name.split("/").some(p=>!p || p.startsWith(".") || SECRET.test(p) ||
+         /^(?:node_modules|con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(p))) continue;
+    names.add(name);
+    if(names.size>12)return [];
+  }
+  return [...names];
+}
+
+async function localText(cwd,file){
+  const {compareLocal}=await import("./n1nd.mjs");
+  const {checkText}=await import("./n1nd-brief.mjs");
+  const chunks=[];
+  const sha256=compareLocal(cwd,[file],1,chunks,65536n,true).sha256[0];
+  const raw=new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks));
+  checkText(raw,"review",{maxBytes:65536});
+  return {raw,sha256};
+}
+
+export async function reviewIndex(cwd,request){
+  const match=/^(?:Confira o formato dos relatórios|Check report formats):[ \t]+([^\r\n]+)$/iu.exec(request.trim());
+  if(!match)return null;
+  const files=match[1].split(/\s*,\s*/);
+  if(files.length>12 || files.some(f=>!f.endsWith(".json") ||
+    briefFileRequest("Read and follow "+f.slice(0,-5)+".md")!==f.slice(0,-5)+".md"))
+    throw Error("Indique de 1 a 12 arquivos .json locais.");
+  const {compareLocal}=await import("./n1nd.mjs");
+  const reports=[];
+  for(const file of files){
+    const {raw,sha256}=await localText(cwd,file);
+    let validJson=true;
+    try{JSON.parse(raw);}catch{validJson=false;}
+    reports.push({file,sha256,validJson});
+  }
+  if(compareLocal(cwd,files,1,undefined,65536n,true).sha256.some((h,i)=>h!==reports[i].sha256))
+    throw Error("Relatório alterado durante a verificação.");
+  return JSON.stringify({operation:"report-format/v1",reports})+"\n";
+}
+
+export async function reviewHint(cwd,prompt){
+  const brief=briefFileRequest(prompt);
+  if(!brief)return null;
+  const {raw}=await localText(cwd,brief);
+  if(!/\b(?:revisão|revisao|review)\b/iu.test(raw) || /[a-z]:[\/\\]|(?:^|\s)(?:\/|\.\.\/)/im.test(raw))return null;
+  const names=reviewPaths(raw);
+  if(!names.length)return null;
+  const {lstatSync,realpathSync}=await import("node:fs");
+  const {resolve,join}=await import("node:path");
+  const root=resolve(cwd);
+  if(!/^[a-zA-Z0-9_:/ .\\-]+$/.test(root) || realpathSync(root)!==root)return null;
+  for(const name of names){
+    let path=root;
+    for(const part of name.split("/")){
+      path=join(path,part);
+      if(lstatSync(path).isSymbolicLink())return null;
+    }
+    const st=lstatSync(path);
+    if(!st.isFile() || st.nlink!==1 || realpathSync(path)!==path)return null;
+  }
+  return {count:names.length,note:"\n[N1ND] Base local para referências relativas já autorizadas no briefing: "+root.replaceAll("\\","/")+"/ . Use a base com o caminho indicado. Preserve os limites do pedido. Nenhum código foi revisado pelo N1ND."};
+}
