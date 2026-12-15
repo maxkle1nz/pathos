@@ -63,16 +63,32 @@ async function run(e, client) {
   }
   const command=String(e.tool_input?.command||e.tool_input?.cmd||"").trim();
   if(e.hook_event_name==="UserPromptSubmit")takeDirect();
-  if(e.hook_event_name==="PostToolUse" && /\bn1nd\s+advise\b/i.test(command)){
+  // Claude Bash may supply stdout and interrupted without an exit_code.
+  // Accept only exact locally verified output. Errors never seed evidence.
+  const response=e.tool_response;
+  const sameRoot=[e.tool_input?.cwd,e.tool_input?.workdir].every(
+    dir=>dir===undefined || (typeof dir==="string" && path.resolve(root,dir)===root));
+  const success=!e.error && !response?.is_error && !response?.interrupted && (response?.exit_code===0 ||
+    (client==="claude" && e.tool_name==="Bash" && response?.exit_code===undefined &&
+     response?.interrupted===false && typeof response?.stdout==="string" && !response.stderr));
+  if(e.hook_event_name==="PostToolUse" && /\bn1nd\s+(?:--client\s+\w+\s+)?advise\b/i.test(command)){
     takeDirect();
     if(process.env.PATHOS_N1ND_AUTO!=="0" && process.env.PATHOS_N1ND_METRICS!=="0" &&
-       !e.error && !e.tool_response?.is_error && e.tool_response?.exit_code===0 &&
+       success && sameRoot &&
        /^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name) &&
-       /^(?:&\s+)?["']?(?:[\w.:/\\-]+[/\\])?pathos(?:\.cmd)?["']?\s+n1nd\s+advise\s+[^;\r\n|&]+$/i.test(command)){
-      const result=JSON.parse(e.tool_response.stdout??e.tool_response.output??"null");
-      if(result?.choice==="direct" && !result.answer && /^[a-f0-9]{32}$/.test(result.queryId)){
+       /^(?:&\s+)?["']?(?:[\w.:/\\-]+[/\\])?pathos(?:\.cmd)?["']?\s+n1nd\s+(?:--client\s+(?:codex|claude)\s+)?advise\s+[^;\r\n|&]+$/i.test(command)){
+      const raw=String(response.stdout??response.output??"").trim();
+      if(!raw || raw.length>65536)return;
+      const rows=raw.split(/\r?\n/).map(line=>JSON.parse(line));
+      const result=rows[0];
+      const direct=r=>r?.choice==="direct" && !r.answer && !r.read && !r.localHash && !r.localChecks && !r.proof;
+      const key=rows.length===1 && direct(result) ?
+        result.queryId : rows.length>=2 && rows.length<=12 &&
+        rows.every((r,i)=>r?.index===i && (r.answer==="direct" || direct(JSON.parse(r.answer)))) ?
+        result.batchId : undefined;
+      if(/^[a-f0-9]{32}$/.test(key)){
         fs.mkdirSync(dir,{recursive:true,mode:0o700});
-        fs.writeFileSync(pendingId,result.queryId,{flag:"wx",mode:0o600});
+        fs.writeFileSync(pendingId,key,{flag:"wx",mode:0o600});
       }
     }
     return;
@@ -110,18 +126,18 @@ async function run(e, client) {
   }
   if(e.hook_event_name==="PostToolUse" && process.env.PATHOS_N1ND_AUTO!=="0" &&
       process.env.PATHOS_N1ND_METRICS!=="0" && !e.error && !e.tool_response?.is_error &&
-      e.tool_response?.exit_code===0 && e.tool_use_id && /^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name)){
+      success && e.tool_use_id && /^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name)){
     const t=e.tool_input||{};
     const cmd=/^sha256sum ([\w./-]{1,180})$/.exec(t.command||t.cmd||"");
     const output=/^([a-fA-F0-9]{64}) [ *]([\w./-]{1,180})$/.exec(String(e.tool_response.stdout||e.tool_response.output||"").trim());
     // Accept only the scalar SHA256 projection. Recompute locally before learning.
     const ps=/^\(Get-FileHash (?:-(?:Literal)?Path )?(['"]?)((?:[\w-]+[\\/]){0,6}[\w-][\w.-]{0,150})\1(?: -Algorithm SHA256)?\)\.Hash$/i.exec(t.command||t.cmd||"");
     const value=String(e.tool_response.stdout??e.tool_response.output??"").trim();
-    if(ps && /^[a-f0-9]{64}$/i.test(value) && !t.cwd && (!t.workdir || path.resolve(root,t.workdir)===root)){
+    if(ps && /^[a-f0-9]{64}$/i.test(value) && sameRoot){
       const {observeVerifiedHash}=await import("./n1nd.mjs");
       observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},ps[2].replaceAll("\\","/"),id+":"+e.tool_use_id,value.toLowerCase());
     }
-    if(cmd && output && output[2]===cmd[1] && !t.workdir && !t.cwd){
+    if(cmd && output && output[2]===cmd[1] && sameRoot){
       const {observeVerifiedHash}=await import("./n1nd.mjs");
       observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},cmd[1],id+":"+e.tool_use_id,output[1].toLowerCase());
     }
@@ -130,7 +146,7 @@ async function run(e, client) {
      process.env.PATHOS_N1ND_AUTO!=="0" && process.env.PATHOS_N1ND_METRICS!=="0"){
     const response=e.tool_response;
     const output=e.tool_name==="Read" ? response?.file?.content :
-      response?.exit_code===0 ? response.stdout??response.output : null;
+      success && sameRoot ? response.stdout??response.output : null;
     if(typeof output==="string" && output.length<=262144){
       try{
         const file=sourceOf(e,root,true);

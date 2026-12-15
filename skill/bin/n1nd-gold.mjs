@@ -255,6 +255,83 @@ function single(root,env,project,request,parse) {
   return result;
 }
 
+// Standard-library roots from Python 3.10 (used by syntaxProof on Windows),
+// with additions from later releases. A real sibling still takes precedence.
+const PYTHON_STDLIB = new Set(`
+  __future__ _abc _aix_support _ast _asyncio _bisect _blake2 _bootsubprocess _bz2
+  _codecs _codecs_cn _codecs_hk _codecs_iso2022 _codecs_jp _codecs_kr _codecs_tw
+  _collections _collections_abc _compat_pickle _compression _contextvars _crypt _csv
+  _ctypes _curses _curses_panel _datetime _dbm _decimal _elementtree _frozen_importlib
+  _frozen_importlib_external _functools _gdbm _hashlib _heapq _imp _io _json _locale
+  _lsprof _lzma _markupbase _md5 _msi _multibytecodec _multiprocessing _opcode _operator
+  _osx_support _overlapped _pickle _posixshmem _posixsubprocess _py_abc _pydecimal
+  _pyio _queue _random _scproxy _sha1 _sha256 _sha3 _sha512 _signal _sitebuiltins
+  _socket _sqlite3 _sre _ssl _stat _statistics _string _strptime _struct _symtable
+  _thread _threading_local _tkinter _tracemalloc _uuid _warnings _weakref _weakrefset
+  _winapi _zoneinfo abc aifc antigravity argparse array ast asynchat asyncio asyncore
+  atexit audioop base64 bdb binascii binhex bisect builtins bz2 cProfile calendar
+  cgi cgitb chunk cmath cmd code codecs codeop collections colorsys compileall
+  concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses
+  dataclasses datetime dbm decimal difflib dis distutils doctest email encodings
+  ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib
+  functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib
+  heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress
+  itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap marshal
+  math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis nntplib
+  nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev pathlib pdb
+  pickle pickletools pipes pkgutil platform plistlib poplib posix posixpath pprint
+  profile pstats pty pwd py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random
+  re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve
+  shlex shutil signal site smtpd smtplib sndhdr socket socketserver spwd sqlite3
+  sre_compile sre_constants sre_parse ssl stat statistics string stringprep struct
+  subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib tempfile
+  termios textwrap this threading time timeit tkinter token tokenize trace traceback
+  tracemalloc tty turtle turtledemo types typing unicodedata unittest urllib uu uuid
+  venv warnings wave weakref webbrowser winreg winsound wsgiref xdrlib xml xmlrpc
+  zipapp zipfile zipimport zlib zoneinfo
+  _android_support _apple_support _colorize _interpchannels _interpqueues _interpreters
+  _ios_support _opcode_metadata _pydatetime _pyrepl _pystat _sha2 _suggestions
+  _sysconfig _testcapi _testinternalcapi _tokenize _types _typing _xxsubinterpreters
+  _zstd annotationlib compression tomllib
+`.trim().split(/\s+/));
+
+function pythonSource(bytes) {
+  return bytes.toString('utf8').replace(/"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|#[^\r\n]*/g, token =>
+    token.startsWith('#') || token.startsWith('"""') || token.startsWith("'''") ? token.replace(/[^\r\n]/g,' ') : token);
+}
+
+// Match simple path loads and sibling path assignments without running Python.
+const PYTHON_FILE = String.raw`(?:"[A-Za-z_][\w.-]{0,90}\.py"|'[A-Za-z_][\w.-]{0,90}\.py')`;
+const PYTHON_SIBLING_PATH = String.raw`Path\s*\(\s*__file__\s*\)\s*\.\s*with_name\s*\(\s*${PYTHON_FILE}\s*\)`;
+const PYTHON_PATH_ARG = String.raw`(?:${PYTHON_SIBLING_PATH}|${PYTHON_FILE}|[A-Za-z_]\w{0,63})`;
+const PYTHON_PATH_ASSIGN = new RegExp(String.raw`^[\t ]*([A-Za-z_]\w{0,63})[\t ]*=[\t ]*(${PYTHON_SIBLING_PATH}|${PYTHON_FILE})[\t ]*$`,'gm');
+const PYTHON_LOCAL_FILE = new RegExp(PYTHON_FILE);
+const PYTHON_CALL_PREFIX = String.raw`^[\t ]*(?:[A-Za-z_]\w{0,63}[\t ]*=[\t ]*|return[\t ]+)?`;
+const PYTHON_LOADERS = [
+  String.raw`(?:importlib\.util\.)?spec_from_file_location\s*\(\s*(?:name\s*=\s*)?(?:"[^"\r\n]{0,128}"|'[^'\r\n]{0,128}')\s*,\s*(?:location\s*=\s*)?`,
+  String.raw`(?:runpy\.)?run_path\s*\(\s*(?:path_name\s*=\s*)?`,
+].map(loader=>new RegExp(PYTHON_CALL_PREFIX+loader+
+  String.raw`(?:str\s*\(\s*(${PYTHON_PATH_ARG})\s*\)|(${PYTHON_PATH_ARG}))\s*(?=[,)])`,'gm'));
+const pythonFilename = expr => PYTHON_LOCAL_FILE.exec(expr)?.[0].slice(1,-1);
+
+function pythonFileLoads(source) {
+  const paths=new Map();
+  for(const [,variable,expr] of source.matchAll(PYTHON_PATH_ASSIGN)){
+    if(!paths.has(variable))paths.set(variable,new Set());
+    paths.get(variable).add(pythonFilename(expr));
+  }
+  const files=new Set();
+  for(const loader of PYTHON_LOADERS){
+    for(const [,wrapped,bare] of source.matchAll(loader)){
+      const expr=wrapped??bare;
+      const filename=pythonFilename(expr);
+      if(filename)files.add(filename);
+      else for(const file of paths.get(expr)??[])files.add(file);
+    }
+  }
+  return files;
+}
+
 // Inventory only. A digest proves file identity, never that the program is safe or passed.
 export function preflight(root, diagnostic) {
   if(fs.lstatSync(root).isSymbolicLink())throw Error('Expected a regular workspace');
@@ -298,12 +375,13 @@ export function preflight(root, diagnostic) {
             }
           }
         }
-        const siblings=[],dependencies={};
+        const siblings=[],dependencies={},unresolved=new Set();
         // Static candidates only. Never import a project module or assume Python's search path.
-        const candidates=new Set(),children=new Map();
+        const candidates=new Set(),children=new Map(),relative=new Set();
+        const source=pythonSource(bytes),loadedFiles=pythonFileLoads(source);
         let childCount=0;
         let incomplete=false;
-        for(const line of bytes.toString('utf8').split(/\r?\n/)){
+        for(const line of source.split(/\r?\n/)){
           const m=/^\s*(?:from\s+([.\w]+)\s+)?import\s+([^#;]+)/.exec(line);
           if(!m)continue;
           const mod=m[1]?.replace(/^\./,'');
@@ -312,6 +390,7 @@ export function preflight(root, diagnostic) {
             const id=/^\s*([A-Za-z_]\w{0,63})(?=\s|\.|$)/.exec(part)?.[1];
             if(!id || candidates.size>=64){incomplete=true;continue;}
             candidates.add(id);
+            if(m[1]?.startsWith('.'))relative.add(id);
             const parts=part.trim().split(/\s+/)[0].split('.');
             if(parts.length>2)incomplete=true;
             const names=parts.length>1?[parts[1]]:mod?m[2].split(',').map(v=>v.trim().split(/\s+/)[0]):[];
@@ -333,10 +412,13 @@ export function preflight(root, diagnostic) {
             files.push(id+'/__init__.py');
             for(const child of children.get(id)??[])files.push(id+'/'+child+'.py');
           }
+          let found=false;
           for(const sibling of files){
             const dep=path.join(folder,sibling);
             const st=fs.lstatSync(dep,{throwIfNoEntry:false});
-            if(!st || siblings.includes(sibling))continue;
+            if(!st)continue;
+            found=true;
+            if(siblings.includes(sibling))continue;
             if(!st.isFile()||st.isSymbolicLink()||st.size>MAX){incomplete=true;continue;}
             if(siblings.length>=8){incomplete=true;break;}
             siblings.push(sibling);
@@ -344,35 +426,58 @@ export function preflight(root, diagnostic) {
             dependencies[sibling]=hash(sourceBytes);
             // One additional hop for flat sibling modules. Bound work and stop cycles.
             if(direct.has(id) && sibling===id+'.py'){
-              for(const line of sourceBytes.toString('utf8').split(/\r?\n/)){
+              for(const line of pythonSource(sourceBytes).split(/\r?\n/)){
                 const nested=/^\s*(?:from\s+([.\w]+)\s+)?import\s+([^#;]+)/.exec(line);
                 if(!nested)continue;
                 const from=nested[1]?.replace(/^\./,'');
                 for(const entry of from?[from]:nested[2].split(',')){
                   const next=/^\s*([A-Za-z_]\w{0,63})(?=\s|\.|$)/.exec(entry)?.[1];
                   if(!next || candidates.size>=64){incomplete=true;break;}
-                  if(next+'.py'!==name)candidates.add(next);
+                  if(next+'.py'!==name){
+                    candidates.add(next);
+                    if(nested[1]?.startsWith('.'))relative.add(next);
+                  }
                 }
               }
             }
           }
+          if(!found && (!pkg?.isDirectory() || relative.has(id)) &&
+              (relative.has(id) || !PYTHON_STDLIB.has(id)))unresolved.add(relative.has(id)?'.'+id:id);
+        }
+        // Path loads name a file, including names that cannot be imported as identifiers.
+        for(const sibling of loadedFiles){
+          if(siblings.includes(sibling))continue;
+          if(siblings.length>=8 || unresolved.size>=64){incomplete=true;break;}
+          const dep=path.join(folder,sibling);
+          const st=fs.lstatSync(dep,{throwIfNoEntry:false});
+          if(!st){unresolved.add(sibling);continue;}
+          if(!st.isFile()||st.isSymbolicLink()||st.size>MAX){incomplete=true;continue;}
+          siblings.push(sibling);
+          dependencies[sibling]=hash(fs.readFileSync(dep));
         }
         if(incomplete)skipped.push('python-imports');
         recipes.push({source:dir?dir+'/'+name:name,kind:name.startsWith('test_')||name.endsWith('_test.py')?'python-test':'python-build',
-          sha256:hash(bytes),siblingImports:siblings,dependencies});
+          sha256:hash(bytes),siblingImports:siblings,dependencies,
+          ...(unresolved.size?{unresolvedImports:[...unresolved]}:{})});
       }
     } catch(e){if(e.code!=='ENOENT')skipped.push(dir||'.');}
     finally{handle?.closeSync();}
     if(skipped.includes('limit'))break;
   }
-  for(const item of mine(root)){
+  const npmBuilds=[];
+  const checks=inspect(root,(name,body)=>{
+    if(name==='build' && body.includes('&&'))
+      npmBuilds.push({source:'package.json',name,kind:'npm-build',eligible:false,
+        reason:'scripts.build contains &&. Composed npm scripts are excluded from executable recipes.'});
+  });
+  for(const item of [...checks,...npmBuilds]){
     if(recipes.length>=48){skipped.push('limit');break;}
     const data=readSafe(root,item.source);
     if(data!==null)recipes.push({...item,sha256:hash(data)});
   }
   recipes.sort((a,b)=>a.source.localeCompare(b.source));
   const answer={recipes,skipped,executed:false,passed:null,
-    isolationRisk:skipped.includes("python-imports")||recipes.some(r=>r.siblingImports?.length>0)};
+    isolationRisk:skipped.includes("python-imports")||recipes.some(r=>r.siblingImports?.length>0||r.unresolvedImports?.length>0)};
   return {answer,receipt:{operation:'preflight/v1',route:'local',answerSha256:hash(JSON.stringify(answer))}};
 }
 
@@ -426,7 +531,9 @@ export function hybrid(root,request,env,client) {
       try{proof=syntaxProof(root,env,client,syntax?'normal':'lookup',result);}catch{}
     }
     return {choice:'hybrid',partial:true,syntaxEligible:eligible,...result,...(proof?{proof}:{}),
-      remaining:(result.answer.isolationRisk?'Check sibling imports and sys.path under Python -I. ':'')+'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
+      remaining:(result.answer.isolationRisk?'Check sibling imports and sys.path under Python -I. ':'')+
+        (result.answer.recipes.some(r=>r.unresolvedImports?.length)?'Resolve flagged imports in the target Python environment. ':'')+
+        'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
   }catch{return;}
 }
 

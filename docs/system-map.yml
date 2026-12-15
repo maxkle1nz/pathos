@@ -48,6 +48,8 @@ unidades:
   skill/bin/n1nd-pool.mjs: { papel: N1ND → custos observados por tentativa do pool }
   skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados por cliente e projeto com coordenação e registro de lotes de consultas }
   skill/bin/n1nd-read.mjs: { papel: N1ND → índice local compartilhado por conteúdo e verificação de projeto externo }
+  skill/bin/n1nd-symbol.mjs: { papel: N1ND → localiza função Python única e entrega trecho numerado com recibo }
+  skill/bin/n1nd-hermes-stats.mjs: { papel: N1ND → audita próxima rodada Hermes sob demanda em agregados locais }
   skill/bin/n1nd-auto.mjs: { papel: N1ND → compara SHA256 em advise e pool ou copia função com escrita explícita no pool }
   skill/bin/n1nd/safe_copy.py: { papel: N1ND → valida cópia de função e cria arquivo novo com recibo }
   skill/bin/n1nd-post.mjs: { papel: N1ND → propõe cópia validada na entrada com fonte explícita ou após leitura simples em perfis configurados de Codex e Claude }
@@ -100,8 +102,11 @@ unidades:
 produtos:
   - { nome: cli, de: [bin, skill/bin, skill/test] }
   - { nome: site, de: [src, public] }
-  - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
+  - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd-symbol.mjs, skill/bin/n1nd-hermes-stats.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
 
 # Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, apenas contagem de linhas e SHA-256.
 # Codex e Claude usam stats.afterDirect para contar a primeira leitura ou SHA256 verificado em até 120 s após pathos n1nd advise manual isolado com direct sem resposta, na mesma sessão e pasta. Sequência não prova economia.
+# Nos três clientes, envie de 2 a 12 leituras independentes em linhas iniciadas por `- ` (linhas, SHA-256, comparação de arquivos, até uma função Python). Reutilize `results` e trate apenas `remaining`. Durante a tarefa, agrupe as verificações da mesma pasta com `pathos n1nd --client codex advise --brief --batch "Verificar testes offline" "Verificar build"`. Substitua codex pelo cliente real (codex, claude ou hermes). Prefira uma consulta específica para uma dúvida, por exemplo `pathos n1nd advise "Mostre o trecho da função calcular em app.py"`. O inventário de testes e build não executa scripts.
+#
+# Em `stats.usageByClient`, `calls` conta invocações, `queries` conta pedidos e `callsWithCompletion` conta invocações com alguma conclusão. `promptBatch` é automático e `batch` foi pedido pelo agente. `stats.inventoryByClient` detalha preflight, find e verify. Codex e Claude ligam também lotes inteiros em direct à primeira leitura ou SHA-256 verificado em até 120 s. No Hermes, `pathos n1nd after-direct hermes --hours 24` faz auditoria local sob demanda (1 a 48 h) da próxima rodada na sessão. Separa vínculo por ID de coincidência temporal e só devolve agregados. A sequência não mede economia.
 # Os hooks de Codex e Claude também aprendem `hash demo.cfg` após dois resultados verificados de `(Get-FileHash demo.cfg).Hash`.

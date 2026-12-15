@@ -118,18 +118,20 @@ export async function buildMissionPlan(input, {
   let checklist;
   if(brief.kind==="text" && env.PATHOS_N1ND_AUTO!=="0" && input.length<=4096){
     const {analysisRequest}=await import("./n1nd.mjs");
-    const items=analysisRequest(input)?["- "+input]:input.trim().split(/\r?\n/);
-    if((items.length>=2 || analysisRequest(input)) && items.length<=12 && items.every(item=>/^[-*] \S/.test(item))){
+    const {symbolRequest}=await import("./n1nd-symbol.mjs");
+    const standalone=analysisRequest(input)||symbolRequest(input);
+    const items=standalone?["- "+input]:input.trim().split(/\r?\n/);
+    if((items.length>=2 || standalone) && items.length<=12 && items.every(item=>/^[-*] \S/.test(item))){
       const {localCatalog,catalogRequest}=await import("./n1nd.mjs");
       const results=[];
       for(const [i,line] of items.entries()){
         const request=line.slice(2);
         const spec=catalogRequest(request);
-        if(!analysisRequest(request) && (!spec || spec.goal==="List JSON keys"))break;
+        if(!analysisRequest(request) && !symbolRequest(request) && (!spec || spec.goal==="List JSON keys"))break;
         try{
           const result=localCatalog(cwd,env,request);
           if(result?.receipt.route!=="local")break;
-          if(analysisRequest(request) && Buffer.byteLength(JSON.stringify(result))>8192)break;
+          if((analysisRequest(request)||symbolRequest(request)) && Buffer.byteLength(JSON.stringify([...results,result]))>8192)break;
           results.push({item:i+1,...result});
         }catch{break;}
       }
@@ -215,7 +217,9 @@ export function saveMissionPlan(home, plan) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   // Analysis answers can contain private file names. Keep only receipts in history.
   const saved=plan.routing?.results ? {...plan,routing:{...plan.routing,results:plan.routing.results.map(
-    entry=>entry.receipt?.sourceSha256 && /^(git-context|context|manifest|regression|economy|routing)\/v1$/.test(entry.receipt.operation)
+    entry=>entry.receipt?.operation==="symbol-location/v1"
+      ? {item:entry.item,receipt:{operation:entry.receipt.operation,route:"local",answerSha256:entry.receipt.answerSha256}}
+      : entry.receipt?.sourceSha256 && /^(git-context|context|manifest|regression|economy|routing)\/v1$/.test(entry.receipt.operation)
       ? {item:entry.item,receipt:entry.receipt} : entry)}} : plan;
   writeFileSync(path, JSON.stringify(saved, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 }

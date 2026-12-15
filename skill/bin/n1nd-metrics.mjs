@@ -15,13 +15,28 @@ export function linkDirect(dir,client,id,event,kind){
   const db=new DatabaseSync(file);
   try{
     db.exec("CREATE TABLE IF NOT EXISTS after_direct(id TEXT PRIMARY KEY,event TEXT UNIQUE,kind TEXT)");
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='advice_batches'").get()){
+      // A complete all-direct batch is one opportunity, even with many items.
+      const batch=db.prepare(`SELECT b.size,COUNT(*) n,MIN(c.at) firstAt,MAX(c.at) lastAt,
+        SUM(CASE WHEN c.client=? AND c.state='direct' AND c.channel IN ('manual','brief') THEN 1 ELSE 0 END) eligible
+        FROM advice_batches b JOIN consultations c USING(id) WHERE b.group_id=? GROUP BY b.size`).all(client,id);
+      if(batch.length){
+        const [g]=batch;
+        if(batch.length===1 && g.n===g.size && g.eligible===g.size)
+          db.prepare("INSERT OR IGNORE INTO after_direct SELECT ?,?,? WHERE ? >= unixepoch()-120 AND ? <= unixepoch()")
+            .run(id,digest(event),kind,g.firstAt,g.lastAt);
+        return;
+      }
+    }
     db.prepare(`INSERT OR IGNORE INTO after_direct SELECT id,?,? FROM consultations
-      WHERE id=? AND client=? AND channel='manual' AND state='direct'
+      WHERE id=? AND client=? AND channel IN ('manual','brief') AND state='direct'
       AND at BETWEEN unixepoch()-120 AND unixepoch()`).run(digest(event),kind,id,client);
   }finally{db.close();}
 }
 const channels = ["prompt", "brief", "inline", "manual"];
 const actions = ["route", "accept", "apply", "undo"];
+const inventoryActions = ["preflight", "find", "verify"];
+const inventoryOutcomes = ["matched", "empty", "mismatch"];
 const object = value => value && typeof value === "object" && !Array.isArray(value);
 const digest = id => typeof id === "string" && id.trim()
   ? createHash("sha256").update(id).digest("hex") : null;
@@ -103,7 +118,10 @@ export function reviewProcess(directory,id,actual,env=process.env){
 export function recordMetric(directory, kind, result, env = {}) {
   try {
     const row = counters(kind, kind === "autoHash" ? {...result,origin:env} : result);
-    if (!row && kind!=="preflight" && kind!=="syntaxRecipe") return false;
+    if (kind === "inventory") {
+      if (env.PATHOS_N1ND_METRICS === "0" || ["lab", "proof"].includes(env.PATHOS_N1ND_ORIGIN) ||
+          !inventoryActions.includes(result?.action) || !inventoryOutcomes.includes(result?.outcome)) return false;
+    } else if (!row && kind!=="preflight" && kind!=="syntaxRecipe") return false;
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const db = new DatabaseSync(join(directory, filename), { timeout: kind === "advice" ? 30 : 1500 });
     try {
@@ -118,6 +136,15 @@ export function recordMetric(directory, kind, result, env = {}) {
       }
       const detail={};
       const client = metricClient(env,detail);
+      if (kind === "inventory") {
+        db.exec(`CREATE TABLE IF NOT EXISTS inventory_counts (
+          client TEXT, action TEXT, outcome TEXT, n INTEGER, PRIMARY KEY(client, action, outcome)
+        ) WITHOUT ROWID`);
+        db.prepare("INSERT INTO inventory_counts VALUES(?,?,?,1) ON CONFLICT DO UPDATE SET n=n+1")
+          .run(client, result.action, result.outcome);
+        db.exec("COMMIT");
+        return true;
+      }
       if(kind==="syntaxRecipe"){
         const {proof,mode}=result;
         if(!['single','fresh','batch'].includes(mode))return false;
@@ -147,7 +174,7 @@ export function recordMetric(directory, kind, result, env = {}) {
           db.prepare("INSERT OR IGNORE INTO consultations VALUES(?,unixepoch(),?,?,?,?,?,NULL,NULL)")
             .run(result.query,client,result.discovered?"discovered":row[1],result.status,result.elapsed,
               result.suggested?digest(result.preview):null);
-          if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing)\/v1$/.test(result.localOperation)){
+          if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing|symbol-location)\/v1$/.test(result.localOperation)){
             if(/^[0-9a-f]{64}$/.test(result.answerKey)){
               db.exec("CREATE TABLE IF NOT EXISTS answer_keys(id TEXT PRIMARY KEY, fingerprint TEXT)");
               db.prepare("INSERT OR IGNORE INTO answer_keys VALUES(?,?)").run(result.query,result.answerKey);
@@ -300,10 +327,20 @@ function recipeTotals(rows=[]){
   return {items:queries,batchItems:rows.reduce((n,r)=>n+(r.mode==='batch'?r.n:0),0),...counts};
 }
 
+function inventoryTotals(rows) {
+  const totals = Object.fromEntries(inventoryActions.map(action => [action,
+    Object.fromEntries(inventoryOutcomes.map(outcome => [outcome, 0])),
+  ]));
+  for (const { action, outcome, n } of rows) totals[action][outcome] += n;
+  return totals;
+}
+
 export function allMetrics(root,excluded=new Set()) {
   const totals = { afterDirect:{read:0,sha256:0}, processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
+  const inventoryClients = new Map();
+  const usage = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
     if (!entry.isDirectory() || !/^[0-9a-f]{64}$/.test(entry.name)) continue;
     const dir = join(root, entry.name);
@@ -311,6 +348,18 @@ export function allMetrics(root,excluded=new Set()) {
       if (!existsSync(join(dir, filename)) || !lstatSync(join(dir, filename)).isFile()) continue;
       const r = readMetrics(dir);
       if(r.origin||excluded.has(entry.name)){totals.excludedNonWork=(totals.excludedNonWork||0)+1;continue;}
+      for(const row of r.usageByClient){
+        const key=row.client+"/"+row.channel;
+        const prior=usage.get(key);
+        if(!prior)usage.set(key,row);
+        else for(const k of ["calls","queries","batches","completed","partial","callsWithCompletion","incompleteBatches"])prior[k]+=row[k];
+      }
+      for (const row of r.inventoryByClient) {
+        const key = `${row.client}/${row.action}/${row.outcome}`;
+        const existing = inventoryClients.get(key);
+        if (existing) existing.n += row.n;
+        else inventoryClients.set(key, row);
+      }
       for(const {label,actual,n} of r.processReviews){
         const key=label==='other'?(actual==='other'?'declined':'missed'):label===actual?'hit':'wrong';
         totals.processReviews[key]+=n;
@@ -351,6 +400,9 @@ export function allMetrics(root,excluded=new Set()) {
     } catch { totals.unavailable++; }
   }
   totals.dailyUTC = [...days.values()].sort((a,b) => a.day.localeCompare(b.day));
+  totals.inventoryByClient = [...inventoryClients.keys()].sort().map(key => inventoryClients.get(key));
+  totals.inventory = inventoryTotals(totals.inventoryByClient);
+  totals.usageByClient = [...usage.keys()].sort().map(key=>usage.get(key));
   return totals;
 }
 
@@ -358,6 +410,7 @@ export function readMetrics(directory) {
   const report = { dailyUTC: [], proposals: { calls: 0, distinctPlans: 0, assembledWithin30m: 0 },
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
+    inventory: inventoryTotals([]), inventoryByClient: [], usageByClient: [],
     schema: "pathos-n1nd-metrics-v1",
     afterDirect:{read:0,sha256:0}, completedLocal:0, catalogReceipts:0, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
@@ -375,6 +428,12 @@ export function readMetrics(directory) {
   const db = new DatabaseSync(path, { readOnly: true, timeout: 1500 });
   try {
     const has=name=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+    if (has("inventory_counts")) {
+      report.inventoryByClient = db.prepare(
+        "SELECT client, action, outcome, n FROM inventory_counts ORDER BY client, action, outcome",
+      ).all().map(row => ({ ...row }));
+      report.inventory = inventoryTotals(report.inventoryByClient);
+    }
     if(has('syntax_recipes')){
       report.syntaxRecipesByClient=db.prepare('SELECT executor,mode,outcome,producer,n FROM syntax_recipes').all();
       report.syntaxRecipes=recipeTotals(report.syntaxRecipesByClient);
@@ -383,6 +442,15 @@ export function readMetrics(directory) {
     if(has('after_direct'))for(const {kind,n} of db.prepare('SELECT kind,count(*) n FROM after_direct GROUP BY kind').all())
       if(Object.hasOwn(report.afterDirect,kind))report.afterDirect[kind]=n;
     if(has('consultations')){
+      const joinBatch=has('advice_batches')?"LEFT JOIN advice_batches b USING(id)":
+        "LEFT JOIN (SELECT NULL id,NULL group_id,NULL size) b USING(id)";
+      report.usageByClient=db.prepare(`SELECT client,channel,count(*) calls,sum(n) queries,sum(batch) batches,
+        sum(done) completed,sum(part) partial,sum(done>0) callsWithCompletion,sum(n<>expected) incompleteBatches
+        FROM (SELECT client,CASE WHEN b.group_id IS NULL THEN c.channel WHEN c.channel='prompt' THEN 'promptBatch' ELSE 'batch' END channel,
+          b.group_id IS NOT NULL batch,coalesce(b.size,1) expected,count(*) n,
+          sum(c.state='completed') done,sum(c.state='partial') part
+          FROM consultations c ${joinBatch} GROUP BY c.client,coalesce(b.group_id,c.id))
+        GROUP BY client,channel ORDER BY client,channel`).all();
       if(has('syntax_links'))report.syntaxLinks=db.prepare("SELECT c.client,c.channel,s.executor,coalesce(s.outcome,'pending') outcome,s.producer,count(*) n FROM syntax_links s JOIN consultations c USING(id) GROUP BY c.client,c.channel,s.executor,s.outcome,s.producer").all();
       if(has('learned_answers'))report.learnedAnswers=db.prepare("SELECT client,channel,operation,count(*) n FROM learned_answers JOIN consultations USING(id) JOIN local_answers USING(id) GROUP BY client,channel,operation").all();
       if(has('process_reviews_v1'))report.processReviews=db.prepare(

@@ -974,6 +974,7 @@ test("agent-only accounts get the agent rules instead of the global instructions
   const rules = readFileSync(rulesPath, "utf8");
   const lines = rules.trim().split(/\r?\n/).length;
   assert.ok(lines >= 15 && lines <= 25, `template has ${lines} lines`);
+  assert.match(rules, /n1nd --client codex advise --brief --batch/);
   assert.doesNotMatch(rules, /rassa|maxkle|gmail|D:\//i);
   assert.match(box.runCli(["pool", "rules", "init"]).stdout, /já existe/);
   assert.match(box.runCli(["pool", "rules", "show"]).stdout, /Regras para agentes/);
