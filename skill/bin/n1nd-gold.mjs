@@ -505,7 +505,7 @@ export function hybrid(root,request,env,client) {
   const syntax=typeof request==='string' && /^(?:verificar|verifique|validar|valide|conferir|confira|check|verify|validate) (?:a |the )?(?:sintaxe python|python syntax)(?: (?:dos testes descobertos|of discovered scripts))?[.!]?$/i.test(request);
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
     !syntax && !search && !error && !symptom &&
-    !/^(?:validar?|valide|verifique|verificar|confira|conferir|validate|verify|check) (?:a |the )?(?:integração|integracao|integration|testes|tests|build|fixture|executor|replay|preflight|pacote|offline|módulo|modulo|CLI)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
+    !/^(?:validar?|valide|verifique|verificar|confira|conferir|checar|cheque|validate|verify|check) (?:a |o |os |as |the )?(?:integração|integracao|integration|testes|tests|build|fixture|executor|replay|preflight|pacote|offline|módulo|modulo|CLI)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
     /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const diagnostic=error||symptom?{code:error?.[1],symptom,lines:new Map()}:undefined;
