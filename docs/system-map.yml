@@ -160,8 +160,13 @@ unidades:
   skill/bin/n1nd-adoption.mjs: { papel: Módulo }
   skill/bin/n1nd-context.mjs: { papel: Módulo }
   skill/bin/n1nd-economy.mjs: { papel: Módulo }
+  skill/bin/n1nd-find-many.mjs: { papel: Módulo }
   skill/bin/n1nd-git.mjs: { papel: Módulo }
+  skill/bin/n1nd-intervals.mjs: { papel: Módulo }
+  skill/bin/n1nd-light-batch.mjs: { papel: Módulo }
   skill/bin/n1nd-manifest.mjs: { papel: Módulo }
+  skill/bin/n1nd-npm-target.mjs: { papel: Módulo }
+  skill/bin/n1nd-read-args.mjs: { papel: Módulo }
   skill/bin/n1nd-regression.mjs: { papel: Módulo }
   skill/bin/n1nd-routing.mjs: { papel: Módulo }
   skill/bin/next-prompt-cli.mjs: { papel: Módulo }
