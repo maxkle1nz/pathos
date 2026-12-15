@@ -1577,7 +1577,7 @@ export async function runN1nd(argv, cwd = process.cwd(), env = process.env) {
   return code;
 }
 
-const adviceHelp = 'pathos n1nd advise --brief --batch "pedido 1" "pedido 2" | pathos n1nd advise [--brief] "pedido completo" [--project <slug>] [--meter <id> [<claude|hermes> <session>]]';
+const adviceHelp = 'pathos n1nd advise --brief --batch [--light] "pedido 1" "pedido 2" | pathos n1nd advise [--brief] "pedido completo" [--project <slug>] [--meter <id> [<claude|hermes> <session>]]';
 class AdviceUsageError extends Error {
   constructor(reason) {
     super(reason + " " + adviceHelp);
@@ -1960,12 +1960,15 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     return 0;
   }
   if(action==="advise" && args[0]==="--brief" && args[1]==="--batch"){
-    const requests=args.slice(2);
+    const light=args[2]==="--light";
+    const requests=args.slice(light?3:2);
     if(requests.length<2 || requests.length>12 ||
        requests.some(q=>!q.trim() || q.trimStart().startsWith("-") || q.length>4096 || /[\r\n]/.test(q)))
       throw new AdviceUsageError("Use 2 a 12 pedidos independentes entre aspas.");
     let failed=false;
     const id=randomUUID().replaceAll("-","");
+    const compact=light?(await import("./n1nd-light-batch.mjs")).lightBatchRow:null;
+    const seen=light?new Map():null;
     let prepared;
     for(const [index,q] of requests.entries()){
       try{
@@ -1986,7 +1989,8 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
         if(typeof answer!=="string")throw Error();
         // One opaque key is enough to link a whole short-form batch to the local catalog.
         const batchId=index===0 && env.PATHOS_N1ND_METRICS!=="0" ? id : undefined;
-        emit(JSON.stringify({index,answer,batchId}));
+        const output={index,answer,batchId};
+        emit(JSON.stringify(compact?compact(output,seen):output));
       }catch(error){
         failed=true;
         emit(JSON.stringify({index,error:error?.code==="secret"?"protected input: local review required, no hash or excerpt returned":"advice failed"}));
