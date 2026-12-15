@@ -1843,8 +1843,8 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
             inventory:plan.receipt.answerSha256,queryId:env[trace].id}));
           return 0;
         }
-        const explicitRead = symbolRequest(args[0]) || (env[adviceBatch] &&
-          ["Compute SHA-256","Count lines","Compare files"].includes(catalogRequest(args[0])?.goal));
+        const explicitRead = symbolRequest(args[0]) ||
+          ["Compute SHA-256","Count lines","Compare files"].includes(catalogRequest(args[0])?.goal);
         if(explicitRead || /^(?:hash|linhas|lines) [\w./-]{1,180}$/i.test(args[0])){
           const hit=localCatalog(cwd,env,args[0]);
           if(hit && (explicitRead || hit.receipt.learnedAlias)){
@@ -1898,7 +1898,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       if(!args.external&&args.length===1){
         const learned=readPattern(cwd,env,args[0]);
         if(learned){
-          trackAdvice(cwd,env,"manual",{family:"literal",partial:true},false);
+          trackAdvice(cwd,env,brief?"brief":"manual",{family:"literal",partial:true},false);
           emit(JSON.stringify(brief?learned:{family:"literal",choice:"direct",localChecks:learned,queryId:learned.queryId}));
           return 0;
         }
@@ -1962,7 +1962,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       const partial=mixedReads(cwd,env,args[0],"mixedManual");
       if(partial)result.localChecks=partial;
     }
-    if (!observation) trackAdvice(cwd, env, "manual", result, !result.localChecks && (result.choice !== "direct" || Boolean(result.opportunities?.length)), ready?.plan || (result.choice === "plan" ? adviceRef(args[0]) : literalPlan(args[0])));
+    if (!observation) trackAdvice(cwd, env, brief ? "brief" : "manual", result, !result.localChecks && (result.choice !== "direct" || Boolean(result.opportunities?.length)), ready?.plan || (result.choice === "plan" ? adviceRef(args[0]) : literalPlan(args[0])));
     if (brief && result.localChecks) emit(JSON.stringify(result.localChecks));
     else if (brief && result.localHash) emit(JSON.stringify(result.localHash));
     else if (brief && ready) emit(proposalText(exact || ready.plan, ready));
