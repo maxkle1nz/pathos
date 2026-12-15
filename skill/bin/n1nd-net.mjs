@@ -111,7 +111,7 @@ export function ledger(events,used=new Map(),strict=false) {
   }
   return [...groups.values()];
 }
-export function netReport(home,only,excluded=new Set()) {
+export function netReport(home,only,excluded=new Set(),viewer=null) {
   const result={projects:[],unavailable:0};
   const projects=new Map(), claimed=new Map();
   function project(id){
@@ -222,6 +222,35 @@ export function netReport(home,only,excluded=new Set()) {
       FROM runs GROUP BY project,client,state,coverage`).all()){
       if(inScope(id))(project(id).results??=[]).push({...row,netTokens:null});
     }
+    // Classify in SQL without exposing a session, including its hash, in a report.
+    if(db.prepare("SELECT 1 FROM pragma_table_info('runs') WHERE name='parent'").get()){
+      const stopCheck=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stops'").get()
+        ? "EXISTS(SELECT 1 FROM stops s WHERE s.parent=r.parent)" : "0";
+      const observer=typeof viewer==="string" && /^[a-f0-9]{64}$/.test(viewer)?viewer:null;
+      for(const {project:id,...row} of db.prepare(`SELECT project,
+        CASE WHEN parent IS NULL OR ? IS NULL THEN 'unknown' WHEN parent=? THEN 'current' ELSE 'other' END AS relation,
+        count(*) runs,sum(attempts) attempts,sum(missing) missing,sum(tokens) streamTokens,
+        sum(CASE WHEN coverage='pending' AND parent IS NOT NULL AND NOT ${stopCheck} THEN 1 ELSE 0 END) pendingWithoutStop
+        FROM runs r GROUP BY project,relation`).all(observer,observer)){
+        if(inScope(id))(project(id).coordinators??=[]).push({...row,origin:origins.get(id)||"unmarked"});
+      }
+    }
+    // Optional per-run route reasons; legacy databases have no table and every run stays unclassified.
+    // Items count only for delivered runs (receipt/exit-ok). Reasons and counts are re-validated on read.
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='run_routes'").get())
+      for(const {project:id,...row} of db.prepare(`SELECT r.project,r.client,x.reason,count(*) runs,
+        sum(CASE WHEN r.state IN ('receipt','exit-ok') THEN x.local ELSE 0 END) localItems,
+        sum(CASE WHEN r.state IN ('receipt','exit-ok') THEN x.remote ELSE 0 END) modelItems
+        FROM runs r JOIN run_routes x ON x.id=r.id
+        WHERE x.reason IN ('disabled','write-or-unspecified','options','child-args','no-match','list-no-report','list-unresolved','local','mixed','other-local')
+        AND typeof(x.local)='integer' AND typeof(x.remote)='integer'
+        AND x.local BETWEEN 0 AND 12 AND x.remote BETWEEN 0 AND 12 AND x.local+x.remote<=12
+        AND (x.reason!='mixed' OR (x.local>0 AND x.remote>0))
+        AND (x.reason!='local' OR (x.local>0 AND x.remote=0))
+        AND (x.reason IN ('local','mixed') OR (x.local=0 AND x.remote=0))
+        GROUP BY r.project,r.client,x.reason`).all()){
+        if(inScope(id))(project(id).routing??=[]).push(row);
+      }
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='windows'").get())
       for(const {project:id,...row} of db.prepare(`SELECT project,client,count(*) windows,sum(runs) runs,sum(attempts) attempts,
         sum(streamTokens) streamTokens,sum(missing) missing,sum(tokens) observedTokens FROM windows GROUP BY project,client`).all()){
@@ -247,6 +276,12 @@ export function netAggregate(report){
     pool:{local:{calls:0,failed:0,ms:0},model:{calls:0,failed:0,streamTokens:0,missing:0,ms:0},
       // observedTokens is null with no recorded interval; coverage tells none/partial/complete (partial = lower bound).
       coordination:{calls:0,intervals:0,observedTokens:null,coverage:"none",overlapDiscardedTokens:0},results:{runs:0,withoutTurnWindow:0,byCoverage:{}},
+      // Route reason per run (closed vocabulary). unclassified = runs without a valid route row (history).
+      // Delivered items count only runs that ended in success, per client; no prompts, paths or free text.
+      byOrigin:Object.fromEntries(["work","unmarked","lab","proof"].map(k=>[k,{runs:0,attempts:0,missing:0,streamTokens:0}])),
+      coordinators:Object.fromEntries(["current","other","unknown"].map(k=>[k,{runs:0,attempts:0,missing:0,streamTokens:0,pendingWithoutStop:0}])),
+      routing:{byReason:Object.fromEntries(["disabled","write-or-unspecified","options","child-args","no-match","list-no-report",
+        "list-unresolved","local","mixed","other-local"].map(k=>[k,0])),unclassified:0,deliveredLocalItems:{},deliveredModelItems:{}},
       baseline:null,netTokens:null,savingsUsd:null,
       // Observed delegation windows between two manual usage marks: separate evidence, never summed with
       // net tokens, savings or explicit coordination, and never split per run.
@@ -287,6 +322,25 @@ export function netAggregate(report){
       agg.pool.results.byCoverage[k]=(agg.pool.results.byCoverage[k]||0)+r.runs;
       if(r.coverage!=="turn-window")agg.pool.results.withoutTurnWindow+=r.runs;
     }
+    for(const r of p.coordinators||[]){
+      if(Object.hasOwn(agg.pool.byOrigin,r.origin)){
+        const sums=agg.pool.byOrigin[r.origin];
+        for(const k of Object.keys(sums))if(valid(r[k]))sums[k]+=r[k];
+      }
+      const bucket=agg.pool.coordinators[r.relation];
+      if(Object.hasOwn(agg.pool.coordinators,r.relation))
+        for(const k of Object.keys(bucket))if(valid(r[k]))bucket[k]+=r[k];
+    }
+    const ro=agg.pool.routing;let classified=0,total=0;
+    for(const r of p.results||[])total+=r.runs;
+    for(const r of p.routing||[]){
+      if(!Object.hasOwn(ro.byReason,r.reason)||!valid(r.runs))continue;
+      ro.byReason[r.reason]+=r.runs;classified+=r.runs;
+      const who=clients.includes(r.client)?r.client:"unknown";
+      if(valid(r.localItems))ro.deliveredLocalItems[who]=(ro.deliveredLocalItems[who]||0)+r.localItems;
+      if(valid(r.modelItems))ro.deliveredModelItems[who]=(ro.deliveredModelItems[who]||0)+r.modelItems;
+    }
+    ro.unclassified+=Math.max(0,total-classified);
   }
   for(const p of report.projects) for(const w of p.delegationWindows||[]){
     const d=agg.pool.delegationWindows;

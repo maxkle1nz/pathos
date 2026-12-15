@@ -1760,11 +1760,20 @@ async function runPoolMeasured(tool, rawChildArgs, {
       rawChildArgs.length===4 && rawChildArgs[0]===(tool==="codex"?"exec":"-p") &&
       (rawChildArgs[1]==="--model" || (tool==="codex" && rawChildArgs[1]==="-m")) &&
       /^[a-z0-9][a-z0-9._:-]*$/i.test(rawChildArgs[2]);
+  // Record one routing decision per run, even if an account fails and the pool retries.
+  const route=(reason,local=0,remote=0)=>{
+    if(env.n1ndRun)env.n1ndRun.route={reason,local,remote};
+  };
+  const list=canonicalRead && /^[-*] \S/.test(rawChildArgs[3]);
+  route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":
+    allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
+    list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
   if (canonicalRead &&
       /^(?:quantas linhas |[\w./-]+ e [\w./-]+ são idênticos byte a byte|identify npm |identifique o executor |qual o executor |check npm |verifique npm |count |conte |list |liste |compute |calcule |compare (?:bytes of|byte a byte))/i.test(rawChildArgs[3])) {
     const {localCatalog}=await import("./n1nd.mjs");
     const result=localCatalog(cwd,env,rawChildArgs[3]);
     if(result){
+      route("local",1);
       await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:rawChildArgs[3],
         text:JSON.stringify(result.answer)+"\n",operation:result.receipt.operation,
         receiptHash:result.receipt.promptSha256,label:result.receipt.operation+(result.receipt.transferred?" transferred":"")});
@@ -1781,6 +1790,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       packet=await lightMissionPlan(missionDataHome(env),rawChildArgs[3],{cwd,env,complete:true,onPartial:plan=>{partialPlan=plan;},deferCount:fn=>{countDelivery=fn;}});
     }catch{packet=null;}
     if(packet){
+      route("local",packet.routing.local);
       await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:rawChildArgs[3],
         text:JSON.stringify(packet)+"\n",operation:"light/v1",receiptHash:packet.resultSha256,
         label:`light ${packet.routing.local} results ${packet.resultSha256}`});
@@ -1793,6 +1803,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     const { prepareMixedLight } = await import("./mission-plan.mjs");
     mixed = await prepareMixedLight(rawChildArgs[3], { cwd, env, partialPlan });
     if (mixed) {
+      route("mixed",mixed.items-mixed.ids.length,mixed.ids.length);
       planLocalDelivery({ tool, mission, noMission, report, cwd, env });
       rawChildArgs = [...rawChildArgs.slice(0, 3), mixed.prompt];
     }
@@ -1803,6 +1814,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     const job = copyRequest(tool, rawChildArgs, cwd);
     if (job && (!readOnly || job.files || job.literal)) {
       const poolMeter=await import("./n1nd-pool.mjs");
+      route("other-local");
       const meter=poolMeter.attempt(tool,job.root,env,true,await poolMeter.coordinator(env));
       let result;
       try {
@@ -1842,6 +1854,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
         const result = await prepareBrief(file, root);
         if (result.receipt.route === "local") {
           if (!result.answer || typeof result.answer !== "object" || !result.receipt.operation) throw new Error("Missing local result");
+          route("other-local");
           stderr.write(`[n1nd brief] local ${result.receipt.operation} ${result.receipt.promptSha256}\n`);
           stdout.write(JSON.stringify(result.answer) + "\n");
           completed = true;
@@ -1854,7 +1867,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       }
       completed=true;
     }finally{await local.finish(completed);}
-    if (!prompt) return 0;
+    if (!prompt) { route("other-local"); return 0; }
     const limits = tool === "codex" ? ["-s", "read-only"] : ["--tools", "", "--permission-mode", "plan"];
     rawChildArgs = [...rawChildArgs.slice(0, -1), ...limits, prompt];
     readOnly = true;

@@ -15,8 +15,23 @@ function database(home){
     CREATE TABLE IF NOT EXISTS stops(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT);
     CREATE TABLE IF NOT EXISTS marks(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT,mark TEXT,at INTEGER);
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
-      attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);`);
+      attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);
+    CREATE TABLE IF NOT EXISTS run_routes(id TEXT PRIMARY KEY,reason TEXT NOT NULL,local INTEGER NOT NULL,remote INTEGER NOT NULL);`);
   return db;
+}
+// Route reason per RUN (not per attempt). Closed vocabulary; only counts are numeric, never text.
+export const ROUTE_REASONS=["disabled","write-or-unspecified","options","child-args","no-match","list-no-report",
+  "list-unresolved","local","mixed","other-local"];
+const count=x=>Number.isSafeInteger(x)&&x>=0&&x<=12;
+// Returns {reason,local,remote} or null (no row = unclassified). Items matter only for local and mixed.
+export function routeOf(route){
+  try{
+    const reason=route?.reason;
+    if(typeof reason!=="string"||!ROUTE_REASONS.includes(reason))return null;
+    if(reason!=="local"&&reason!=="mixed")return {reason,local:0,remote:0};
+    const {local,remote}=route;
+    return count(local)&&count(remote)&&local>0&&local+remote<=12&&(reason==="mixed"?remote>0:remote===0)?{reason,local,remote}:null;
+  }catch{return null;}
 }
 export function identity(env){
   const client=env.PATHOS_N1ND_COORD_SESSION?(env.PATHOS_N1ND_COORD_CLIENT||"codex"):metricClient(env);
@@ -45,8 +60,15 @@ export async function runResult(tool,cwd,env,execute){
     let end;
     try{
       end=database(home);
-      end.prepare("UPDATE runs SET ended=?,state=?,attempts=?,tokens=?,missing=?,receipt=? WHERE id=?")
-        .run(Date.now(),code===0?(run.receipt?"receipt":"exit-ok"):"failed",run.attempts,run.tokens,run.missing,run.receipt,run.id);
+      const route=routeOf(run.route);
+      end.exec("BEGIN IMMEDIATE");
+      try{
+        const updated=end.prepare("UPDATE runs SET ended=?,state=?,attempts=?,tokens=?,missing=?,receipt=? WHERE id=?")
+          .run(Date.now(),code===0?(run.receipt?"receipt":"exit-ok"):"failed",run.attempts,run.tokens,run.missing,run.receipt,run.id);
+        // Same transaction; a failed route insert never costs the closing update.
+        if(updated.changes===1 && route)try{end.prepare("INSERT OR IGNORE INTO run_routes VALUES(?,?,?,?)").run(run.id,route.reason,route.local,route.remote);}catch{}
+        end.exec("COMMIT");
+      }catch(e){try{end.exec("ROLLBACK");}catch{}throw e;}
     }catch{}finally{end?.close();}
   }
 }

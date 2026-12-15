@@ -269,7 +269,7 @@ export async function meterSample(client, session) {
     outputTokens, session: createHash("sha256").update(client + ":" + session).digest("hex") } };
 }
 
-import {linkStop} from "./n1nd-results.mjs";
+import {linkStop,identity as coordinatorIdentity} from "./n1nd-results.mjs";
 export function trackStop(cwd,env,sample,session){
   if(env.PATHOS_N1ND_METRICS==="0") return;
   try {linkStop(missionDataHome(env),markScope(cwd,env),sample?.metric,session);} catch { /* best effort; unverified origin stores nothing */ }
@@ -1662,6 +1662,10 @@ export async function prepareBrief(file, cwd) {
 
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
+  if ((action==="stats" || action==="net") && args.length===1 && args[0]==="--help") {
+    emit("pathos n1nd "+action+" [--all | --project <slug>]\n--all includes work catalogs. Session attribution requires a known coordinator. Missing proof leaves net savings null.");
+    return 0;
+  }
   if(action==="analyze"){
     if(args.length!==2)throw new Error(help);
     const [kind,file]=args;
@@ -1855,7 +1859,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   }
   if (action === "net") {
     if (args.length && (args.length!==1 || args[0]!=="--all")) throw Error(help);
-    console.log(JSON.stringify(netReport(missionDataHome(env),args.length?undefined:catalog(cwd,env,"n1nd-metrics").slice(-64),excludedCatalogs(env))));
+    console.log(JSON.stringify(netReport(missionDataHome(env),args.length?undefined:catalog(cwd,env,"n1nd-metrics").slice(-64),excludedCatalogs(env),coordinatorIdentity(env))));
     return 0;
   }
   if (action === "after-direct") {
@@ -1869,7 +1873,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   if (action === "stats") {
     if (args.length === 1 && args[0] === "--all") {
       const home=missionDataHome(env);
-      const netAccounting=netAggregate(netReport(home,undefined,excludedCatalogs(env)));
+      const netAccounting=netAggregate(netReport(home,undefined,excludedCatalogs(env),coordinatorIdentity(env)));
       const metrics=allMetrics(join(home, "n1nd-metrics"),excludedCatalogs(env));
       // savingsUsd is the audited net of valid work pairs, null unless every matched pair group is fully priced.
       console.log(JSON.stringify({...metrics,savingsUsd:netAccounting.usd.net,netAccounting,...readStats(home)}));
