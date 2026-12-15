@@ -297,6 +297,16 @@ Run `pathos janitor check` at the project root to preview updates. Read `.pathos
 - Change the source to update generated content. Keep manual explanations outside managed spans. Never use secrets as sources. Check every destination after an update, then run `pathos janitor check` again. A second pass should have no changes.
 - If an update is wrong, save any intervening edits. Use `pathos janitor restore` only when the documents still match the saved output. This pauses automatic refresh. Use `pathos janitor disable` to revoke authorization. Keep receipts and backups private in `~/.pathos/janitor` or the configured `PATHOS_JANITOR_HOME`. A successful refresh confers no approval to publish, remove files or close a stage.
 
+### Review a committed change with Cerebras
+
+Use one optional `diffReview` object in a version 1 manifest. Set `source` to a tracked JavaScript or TypeScript file, `symbol` to a simple integer constant, `topic` to its meaning, `anchor` to a matching word and `target` to a separate `.md` or `.txt` file. Preview with `pathos janitor check`. Review the public identifier, topic and matching sentences before authorizing paid processing.
+
+Run `pathos janitor enable --allow-diffs --project SLUG` to record the current Git HEAD and a target hash locally. No history is sent. Add `--allow-cerebras` only if the separate `semantic` second opinion is also authorized. After a descendant commit changes the constant, only an explicit `apply`, explicit `auto` or successful, non-forced `MissionDone` can trigger a diff request. Client hooks and `watch` skip it.
+
+Only when interpretation is needed, Cerebras receives the identifier, topic, old and new integers and one to six filtered public sentences containing the anchor or an approved alias and the old integer. The 2,048-byte payload excludes paths, raw diffs and full documents. Inkling 2 Small is in preview through January 13, 2027. GPT-OSS 120B can suggest a line if unavailable. Suggestions require review and never write. Each call allows 1,536 output tokens including reasoning. Failures and fallback calls consume the same project allowance as `semantic`.
+
+The model may select a sentence. Local code replaces only the number. Preserve manual edits and unresolved cases. Inspect `diffReview` in `pathos janitor status` and verify the edit against the commit.
+
 ### Review whole documents locally
 
 A version 1 manifest can use `"documents": [{"target":"guide.md","sources":["manual.md","policy.txt"]}]` without `blocks` or prefixes. Review up to eight `.md` or `.txt` targets with one to four independent sources each. Avoid cycles. After manual edits, preserve the work and review both targets and sources before using `pathos janitor enable` to authorize the new baseline.

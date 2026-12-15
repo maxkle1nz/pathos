@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "diffReview": {"target":"docs/janitor-facts.md","source":"skill/bin/janitor-budget.mjs","symbol":"perHour","topic":"Hourly Cerebras request limit per project","anchor":"Cerebras"},
   "systemMap": {"target":"docs/system-map.yml","project":"pathos","include":["skill/bin"]},
   "documents": [
     {"target": "docs/janitor.md", "sources": ["docs/janitor-facts.md"]}

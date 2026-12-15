@@ -196,7 +196,7 @@ JANITOR keeps the current sentence while it remains on the list, even if the ord
 
 On Windows the local selector uses Qwen3 1.7B Q8 on the CPU. The expected files are `D:/Tools/llama.cpp/llama-completion.exe` and `D:/Models/PATHOS-JANITOR/Qwen3-1.7B-Q8_0.gguf`. This integration pins the Windows runtime and model digests in `janitor-model.mjs`. Other builds require a reviewed runtime update. Each root can make up to 48 local `semantic` attempts per UTC day.
 
-Only the `semantic` rule can use Cerebras, with separate authorization and only after local abstention. Each project can make up to two small requests per fixed UTC hour and 48 per UTC day. The hourly window resets at the top of each hour. The JSON containing `topic` and `candidates` is limited to 1,024 UTF-8 bytes. Responses are limited to 32 tokens. A failed request still consumes its reservation.
+For `semantic`, Cerebras requires separate authorization and local abstention. Each project can make up to two small requests per fixed UTC hour and 48 per UTC day. The hourly window resets at the top of each hour. The `semantic` JSON containing `topic` and `candidates` is limited to 1,024 UTF-8 bytes. Responses are limited to 32 tokens. A failed request still consumes its reservation.
 
 Registered roots share the budget for their project. For a worktree outside the registry, use `pathos janitor enable --allow-cerebras --project SLUG` to share the registered project's budget. Otherwise an unregistered root gets its own budget. Inspect `semantic.projectHourCalls` for this hour and `semantic.projectCalls` for the UTC day. Text filters catch known patterns only. Use public options and keep private information out of the list.
 
@@ -204,9 +204,38 @@ Use `pathos janitor check` for a preview without inference. Exit code 1 can indi
 
 In an enabled project, inspect `semantic` in `pathos janitor status` for the last recorded attempt and daily usage. After correcting a model availability issue, use `pathos janitor apply` to retry within the daily limit. Review the resulting line against the question before relying on it.
 
+## Review a committed constant change
+
+Use the optional `diffReview` rule when a public guide describes a simple JavaScript or TypeScript integer constant. Add at most one rule at the top level of a version 1 `.pathos/janitor.json`. Choose a Markdown or plain-text target (`.md` or `.txt`) that no other rule targets.
+
+```json
+{
+  "version": 1,
+  "diffReview": {
+    "target": "docs/guide.md",
+    "source": "src/settings.mjs",
+    "symbol": "uploadLimit",
+    "topic": "Upload limit in megabytes",
+    "anchor": "upload"
+  }
+}
+```
+
+Suppose the current commit defines `export const uploadLimit = 25;` and the guide says “The upload limit is 25 megabytes.” A later commit changes the value to `50`. If the matching sentence is confirmed, local code replaces only `25` with `50`. The model can select a sentence or abstain. It cannot supply replacement prose or a new value.
+
+1. Run `pathos janitor check` for a local preview. Review the identifier, topic and every sentence containing the anchor. Use only public material approved for external processing.
+2. With permission for paid requests, run `pathos janitor enable --allow-diffs --project SLUG`. Replace `SLUG` with the project ID. Enabling records the current Git `HEAD` and a target hash locally. It sends no history. This permission is independent of the `semantic` rule. If both are approved, use `pathos janitor enable --allow-diffs --allow-cerebras --project SLUG`.
+3. After a descendant commit changes the constant, run `pathos janitor check` to preview again. An explicit `pathos janitor apply`, explicit `pathos janitor auto` or successful, non-forced `MissionDone` can process the change. Client hooks and `watch` skip it. Inspect `diffReview` in `pathos janitor status` and verify the resulting edit. Uncommitted changes alone cannot trigger the rule. Uncertainty and manual edits leave the protected text intact.
+
+Only a change requiring interpretation can trigger a request. JANITOR sends Cerebras the public identifier, topic, old and new integers, and one to six filtered sentences containing the old integer and either the anchor or an approved alias. Use integers from 0 to 999,999, a topic of up to 120 characters and distinct sentences of up to 240 characters each. The JSON containing these fields is limited to 2,048 UTF-8 bytes. File paths, raw diffs and whole documents stay local.
+
+For indirect references add up to four reviewed phrases in `aliases`, such as ["files per hour"]. Each candidate must contain the anchor or an alias. JANITOR records a local hash of the target to catch manual edits including heading changes. Review any change before re-enabling. A missing match, a protected section or an ambiguous answer cannot authorize an edit.
+
+Inkling 2 Small is the primary model through January 13, 2027. When it is unavailable or the preview has ended, GPT-OSS 120B can suggest a line for review. Suggestions never trigger writes. A later delivery can retry in a new UTC hour. Each call allows up to 1,536 output tokens including reasoning. Both models share the project's Cerebras allowance with `semantic`. Failed calls and fallback attempts each count against that allowance.
+
 ## Review source privacy
 
-Selection stays local by default. Only use `pathos janitor enable --allow-cerebras` with explicit permission for paid processing and after reviewing the question and every option for external sharing. If the local model abstains, JANITOR may then send the filtered question and options to Cerebras `qwen-3.8-27b`. The current sentence stays local. A missing local model or failed invocation does not authorize a remote call.
+For `semantic`, selection stays local by default. Only use `pathos janitor enable --allow-cerebras` with explicit permission for paid processing and after reviewing the question and every option for external sharing. If the local model abstains, JANITOR may then send the filtered question and options to Cerebras `qwen-3.8-27b`. The current sentence stays local. A missing local model or failed invocation does not authorize a remote call.
 
 This permission also covers future updates under the enabled manifest. To resume local-only selection, review the plan again and run `pathos janitor enable` without the flag. This command also applies the plan.
 
@@ -216,7 +245,7 @@ JANITOR does not execute instructions in source documents or delete project file
 
 | Command at the project root | Effect |
 | --- | --- |
-| `pathos janitor status` | Inspect local authorization, hook receipts, `systemMap`, document review results, semantic decisions and usage. |
+| `pathos janitor status` | Inspect local authorization, hook receipts, `systemMap`, `diffReview`, document review results, semantic decisions and usage. |
 | `pathos janitor check` | Preview changes and inspect `documents` without changing files or invoking models. Exit 0 means current, 1 means stale or pending and 2 indicates an error. |
 | `pathos janitor enable` | Approve the current manifest locally and apply it. Review the plan again after changing the manifest or moving to another checkout. |
 | `pathos janitor apply` | Refresh an authorized project immediately. |

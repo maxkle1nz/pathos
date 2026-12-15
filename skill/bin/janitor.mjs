@@ -153,6 +153,7 @@ function restore(root, dir, config, state) {
   if (record.digest !== state.digest || record.root !== root) throw Error("Backup does not match this project");
   const targets = new Set([...(config.blocks ?? []), ...(config.documents ?? [])].map(b => b.target));
   if (config.systemMap) targets.add(config.systemMap.target);
+  if (config.diffReview) targets.add(config.diffReview.target);
   const plans = record.files.map(file => {
     if (!targets.has(file.target)) throw Error("Unapproved backup target");
     const path = localFile(root, file.target);
@@ -185,7 +186,18 @@ function readLedger(dir) {
   return JSON.parse(readFileSync(localFile(dir, "semantic.json", 4096), "utf8"));
 }
 
-async function update(root, dir, action, engine, { allowCerebras, infer, project, refreshMap }) {
+async function diffPlan(root, dir, config, digest, previous, action, enabled, budget, quotaKey) {
+  const { prepareDiff } = await import("./janitor-diff.mjs");
+  const read = () => new TextDecoder("utf-8", { fatal: true }).decode(
+    readFileSync(localFile(root, config.diffReview.target, 1024 * 1024)));
+  return prepareDiff(root, config.diffReview, {
+    previous, read, enabled, preview: action === "check", enrolling: action === "enable", retry: action === "apply",
+    guard: () => assertAuthorized(root, digest),
+    reserve: hour => budget.reserveCall(dirname(dir), quotaKey, hour.slice(0, 10), hour),
+  });
+}
+
+async function update(root, dir, action, engine, { allowCerebras, allowDiffs, infer, project, refreshMap }) {
   const state = loadState(root, dir);
   if (action === "disable") {
     if (state?.enabled) save(dir, { ...state, enabled: false });
@@ -203,7 +215,9 @@ async function update(root, dir, action, engine, { allowCerebras, infer, project
   const input = engine.semanticInput(root, config);
   if (allowCerebras && !input) throw Error("No semantic rule to authorize");
   const remote = action === "enable" ? allowCerebras : state?.allowCerebras === true;
-  const budget = remote && input ? await import("./janitor-budget.mjs") : null;
+  if (allowDiffs && !config.diffReview) throw Error("No diffReview rule to authorize");
+  const diffs = action === "enable" ? allowDiffs : state?.diffReview?.enabled === true;
+  const budget = (remote && input) || diffs ? await import("./janitor-budget.mjs") : null;
   const quotaKey = budget && (action === "enable" ? budget.projectKey(root, project) : state.quotaKey);
   const systemMap = config.systemMap && refreshMap ? {
     plan: (await import("./janitor-map.mjs")).planSystemMap,
@@ -234,6 +248,14 @@ async function update(root, dir, action, engine, { allowCerebras, infer, project
     });
     guard();
   }
+  let diff;
+  if (config.diffReview && refreshMap && diffs) {
+    assertAuthorized(root, digest);
+    if (!input) engine.runJanitor(root, config, { systemMap });
+    verifyBase(state, fingerprints(root, config, engine));
+    diff = await diffPlan(root, dir, config, digest, action === "enable" ? null : state.diffReview,
+      action, true, budget, quotaKey);
+  }
   let backup = null;
   let blocks;
   const review = { infer, retry: action === "apply", previous: action === "enable" ? undefined : state.review };
@@ -242,6 +264,7 @@ async function update(root, dir, action, engine, { allowCerebras, infer, project
     apply: true,
     review,
     systemMap,
+    diff,
     semantic: decision?.semantic,
     beforeWrite(plans) {
       assertAuthorized(root, digest);
@@ -261,21 +284,22 @@ async function update(root, dir, action, engine, { allowCerebras, infer, project
   const current = fingerprints(root, config, engine);
   if (!blocks) verifyBase(state, current);
   else if (JSON.stringify(current) !== JSON.stringify(blocks)) throw Error("Post-write verification failed");
-  if (action === "enable" || backup || result.systemMap || JSON.stringify(review.next) !== JSON.stringify(state?.review)) {
+  if (action === "enable" || backup || diff || result.systemMap || JSON.stringify(review.next) !== JSON.stringify(state?.review)) {
     assertAuthorized(root, digest);
     const previous = state?.digest === digest ? state.backup : null;
     save(dir, { version: 1, root, enabled: true, digest, blocks: current,
       review: review.next,
+      diffReview: diff?.state ?? (diffs ? state?.diffReview : undefined),
       systemMap: result.systemMap ?? (config.systemMap ? state?.systemMap : undefined),
       semantic: Boolean(input), allowCerebras: Boolean(input && remote), quotaKey,
       hooks: action === "enable" ? [] : hookReceipts(state.hooks),
       backup: backup || previous || null, at: new Date().toISOString() });
   }
   return { enabled: true, changed: result.changed, checked: result.checked, backup,
-    semantic: decision?.summary, documents: result.documents, systemMap: result.systemMap };
+    semantic: decision?.summary, documents: result.documents, systemMap: result.systemMap, diffReview: diff?.report };
 }
 
-async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, project, refreshMap = true) {
+async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, project, refreshMap = true, allowDiffs = false) {
   let root = realpathSync(cwd);
   if (action === "auto") {
     while (!stat(join(home(root), "state.json"))) {
@@ -304,7 +328,14 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
         semantic.projectHourCalls = callsUsed(dirname(dir), state.quotaKey, semantic.day, semantic.hour);
       }
     }
-    return { root, enabled: Boolean(state?.enabled && matches), authorized: Boolean(state?.enabled), semantic,
+    let diffReview;
+    if (state?.enabled && matches && state.diffReview?.enabled) {
+      const { callsUsed } = await import("./janitor-budget.mjs");
+      const hour = new Date().toISOString().slice(0, 13), day = hour.slice(0, 10);
+      diffReview = { ...state.diffReview.report, hour, projectHourCalls: callsUsed(dirname(dir), state.quotaKey, day, hour),
+        projectCalls: callsUsed(dirname(dir), state.quotaKey, day) };
+    }
+    return { root, enabled: Boolean(state?.enabled && matches), authorized: Boolean(state?.enabled), semantic, diffReview,
       documents: state?.enabled && matches && state.review ? Object.values(state.review).map(v => v.report) : undefined,
       systemMap: state?.enabled && matches ? state.systemMap : undefined,
       hooks: state?.enabled && matches ? hookReceipts(state.hooks) : [],
@@ -319,7 +350,7 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     const bytes = readConfig(root);
     const config = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, ""));
     const input = engine.semanticInput(root, config);
-    const state = (input || config.documents?.length || config.systemMap) && loadState(root, dir);
+    const state = (input || config.documents?.length || config.systemMap || config.diffReview) && loadState(root, dir);
     const digest = hash(bytes);
     const active = state?.enabled && state.digest === digest;
     const decision = input && await decide(input, { digest, previous: active ? readLedger(dir) : null,
@@ -328,7 +359,9 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
       systemMap: config.systemMap && { plan: (await import("./janitor-map.mjs")).planSystemMap,
         previous: active ? state.systemMap : undefined },
       review: { previous: active ? state.review : undefined } });
-    return { changed, checked, documents, systemMap, semantic: decision?.summary };
+    const prior = active ? state.diffReview : null;
+    const diff = config.diffReview && await diffPlan(root, dir, config, digest, prior, "check", Boolean(prior?.enabled));
+    return { changed, checked: checked + Number(Boolean(diff)), documents, systemMap, semantic: decision?.summary, diffReview: diff?.report };
   }
   safeDir(dir, action === "enable");
   const lock = join(dir, "lock");
@@ -338,7 +371,7 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     throw error;
   }
   try {
-    const result = await update(root, dir, action, engine, { allowCerebras, infer, project, refreshMap });
+    const result = await update(root, dir, action, engine, { allowCerebras, allowDiffs, infer, project, refreshMap });
     if (hook && action === "auto" && result.enabled) {
       // Still under the per-root lock. A failed receipt must not fail a client hook.
       try { recordHook(root, dir, hook, result.changed.length); } catch { /* best effort */ }
@@ -362,12 +395,16 @@ export async function autoJanitor(cwd = process.cwd(), hook, { watch = false, de
 
 export async function handleJanitor(args = []) {
   const allowCerebras = args.includes("--allow-cerebras");
-  const positional = args.filter(arg => arg !== "--json" && arg !== "--allow-cerebras");
+  const allowDiffs = args.includes("--allow-diffs");
+  const positional = args.filter(arg => !["--json", "--allow-cerebras", "--allow-diffs"].includes(arg));
   const [action = "check"] = positional;
   try {
     if (allowCerebras && action !== "enable") throw Error("--allow-cerebras is valid only with janitor enable");
     let project;
-    if (allowCerebras && positional.length === 3 && positional[1] === "--project") {
+    if (allowDiffs && (action !== "enable" || positional.length !== 3 || positional[1] !== "--project")) {
+      throw Error("Use janitor enable --allow-diffs --project SLUG");
+    }
+    if ((allowCerebras || allowDiffs) && positional.length === 3 && positional[1] === "--project") {
       project = positional.pop();
       positional.pop();
       if (!/^[a-z0-9][a-z0-9._-]{0,95}$/.test(project)) throw Error("Invalid Cerebras project");
@@ -375,6 +412,7 @@ export async function handleJanitor(args = []) {
     if (["--help", "-h", "help"].includes(action)) {
       console.log(JSON.stringify({ usage, manifest, check: "Exit 1 when stale or unresolved",
         documents: "Local whole-document review against approved sources. Use enable after reviewing targets and sources.",
+        diffReview: "enable --allow-diffs --project SLUG authorizes a filtered numeric Git change and public excerpts on delivery.",
         systemMap: "Approved YAML units and local catalog refresh on enable, apply, explicit auto and successful mission delivery.",
         semantic: "Local by default. Only enable --allow-cerebras permits paid fallback on abstention.",
         watch: "Foreground, checks enabled project every 5s", restore: "Restores last batch and pauses auto" }));
@@ -390,9 +428,9 @@ export async function handleJanitor(args = []) {
       return await catalogCommand(positional[1] ?? "status");
     }
     if (positional.length > 1 || !["enable", "disable", "status", "check", "apply", "restore", "auto"].includes(action)) throw Error(usage);
-    const result = await dispatch(action, process.cwd(), null, allowCerebras, true, project);
+    const result = await dispatch(action, process.cwd(), null, allowCerebras, true, project, true, allowDiffs);
     console.log(JSON.stringify({ action, ...result }));
-    return action === "check" && (result.changed.length || result.semantic?.pending || result.documents?.some(d => d.pending)) ? 1 : 0;
+    return action === "check" && (result.changed.length || result.semantic?.pending || result.diffReview?.pending || result.documents?.some(d => d.pending)) ? 1 : 0;
   } catch (error) {
     console.log(JSON.stringify({ action, error: error.message }));
     return 2;

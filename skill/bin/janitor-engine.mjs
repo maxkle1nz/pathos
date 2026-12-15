@@ -185,7 +185,7 @@ function plainKeys(obj, allowed, label) {
 }
 
 function validateConfig(config) {
-  plainKeys(config, ["version", "blocks", "documents", "systemMap"], "config");
+  plainKeys(config, ["version", "blocks", "documents", "systemMap", "diffReview"], "config");
   if (config.version !== 1) fail("config: version deve ser 1");
   const { blocks = [], documents = [] } = config;
   if (!Array.isArray(documents) || documents.length > 8) fail("config: documents aceita ate 8 documentos");
@@ -200,7 +200,26 @@ function validateConfig(config) {
       for (const path of rule.include) checkRelPath(path, "systemMap.include");
     }
   }
-  if (!Array.isArray(blocks) || (!blocks.length && !documents.length && !config.systemMap)) fail("config: blocks vazio");
+  if (!Array.isArray(blocks) || (!blocks.length && !documents.length && !config.systemMap && !config.diffReview)) fail("config: blocks vazio");
+  if (config.diffReview !== undefined) {
+    const rule = config.diffReview;
+    plainKeys(rule, ["target", "source", "symbol", "anchor", "aliases", "topic"], "diffReview");
+    checkRelPath(rule.target, "diffReview.target");
+    checkRelPath(rule.source, "diffReview.source");
+    if (!/\.(md|txt)$/i.test(rule.target) || !/\.(?:[cm]?[jt]s|py|json)$/i.test(rule.source) ||
+        typeof rule.symbol !== "string" || !/^[A-Za-z_][A-Za-z_0-9]{1,47}$/.test(rule.symbol) ||
+        [...blocks, ...documents].some(b => b?.target?.toLowerCase?.() === rule.target.toLowerCase())) {
+      fail("invalid or overlapping diffReview");
+    }
+    validateProseTarget(rule.target.replace(/\.txt$/i, ".md"), "diffReview");
+    semanticText(rule.topic, "diffReview.topic", 120);
+    const aliases = rule.aliases ?? [];
+    if (!Array.isArray(aliases) || aliases.length > 4) fail("diffReview accepts up to four aliases");
+    for (const term of [rule.anchor, ...aliases]) {
+      if (typeof term === "string" && /^--[a-z][a-z-]{0,55}$/.test(term)) continue;
+      semanticText(term, "diffReview.anchor", 60);
+    }
+  }
   if (blocks.length > JANITOR_LIMITS.maxBlocks) fail("config: blocos demais");
   const seen = new Set();
   const sources = new Set();
@@ -502,7 +521,7 @@ export function semanticInput(root, config) {
   return readSemantic(realRoot, block, file.text);
 }
 
-export function runJanitor(root, config, { apply = false, beforeWrite, semantic, review = {}, systemMap } = {}) {
+export function runJanitor(root, config, { apply = false, beforeWrite, semantic, review = {}, systemMap, diff } = {}) {
   // One request-scoped cache, even if the caller reuses its review options.
   review.n1ndPairs = new Map();
   const realRoot = rootDirectory(root);
@@ -576,9 +595,19 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic,
     if (mapBytes.length > JANITOR_LIMITS.maxFileBytes) fail("System Map exceeds file limit");
     if (!mapBytes.equals(file.buf)) plans.push({ target, before: file.buf, after: mapBytes });
   }
+  if (diff) {
+    if (diff.target !== config.diffReview?.target) fail("unapproved diff target");
+    const file = readTextFile(realRoot, diff.target, diff.target);
+    if (file.text !== diff.before) fail("diff target changed");
+    if (diff.before !== diff.after) {
+      const after = Buffer.from((file.bom ? "\uFEFF" : "") + diff.after);
+      if (after.length > JANITOR_LIMITS.maxFileBytes) fail("diff target exceeds file limit");
+      plans.push({ target: diff.target, before: file.buf, after });
+    }
+  }
   const result = {
     changed: plans.map((p) => p.target).sort(),
-    checked: blocks.length + documents.length + Number(Boolean(map)),
+    checked: blocks.length + documents.length + Number(Boolean(map)) + Number(Boolean(diff)),
     ...(map ? { systemMap: map.report } : {}),
     ...(documents.length ? { documents } : {}),
     applied: false,
@@ -611,6 +640,7 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic,
   const written = [];
   try {
     map?.verify();
+    diff?.verify();
     for (const c of checked) {
       for (const [path, original] of sourceFiles) {
         if (!readTextFile(realRoot, path, path).buf.equals(original.buf)) fail(path + ": source changed during generation");

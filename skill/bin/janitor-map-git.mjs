@@ -23,7 +23,7 @@ function safePath(path) {
     !name.endsWith(".") && !/^\.git$/i.test(name) && !reserved.test(name) && !sensitive.test(name));
 }
 
-function directory(path) {
+export function directory(path) {
   let cursor = parse(path).root;
   for (const name of path.slice(cursor.length).split(sep).filter(Boolean)) {
     cursor = join(cursor, name);
@@ -32,7 +32,7 @@ function directory(path) {
   return same(path, realpathSync.native(path));
 }
 
-function git(root, args) {
+export function git(root, args) {
   // Strip injected index/worktree/config entries, tracing and inherited Git
   // process settings. Both subcommands are builtins, not user aliases.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
@@ -67,7 +67,7 @@ function pointer(base, name, prefix = "") {
   return resolve(base, target);
 }
 
-function indexPath(root) {
+export function indexPath(root) {
   const markerPath = join(root, ".git");
   const marker = stat(markerPath);
   if (!marker || !(marker.isDirectory() || marker.isFile() && marker.nlink === 1)) {
