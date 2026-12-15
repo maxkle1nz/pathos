@@ -41,7 +41,7 @@ unidades:
   docs/n1nd/README.md: { papel: N1ND → guia ilustrado }
   docs/n1nd/README.en.md: { papel: N1ND → illustrated guide }
   skill/bin/n1nd-repeat.mjs: { papel: N1ND → inferência de fonte }
-  skill/bin/n1nd-reasons.mjs: { papel: N1ND → motivos da rota direta }
+  skill/bin/n1nd-reasons.mjs: { papel: N1ND → motivos da rota direta por cliente e canal }
   skill/test/n1nd-repeat.test.mjs: { papel: N1ND → teste de inferência }
   skill/test/n1nd-reasons.test.mjs: { papel: N1ND → teste de motivos }
   skill/test/n1nd-team.test.mjs: { papel: N1ND → teste entre clientes }

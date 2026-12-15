@@ -379,13 +379,20 @@ export function allMetrics(root,excluded=new Set()) {
   const inventoryClients = new Map();
   const usage = new Map();
   const janitor = new Map();
+  const reasons = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
     if (!entry.isDirectory() || !/^[0-9a-f]{64}$/.test(entry.name)) continue;
     const dir = join(root, entry.name);
     try {
       if (!existsSync(join(dir, filename)) || !lstatSync(join(dir, filename)).isFile()) continue;
-      const r = readMetrics(dir);
+      const r = readCatalog(dir, true);
       if(r.origin||excluded.has(entry.name)){totals.excludedNonWork=(totals.excludedNonWork||0)+1;continue;}
+      for (const row of r.directReasons) {
+        const key = [row.client, row.channel, row.reason].join("/");
+        const prior = reasons.get(key);
+        if (prior) prior.n += row.n;
+        else reasons.set(key, { ...row });
+      }
       for (const row of r.janitorUsage) {
         const key = row.client + "/" + row.channel;
         const prior = janitor.get(key);
@@ -449,10 +456,15 @@ export function allMetrics(root,excluded=new Set()) {
   totals.inventory = inventoryTotals(totals.inventoryByClient);
   totals.usageByClient = [...usage.keys()].sort().map(key=>usage.get(key));
   totals.janitorUsage = [...janitor.keys()].sort().map(key => janitor.get(key));
+  totals.directReasons = [...reasons.keys()].sort().map(key => reasons.get(key));
   return totals;
 }
 
 export function readMetrics(directory) {
+  return readCatalog(directory, false);
+}
+
+function readCatalog(directory, aggregate) {
   const report = { dailyUTC: [], proposals: { calls: 0, distinctPlans: 0, assembledWithin30m: 0 },
     genericActivity: { calls: 0, repeatsWithin30m: 0 },
     genericSkips: { format: 0, scope: 0, safety: 0 },
@@ -509,7 +521,18 @@ export function readMetrics(directory) {
       if(has('process_reviews_v1'))report.processReviews=db.prepare(
         "SELECT client,channel,reviewer,label,actual,count(*) n FROM process_reviews_v1 JOIN process_shadow_v1 USING(id) JOIN consultations USING(id) WHERE state='direct' GROUP BY client,channel,reviewer,label,actual").all();
       if(has('process_shadow_v1'))report.processShadow=db.prepare("SELECT client,channel,label,count(*) n FROM process_shadow_v1 JOIN consultations USING(id) WHERE state='direct' GROUP BY client,channel,label").all();
-      if(has('direct_reasons'))report.directReasons=db.prepare("SELECT client,channel,reason,count(*) n FROM direct_reasons JOIN consultations USING(id) GROUP BY client,channel,reason").all();
+      if (has("direct_reasons")) {
+        // Local stats retain the original channel. Work totals follow usageByClient.
+        const allowedChannels = [...channels, "discovered"];
+        report.directReasons = aggregate
+          ? db.prepare(`SELECT c.client, ${usageChannel} AS channel, d.reason, count(*) AS n
+              FROM consultations c JOIN direct_reasons d USING(id) ${joinBatch}
+              WHERE c.state='direct' AND c.client IN ('codex','claude','hermes')
+                AND c.channel IN (${allowedChannels.map(() => "?").join(",")})
+                AND d.reason IN (${DIRECT_REASONS.map(() => "?").join(",")})
+              GROUP BY 1,2,3`).all(...allowedChannels, ...DIRECT_REASONS)
+          : db.prepare("SELECT client,channel,reason,count(*) n FROM direct_reasons JOIN consultations USING(id) GROUP BY client,channel,reason").all();
+      }
       report.localByClient=db.prepare("SELECT client,channel,count(*) n FROM consultations WHERE state='completed' GROUP BY client,channel").all();
       report.completedLocal=report.localByClient.reduce((n,r)=>n+r.n,0);
     }

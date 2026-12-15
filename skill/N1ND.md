@@ -9,6 +9,8 @@ description: Antes de gerar, delegar ou repetir trabalho, avaliar montagem por r
 
 O modo `advise --brief --batch` resolve leituras duplas e identifica o executor npm declarado sem rodar testes. `stats.batchEvidence` conta itens direct e repetições entre lotes na mesma pasta por HMAC local, sem guardar o texto nem atribuir uma leitura posterior a um item.
 
+Em `stats --all`, `directReasons` agrupa motivos por cliente e canal, separando lotes. Os temas são indícios. Só as novas consultas recebem as novas categorias.
+
 **L1GHT para leituras independentes.** Use `pathos mission plan --light --line "Conte as linhas de package.json" --line "Explique README.md"` com 2 a 12 pedidos. Cada resposta aparece uma vez. Resolva `@1` pelo primeiro `answer` com essa referência no mesmo plano. Na mesma pasta, repita o comando com `--verify-plan <id>` para conferir as provas locais. Delegue só os itens autorizados de `routing.remaining` e reúna por `item`. Se a verificação falhar, descarte o resultado. Use `pathos mission plan --json` para opções de conta e recibos detalhados. Preserve pedidos dependentes inteiros. Nenhum agente é despachado.
 
 Em pathos n1nd stats, completedLocal conta consultas concluídas localmente, catalogReceipts detalha novos recibos do catálogo e apply conta alterações. Compare scope.catalog entre pastas. stats, net e mine aceitam --project apenas na pasta correspondente. Em pathos mission plan use uma leitura por linha com "- ". Após dois sha256sum verificados no mesmo arquivo, tente "hash arquivo.cfg".

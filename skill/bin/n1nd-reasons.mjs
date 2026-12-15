@@ -1,6 +1,6 @@
 // Diagnostic only. Never forward request text, family names or policy messages.
 export const DIRECT_REASONS = Object.freeze([
-  "script", "analysis", "blocked", "directory", "evidence", "new_logic", "missing_refs", "test_run", "validation", "integration", "inspection", "short_label", "other"
+  "script", "analysis", "blocked", "directory", "evidence", "new_logic", "missing_refs", "test_run", "validation", "integration", "inspection", "short_label", "git", "documentation", "tests", "file_metadata", "other"
 ]);
 
 export function directReason(request, decision) {
@@ -29,6 +29,11 @@ export function directReason(request, decision) {
   if (/\b(integr\w*|build|compil\w*|empacot\w*|merge)\b/.test(text)) return "integration";
   if (/\b(leitura|ler|leia|read|listar|liste|consult\w*|status|inventario|diff)\b/.test(text)) return "inspection";
   if (/^[a-z0-9]+(?:-[a-z0-9]+){1,6}$/.test(text.trim())) return "short_label";
+  // Resolve only prior "other" outcomes. A topic is not an execution plan.
+  if (/\b(?:git|commits?|branches|branch|rebase|pull request|cherry-pick|worktrees?)\b/.test(text)) return "git";
+  if (/\b(?:documenta\w*|docs?|readme|manuais|manual|changelog|janitor)\b/.test(text)) return "documentation";
+  if (/\b(?:testes?|tests?|pytest|vitest|jest|unittest|regressao|regression|fixtures?)\b/.test(text)) return "tests";
+  if (/\b(?:hash(?:es)?|sha-256|checksum|linhas|lines|bytes|tamanho|file size|wc -l)\b/.test(text)) return "file_metadata";
   return "other";
 }
 

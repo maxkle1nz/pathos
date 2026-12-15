@@ -114,6 +114,8 @@ No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Regi
 
 O modo `advise --brief --batch` resolve leituras duplas e identifica o executor npm declarado sem rodar testes. `stats.batchEvidence` conta itens direct e repetições entre lotes na mesma pasta por HMAC local, sem guardar o texto nem atribuir uma leitura posterior a um item.
 
+Em `stats --all`, `directReasons` agrupa motivos por cliente e canal, separando lotes. Os temas são indícios. Só as novas consultas recebem as novas categorias.
+
 **L1GHT para leituras independentes.** Use `pathos mission plan --light --line "Conte as linhas de package.json" --line "Explique README.md"` com 2 a 12 pedidos. Cada resposta aparece uma vez. Resolva `@1` pelo primeiro `answer` com essa referência no mesmo plano. Na mesma pasta, repita o comando com `--verify-plan <id>` para conferir as provas locais. Delegue só os itens autorizados de `routing.remaining` e reúna por `item`. Se a verificação falhar, descarte o resultado. Use `pathos mission plan --json` para opções de conta e recibos detalhados. Preserve pedidos dependentes inteiros. Nenhum agente é despachado.
 
 [Como funciona o N1ND](docs/n1nd/README.md) · [Guia rápido](docs/n1nd/GUIA.md)
