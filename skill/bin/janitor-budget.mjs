@@ -3,7 +3,9 @@ import { closeSync, lstatSync, openSync, realpathSync } from "node:fs";
 import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { listProjects } from "./memory.mjs";
 
-const limit = 8;
+const legacyLimit = 8;
+const perHour = 2;
+const perDay = 24 * perHour;
 const hash = value => createHash("sha256").update(value).digest("hex");
 const slug = value => typeof value === "string" && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(value);
 const local = path => typeof path === "string" && isAbsolute(path) && !/^[\\/]{2}/.test(path) &&
@@ -52,7 +54,7 @@ export function projectKey(root, requested) {
   return enrolled ?? requested ?? ("root:" + hash(process.platform === "win32" ? path.toLowerCase() : path));
 }
 
-function slots(base, key, day) {
+function slots(base, key, day, hour) {
   if (!slug(key) && !(typeof key === "string" && /^root:[a-f0-9]{64}$/.test(key))) {
     throw Error("Invalid JANITOR budget key");
   }
@@ -60,10 +62,11 @@ function slots(base, key, day) {
       !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) {
     throw Error("Invalid JANITOR budget day");
   }
+  if (hour !== undefined && (typeof hour !== "string" || !hour.startsWith(day + "T") ||
+      !/^.{10}T(?:[01]\d|2[0-3])$/.test(hour))) throw Error("Invalid JANITOR budget hour");
   const dir = directory(base);
   if (dir === parse(dir).root) throw Error("JANITOR budget requires a private directory");
-  const prefix = "cerebras-" + hash(key) + "-" + day + "-";
-  return Array.from({ length: limit }, (_, i) => join(dir, prefix + i + ".slot"));
+  return join(dir, "cerebras-" + hash(key) + "-" + day + "-");
 }
 
 function used(path) {
@@ -72,17 +75,48 @@ function used(path) {
   if (!stat.isFile() || stat.nlink !== 1 || stat.size !== 0 || relative(path, realpathSync.native(path)) !== "") {
     throw Error("Unsafe JANITOR budget slot");
   }
-  return true;
+  return stat;
 }
 
-export function callsUsed(base, key, day) {
-  return slots(base, key, day).filter(used).length;
+// The previous eight daily claim files are empty. Count them in their UTC
+// modification hour as well as in the daily total. Never rename or erase them.
+function ledger(prefix, day) {
+  const hourly = Array(24).fill(0);
+  let total = 0;
+  for (let i = 0; i < legacyLimit; i++) {
+    const old = used(prefix + i + ".slot");
+    if (!old) continue;
+    total++;
+    const at = old.mtime.toISOString();
+    if (at.startsWith(day + "T")) hourly[Number(at.slice(11, 13))]++;
+  }
+  for (let h = 0; h < 24; h++) {
+    for (let i = 0; i < perHour; i++) {
+      if (!used(prefix + "h" + h + "-" + i + ".slot")) continue;
+      total++;
+      hourly[h]++;
+    }
+  }
+  return { total, hourly };
+}
+
+export function callsUsed(base, key, day, hour) {
+  const { total, hourly } = ledger(slots(base, key, day, hour), day);
+  return hour === undefined ? total : hourly[Number(hour.slice(-2))];
 }
 
 // Exclusive creation is the reservation. Failures, timeouts and crashes never
 // give a slot back, even when another process performs the next check.
-export function reserveCall(base, key, day) {
-  for (const path of slots(base, key, day)) {
+export function reserveCall(base, key, day, hour = day + "T" + new Date().toISOString().slice(11, 13)) {
+  const prefix = slots(base, key, day, hour);
+  const h = Number(hour.slice(-2));
+  for (let i = 0; i < perHour; i++) {
+    const path = prefix + "h" + h + "-" + i + ".slot";
+    if (used(path)) continue;
+    // Workers must contest the same remaining slot when an old reservation
+    // already consumed part of this hour or day.
+    const current = ledger(prefix, day);
+    if (current.total >= perDay || current.hourly[h] >= perHour) return false;
     let fd;
     try {
       fd = openSync(path, "wx", 0o600);
@@ -91,7 +125,10 @@ export function reserveCall(base, key, day) {
       throw Error("Cannot reserve JANITOR budget slot");
     }
     closeSync(fd);
-    return true;
+    // Fail closed if callers on opposite sides of an hour boundary race for
+    // the last daily call during migration.
+    const after = ledger(prefix, day);
+    return after.total <= perDay && after.hourly[h] <= perHour;
   }
   return false;
 }

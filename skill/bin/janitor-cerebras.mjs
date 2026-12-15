@@ -25,12 +25,14 @@ export function validateCerebrasInput(input) {
     if (!Array.isArray(candidates) || candidates.length < 2 || candidates.length > 8) reject();
     const safe = Array.from({ length: candidates.length }, (_, i) => publicText(candidates[i], 240));
     if (new Set(safe.map(s => s.toLowerCase())).size !== safe.length) reject();
-    return { topic: publicText(topic, 160), candidates: safe };
+    const payload = { topic: publicText(topic, 160), candidates: safe };
+    if (Buffer.byteLength(JSON.stringify(payload), "utf8") > 1024) reject();
+    return payload;
   } catch { reject(); }
 }
 
 // Both dependencies are mandatory. An injected transport never receives the real credential by default.
-export async function chooseCerebrasUsing(input, { credential, request }) {
+export async function chooseCerebrasUsing(input, { credential, request, reservedHour }) {
   const safe = validateCerebrasInput(input);
   const choices = Array.from({ length: safe.candidates.length + 1 }, (_, i) => i);
   const body = JSON.stringify({
@@ -51,7 +53,9 @@ export async function chooseCerebrasUsing(input, { credential, request }) {
     const started = performance.now();
     const key = credential("cerebras");
     const remaining = 12000 - Math.ceil(performance.now() - started);
-    if (!key || remaining <= 0) throw new Error();
+    // A slow credential lookup must not send an old reservation in a new hour.
+    if (!key || remaining <= 0 || (reservedHour !== undefined &&
+        new Date().toISOString().slice(0, 13) !== reservedHour)) throw new Error();
     const response = await request(ENDPOINT, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(remaining),
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body,
@@ -74,6 +78,6 @@ export async function chooseCerebrasUsing(input, { credential, request }) {
   }
 }
 
-export async function chooseCerebras(input) {
-  return chooseCerebrasUsing(input, { credential: readCredential, request: fetch });
+export async function chooseCerebras(input, reservedHour) {
+  return chooseCerebrasUsing(input, { credential: readCredential, request: fetch, reservedHour });
 }

@@ -1,5 +1,9 @@
 {
   "version": 1,
+  "systemMap": {"target":"docs/system-map.yml","project":"pathos","include":["skill/bin"]},
+  "documents": [
+    {"target": "docs/janitor.md", "sources": ["docs/janitor-facts.md"]}
+  ],
   "blocks": [
     {"target": "docs/janitor.md", "id": "recovery", "source": "docs/janitor-options.txt", "kind": "semantic", "prefix": "Recovery guidance: ", "topic": "What should I do if someone manually changes a managed section?"},
     {"target": "docs/janitor.md", "id": "current", "source": "package.json", "kind": "inline-version", "prefix": "Current PATHOS version: "},

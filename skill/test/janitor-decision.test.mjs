@@ -6,7 +6,7 @@ const base = { topic: "How long are reports kept?", current: "Check the old manu
   candidates: ["Reports are kept for a month.", "Indexes are updated daily."] };
 function fake() {
   const calls = { local: 0, cloud: 0, reservations: 0 };
-  const options = { infer: true, digest: "first", allowCerebras: true, day: "2026-12-15",
+  const options = { infer: true, digest: "first", allowCerebras: true, day: "2026-12-15", hour: "2026-12-15T09",
     choose() { calls.local++; return 0; },
     fallback(input) {
       calls.cloud++;
@@ -49,15 +49,66 @@ test("local success, refusal without consent, invalid result and runtime failure
   }
 });
 
-test("eighth call allowed, ninth blocked, next UTC day replenishes", async () => {
+test("hourly cloud budget resumes after the UTC boundary without repeating local inference", async () => {
   const { calls, options } = fake();
-  for (let n = 1; n <= 9; n++) {
+  for (let n = 1; n <= 3; n++) {
     const d = await decide({ ...base, current: "Reference " + n }, options);
-    assert.equal(d.summary.status, n <= 8 ? "selected" : "budget");
+    assert.equal(d.summary.status, n <= 2 ? "selected" : "budget");
   }
-  assert.deepEqual(calls, { local: 8, cloud: 8, reservations: 8 });
-  const again = await decide({ ...base, current: "Reference 9" }, { ...options, day: "2026-12-16" });
+  assert.deepEqual(calls, { local: 3, cloud: 2, reservations: 2 });
+  const same = { ...base, current: "Reference 3" };
+  assert.equal((await decide(same, { ...options, retry: true })).summary.cached, true);
+  options.hour = "2026-12-15T10";
+  assert.equal((await decide(same, { ...options, infer: false })).summary.status, "pending");
+  const resumed = await decide(same, options);
+  assert.equal(resumed.summary.hourCerebras, 1);
+  assert.equal(resumed.summary.cerebras, 3);
+  assert.equal(resumed.summary.hourlyLimit, 2);
+  assert.equal(resumed.summary.dailyLimit, 48);
+  assert.deepEqual(calls, { local: 3, cloud: 3, reservations: 3 });
+  const again = await decide(base, { ...options, day: "2026-12-16", hour: "2026-12-16T00" });
   assert.equal(again.summary.cerebras, 1);
+});
+
+test("48 local attempts per day, local exhaustion never causes a cloud fallback", async () => {
+  const { options, calls } = fake();
+  options.choose = () => ++calls.local && 1;
+  for (let n = 1; n <= 49; n++) {
+    const d = await decide({ ...base, current: "Reference " + n }, options);
+    assert.equal(d.summary.status, n <= 48 ? "selected" : "budget");
+    assert.equal(d.summary.localDailyLimit, 48);
+  }
+  const same = { ...base, current: "Reference 49" };
+  assert.equal((await decide(same, { ...options, hour: "2026-12-15T10" })).summary.cached, true);
+  assert.deepEqual(calls, { local: 48, cloud: 0, reservations: 0 });
+  assert.equal((await decide(same, { ...options, day: "2026-12-16", hour: "2026-12-16T00" })).summary.local, 1);
+});
+
+test("quota consumed by a different checkout is retried on the next hour only", async () => {
+  const { options, calls } = fake();
+  const windows = [];
+  options.reserve = (day, hour) => {
+    windows.push([day, hour]);
+    return windows.length > 1;
+  };
+  assert.equal((await decide(base, options)).summary.status, "budget");
+  assert.equal((await decide(base, options)).summary.cached, true);
+  assert.equal((await decide(base, { ...options, hour: "2026-12-15T10" })).semantic(base), 1);
+  assert.deepEqual(windows, [["2026-12-15", "2026-12-15T09"], ["2026-12-15", "2026-12-15T10"]]);
+  assert.equal(calls.local, 1);
+});
+
+test("unsuccessful remote calls take both hourly slots, excessive payloads take none", async () => {
+  const { options, calls } = fake();
+  const long = { ...base, candidates: Array.from({ length: 8 }, (_, n) => n + " " + "área ".repeat(27) + "fim") };
+  assert.equal((await decide(long, options)).summary.status, "uncertain");
+  assert.equal(calls.reservations, 0);
+  options.fallback = () => { calls.cloud++; throw Error("timeout"); };
+  for (let n = 0; n < 3; n++) {
+    const decision = await decide(base, { ...options, retry: true });
+    assert.equal(decision.summary.status, n < 2 ? "unavailable" : "budget");
+  }
+  assert.deepEqual(calls, { local: 2, cloud: 2, reservations: 2 });
 });
 
 test("shared exhaustion, sensitive data and ambiguous answers never change text", async () => {

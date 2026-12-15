@@ -27,14 +27,32 @@ See PATHOS.md for recovery and CLI triggers.
 
 Use `semantic` only to choose among reviewed sentences. If the current one
 leaves the list, JANITOR can reuse a cached choice or ask the local model.
-Hooks use the cache. `pathos janitor check` skips inference and returns 1 for
+Client hooks use the cache. `pathos janitor check` skips inference and returns 1 for
 a pending choice. Inspect `semantic` in `pathos janitor status`. Only use
 `pathos janitor enable --allow-cerebras` with explicit approval for paid
 processing of the filtered question and options after local abstention.
-The current sentence stays local.
+The current sentence stays local. Only `semantic` may use Cerebras, with up
+to two small requests per fixed UTC hour per project and 48 per UTC day.
+
+Use `documents` to review English or Portuguese prose without prefixes.
+Check up to eight Markdown or plain-text targets against up to four
+independent sources each. Document pairs stay local. Rules and the local
+model can copy an exact source sentence for a confirmed correction.
+Inspect `documents` in `pathos janitor check` and `pathos janitor status`.
+Review unmatched text and conflicts yourself. Preserve manual changes and
+review the new baseline before authorizing it again.
 
 Check `hooks` in `pathos janitor status` for the last successful check per
 client and event. A receipt alone cannot prove the application sent the event.
+When the pool or `pathos mission done` records a non-forced `DONE`, JANITOR
+can use inference in the mission's enabled workspace. Look for the `pathos`
+/ `MissionDone` receipt. Client Stop hooks use only rules and cached choices.
+
+For a reviewed YAML map, preview `systemMap` with `pathos janitor check`
+before enabling it. Explicit `enable`, `apply`, `auto` and successful,
+non-forced `MissionDone` events refresh the map locally without AI. Prompt
+hooks and `watch` skip it. Inspect `systemMap` in `pathos janitor status`.
+Keep handwritten unit descriptions outside the generated YAML block.
 
 Use `pathos janitor index` to refresh a private document index outside the
 project. Review registered roots before `pathos janitor catalog enable`.

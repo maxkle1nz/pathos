@@ -231,9 +231,15 @@ The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server
 
 [JANITOR](docs/janitor.md) updates marked sections from local files. In Markdown, a [unique line prefix](docs/janitor.md#update-a-line-without-markers) also lets you refresh a version (`inline-version`), a [file count by extension](docs/janitor.md#count-files-by-extension) (`inline-count`) or the rest of a line (`sentence`). This checkout uses the package version in both READMEs and the field manual, and CLI help in the [command reference](docs/janitor.md#command-reference).
 
-The optional [`semantic` rule](docs/janitor.md#choose-a-reviewed-sentence) copies a sentence from a reviewed list. JANITOR keeps the current sentence while it remains on the list. Otherwise it can reuse a cached choice or ask a local model. Only `pathos janitor enable --allow-cerebras` permits a paid second opinion if the local model abstains. Cerebras receives the filtered question and options. The current sentence stays local.
+For [whole-document review](docs/janitor.md#review-whole-documents), list each target and its sources under `documents`. JANITOR checks English and Portuguese prose locally without requiring markers or prefixes. It copies the exact source sentence for a clear numeric correction or a paraphrase confirmed by the local model. Conflicts and unmatched passages stay intact. Document pairs never go to Cerebras.
+
+The separate [`semantic` rule](docs/janitor.md#choose-a-reviewed-sentence) selects a sentence from a reviewed list. Only `pathos janitor enable --allow-cerebras` permits a paid second opinion if the local model abstains. Cerebras receives the filtered question and options. The current sentence stays local. Each project can make up to two small requests per fixed UTC hour and 48 per UTC day.
 
 Review `.pathos/janitor.json` and preview the changes with `pathos janitor check` without invoking a model. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. The permission is local to that root and manifest. JANITOR keeps a backup. Run `pathos janitor watch` for continuous updates.
+
+When the pool or `pathos mission done` records a non-forced `DONE`, JANITOR can use inference in the mission's enabled workspace. Look for `pathos` / `MissionDone` under `hooks` in `pathos janitor status`. Client hooks such as Stop use only rules and cached decisions.
+
+With [`systemMap`](docs/janitor.md#refresh-the-system-map), each successful `MissionDone` also refreshes the reviewed YAML map and rebuilds its local catalog entry without AI. JANITOR preserves manual descriptions and adds eligible Git-tracked folders and files. Check `systemMap` in `pathos janitor status`. Prompt hooks and `watch` skip the map.
 
 To find documents without editing them, run `pathos janitor index`. It builds a private Markdown index outside the project from file metadata in the root and directly in `docs/`. For registered projects, [review the roots](docs/janitor.md#index-documents-without-editing-them) before running `pathos janitor catalog enable`. Use `pathos janitor catalog watch` to refresh authorized indexes every 60 seconds. Indexing grants no permission to edit documents.
 

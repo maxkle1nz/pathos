@@ -138,6 +138,34 @@ function build(args, cwd, projectId) {
   return snapshot;
 }
 
+// JANITOR-BEGIN
+// Prepare a complete snapshot before replacing any project file. A delivery
+// with a broken checkout must never displace the last usable catalog entry.
+export function prepareDeliveryMap(root, projectId, manifest) {
+  validateMemoryKey(projectId, "project");
+  const db = openMemoryDb(false);
+  let snapshot;
+  try {
+    snapshot = buildMap({ root, cwd: root, projectId, manifest, manifestProblems: [], now: Date.now(),
+      catalog: id => catalogFor(db, id, root) });
+  } finally { db?.close(); }
+  const selected = snapshot.projects.find(p => p.id === projectId);
+  if (snapshot.id !== projectId || snapshot.problems.length || !selected?.trunk ||
+      selected.trunk.path !== snapshot.root || !Number.isInteger(selected.trackedFiles)) {
+    throw Error("System Map could not verify the delivery workspace");
+  }
+  const previous = loadMap(projectId);
+  const identity = previous?.projects.find(p => p.id === projectId);
+  if (identity?.roots.length && !identity.roots.some(id => selected.roots.includes(id))) {
+    throw Error("System Map project belongs to a different Git history");
+  }
+  return {
+    builtAt: snapshot.builtAt, units: selected.units.length, head: selected.trunk.head,
+    warnings: selected.problems.length + snapshot.blind.length,
+    publish() { save(snapshot); },
+  };
+}
+// JANITOR-END
 export function runMapCli(args, cwd, out = console.log) {
   const subcommand = args._[1];
   if (args.help || !subcommand) {

@@ -10,15 +10,22 @@ linhas:
 unidades:
   .github: { papel: CI e publicacao das paginas }
   .pathos: { papel: configuração do projeto e estado local privado }
-  .pathos/janitor.json: { papel: fontes e destinos de blocos e linhas de prosa na documentação do PATHOS }
+  .pathos/janitor.json: { papel: fontes e destinos da documentação e configuração opcional de systemMap }
   docs/janitor-usage.md: { papel: exemplo canônico do JANITOR nos dois idiomas e nos guias dos agentes }
   docs/janitor.md: { papel: configuração do JANITOR e referência de comandos e scripts }
+  docs/janitor-facts.md: { papel: limites operacionais de referência do guia do JANITOR }
   skill/bin/janitor.mjs: { papel: autorização local do JANITOR por raiz e manifesto, execução e recuperação }
   skill/bin/janitor-engine.mjs: { papel: validação e atualização dos blocos de documentação a partir das fontes locais }
   skill/bin/janitor-prose.mjs: { papel: "atualização de versões, frases e contagens de arquivos (inline-count) em Markdown por prefixo literal único" }
-  skill/bin/janitor-decision.mjs: { papel: "decisão da regra semantic, cache e limites diários por raiz" }
-  skill/bin/janitor-budget.mjs: { papel: reservas diárias compartilhadas do Cerebras por projeto }
-  skill/bin/janitor-model.mjs: { papel: escolha local de uma frase revisada com Qwen3 1.7B Q8 }
+  skill/bin/janitor-decision.mjs: { papel: "decisão da regra semantic, cache e controle de uso" }
+  skill/bin/janitor-budget.mjs: { papel: reservas do Cerebras por hora e dia UTC compartilhadas por projeto }
+  skill/bin/janitor-model.mjs: { papel: escolha de frase e comparação local de paráfrases com Qwen3 1.7B Q8 }
+  skill/bin/janitor-reader.mjs: { papel: extração de frases em português e inglês com proteção de código e histórico }
+  skill/bin/janitor-pairs.mjs: { papel: comparação de frases com fontes e identificação de conflitos e correções numéricas }
+  skill/bin/janitor-review.mjs: { papel: revisão local de documentos inteiros configurados em documents }
+  skill/bin/janitor-map.mjs: { papel: atualização do mapa YAML e recompilação local do mapa no catálogo }
+  skill/bin/janitor-map-git.mjs: { papel: inventário de pastas e arquivos presentes no checkout e rastreados pelo Git }
+  skill/bin/janitor-map-yaml.mjs: { papel: atualização das unidades automáticas com preservação das descrições manuais }
   skill/bin/janitor-cerebras.mjs: { papel: segunda opinião autorizada do Cerebras após abstenção local }
   skill/bin/janitor-index.mjs: { papel: índice Markdown privado de metadados dos documentos da raiz e de docs/ }
   skill/bin/janitor-catalog.mjs: { papel: autorização de raízes cadastradas e atualização dos índices privados }
@@ -117,9 +124,77 @@ unidades:
   skill/references: { papel: regras de agente e modelos de handoff }
   src: { papel: site e painel web }
   windows: { papel: instalador e painel para Windows }
+  # janitor:units
+  skill/bin/agy-bridge.mjs: { papel: Módulo }
+  skill/bin/cli-diagnostics.mjs: { papel: Módulo }
+  skill/bin/cli-stdio.mjs: { papel: Módulo }
+  skill/bin/detach-win.js: { papel: Módulo }
+  skill/bin/detach.mjs: { papel: Módulo }
+  skill/bin/found.mjs: { papel: Módulo }
+  skill/bin/guard-report.mjs: { papel: Módulo }
+  skill/bin/guard-scripts.mjs: { papel: Módulo }
+  skill/bin/guard.mjs: { papel: Módulo }
+  skill/bin/inbox.mjs: { papel: Módulo }
+  skill/bin/map-extract.mjs: { papel: Módulo }
+  skill/bin/map-git.mjs: { papel: Módulo }
+  skill/bin/map-manifest.mjs: { papel: Módulo }
+  skill/bin/map-model.mjs: { papel: Módulo }
+  skill/bin/map-since-notice.mjs: { papel: Módulo }
+  skill/bin/map-since.mjs: { papel: Módulo }
+  skill/bin/map-view.mjs: { papel: Módulo }
+  skill/bin/map.mjs: { papel: Módulo }
+  skill/bin/memory-assist.mjs: { papel: Módulo }
+  skill/bin/memory-checks-notice.mjs: { papel: Módulo }
+  skill/bin/memory-checks.mjs: { papel: Módulo }
+  skill/bin/memory-extract.mjs: { papel: Módulo }
+  skill/bin/memory-headlight.mjs: { papel: Módulo }
+  skill/bin/memory-install.mjs: { papel: Módulo }
+  skill/bin/memory-north.mjs: { papel: Módulo }
+  skill/bin/memory.mjs: { papel: Módulo }
+  skill/bin/mission-measurement.mjs: { papel: Módulo }
+  skill/bin/mission.mjs: { papel: Módulo }
+  skill/bin/next-prompt-cli.mjs: { papel: Módulo }
+  skill/bin/next-prompt-session.mjs: { papel: Módulo }
+  skill/bin/next-prompt.mjs: { papel: Módulo }
+  skill/bin/panorama-agy.mjs: { papel: Módulo }
+  skill/bin/panorama-claude.mjs: { papel: Módulo }
+  skill/bin/panorama-codex.mjs: { papel: Módulo }
+  skill/bin/panorama-config.mjs: { papel: Módulo }
+  skill/bin/panorama-gastos.mjs: { papel: Módulo }
+  skill/bin/panorama-i18n.mjs: { papel: Módulo }
+  skill/bin/panorama-i18n/en.json: { papel: Módulo }
+  skill/bin/panorama-i18n/pt-BR.json: { papel: Módulo }
+  skill/bin/panorama-mandala.mjs: { papel: Módulo }
+  skill/bin/panorama-model.mjs: { papel: Módulo }
+  skill/bin/panorama-page.mjs: { papel: Módulo }
+  skill/bin/panorama-settings.mjs: { papel: Módulo }
+  skill/bin/panorama-tail.mjs: { papel: Módulo }
+  skill/bin/panorama.mjs: { papel: Módulo }
+  skill/bin/pathos-shims.mjs: { papel: Módulo }
+  skill/bin/pathos.mjs: { papel: Módulo }
+  skill/bin/pool-doctor.mjs: { papel: Módulo }
+  skill/bin/pool-watch.mjs: { papel: Módulo }
+  skill/bin/projects.mjs: { papel: Módulo }
+  skill/bin/promise-evidence.mjs: { papel: Módulo }
+  skill/bin/promise-verify.mjs: { papel: Módulo }
+  skill/bin/session-close.mjs: { papel: Módulo }
+  skill/bin/session-defaults.mjs: { papel: Módulo }
+  skill/bin/usage-codex.mjs: { papel: Módulo }
+  skill/bin/usage-dashboard.mjs: { papel: Módulo }
+  skill/bin/usage-models.mjs: { papel: Módulo }
+  skill/bin/usage-native.mjs: { papel: Módulo }
+  skill/bin/usage-pace-cli.mjs: { papel: Módulo }
+  skill/bin/usage-pace.mjs: { papel: Módulo }
+  skill/bin/usage-pending.mjs: { papel: Módulo }
+  skill/bin/usage-prices.mjs: { papel: Módulo }
+  skill/bin/usage-quota.mjs: { papel: Módulo }
+  skill/bin/usage-rates.mjs: { papel: Módulo }
+  skill/bin/usage-readers.mjs: { papel: Módulo }
+  skill/bin/usage-report.mjs: { papel: Módulo }
+  # /janitor:units
 produtos:
   - { nome: cli, de: [bin, skill/bin, skill/test] }
-  - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-decision.mjs, skill/bin/janitor-budget.mjs, skill/bin/janitor-model.mjs, skill/bin/janitor-cerebras.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md, docs/janitor-options.txt] }
+  - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-reader.mjs, skill/bin/janitor-pairs.mjs, skill/bin/janitor-review.mjs, skill/bin/janitor-map.mjs, skill/bin/janitor-map-git.mjs, skill/bin/janitor-map-yaml.mjs, skill/bin/janitor-decision.mjs, skill/bin/janitor-budget.mjs, skill/bin/janitor-model.mjs, skill/bin/janitor-cerebras.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md, docs/janitor-options.txt] }
   - { nome: site, de: [src, public] }
   - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd-symbol.mjs, skill/bin/n1nd-hermes-stats.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
 
