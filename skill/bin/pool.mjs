@@ -1872,6 +1872,15 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if (collectWriteReport) rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + reportInstruction : arg);
     }
   }
+  if(canonicalRead && /^(?:Confira o formato dos relatórios|Check report formats):/iu.test(readRequest.trim())){
+    const {reviewIndex}=await import("./n1nd-brief-file.mjs");
+    const text=await reviewIndex(cwd,readRequest);
+    if(!text)throw Error("Pedido de formato inválido.");
+    route("local",JSON.parse(text).reports.length);
+    await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+      text,operation:"report-format/v1",receiptHash:createHash("sha256").update(text).digest("hex"),label:"report-format/v1"});
+    return 0;
+  }
   const group = canonicalRead && groupRequest(readRequest);
   let expected;
   if (group) {
@@ -2027,6 +2036,21 @@ async function runPoolMeasured(tool, rawChildArgs, {
     throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual). ${formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid)}`);
   }
 
+  // Preserve tool/output restrictions. The hint only supplies the base for an explicit review brief.
+  if(readOnly && !allowPaid && env.PATHOS_N1ND_AUTO!=="0" && !order[0].paid &&
+     typeof report==="string" && /-review\.json$/i.test(report) &&
+     !selectedArgs.some(s=>/^(?:resume|--resume|-r|--continue|--add-dir|--cd|-C)(?:=|$)/.test(s))){
+    const i=findPromptIndex(tool,selectedArgs);
+    if(i>=0)try{
+      const {reviewHint}=await import("./n1nd-brief-file.mjs");
+      const hint=await reviewHint(cwd,selectedArgs[i]);
+      if(hint){
+        selectedArgs[i]+=hint.note;
+        stderr.write("[N1ND] review-base "+hint.count+"\n");
+        if(env.n1ndRun)env.n1ndRun.reviewRefs=hint.count;
+      }
+    }catch{ /* Optional metadata cannot block the original review. */ }
+  }
   const guarded = injectGuardBlock(tool, applyProfileArgs(tool, selectedArgs, activeProfile));
   const childArgs = guarded.args;
   if (!guarded.injected) stderr.write("[pool] guarda: prompt via stdin ou ausente; bloco de apagar/matar não injetado.\n");

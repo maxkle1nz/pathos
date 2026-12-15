@@ -19,6 +19,7 @@ function database(home){
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
       attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);
     CREATE TABLE IF NOT EXISTS batch_claims(groupKey TEXT,slot INTEGER,total INTEGER,run TEXT UNIQUE,PRIMARY KEY(groupKey,slot));
+    CREATE TABLE IF NOT EXISTS review_hints(run TEXT PRIMARY KEY,refs INTEGER);
     CREATE TABLE IF NOT EXISTS team_candidates(run TEXT PRIMARY KEY,mode TEXT);
     CREATE TABLE IF NOT EXISTS batch_requests(run TEXT PRIMARY KEY,fingerprint TEXT,replacesRun TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS batch_summaries(run TEXT PRIMARY KEY,digest TEXT);
@@ -90,6 +91,8 @@ export async function runResult(tool,cwd,env,execute){
              (route.reason==="no-match" && DIRECT_REASONS.includes(run.route.kind)))
             end.prepare("INSERT OR IGNORE INTO run_arg_kind VALUES(?,?)").run(run.id,run.route.kind);
         }catch{}
+        if(updated.changes===1 && count(run.reviewRefs) && run.reviewRefs>0 && run.attempts>0)
+          end.prepare("INSERT INTO review_hints VALUES(?,?)").run(run.id,run.reviewRefs);
         end.exec("COMMIT");
         recorded=true;
       }catch(e){try{end.exec("ROLLBACK");}catch{}throw e;}

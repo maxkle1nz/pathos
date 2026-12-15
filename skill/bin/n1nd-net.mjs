@@ -310,6 +310,11 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
         if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
           (project(id).autoBatches??={}).retries=retries;
       }
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_hints'").get())
+      for(const {project:id,...row} of db.prepare("SELECT r.project,count(*) hints,sum(h.refs) refs FROM review_hints h JOIN runs r ON r.id=h.run GROUP BY r.project").all()){
+        if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
+          project(id).reviewHints=row;
+      }
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='team_candidates'").get())
       for(const {project:id,mode,n} of db.prepare("SELECT r.project,t.mode,count(*) n FROM team_candidates t JOIN runs r ON r.id=t.run GROUP BY r.project,t.mode").all()){
         if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id) && ["solo","hint","discovered"].includes(mode))
@@ -431,6 +436,9 @@ export function netAggregate(report){
     }
     ro.unclassified+=Math.max(0,total-classified);
   }
+  agg.pool.reviewHints={hints:0,refs:0};
+  for(const p of report.projects) for(const k of ["hints","refs"])
+    if(valid(p.reviewHints?.[k])) agg.pool.reviewHints[k]+=p.reviewHints[k];
   agg.pool.teamDiscovery={solo:0,hint:0,discovered:0};
   for(const p of report.projects) for(const k of Object.keys(agg.pool.teamDiscovery))
     if(valid(p.teamDiscovery?.[k])) agg.pool.teamDiscovery[k]+=p.teamDiscovery[k];

@@ -417,3 +417,33 @@ test('contemporaneidade apenas sugere equipe e não cria relatórios',async()=>{
  assert.ok(jobs.every(j=>j.code===0 && !j.err.includes('report-slot')));
  assert.equal(prompts(f).length,2);
 });
+test('formato de relatório distingue JSON de prosa sem executor e preserva conteúdo',async()=>{
+ const f=fixture({PATHOS_N1ND_METRICS:'1'});
+ writeFileSync(join(f.cwd,'a.json'),'{"a":2}');
+ writeFileSync(join(f.cwd,'b.json'),'**Revisão** nada executado.');
+ const r=await pool(f,'Confira o formato dos relatórios: a.json, b.json');
+ assert.equal(r.code,0,String(r.error || r.err));
+ const out=JSON.parse(r.out);
+ assert.deepEqual(out.reports.map(r=>r.validJson),[true,false]);
+ assert.ok(out.reports.every(r=>/^[a-f0-9]{64}$/.test(r.sha256)));
+ assert.deepEqual(JSON.parse(readFileSync(f.report,'utf8')),out);
+ assert.ok(!r.out.includes('executado'));
+ assert.ok((await pool(f,'Check report formats: ../a.json',{report:null})).error);
+ assert.equal(prompts(f).length,0);
+});
+test('revisão mantém pedido e restrições, envia só a base e registra uma sugestão',async()=>{
+ const f=teamFixture();
+ writeFileSync(join(f.cwd,'fonte.py'),'privado');
+ writeFileSync(join(f.cwd,'brief.md'),'Revisão independente de fonte.py, só leitura.');
+ const r=await pool(f,'Leia e execute brief.md',{report:'a-review.json',extra:['-s','read-only']});
+ assert.equal(r.code,0,String(r.error || r.err));
+ assert.match(r.err,/review-base 1/);
+ const msg=prompts(f)[0];
+ assert.ok(msg.includes(f.cwd.replaceAll('\\','/')) && msg.includes('Leia e execute brief.md') && !msg.includes('privado'));
+ const {netAggregate,netReport}=await import('../bin/n1nd-net.mjs');
+ assert.deepEqual(netAggregate(netReport(f.env.PATHOS_MEMORY_HOME)).pool.reviewHints,{hints:1,refs:1});
+ writeFileSync(join(f.cwd,'brief.md'),'Revisão de ausente.py');
+ const other=await pool(f,'Leia e execute brief.md',{report:'b-review.json'});
+ assert.doesNotMatch(other.err,/review-base/);
+ assert.equal(prompts(f).length,2);
+});
