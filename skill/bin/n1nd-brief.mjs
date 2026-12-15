@@ -18,7 +18,9 @@ export const LIMITS = Object.freeze({
 
 export class BriefError extends Error {
   constructor(code, message) {
-    super(message);
+    super(code === 'secret'
+      ? 'N1ND recusou a leitura por possível conteúdo sensível ou caminho protegido. Nenhum hash ou trecho deste pedido foi entregue. Revise a fonte localmente sem enviar o conteúdo.'
+      : message);
     this.name = 'BriefError';
     this.code = code;
   }
@@ -100,9 +102,75 @@ function resolveSafe(rootReal, segs, display) {
   return cur;
 }
 
-function loadFile(abs, display, cache) {
+// Short-lived read batch. The slot is set only while a synchronous callback runs
+// and is always cleared in `finally`, so nothing survives a call or an error.
+const BATCH_LIMITS = Object.freeze({ files: 12, bytes: 4 * 1024 * 1024 });
+let activeBatch = null;
+const sameCase = (a, b) => a === b || (process.platform === 'win32' && a.toLowerCase() === b.toLowerCase());
+
+function identityOf(abs, display) {
+  let st;
+  try {
+    st = lstatSync(abs, { bigint: true });
+  } catch {
+    fail('changed', `file vanished during batch: ${display}`);
+  }
+  if (st.isSymbolicLink()) fail('symlink', `symlink or junction refused: ${display}`);
+  if (!st.isFile()) fail('unsafe_path', `not a regular file: ${display}`);
+  if (st.nlink !== 1n) fail('hardlink', `hard link refused: ${display}`);
+  let real;
+  try {
+    real = realpathSync(abs);
+  } catch {
+    fail('changed', `file vanished during batch: ${display}`);
+  }
+  if (!sameCase(real, abs)) fail('symlink', `path resolves elsewhere: ${display}`);
+  return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs, st.nlink];
+}
+
+const sameIdentity = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+export function withReadBatch(fn, stats) {
+  if (typeof fn !== 'function') fail('invalid_spec', 'withReadBatch needs a function');
+  const previous = activeBatch;
+  const batch = { files: new Map(), bytes: 0, stats: stats && typeof stats === 'object' ? stats : null };
+  if (batch.stats) Object.assign(batch.stats, { reads: 0, hits: 0, cached: 0 });
+  activeBatch = batch;
+  try {
+    const result = fn();
+    if (result !== null && (typeof result === 'object' || typeof result === 'function') &&
+        typeof result.then === 'function') {
+      fail('invalid_spec', 'withReadBatch accepts only synchronous callbacks');
+    }
+    for (const item of batch.files.values()) {
+      const checked=resolveSafe(item.root,checkRelPath(item.display),item.display);
+      if (checked!==item.abs || !sameIdentity(item.id, identityOf(item.abs, item.display))) {
+        fail('changed', `source changed during batch: ${item.display}`);
+      }
+    }
+    return result;
+  } finally {
+    batch.files.clear();
+    batch.bytes = 0;
+    activeBatch = previous;
+  }
+}
+
+function loadFile(abs, display, cache, batchRoot) {
   const key = process.platform === 'win32' ? abs.toLowerCase() : abs;
   if (cache.has(key)) return cache.get(key);
+  const batch = batchRoot ? activeBatch : null;
+  if (batch) {
+    const hit = batch.files.get(key);
+    if (hit) {
+      if (!sameIdentity(hit.id, identityOf(abs, display))) fail('changed', `source changed during batch: ${display}`);
+      if (batch.stats) batch.stats.hits++;
+      cache.set(key, hit.entry);
+      return hit.entry;
+    }
+  }
+  const before = batch ? identityOf(abs, display) : null;
+  if (batch?.stats) batch.stats.reads++;
   const size = statSync(abs).size;
   if (size > LIMITS.maxFileBytes) fail('too_large', `${display} exceeds ${LIMITS.maxFileBytes} bytes`);
   const bytes = readFileSync(abs);
@@ -118,6 +186,15 @@ function loadFile(abs, display, cache) {
   const lines = text.split('\n');
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
   const entry = { raw: bytes, text, sha256: sha256(bytes), bytes: bytes.length, lines: lines.map((l) => l.replace(/\r$/, '')), key };
+  if (batch) {
+    const after = identityOf(abs, display);
+    if (!sameIdentity(before, after)) fail('changed', `source changed while reading: ${display}`);
+    if (batch.files.size < BATCH_LIMITS.files && batch.bytes + bytes.length <= BATCH_LIMITS.bytes) {
+      batch.files.set(key, { entry, id: after, abs, display, root: batchRoot });
+      batch.bytes += bytes.length;
+      if (batch.stats) batch.stats.cached++;
+    }
+  }
   cache.set(key, entry);
   return entry;
 }
@@ -197,7 +274,14 @@ function discoverFunctions(root, goal, paths, cache, answers) {
 // or depend on an earlier answer, so decline the entire split before reading.
 export const pendingRead = /^(?:read|leia|summarize|resuma|explain|explique|analyze|analise|review|revise|discuta|discuss) (?:(?:the|a|o) )?(?:(?:[\w-]+\/){0,6}[\w-][\w.-]*\.[\w]+|documentação|documentation|docs|readme|código|code|arquitetura|architecture|testes|tests)[.?!]?$/iu;
 
-export function compileReadList(input, { specialized, catalogRequest, resolveRead }) {
+export function isReadRefusal(error) {
+  return error instanceof BriefError && ['secret','changed','symlink','hardlink','escape','unsafe_path'].includes(error.code);
+}
+
+export function compileReadList(input, options) {
+  return withReadBatch(()=>compileReads(input,options));
+}
+function compileReads(input, { specialized, catalogRequest, resolveRead }) {
   const single = specialized(input);
   const lines = single ? [input] : input.trim().split(/\r?\n/);
   if (!single && (lines.length < 2 || lines.length > 12 || !lines.every(line => /^[-*] \S/.test(line)))) return;
@@ -221,7 +305,7 @@ export function compileReadList(input, { specialized, catalogRequest, resolveRea
           results.push({ item, ...result });
           continue;
         }
-      } catch { /* Unavailable or rejected reads stay with the agent. */ }
+      } catch (error) { if (isReadRefusal(error)) throw error; }
     }
     remaining.push({ item, request });
   }
@@ -265,7 +349,7 @@ function fileBrief(root, spec) {
   let first;
   for (const path of files) {
     const abs = resolveSafe(root, checkRelPath(path), path);
-    const file = loadFile(abs, path, cache);
+    const file = loadFile(abs, path, cache, root);
     if (cache.size === refs.length) fail('ambiguous', 'Duplicate file');
     if (CONTROL.test(file.text) || file.lines.some(line => line.includes('\r'))) {
       fail('invalid_text', 'Unsupported control characters');

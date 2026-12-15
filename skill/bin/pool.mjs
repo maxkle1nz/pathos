@@ -1,3 +1,4 @@
+import { isReadRefusal } from "./n1nd-brief.mjs";
 import { readPromptIndex } from "./n1nd-read-args.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -1792,7 +1793,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     try{
       const {lightMissionPlan}=await import("./mission-plan.mjs");
       packet=await lightMissionPlan(missionDataHome(env),readRequest,{cwd,env,complete:true,onPartial:plan=>{partialPlan=plan;},deferCount:fn=>{countDelivery=fn;}});
-    }catch{packet=null;}
+    }catch(error){if(isReadRefusal(error))throw error;packet=null;}
     if(packet){
       route("local",packet.routing.local);
       await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,

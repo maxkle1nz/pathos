@@ -122,6 +122,8 @@ Em `stats --all`, `directReasons` agrupa motivos por cliente e canal, separando 
 
 Em `advise --brief` ou no pool, use `Localize "total" em a.py e b.js` para receber linhas por arquivo, a partir de 1. A busca é literal e diferencia maiúsculas. Uma lista vazia indica ausência no arquivo lido. Para 2 a 12 caminhos relativos, também funcionam `Calcule o SHA256 de a.py e b.js` e `Conte as linhas de a.py e b.js`. Em `stats --all`, `localByOperation` conta recibos do catálogo, sem estimar economia.
 
+Dentro de uma lista L1GHT, leituras de catálogo podem compartilhar até 12 arquivos e 4 MiB por passagem. A identidade dos arquivos é conferida no reuso e no fechamento. Se houver recusa por possível segredo, revise a fonte localmente. O pool interrompe a lista reconhecida antes de chamar o modelo.
+
 **L1GHT para leituras independentes.** Use `pathos mission plan --light --line "Conte as linhas de package.json" --line "Explique README.md"` com 2 a 12 pedidos. Cada resposta aparece uma vez. Resolva `@1` pelo primeiro `answer` com essa referência no mesmo plano. Na mesma pasta, repita o comando com `--verify-plan <id>` para conferir as provas locais. Delegue só os itens autorizados de `routing.remaining` e reúna por `item`. Se a verificação falhar, descarte o resultado. Use `pathos mission plan --json` para opções de conta e recibos detalhados. Preserve pedidos dependentes inteiros. Nenhum agente é despachado.
 
 [Como funciona o N1ND](docs/n1nd/README.md) · [Guia rápido](docs/n1nd/GUIA.md)

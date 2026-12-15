@@ -545,6 +545,7 @@ export function mixedReads(cwd,env,request,channel){
   if(checked.length)return {partial:true,checked,remaining:"Continue the original task. Only listed checks ran on current files. Recheck after changes."};
 }
 
+import { withReadBatch, isReadRefusal } from "./n1nd-brief.mjs";
 import { findManyRequest, metadataManyRequest } from "./n1nd-find-many.mjs";
 export function catalogRequest(prompt) {
   const search=findManyRequest(prompt) || metadataManyRequest(prompt);
@@ -673,12 +674,15 @@ function promptReads(cwd,env,query){
   if(!tasks.every(allowed)||tasks.filter(symbolRequest).length>1)return;
   const results=[],remaining=[],id=randomUUID().replaceAll("-","");
   const items=[...new Set(tasks)];
+  const hits=withReadBatch(()=>items.map(q=>{
+    try{return localCatalog(cwd,env,q);}
+    catch(error){if(isReadRefusal(error))throw error;return undefined;}
+  }));
   for(const [index,q] of items.entries()){
     const ctx=consultation(env);
     ctx[trace].request=q;
     if(items.length>1)ctx[adviceBatch]={id,index,size:items.length};
-    let hit;
-    try{hit=localCatalog(cwd,ctx,q);}catch{ /* agent handles unavailable items */ }
+    let hit=hits[index];
     if(hit && Buffer.byteLength(JSON.stringify([...results,hit.answer]))>4096)hit=undefined;
     ctx[trace].states.push(hit?"completed":"refused");
     trackAdvice(cwd,ctx,"prompt",{family:"literal",localOperation:hit?.receipt.operation,localResult:hit},false);
@@ -816,7 +820,7 @@ export function policyHint(cwd, env, request, channel = "prompt") {
         'advise --brief --batch "Verificar testes offline" "Verificar build". Reuse valid proofs once. Inventory alone does not run tests.');
     }
     return emit(hints[choice] ? "PATHOS · " + hints[choice] : "");
-  } catch { return ""; }
+  } catch (error) { return isReadRefusal(error)?"PATHOS N1ND · Local read refused. Keep protected inputs local. Review sources before retrying.":""; }
 }
 
 export function n1ndNotice(cwd, env = process.env) {
@@ -1555,7 +1559,7 @@ export async function runN1nd(argv, cwd = process.cwd(), env = process.env) {
         !existsSync(join(bin, "n1nd-feedback.enabled"))) return;
     try {
       const client = metricClient(env);
-      const info = await submitIssue([client === "unknown" ? "cli" : client, "local", op, error instanceof AdviceUsageError ? "Falha de uso. " + error.reason : "Falha CLI " + code + ". Conferir uso e anexar reprodução sanitizada."]);
+      const info = await submitIssue([client === "unknown" ? "cli" : client, "local", op, error?.code==="secret" ? "Recusa de proteção local. Nenhum trecho ou hash entregue para o item." : error instanceof AdviceUsageError ? "Falha de uso. " + error.reason : "Falha CLI " + code + ". Conferir uso e anexar reprodução sanitizada."]);
       console.error("[N1ND] " + info.project + " " + info.id);
     } catch { console.error("[N1ND] Registro indisponível. Use pathos n1nd report."); }
   }
@@ -1917,9 +1921,9 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
         // One opaque key is enough to link a whole short-form batch to the local catalog.
         const batchId=index===0 && env.PATHOS_N1ND_METRICS!=="0" ? id : undefined;
         emit(JSON.stringify({index,answer,batchId}));
-      }catch{
+      }catch(error){
         failed=true;
-        emit(JSON.stringify({index,error:"advice failed"}));
+        emit(JSON.stringify({index,error:error?.code==="secret"?"protected input: local review required, no hash or excerpt returned":"advice failed"}));
       }
     }
     return failed?1:0;

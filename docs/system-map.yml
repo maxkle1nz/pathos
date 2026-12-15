@@ -118,7 +118,7 @@ unidades:
   skill/bin/hook-config.mjs: { papel: configuração compartilhada de hooks por cliente }
   skill/bin/mission-acceptance.mjs: { papel: validação das provas e custo até o aceite com retrabalho }
   skill/bin/promise-priority.mjs: { papel: identificação de pedidos de decisão humana no Panorama e no início da sessão }
-  skill/bin/pool.mjs: { papel: seleção de contas, entrega formal do N1ND, argumentos de leitura, busca em vários arquivos e lotes L1GHT locais ou mistos com recibo e registro de recusas do provedor }
+  skill/bin/pool.mjs: { papel: seleção de contas, entrega formal do N1ND, argumentos de leitura, busca em vários arquivos, reuso por lote L1GHT e recusa de fontes protegidas e registro de recusas do provedor }
   skill/bin/memory-drift-evidence.mjs: { papel: limites de leitura e hashes da prova na retomada e no drift }
   skill/bin/memory-drift-cli.mjs: { papel: organiza divergencias e revisoes de um projeto ou de todos os projetos cadastrados }
   skill/bin/memory-drift.mjs: { papel: verifica conflitos e a validade da revisão de prova dos checkpoints e compara decisoes e evidencias com a referencia privada do projeto }

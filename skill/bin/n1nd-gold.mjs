@@ -116,7 +116,7 @@ export function route(input) {
 
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { composeBrief } from './n1nd-brief.mjs';
+import { composeBrief, isReadRefusal } from './n1nd-brief.mjs';
 import { missionDataHome } from './mission.mjs';
 
 // Store only operation IDs and project digests. Never persist commands, paths or answers.
@@ -209,7 +209,7 @@ function compound(root,env,project,request,parse,parts) {
     return {answer,receipt:{protocol:results[0].receipt.protocol,route:'local',operation:'compound/v1',
       refs:[...refs.values()],refsRequested:total,refsDeduplicated:total-refs.size,packet:null,promptBytes:0,
       promptSha256:digest([request,...results.map(r=>r.receipt.promptSha256)]),answerSha256:digest(answer)}};
-  } catch { return; }
+  } catch (error) { if (isReadRefusal(error)) throw error; return; }
 }
 
 export function solve(root,env,project,request,parse) {

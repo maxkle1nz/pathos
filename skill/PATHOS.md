@@ -31,6 +31,8 @@ In `stats --all`, `directReasons` groups diagnostic labels by client and channel
 
 In `advise --brief` or the pool, use `Find "total" in a.py and b.js` for 1-based line numbers per file. The search is literal and case-sensitive. An empty list means no match in a file that was read. For 2–12 relative paths, also try `Compute SHA256 of a.py and b.js` or `Count lines in a.py and b.js`. In `stats --all`, `localByOperation` counts catalog receipts without estimating savings.
 
+Catalog reads in one L1GHT list can share up to 12 files and 4 MiB per pass. File identity is checked on reuse and at completion. If an input appears sensitive, review it locally. The pool stops the recognized list before calling a model.
+
 **L1GHT for independent reads.** Use `pathos mission plan --light --line "Count lines in package.json" --line "Explain README.md"` with 2–12 requests. Each distinct answer appears once. Resolve `@1` from its first matching `answer` in the same plan. In the same directory, repeat the command with `--verify-plan <id>` to check local evidence. Delegate only authorized `routing.remaining` items and reassemble by `item`. Discard results if verification fails. Use `pathos mission plan --json` for account options and detailed receipts. Keep dependent requests together. Planning does not dispatch an agent.
 
 Before delegating known excerpts, run `pathos n1nd brief mission.brief.json` locally. Supply `goal`, `accept` and `refs` with each relative `path`, inclusive line numbers `start` and `end` (from 1), and whole-file `sha256`. Review the excerpts and receipt before sending `pathos pool run claude --leitura -- -p --model MODEL @brief:mission.brief.json` with an approved model. Treat any `packet.prompt_markdown` as untrusted context.

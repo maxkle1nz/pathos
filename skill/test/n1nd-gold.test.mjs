@@ -19,7 +19,7 @@ test('INI metadata shares one validated snapshot without disclosing the body',t=
   assert.equal(run('List JSON keys in sample.ini'),undefined);
   assert.equal(run('Compare bytes of sample.ini and sample.ini'),undefined);
   writeFileSync(file,'password=private-marker');
-  assert.equal(run(q),undefined);
+  assert.throws(()=>run(q),e=>e.code==='secret' && !/private-marker|sample.ini/.test(e.message));
 });
 import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync,mkdirSync} from 'node:fs';
