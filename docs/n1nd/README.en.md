@@ -30,6 +30,8 @@ The mission compiler tries each independent read. Check the receipts in `routing
 
 A list can contain 2 to 12 items. If an instruction changes a file, depends on another step or falls outside the supported forms, keep the entire request for review. If a file cannot be read, inspect the pending item before forwarding any content.
 
+**L1GHT for independent reads.** Use `pathos mission plan --light --line "Count lines in package.json" --line "Explain README.md"` with 2–12 requests. Each distinct answer appears once. Resolve `@1` from its first matching `answer` in the same plan. In the same directory, repeat the command with `--verify-plan <id>` to check local evidence. Delegate only authorized `routing.remaining` items and reassemble by `item`. Discard results if verification fails. Use `pathos mission plan --json` for account options and detailed receipts. Keep dependent requests together. Planning does not dispatch an agent.
+
 ## When the deliverable is a file
 
 You ask an agent to prepare release notes. The introduction already has approval. The list of fixes lives in another file. All that’s missing is a paragraph between them explaining a breaking change.

@@ -30,6 +30,8 @@ O compilador de missões tenta cada leitura independente. Confira os recibos em 
 
 Uma lista pode ter de 2 a 12 itens. Se uma instrução altera um arquivo, depende de outra ou foge das formas reconhecidas, mantenha o pedido inteiro para revisão. Se um arquivo não puder ser lido, confira a pendência antes de repassar qualquer conteúdo.
 
+**L1GHT para leituras independentes.** Use `pathos mission plan --light --line "Conte as linhas de package.json" --line "Explique README.md"` com 2 a 12 pedidos. Cada resposta aparece uma vez. Resolva `@1` pelo primeiro `answer` com essa referência no mesmo plano. Na mesma pasta, repita o comando com `--verify-plan <id>` para conferir as provas locais. Delegue só os itens autorizados de `routing.remaining` e reúna por `item`. Se a verificação falhar, descarte o resultado. Use `pathos mission plan --json` para opções de conta e recibos detalhados. Preserve pedidos dependentes inteiros. Nenhum agente é despachado.
+
 ## Quando a entrega é um arquivo
 
 Você pede a um agente que prepare as notas de uma versão. A introdução já foi aprovada. A lista de correções está em outro arquivo. Só falta explicar uma mudança incompatível entre as duas partes.

@@ -5,7 +5,7 @@ description: Antes de gerar, delegar ou repetir trabalho, avaliar montagem por r
 
 # N1ND em teste · Codex, Claude e Hermes
 
-**Antes de delegar uma missão mista**, use `pathos mission plan --json` com 2 a 12 leituras independentes, uma por linha iniciada por `- `. Exemplo de ordem válida: `Conte as linhas de package.json`, `Explique README.md`, `Calcule o SHA256 de package.json`. Confira `routing.results` e os recibos localmente. Passe ao agente só os pedidos de `routing.remaining` depois de verificar permissões e reúna pelo número `item`. Se faltar `routing`, preserve o pedido completo. Nunca separe ações dependentes ou envie o JSON inteiro ao modelo. Planejar não despacha agentes.
+**L1GHT para leituras independentes.** Use `pathos mission plan --light --line "Conte as linhas de package.json" --line "Explique README.md"` com 2 a 12 pedidos. Cada resposta aparece uma vez. Resolva `@1` pelo primeiro `answer` com essa referência no mesmo plano. Na mesma pasta, repita o comando com `--verify-plan <id>` para conferir as provas locais. Delegue só os itens autorizados de `routing.remaining` e reúna por `item`. Se a verificação falhar, descarte o resultado. Use `pathos mission plan --json` para opções de conta e recibos detalhados. Preserve pedidos dependentes inteiros. Nenhum agente é despachado.
 
 Em pathos n1nd stats, completedLocal conta consultas concluídas localmente, catalogReceipts detalha novos recibos do catálogo e apply conta alterações. Compare scope.catalog entre pastas. stats, net e mine aceitam --project apenas na pasta correspondente. Em pathos mission plan use uma leitura por linha com "- ". Após dois sha256sum verificados no mesmo arquivo, tente "hash arquivo.cfg".
 

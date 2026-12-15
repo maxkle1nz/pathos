@@ -176,6 +176,13 @@ const SUBCOMMAND_HELP = {
   plan: `Usage:
   pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--allow-windows-uac] [--json]
   pathos mission plan --history [--json]
+  pathos mission plan <read-list> --light [--verify-plan <id>] [--json]
+  pathos mission plan --light --line "Count lines in a.cfg" --line "Explain b.md" [--verify-plan <id>] [--json]
+
+Repeat --line 2 to 12 times in place of the positional brief. Each value must be
+one nonempty request without a bullet or embedded CR/LF. The CLI adds "- " to each.
+--light prints compact L1GHT/1.0 JSON for supported reads. Repeat the same request
+in the same folder with --light --verify-plan <id> to recheck every local receipt.
 
 Saves a plan ID for mission start or agent new --plan <id>. Paid accounts require owner approval.
 On Windows, Codex accounts stay out of the plan (UAC prompt or sandbox error); --allow-windows-uac includes them.
@@ -1923,9 +1930,26 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
   }
 
   if (subcommand === "plan") {
-    assertKnownFlags(args, ["task", "risk", "history", "json", "allowWindowsUac"], SUBCOMMAND_HELP.plan);
-    const { buildMissionPlan, formatMissionPlan, formatMissionPlanHistory, missionPlanHistory, saveMissionPlan } =
+    assertKnownFlags(args, ["task", "risk", "history", "json", "allowWindowsUac", "light", "verifyPlan", "line"], SUBCOMMAND_HELP.plan);
+    const { buildMissionPlan, formatMissionPlan, formatMissionPlanHistory, missionPlanHistory, saveMissionPlan, lightMissionPlan } =
       await import("./mission-plan.mjs");
+    if (args.light !== undefined || args.verifyPlan !== undefined || args.line !== undefined) {
+      if (args.light !== true || args.history) throw new Error(SUBCOMMAND_HELP.plan);
+      let input = args._[2];
+      if (args.line !== undefined) {
+        const lines = args.line;
+        if (args._.length !== 2 || !Array.isArray(lines) || lines.length < 2 || lines.length > 12 ||
+            lines.some(line => typeof line !== "string" || !line.trim() || /[\r\n]/.test(line))) {
+          throw new Error("Use --light com 2 a 12 opções --line, cada uma com um pedido sem CR/LF, sem argumento posicional.");
+        }
+        input = lines.map(line => "- " + line).join("\n");
+      } else if (args._.length !== 3) throw new Error(SUBCOMMAND_HELP.plan);
+      const result = await lightMissionPlan(missionDataHome(), input, {
+        cwd, env: process.env, task: args.task, risk: args.risk, verifyPlan: args.verifyPlan,
+      });
+      out(JSON.stringify(result));
+      return 0;
+    }
     const { runMemory, projectForCwd } = await import("./memory.mjs");
     const history = loadArchivedMissions().map((mission) => {
       if (!args.risk || args.history) return mission;

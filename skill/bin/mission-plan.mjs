@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { codexBlockedByPlatform, collectPoolStatus, refusalRecovery, WINDOWS_UAC_FLAG } from "./pool.mjs";
 import { listModels } from "./usage-models.mjs";
@@ -109,7 +110,7 @@ async function fileHint(cwd, env, text) {
 
 export async function buildMissionPlan(input, {
   task = "code", risk = null, cwd, env, history = [], now = Date.now(), runAgyFn,
-  platform = process.platform, allowWindowsUac = false,
+  platform = process.platform, allowWindowsUac = false, light = false,
   catalog = loadRatesCatalog(env.PATHOS_USAGE_RATES),
 }) {
   if (!TASKS.includes(task)) throw new Error("--task aceita code, review ou summary.");
@@ -124,11 +125,12 @@ export async function buildMissionPlan(input, {
       specialized: request => analysisRequest(request) || symbolRequest(request),
       catalogRequest, resolveRead: request => localCatalog(cwd, env, request),
     });
-    if (checklist && !checklist.pending) return {
+    if (checklist && (light || !checklist.pending)) return {
       schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(),
       createdAt: new Date(now).toISOString(), task, risk, brief, routing: checklist, options: [], excluded: [],
     };
   }
+  if (light) throw new Error("Sem routing de leituras para --light. Use o modo normal, sem --light, com o pedido completo.");
   const hint = checklist ? "" : brief.kind === "text" ? (await import("./n1nd.mjs")).policyHint(cwd, env, input, "inline") : await fileHint(cwd, env, text);
   let routing=checklist;
   if (brief.kind === "file" && input.endsWith(".jobs.json")) {
@@ -199,21 +201,73 @@ export async function buildMissionPlan(input, {
   return { schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(), createdAt: new Date(now).toISOString(), task, risk, brief, ...(hint ? { hint } : {}), ...(routing ? { routing } : {}), options, excluded };
 }
 
-export function saveMissionPlan(home, plan) {
-  const path = join(home, "missions", "plans", `${plan.id}.json`);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+const digest = value => createHash("sha256").update(value).digest("hex");
+
+export async function lightMissionPlan(home, input, { cwd, env, task, risk, verifyPlan }) {
+  const { PROTOCOL: protocol } = await import("./n1nd-brief.mjs");
+  let saved;
+  if (verifyPlan !== undefined) {
+    if (typeof verifyPlan !== "string" || !PLAN_ID.test(verifyPlan)) throw new Error("--verify-plan exige um UUID.");
+    try {
+      saved = JSON.parse(readFileSync(join(home, "missions", "plans", `${verifyPlan}.json`), "utf8"));
+    } catch {
+      throw new Error("Plano --light indisponível para verificação.");
+    }
+    if (saved?.id !== verifyPlan || saved.protocol !== protocol || saved.schema !== MISSION_PLAN_SCHEMA ||
+        saved.command !== "plan") throw new Error("Plano --light inválido.");
+  }
+  const root = realpathSync(cwd);
+  const rootSha256 = digest(root);
+  if (saved && saved.rootSha256 !== rootSha256) throw new Error("Pasta diferente da usada no plano --light.");
+  const plan = await buildMissionPlan(input, { cwd: root, env, task, risk, light: true });
+  const refs = new Map();
+  const { local, pending, results, remaining } = plan.routing;
+  const compact = results.map(result => {
+    const { item, answer, receipt } = result;
+    const key = JSON.stringify(answer);
+    if (digest(key) !== receipt.answerSha256) throw new Error("Resposta local sem prova válida.");
+    const previous = refs.get(key);
+    const ref = previous ?? `@${refs.size + 1}`;
+    refs.set(key, ref);
+    result.ref = ref;
+    return previous ? { item, ref } : { item, ref, answer };
+  });
+  const full = { ...plan, protocol, rootSha256 };
+  if (saved) {
+    const expected = sanitizedPlan(full);
+    if (!isDeepStrictEqual(saved.brief, expected.brief) ||
+        !isDeepStrictEqual(saved.routing, expected.routing)) throw new Error("Pedido ou provas divergentes do plano --light.");
+    return { verified: true, id: verifyPlan };
+  }
+  saveMissionPlan(home, full);
+  return { protocol, id: plan.id, routing: { local, pending, results: compact, remaining } };
+}
+
+function sanitizedPlan(plan) {
   // Neither instructions, answers nor raw refs belong in mission history.
   let saved = plan;
   if (plan.routing?.results) {
     const { local, pending, results, remaining = [] } = plan.routing;
     saved = { ...plan, routing: {
       local, pending, remaining: remaining.map(({ item }) => ({ item })),
-      results: results.map(({ item, receipt }) => {
+      results: results.map(({ item, ref, receipt }) => {
         const { operation, route, answerSha256, sourceSha256, promptSha256 } = receipt;
+        if (plan.protocol) {
+          const proofSha256 = digest(JSON.stringify(receipt));
+          return { item, ref, receipt: { operation, route, answerSha256, proofSha256,
+            ...(sourceSha256 && { sourceSha256 }), ...(promptSha256 && { promptSha256 }) } };
+        }
         return { item, receipt: { operation, route, answerSha256, sourceSha256, promptSha256 } };
       }),
     } };
   }
+  return saved;
+}
+
+export function saveMissionPlan(home, plan) {
+  const path = join(home, "missions", "plans", `${plan.id}.json`);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const saved = sanitizedPlan(plan);
   writeFileSync(path, JSON.stringify(saved, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 }
 

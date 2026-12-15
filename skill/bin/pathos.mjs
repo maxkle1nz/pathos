@@ -51,6 +51,7 @@ function run(command, args, options = {}) {
 }
 
 const BOOLEAN_FLAGS = new Set([
+  "light",
   "active", "all", "allowWindowsUac", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "urgent", "user", "weekly", "yes",
 ]);
 const REPEATABLE_FLAGS = new Set(["closes", "fichaLine", "line", "next", "nonClaim"]);
