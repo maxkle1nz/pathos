@@ -7,6 +7,10 @@ const AUTOCOMPACT_VALUE = "150000";
 const MAX_TURNS = /^[1-9][0-9]{0,3}$/;
 const MAX_TURNS_LIMIT = 1000;
 
+const TOOLS_LIST = /^(Read|Glob|Grep)(,(Read|Glob|Grep)){0,2}$/;
+const DELIMITERS = new Set(["-m", "--model", "-p", "--print", "--permission-mode",
+  "--autocompact", "--max-turns", "--tools"]);
+
 export const READ_ARG_REASONS = Object.freeze([
   "output", "workspace", "permissions", "profile", "resume",
   "tools", "model", "limits", "syntax", "other",
@@ -116,8 +120,21 @@ function scan(tool, args) {
       i += 2;
       continue;
     }
+    if (tool === "claude" && a === "--tools") {
+      // Variadic flag: accepted only as one canonical comma list, and only when the
+      // token after the list is a supported flag, or the args end with the request already given.
+      if (seen.has("t") || !TOOLS_LIST.test(next ?? "")) return { reason: "tools" };
+      const names = next.split(",");
+      if (new Set(names).size !== names.length || !names.includes("Read")) return { reason: "tools" };
+      const after = args[i + 2];
+      if (after === undefined ? prompt === -1 : !DELIMITERS.has(after)) return { reason: "tools" };
+      seen.add("t");
+      i += 2;
+      continue;
+    }
     return { reason: flagCategory(tool, a) };
   }
+  if (seen.has("t") && !seen.has("pm")) return { reason: "permissions" };
   if (!seen.has("m") || prompt === -1) return { reason: "syntax" };
   if (tool === "claude" && !seen.has("p")) return { reason: "syntax" };
   return { index: prompt };
