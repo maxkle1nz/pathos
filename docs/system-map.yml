@@ -132,6 +132,7 @@ unidades:
   skill/bin/n1nd-split.mjs: { papel: Separa leituras independentes em prosa para hooks, advise, planos L1GHT e pool. Preserva o pedido inteiro em caso de dúvida. }
   skill/bin/n1nd-integration.mjs: { papel: Reconhece pedidos de revisão de integração entre dois arquivos em português e inglês. }
   skill/bin/n1nd-write-split.mjs: { papel: Identifica leituras prévias explícitas em missões de escrita do pool. }
+  skill/bin/n1nd-brief-file.mjs: { papel: Reconhece listas em briefings de escrita e confere a estrutura do relatório final. }
   # janitor:units
   skill/bin/agy-bridge.mjs: { papel: Módulo }
   skill/bin/cli-diagnostics.mjs: { papel: Módulo }

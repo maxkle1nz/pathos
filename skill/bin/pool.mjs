@@ -1792,13 +1792,21 @@ async function runPoolMeasured(tool, rawChildArgs, {
   route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":
     allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
     list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
+  let collectWriteReport = false;
   // Preserve the entire write instruction and its permissions. No script or edit runs here.
   if (!readOnly && !allowPaid && env.PATHOS_N1ND_AUTO !== "0") {
     const index = writePromptIndex(tool, rawChildArgs);
     if (index >= 0) {
       route("write");
       const { writeReads } = await import("./n1nd-write-split.mjs");
-      const reads = writeReads(rawChildArgs[index]);
+      const { readBrief, reportInstruction } = await import("./n1nd-brief-file.mjs");
+      const body = await readBrief(cwd, rawChildArgs[index]);
+      const reads = writeReads(body ?? rawChildArgs[index]);
+      const target = report ? resolve(cwd, report) : mission ? missionReportPath(mission, env) : null;
+      if (watch && target && !lstatSync(target, {throwIfNoEntry:false}) && /\.(md|txt)$/i.test(target)) {
+        checkNewReport(target);
+        collectWriteReport = true;
+      }
       if (reads.length) {
         const { localCatalog } = await import("./n1nd.mjs");
         const values = [];
@@ -1819,9 +1827,10 @@ async function runPoolMeasured(tool, rawChildArgs, {
         if (values.length === reads.length) {
           const note = "\n\nN1ND pre-edit verified. Reuse these results unless inputs changed or independent verification was requested. Not post-edit validation. " + JSON.stringify(values);
           rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + note : arg);
-          route("write-preflight", values.length, 1);
+          route(body ? "brief-preflight" : "write-preflight", values.length, 1);
         }
       }
+      if (collectWriteReport) rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + reportInstruction : arg);
     }
   }
   if (canonicalRead && !list && readRequest.length <= 600 && !/[\r\n]/.test(readRequest)) {
@@ -2011,7 +2020,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
   // Capture only when the report was asked for: an explicit --report, or a watched mission.
   const inlineMixed=Boolean(mixed && prose && !report && !optionsMission);
   const captureReport = inlineMixed || Boolean(reportPath && !expectWrites && (watch || report || mixed));
-  const captureDir = captureReport && tool === "codex" ? mkdtempSync(join(tmpdir(), "pathos-report-")) : null;
+  const captureDir = (captureReport || collectWriteReport) && tool === "codex" ? mkdtempSync(join(tmpdir(), "pathos-report-")) : null;
   const captureFile = captureDir ? join(captureDir, "last-message.txt") : null;
   if (captureFile) {
     const pos = childArgs.indexOf("exec");
@@ -2108,9 +2117,9 @@ async function runPoolMeasured(tool, rawChildArgs, {
         if (guardInbox) for (const cmd of extractAgentCommands(line)) if (agentCommands.size < 2000) agentCommands.add(cmd);
         if (tool === "claude") {
           captureClaudeQuotaLine(line, acc, env, nowFn);
-          if (captureReport) {
+          if (captureReport || collectWriteReport) {
             try { const event = JSON.parse(line); if (event.type === "result" && typeof event.result === "string") lastMessage = event.result; else if (mixed && event.answers) lastMessage = line; }
-            catch { lastMessage += line + "\n"; }
+            catch { if (!collectWriteReport) lastMessage += line + "\n"; }
           }
         }
         if (!streamSessionId) {
@@ -2202,6 +2211,16 @@ async function runPoolMeasured(tool, rawChildArgs, {
           try { mkdirSync(dirname(reportPath), { recursive: true }); writeFileSync(reportPath, message, "utf8"); }
           catch (err) { stderr.write(`[pool] não foi possível gravar relatório ${reportPath}: ${err.message}\n`); return finish(1); }
           stderr.write(`[pool] relatório de leitura gravado em ${reportPath}.\n`);
+        }
+        if (collectWriteReport && res.exitCode === 0 && !res.watchStop && !reportRetried &&
+            !lstatSync(reportPath, {throwIfNoEntry:false})) {
+          const { finalReport } = await import("./n1nd-brief-file.mjs");
+          const message = captureFile && existsSync(captureFile) ? readFileSync(captureFile,"utf8") : lastMessage;
+          const text = finalReport(message);
+          if (text) {
+            writeLocalReport(reportPath, text);
+            stderr.write("[N1ND] report-from-final\n");
+          }
         }
         if (watch && res.exitCode === 0 && reportPath && !captureReport && !reportRetried) {
           const after = fileFingerprint(reportPath);

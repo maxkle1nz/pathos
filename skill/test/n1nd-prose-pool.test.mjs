@@ -214,7 +214,21 @@ test('write preflight leaves unclear, missing, disabled and post-edit checks int
     const result = await pool(f,request,{readOnly:false,extra});
     assert.equal(result.error,undefined);
     assert.equal(prompts(f).length, 1);
-    assert.equal(prompts(f)[0].split("\n\n---")[0],request);
+    assert.equal(prompts(f)[0].split(/\n\n(?:---|PATHOS grava)/)[0],request);
     assert.doesNotMatch(prompts(f)[0],/N1ND pre-edit/);
   }
+});
+
+test('brief de arquivo prepara cálculos e usa resposta final uma vez', async () => {
+  const reply = 'Entrega: dados.txt\nEvidência: duas linhas\nPendências: nenhuma';
+  const f = fixture({}, {reply});
+  mkdirSync(join(f.cwd,'.agent'));
+  writeFileSync(join(f.cwd,'.agent','brief.md'),'# Briefing\n- Conte as linhas de a.txt\n- Crie dados.txt com o resultado');
+  const r = await pool(f,'Leia e execute .agent/brief.md',{readOnly:false, extra:['-s','workspace-write'],report:join(f.cwd,'job.md')});
+  assert.equal(r.error,undefined);
+  assert.equal(r.code,0,r.err);
+  assert.equal(prompts(f).length,1);
+  assert.match(prompts(f)[0],/N1ND pre-edit.*"a.txt":2/);
+  assert.equal(readFileSync(join(f.cwd,'job.md'),'utf8'), reply+'\n');
+  assert.match(r.err,/report-from-final/);
 });

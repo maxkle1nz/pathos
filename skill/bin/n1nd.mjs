@@ -1601,7 +1601,7 @@ class AdviceUsageError extends Error {
   }
 }
 
-export function compareLocal(cwd, files, minimum = 2, chunks, maxBytes) {
+export function compareLocal(cwd, files, minimum = 2, chunks, maxBytes, agentBrief = false) {
   const fail = () => { throw new Error("Expected 2–32 distinct local regular files, no links or changes."); };
   if (files.length < minimum || files.length > 32) fail();
   const root = realpathSync(cwd), entries = [], seen = new Set();
@@ -1610,7 +1610,7 @@ export function compareLocal(cwd, files, minimum = 2, chunks, maxBytes) {
     for (const name of files) {
       let path = root;
       for (const component of name.split(/[\\/]/)) {
-        if (!component || component.startsWith(".") || /[.: ]$|[:\x00-\x1f]|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(component)) fail();
+        if (!component || (component.startsWith(".") && !(agentBrief && path === root && component === ".agent")) || /[.: ]$|[:\x00-\x1f]|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(component)) fail();
         path = join(path, component);
         if (lstatSync(path).isSymbolicLink()) fail();
       }
