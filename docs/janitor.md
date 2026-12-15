@@ -43,7 +43,7 @@ Review new or moved projects before running `pathos janitor catalog enable` agai
 
 ## Delivery receipts
 
-A successful PATHOS mission runs the review once at `MissionDone`. Successful pool operations without a mission use `PoolDone`. Installed Codex and Claude `SubagentStop` hooks run local checks. Standalone Stop and SubagentStop hooks refresh the map without inference. A parent pool mission handles the full review on delivery. The private `~/.pathos/janitor/deliveries/YYYY-MM-DD.jsonl` log stores UTC pool receipts with hashed identifiers, changed file counts, map refresh and inheritance flags. The outcomes are `checked`, `updated`, `unauthorized` or `incomplete`. A receipt describes the review independently of the agent result.
+A successful PATHOS mission runs the review once at `MissionDone`. Successful pool operations without a mission use `PoolDone`. Installed Codex and Claude `SubagentStop` hooks run local checks. Standalone Stop and SubagentStop hooks queue a hidden local worker for projects with a map. It rechecks the grant, refreshes the map without inference and only then records the hook receipt. A parent pool mission handles the full review on delivery. The private `~/.pathos/janitor/deliveries/YYYY-MM-DD.jsonl` log stores UTC pool receipts with hashed identifiers, changed file counts, map refresh and inheritance flags. The outcomes are `checked`, `updated`, `unauthorized` or `incomplete`. A receipt describes the review independently of the agent result.
 
 ## Linked Git worktrees
 

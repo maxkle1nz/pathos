@@ -36,7 +36,7 @@ function fixture() {
   git("init", "-b", "main");
   git("add", "--", target, "src/a.js");
   git("commit", "-m", "initial");
-  return { home, cwd, run, git, janitor, write, read };
+  return { home, cwd, run, git, janitor, write, read, env };
 }
 
 test("delivery updates YAML and catalog together, including when only the commit changed", () => {
@@ -90,4 +90,29 @@ test("catalog failure rolls back the protected YAML batch", () => {
   };
   assert.throws(() => runJanitor(cwd, config, { apply: true, systemMap }), /catalog failed/);
   assert.equal(read(), original);
+});
+
+test("standalone native hook returns while a hidden worker rechecks the map and records completion", async () => {
+  const { cwd, env, git, janitor, write, read } = fixture();
+  const first = janitor("enable").systemMap;
+  write("src/native.js", "export const native = 1;");
+  git("add", "--", "src/native.js");
+  git("commit", "-m", "native");
+  const script = fileURLToPath(new URL("../bin/memory-hook.mjs", import.meta.url));
+  const proc = spawnSync(process.execPath, [script, "codex"], {
+    env: { ...env, PATHOS_HEADLIGHT_SWEEP: "0", PATHOS_USAGE_LINE: "0" }, cwd, timeout: 8000,
+    windowsHide: true, encoding: "utf8", input: JSON.stringify({ cwd, hook_event_name: "SubagentStop" }),
+  });
+  assert.equal(proc.status, 0, proc.stderr);
+  const deadline = Date.now() + 20000;
+  let state;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    state = janitor("status");
+  } while (Date.now() < deadline && !state.hooks.length);
+  assert.equal(state.hooks[0]?.event, "SubagentStop");
+  assert.equal(state.hooks[0].changed, 1);
+  assert.equal(state.hooks[0].lab, true);
+  assert.notEqual(first.head, state.systemMap.head);
+  assert.match(read(), /src\/native\.js/);
 });

@@ -1,5 +1,7 @@
 // Only an explicit local enable may grant write access. A checked-in manifest
 // alone must never authorize a hook to write to a checkout.
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync,
@@ -440,6 +442,19 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     if (action === "apply") throw Error("Run pathos janitor enable in the project root first");
     return { enabled: false, changed: [] };
   }
+  if (action === "auto" && refreshMap === "background") {
+    if (activeState.systemMap) {
+      // The app may kill its hook at eight seconds. Do not acquire a write lock
+      // in that process. The worker independently checks the root and grant.
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--native-map", hook.client, hook.event], {
+        cwd: root, windowsHide: true, detached: true, shell: false, stdio: "ignore",
+      });
+      await new Promise((ok, fail) => { child.once("error", fail); child.once("spawn", ok); });
+      child.unref();
+      return { queued: true, changed: [] };
+    }
+    refreshMap = false;
+  }
   const engine = await import("./janitor-engine.mjs");
   if (action === "check") {
     const bytes = readConfig(root);
@@ -485,7 +500,7 @@ export async function autoJanitor(cwd = process.cwd(), hook, { watch = false, de
   const nativeMap = !process.env.PATHOS_MISSION && ["codex", "claude", "antigravity"].includes(hook?.client) &&
     ["SubagentStop", "Stop"].includes(hook.event);
   for (let attempts = 0; ; attempts++) {
-    try { return await dispatch("auto", cwd, hook, false, (watch && !hook) || done, undefined, done || nativeMap); }
+    try { return await dispatch("auto", cwd, hook, false, (watch && !hook) || done, undefined, nativeMap ? "background" : done); }
     catch (error) {
       if (!done || attempts >= 120 || !error.message.startsWith("Janitor is locked.")) return { error: error.message, changed: [] };
       await pause(500);
@@ -558,5 +573,23 @@ export async function handleJanitor(args = []) {
   } catch (error) {
     console.log(JSON.stringify({ action, error: error.message }));
     return 2;
+  }
+}
+
+// Only an installed native event can request local, cache-only maintenance.
+// No inference, paid fallback or path argument. Recheck authorization after
+// any overlapping delivery releases the per-worktree lock.
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "--native-map") {
+  const [, , , client, event] = process.argv;
+  if (["Stop", "SubagentStop"].includes(event) && hookPairs.some(([c, e]) => c === client && e === event)) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await dispatch("auto", process.cwd(), { client, event }, false, false, undefined, true);
+        break;
+      } catch (error) {
+        if (attempt >= 120 || !error.message.startsWith("Janitor is locked.")) { process.exitCode = 1; break; }
+        await pause(500);
+      }
+    }
   }
 }
