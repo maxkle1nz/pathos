@@ -14,13 +14,22 @@ const explicitCopy = [
 
 // The user supplies the symbol, the agent discovers the file. Never parse file contents as instructions.
 const seek=/^(?:(?:investigue|analise|revise|inspect|review|debug|analyze)\s+(?:(?:a|o|the)\s+)?(?:(?:função|funcao|classe|function|class|método|method)\s+)|(?:localize|procure|busque|find|locate)\s+["“])([a-z_]\w{1,95})(?:["”])?(?:[.,;]?\s+(?:e |and |then |depois )?(?:explique|explain|revise|review|corrija|fix|teste|test|resuma|summarize)\b[^;\r\n]{0,240})?[.!]?$/i;
-function sourceOf(e, root, scan=false) {
+function sourceOf(e, root, scan=false, telemetry=null) {
   const t = e.tool_input || {};
   let file;
   if (e.tool_name === "Read") file = t.file_path;
   else if (/^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name)) {
+    // Restrict Raw to telemetry, never symbol or copy actions.
+    const cmd=String(t.command || t.cmd || "").trim();
+    if(scan && telemetry && /^Get-Content\b/i.test(cmd) && /[ \t]-Raw(?:[ \t]|$)/i.test(cmd)){
+      const raw=/^Get-Content[ \t]+-Raw[ \t]+(?:-(?:Literal)?Path[ \t]+)?(['"]?)([\w.:/\\-]+)\1$/i.exec(cmd)
+        || /^Get-Content[ \t]+(?:-(?:Literal)?Path[ \t]+)?(['"]?)([\w.:/\\-]+)\1[ \t]+-Raw$/i.exec(cmd);
+      if(!raw || raw[2].startsWith("-"))return;
+      telemetry.raw=true;
+      file=path.resolve(root,raw[2]);
+    }
     const m = /^(?:cat|type|Get-Content(?:\s+-(?:Literal)?Path)?)\s+(['"]?)([\w.:/\\ -]+)\1$/i.exec(String(t.command || t.cmd || "").trim());
-    if (m) file = path.resolve(root, t.workdir || root, m[2]);
+    if (!file && m) file = path.resolve(root, t.workdir || root, m[2]);
   }
   if (!file || e.error || e.tool_response?.is_error || e.tool_response?.exit_code) return;
   const abs = path.resolve(root, file);
@@ -149,10 +158,11 @@ async function run(e, client) {
       success && sameRoot ? response.stdout??response.output : null;
     if(typeof output==="string" && output.length<=262144){
       try{
-        const file=sourceOf(e,root,true);
+        const telemetry={};
+        const file=sourceOf(e,root,true,telemetry);
         if(file){
           const {observeRead}=await import("./n1nd.mjs");
-          observeRead(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},file,id+":"+e.tool_use_id,output);
+          observeRead(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},file,id+":"+e.tool_use_id,output,telemetry.raw);
         }
       }catch{ /* optional, independent of the pending request */ }
     }

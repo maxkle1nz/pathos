@@ -82,11 +82,15 @@ function library(cwd,env){
   const scope=recipeScope(cwd,env);
   return join(missionDataHome(env),'n1nd-recipes',scope.library);
 }
-export function observeRead(root,env,file,event,output){
+import { EOL as rawEol } from "node:os";
+export function observeRead(root,env,file,event,output,raw=false){
   if(env.PATHOS_N1ND_AUTO==="0" || env.PATHOS_N1ND_METRICS==="0" ||
      typeof output!=='string'||!output||output.length>262144)return;
   const result=localCatalog(root,{...env,PATHOS_N1ND_METRICS:"0"},"Compute SHA-256 of "+file);
-  const sha=scopeHash(output);
+  let sha=scopeHash(output);
+  // PowerShell can append one host newline. Accept only a verified digest.
+  if(raw && result?.answer?.[file]!==sha && output.endsWith(rawEol))
+    sha=scopeHash(output.slice(0,-rawEol.length));
   if(result?.receipt.operation==="sha256/v1" && result.answer[file]===sha)
   {
     hashHistory(library(root,env),'read:'+file,{client:metricClient(env),event,sha,kind:'read'});
