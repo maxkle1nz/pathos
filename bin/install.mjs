@@ -102,6 +102,7 @@ function install() {
     ...components.map(name => "bin/n1nd-" + name + ".mjs"),
   ];
   for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs",
+    "bin/map-impact.mjs", "bin/map-imports.mjs",
     "bin/janitor.mjs", "bin/janitor-worktree.mjs", "bin/janitor-engine.mjs", "bin/janitor-watch.mjs",
     "bin/janitor-reader.mjs", "bin/janitor-pairs.mjs", "bin/janitor-review.mjs",
     "bin/janitor-map.mjs", "bin/janitor-map-yaml.mjs", "bin/janitor-map-git.mjs",

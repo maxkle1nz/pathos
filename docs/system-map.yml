@@ -133,6 +133,33 @@ unidades:
   skill/bin/n1nd-integration.mjs: { papel: Reconhece pedidos de revisão de integração entre dois arquivos em português e inglês. }
   skill/bin/n1nd-write-split.mjs: { papel: Identifica leituras prévias explícitas em missões de escrita do pool. }
   skill/bin/n1nd-brief-file.mjs: { papel: Reconhece listas em briefings de escrita e confere a estrutura do relatório final. }
+  skill/bin/janitor-worktree.mjs: { papel: "Verifica o registro Git recíproco antes de permitir herança entre worktrees locais." }
+  skill/bin/map-extract.mjs: { papel: "Extrai símbolos C, títulos Markdown e importações JavaScript dos arquivos rastreados." }
+  skill/bin/map-git.mjs: { papel: "Identifica repositórios, worktrees, revisões e arquivos rastreados pelo Git." }
+  skill/bin/map-impact.mjs: { papel: "Indexa referências locais e percorre os consumidores até os testes, sem repetir ciclos." }
+  skill/bin/map-imports.mjs: { papel: "Reconhece importações ESM relativas literais sem executar os arquivos analisados." }
+  skill/bin/map-manifest.mjs: { papel: "Interpreta e valida o manifesto YAML do mapa e os caminhos das unidades." }
+  skill/bin/map-model.mjs: { papel: "Liga cada projeto às linhas de trabalho, unidades, decisões, achados e ao índice de importações." }
+  skill/bin/map-since-notice.mjs: { papel: "Compara o mapa salvo com o repositório para avisar o agente sobre mudanças desde a referência." }
+  skill/bin/map-since.mjs: { papel: "Compara revisões ou datas e resume mudanças, decisões e entregas no intervalo." }
+  skill/bin/map-view.mjs: { papel: "Exibe o mapa, o contexto por arquivo e as rotas de impacto com limites de texto e privacidade." }
+  skill/bin/map.mjs: { papel: "Constrói e salva o System Map e atende consultas de contexto, impacto e histórico." }
+  skill/bin/mission.mjs: { papel: "Registra e encerra missões, confere evidências e aciona o JANITOR em entregas válidas." }
+  skill/bin/n1nd-adoption.mjs: { papel: "Conta consultas de sintaxe por resultado e identifica quando um agente reutiliza o cache de outro." }
+  skill/bin/n1nd-context.mjs: { papel: "Indica quais arquivos ler ou descartar a partir das mudanças e conta os arquivos que podem ser reutilizados." }
+  skill/bin/n1nd-economy.mjs: { papel: "Calcula a economia entre entregas aceitas em pares, incluindo execução, coordenação, retrabalho e validação." }
+  skill/bin/n1nd-find-many.mjs: { papel: "Reconhece pedidos de busca literal, SHA-256 e contagem de linhas ou bytes em até 12 arquivos." }
+  skill/bin/n1nd-git.mjs: { papel: "Compara um commit ancestral com o HEAD local e lista arquivos a ler ou descartar, sem incluir mudanças pendentes." }
+  skill/bin/n1nd-intervals.mjs: { papel: "Agrupa por projeto e cliente os tokens observados entre medições nativas e os tokens das execuções completas no intervalo." }
+  skill/bin/n1nd-light-batch.mjs: { papel: "Substitui respostas repetidas no lote por referências sameAs e as expande preservando o queryId de cada consulta." }
+  skill/bin/n1nd-manifest.mjs: { papel: "Valida caminhos e hashes SHA-256 de dois manifestos e identifica arquivos novos, removidos, alterados ou inalterados." }
+  skill/bin/n1nd-npm-target.mjs: { papel: "Extrai o nome exato do script npm de uma pergunta sobre como executá-lo e preserva maiúsculas e minúsculas." }
+  skill/bin/n1nd-read-args.mjs: { papel: "Valida argumentos de leitura e escrita do Codex e Claude, localiza o pedido e classifica recusas de leitura." }
+  skill/bin/n1nd-regression.mjs: { papel: "Compara métricas antes e depois de uma mudança e classifica regressões, melhorias e estabilidade conforme a tolerância de cada métrica." }
+  skill/bin/n1nd-routing.mjs: { papel: "Separa os itens já verificados localmente dos que exigem revisão e agrupa os públicos autorizados para o Jev em lotes de até 2.048 tokens." }
+  skill/bin/pathos.mjs: { papel: "Interpreta os comandos do PATHOS e encaminha cada operação para o módulo responsável." }
+  skill/test/map-impact.test.mjs: { papel: "Verifica ciclos, consumidores, testes, privacidade e limites das consultas de impacto." }
+  skill/test/map-imports.test.mjs: { papel: "Confere importações literais e rejeita exemplos em comentários, strings e padrões." }
   # janitor:units
   skill/bin/agy-bridge.mjs: { papel: Módulo }
   skill/bin/cli-diagnostics.mjs: { papel: Módulo }
@@ -144,15 +171,6 @@ unidades:
   skill/bin/guard-scripts.mjs: { papel: Módulo }
   skill/bin/guard.mjs: { papel: Módulo }
   skill/bin/inbox.mjs: { papel: Módulo }
-  skill/bin/janitor-worktree.mjs: { papel: Módulo }
-  skill/bin/map-extract.mjs: { papel: Módulo }
-  skill/bin/map-git.mjs: { papel: Módulo }
-  skill/bin/map-manifest.mjs: { papel: Módulo }
-  skill/bin/map-model.mjs: { papel: Módulo }
-  skill/bin/map-since-notice.mjs: { papel: Módulo }
-  skill/bin/map-since.mjs: { papel: Módulo }
-  skill/bin/map-view.mjs: { papel: Módulo }
-  skill/bin/map.mjs: { papel: Módulo }
   skill/bin/memory-assist.mjs: { papel: Módulo }
   skill/bin/memory-checks-notice.mjs: { papel: Módulo }
   skill/bin/memory-checks.mjs: { papel: Módulo }
@@ -161,19 +179,6 @@ unidades:
   skill/bin/memory-install.mjs: { papel: Módulo }
   skill/bin/memory-north.mjs: { papel: Módulo }
   skill/bin/memory.mjs: { papel: Módulo }
-  skill/bin/mission.mjs: { papel: Módulo }
-  skill/bin/n1nd-adoption.mjs: { papel: Módulo }
-  skill/bin/n1nd-context.mjs: { papel: Módulo }
-  skill/bin/n1nd-economy.mjs: { papel: Módulo }
-  skill/bin/n1nd-find-many.mjs: { papel: Módulo }
-  skill/bin/n1nd-git.mjs: { papel: Módulo }
-  skill/bin/n1nd-intervals.mjs: { papel: Módulo }
-  skill/bin/n1nd-light-batch.mjs: { papel: Módulo }
-  skill/bin/n1nd-manifest.mjs: { papel: Módulo }
-  skill/bin/n1nd-npm-target.mjs: { papel: Módulo }
-  skill/bin/n1nd-read-args.mjs: { papel: Módulo }
-  skill/bin/n1nd-regression.mjs: { papel: Módulo }
-  skill/bin/n1nd-routing.mjs: { papel: Módulo }
   skill/bin/next-prompt-cli.mjs: { papel: Módulo }
   skill/bin/next-prompt-session.mjs: { papel: Módulo }
   skill/bin/next-prompt.mjs: { papel: Módulo }
@@ -192,7 +197,6 @@ unidades:
   skill/bin/panorama-tail.mjs: { papel: Módulo }
   skill/bin/panorama.mjs: { papel: Módulo }
   skill/bin/pathos-shims.mjs: { papel: Módulo }
-  skill/bin/pathos.mjs: { papel: Módulo }
   skill/bin/pool-doctor.mjs: { papel: Módulo }
   skill/bin/pool-watch.mjs: { papel: Módulo }
   skill/bin/projects.mjs: { papel: Módulo }

@@ -187,6 +187,18 @@ pathos map build --manifest docs/system-map.yml --project pathos
 pathos map context --project pathos --files skill/bin/n1nd.mjs,skill/bin/n1nd/agent.py --budget 400
 ```
 
+Before editing the CLI argument parser, use `context` for a direct impact summary and `impact` to trace imports, direct and indirect consumers, and tests linked by those imports.
+
+```sh
+pathos map context --project pathos --files skill/bin/n1nd-read-args.mjs
+pathos map impact --project pathos --files skill/bin/n1nd-read-args.mjs --budget 800
+pathos map impact --project pathos --files skill/bin/n1nd-read-args.mjs --json
+```
+
+The `[URL]` label marks a file reference. For instance, `n1nd-shared.mjs` locates `n1nd-worker.mjs` this way. A reference alone does not prove execution. The JSON fields `urls` and `referencedBy` distinguish these links from imports. Shortest paths stop at tests. Inspect the `via` field to retrace a link. A zero count only describes the indexed files.
+
+For example, `skill/bin/pool.mjs` imports `readPromptIndex`. If you change how it locates the prompt, check that caller and run `skill/test/n1nd-read-args.test.mjs` and `skill/test/n1nd-read-tools.test.mjs`. The map reads literal relative ESM imports and `new URL` references in Git-tracked local `.js` and `.mjs` files without executing modules or tests. Treat the result as an estimate. Subprocess calls and computed paths can be missing. Rebuild with the command above if HEAD differs from the snapshot or local files changed, even if HEAD still matches.
+
 | Boundary | Source under skill/bin | Regression tests under skill/test |
 | --- | --- | --- |
 | Startup and planning | memory-hook.mjs, mission-plan.mjs, n1nd.mjs | n1nd.test.mjs |

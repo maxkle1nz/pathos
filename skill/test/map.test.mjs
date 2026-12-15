@@ -231,3 +231,12 @@ test("a resolved finding is omitted when the map is rebuilt", () => {
   assert.ok(!next.projects.find((p) => p.id === project).findings.some((f) => f.id === id));
   assert.match(pathos("found", "list", "--project", project), /resolvido \(#83\)/);
 });
+
+test("impact CLI validates inputs, reads the saved index and distinguishes unsupported files", () => {
+  const args = ["map", "impact", "--project", project, "--files", "src/code.c"];
+  const report = JSON.parse(pathos(...args, "--json"));
+  assert.equal(report.targets[0].status, "unknown");
+  assert.ok(pathos(...args, "--budget", "30").length <= 120);
+  assert.throws(() => pathos("map", "impact", "--project", project));
+  assert.throws(() => pathos(...args, "--budget", "0"));
+});

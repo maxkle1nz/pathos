@@ -70,6 +70,15 @@ non-forced `MissionDone` events refresh the map locally without AI. Prompt
 hooks and `watch` skip it. Inspect `systemMap` in `pathos janitor status`.
 Keep handwritten unit descriptions outside the generated YAML block.
 
+Before editing PATHOS, check direct impact in the saved map with
+`pathos map context --project pathos --files skill/bin/n1nd-read-args.mjs`.
+Run `pathos map impact --project pathos --files skill/bin/n1nd-read-args.mjs`
+for imports, direct and indirect consumers, and related tests. This estimate
+follows literal relative ESM imports and `new URL` references in tracked local `.js` and `.mjs` files
+without running them. Check subprocess calls, computed paths and tests separately.
+If HEAD differs or local files changed, rebuild from the checkout root with
+`pathos map build --manifest docs/system-map.yml --project pathos`.
+
 Use `pathos janitor index` to refresh a private document index outside the
 project. Review registered roots before `pathos janitor catalog enable`.
 `pathos janitor catalog watch` refreshes authorized indexes every 60 seconds.

@@ -1,3 +1,4 @@
+import { dependencyLookup, impactSummary } from "./map-impact.mjs";
 import { lineHead } from "./map-git.mjs";
 import { churnLines, findMapUnit, locateMapFile } from "./map-model.mjs";
 
@@ -45,6 +46,10 @@ export function showMap(snapshot, requested) {
     }), 8),
   ];
   if (project) {
+    if (project.importIndex) {
+      const { entries, edges, skipped, unresolved } = project.importIndex;
+      out.push(`Impacto ESM · ${entries.length} módulos · ${edges} ligações locais · ${skipped} fora do índice · ${unresolved} referências sem destino indexado`);
+    }
     const ordered = [...project.lines].sort((a, b) =>
       Number(b.id === project.trunk?.id) - Number(a.id === project.trunk?.id) ||
       Number(Boolean(b.declaration)) - Number(Boolean(a.declaration)) ||
@@ -120,6 +125,7 @@ export function mapContext(snapshot, projectId, files, budget, readHead = lineHe
   }
   const current = lines.size ? "HEADs consultados iguais ao snapshot" : UNKNOWN;
   const output = [`${project.id} · defasagem: ${freshness.length ? freshness.join("; ") : current} · mapa de ${snapshot.builtAt}`];
+  const lookup = dependencyLookup(project.importIndex, /^(?:[a-z]:|\/\/)/i.test(project.trunk?.path ?? ""));
   for (const [index, file] of locations.entries()) {
     const unit = findMapUnit(project, file);
     const label = file?.path ?? files[index];
@@ -130,6 +136,10 @@ export function mapContext(snapshot, projectId, files, budget, readHead = lineHe
     const base = unit.upstream;
     output.push(`${label} · unidade ${unit.path} [${unit.origin}] · herdado/novo: ${base ?
       `${base.inherited}/${base.new} arquivos no tronco, Δ +${base.added}/−${base.deleted}` : UNKNOWN}`);
+    if (file && /\.m?js$/.test(file.path)) {
+      const result = file.line?.id === project.trunk?.id ? lookup(file.path, false) : { status: "other-line" };
+      output.push("  impacto ESM · " + impactSummary(result));
+    }
     if (unit.role) output.push(`  papel: ${unit.role}`);
     const neighbors = unit.neighbors.map(({ unit, commits }) => `${unit} (${commits})`);
     output.push(`  co-mudanças: ${neighbors.join(", ") || (unit.churn30d ? "nenhuma observada" : UNKNOWN)}`);
@@ -140,4 +150,55 @@ export function mapContext(snapshot, projectId, files, budget, readHead = lineHe
     output.push(`  decisões: ${decisions.map(({ id, title }) => `${id} ${title}`).join(" | ") || `${UNKNOWN} (sem vínculo por caminho)`}`);
   }
   return budgetText(output.map((line) => mapView(line, snapshot.private)), budget);
+}
+
+export function mapImpact(snapshot, projectId, files, budget, json = false, readHead = lineHead) {
+  const project = snapshot.projects.find(({ id }) => id === (projectId ?? snapshot.selected));
+  if (!project?.trunk) throw Error("Selecione um projeto com tronco Git no mapa.");
+  const { trunk, importIndex: index } = project;
+  if (!index) throw Error("Mapa anterior ao índice de importações. Reconstrua com pathos map build.");
+  let current = null;
+  try { current = readHead(trunk.path); } catch { /* unavailable checkout */ }
+  const status = !current ? "unknown" : current === trunk.head ? "same-head" : "stale";
+  const lookup = dependencyLookup(index, /^(?:[a-z]:|\/\/)/i.test(trunk.path));
+  const targets = [...new Set(files)].map(name => {
+    const file = locateMapFile(name, project.lines, trunk);
+    if (!file) return { status: "unknown" };
+    if (file.line?.id !== trunk.id) return { status: "other-line", path: file.path };
+    const result = lookup(file.path);
+    const unit = findMapUnit(project, file);
+    return { path: file.path, role: unit?.path === file.path ? unit.role : null, ...result };
+  });
+  const report = mapView({
+    project: project.id, builtAt: snapshot.builtAt, head: trunk.head, currentHead: current,
+    status, dirtyAtBuild: Boolean(trunk.dirty), scope: "tracked-relative-esm-and-url-literals", testsExecuted: false,
+    indexed: index.entries.length, edges: index.edges, skipped: index.skipped, unresolved: index.unresolved, targets,
+  }, snapshot.private);
+  if (json) return JSON.stringify(report, null, 2);
+  const freshness = status === "same-head" ? "mesmo HEAD" :
+    status === "stale" ? "HEAD defasado, reconstrua o mapa" : "HEAD indisponível";
+  const lines = [
+    "Impacto ESM · " + report.project + " · " + freshness + " · " + report.builtAt,
+    "Imports e URLs locais literais. Processos e caminhos calculados podem faltar. Testes sugeridos, sem execução. Reconstrua após edições locais.",
+  ];
+  if (report.skipped || report.unresolved) {
+    lines.push("Fora do índice · " + report.skipped + " arquivos · " + report.unresolved + " referências sem destino indexado");
+  }
+  function group(title, items, cap = 6) {
+    const more = items.length > cap ? " · +" + (items.length - cap) + " em --json" : "";
+    return "  " + title + " (" + items.length + ") " + items.slice(0, cap).join(", ") + more;
+  }
+  for (const target of report.targets) {
+    lines.push(target.path ?? UNKNOWN);
+    if (target.status !== "indexed") { lines.push("  " + impactSummary(target)); continue; }
+    if (target.role) lines.push("  " + target.role.slice(0, 180) + (target.role.length > 180 ? "…" : ""));
+    const via = hit => hit.path + (hit.url ? " [URL]" : "") + (hit.depth > 1 ? " via " + hit.via : "");
+    lines.push(group("Consumidores diretos", target.direct.map(path => path + (target.referencedBy.includes(path) ? " [URL]" : ""))));
+    lines.push(group("Testes diretos", target.tests.filter(hit => hit.depth === 1).map(via)));
+    lines.push(group("Importa", target.imports));
+    if (target.urls.length) lines.push(group("Referências por URL", target.urls));
+    lines.push(group("Consumidores indiretos", target.indirect.map(via)));
+    lines.push(group("Testes indiretos", target.tests.filter(hit => hit.depth > 1).map(via)));
+  }
+  return budgetText(lines, budget);
 }

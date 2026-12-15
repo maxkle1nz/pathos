@@ -5,18 +5,20 @@ import { activeDecisions, assertKnownFlags, detectMemoryProject, openMemoryDb, v
 import { parseManifest, validateManifest } from "./map-manifest.mjs";
 import { buildMap } from "./map-model.mjs";
 import { formatMapSince, mapSince, sinceBound } from "./map-since.mjs";
-import { mapContext, mapView, showMap } from "./map-view.mjs";
+import { mapContext, mapImpact, mapView, showMap } from "./map-view.mjs";
 import { loadCompletedMissions } from "./mission.mjs";
 
 const USAGE = {
   build: "pathos map build [--root <dir>] [--manifest <yml>] [--project <slug>] [--json]",
   show: "pathos map show [--project <slug>]",
+  impact: "pathos map impact --files a,b [--budget 800] [--project <slug>] [--json]",
   context: "pathos map context --files a,b [--budget 800] [--project <slug>]",
   since: "pathos map since <ref|AAAA-MM-DD> [--project <slug>] [--until <ref|data>] [--budget <tokens>] [--json]",
 };
 const FLAGS = {
   build: ["root", "manifest", "project", "json"],
   show: ["project"],
+  impact: ["files", "budget", "project", "json"],
   context: ["files", "budget", "project"],
   since: ["project", "until", "budget", "json"],
 };
@@ -174,7 +176,7 @@ export function runMapCli(args, cwd, out = console.log) {
     return 0;
   }
   if (!Object.hasOwn(USAGE, subcommand) || args._.length > (subcommand === "since" ? 3 : 2)) {
-    throw new Error("Use pathos map build, show, context ou since. Consulte pathos map --help.");
+    throw new Error("Use pathos map build, show, context, impact ou since. Consulte pathos map --help.");
   }
   const usage = USAGE[subcommand];
   assertKnownFlags(args, FLAGS[subcommand], usage);
@@ -195,11 +197,16 @@ export function runMapCli(args, cwd, out = console.log) {
   }
   const files = args.files?.split(",").map((file) => file.trim()).filter(Boolean);
   const budget = Number(args.budget ?? 800);
-  if (subcommand === "context" && (!files?.length || !Number.isSafeInteger(budget * 4) || budget < 2 || !Number.isInteger(budget))) {
+  if (["impact", "context"].includes(subcommand) && (!files?.length || !Number.isSafeInteger(budget * 4) || budget < 2 || !Number.isInteger(budget))) {
     throw new Error(`Informe --files e um --budget inteiro de pelo menos 2. ${usage}`);
   }
   const snapshot = loadMap(project);
   if (!snapshot) throw new Error("Sem mapa no catálogo local. Rode pathos map build.");
+  if (subcommand === "impact") {
+    if (files.length > 32) throw new Error("Consulte até 32 arquivos por vez.");
+    out(mapImpact(snapshot, project, files, budget, args.json));
+    return 0;
+  }
   out(subcommand === "show" ? showMap(snapshot, project) : mapContext(snapshot, project, files, budget));
   return 0;
 }

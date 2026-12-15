@@ -368,6 +368,7 @@ pathos n1nd advise "Status do JANITOR"
 
 - `pathos map build [--root <dir>] [--manifest <yml>] [--project <slug>] [--json]` saves a snapshot in the local catalog. The default manifest is `.pathos/map.yml` under the scan root. Fix any validation problems shown in the result and build again.
 - `pathos map show [--project <slug>]` reads the saved map. `pathos map context --files "a,b" [--budget 800] [--project <slug>]` checks file context and current HEADs. Rebuild if it reports drift. `privacidade: privado` hides absolute paths in both views and in `build --json`.
+- Before editing, use `pathos map context --project pathos --files skill/bin/n1nd-read-args.mjs` for a direct impact summary. Use `pathos map impact --project pathos --files skill/bin/n1nd-read-args.mjs [--json] [--budget 800]` to trace imports, direct and indirect consumers, and related tests in the snapshot. The analysis reads literal relative ESM imports and `new URL` references in local Git-tracked `.js` and `.mjs` files without running code or tests. Check computed paths and subprocess calls separately. If HEAD differs or local files changed, rebuild from the PATHOS root with `pathos map build --manifest docs/system-map.yml --project pathos`.
 
 ## Running `status`
 
