@@ -1690,6 +1690,38 @@ async function openLocalAutoMission({ tool, plan, cwd, env, nowFn }) {
   return record;
 }
 
+// Shared by single reads and formal lists: obligations first, then report/mission receipt, then stdout.
+async function deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request,text,operation,receiptHash,label}){
+  const {recipeScope}=await import("./n1nd.mjs");
+  const pm=await import("./n1nd-pool.mjs");
+  const meter=pm.attempt(tool,cwd,env,true,await pm.coordinator(env));
+  let delivered=false;
+  try{
+    const plan=planLocalDelivery({tool,mission,noMission,report,cwd,env});
+    if(env.n1ndRun)env.n1ndRun.receipt=receiptHash;
+    const auto=plan.auto?await openLocalAutoMission({tool,plan,cwd,env,nowFn}):null;
+    try{
+      if(plan.explicit || auto){
+        await recordLocalDelivery(plan.explicit ?? auto.id,{
+          client:tool, workspace:cwd, registrationId:plan.registrationId ?? auto.registrationId,
+          reportPath:plan.report, text, request, operation,
+          origin:recipeScope(cwd,env).origin, write:writeLocalReport
+        },{env,now:nowFn()});
+      }else if(plan.report)writeLocalReport(plan.report,text);
+      stderr.write("[n1nd local] "+label+"\n");
+      stdout.write(text);
+      delivered=true;
+    }finally{
+      if(auto){
+        try{await archiveMission(auto.id,{env,exitCode:delivered?0:1,local:true,stderr});}
+        catch(err){delivered=false;throw err;}
+      }
+    }
+    if(plan.report)stderr.write(`[pool] relatório local gravado em ${plan.report} (sha256:${createHash("sha256").update(text).digest("hex")}).\n`);
+    if(plan.explicit)stderr.write(`[pool] missão ${plan.explicit} segue aberta: feche com pathos mission done ${plan.explicit} após conferir o relatório.\n`);
+  }finally{await meter.finish(delivered);}
+}
+
 export async function runPool(tool,rawChildArgs,options={}){
   const {runResult}=await import("./n1nd-results.mjs");
   return runResult(tool,poolWorkspace(tool,rawChildArgs,options.cwd??process.cwd()),options.env??process.env,
@@ -1721,42 +1753,34 @@ async function runPoolMeasured(tool, rawChildArgs, {
   // A mission or report obligation joins the local path only with plain options; anything else keeps the model flow.
   const plainOptions = !mission && !report || (readOnly && !allowPaid && watchSilenceSec === null && (profile === null || normalizeProfile(profile)) &&
     (account === null || loadPoolConfig(env)[tool]?.some(a=>a.name===account && !a.paid)));
-  if (readOnly && !allowPaid && plainOptions && env.PATHOS_N1ND_AUTO !== "0" &&
+  const canonicalRead = readOnly && !allowPaid && plainOptions && env.PATHOS_N1ND_AUTO !== "0" &&
       rawChildArgs.length===4 && rawChildArgs[0]===(tool==="codex"?"exec":"-p") &&
       (rawChildArgs[1]==="--model" || (tool==="codex" && rawChildArgs[1]==="-m")) &&
-      /^[a-z0-9][a-z0-9._:-]*$/i.test(rawChildArgs[2]) &&
+      /^[a-z0-9][a-z0-9._:-]*$/i.test(rawChildArgs[2]);
+  if (canonicalRead &&
       /^(?:quantas linhas |[\w./-]+ e [\w./-]+ são idênticos byte a byte|identify npm |identifique o executor |qual o executor |check npm |verifique npm |count |conte |list |liste |compute |calcule |compare (?:bytes of|byte a byte))/i.test(rawChildArgs[3])) {
-    const {localCatalog,recipeScope}=await import("./n1nd.mjs");
+    const {localCatalog}=await import("./n1nd.mjs");
     const result=localCatalog(cwd,env,rawChildArgs[3]);
     if(result){
-      const pm=await import("./n1nd-pool.mjs");
-      const meter=pm.attempt(tool,cwd,env,true,await pm.coordinator(env));
-      let delivered=false;
-      try{
-        const plan=planLocalDelivery({tool,mission,noMission,report,cwd,env});
-        if(env.n1ndRun)env.n1ndRun.receipt=result.receipt.promptSha256;
-        const text=JSON.stringify(result.answer)+"\n";
-        const auto=plan.auto?await openLocalAutoMission({tool,plan,cwd,env,nowFn}):null;
-        try{
-          if(plan.explicit || auto){
-            await recordLocalDelivery(plan.explicit ?? auto.id,{
-              client:tool, workspace:cwd, registrationId:plan.registrationId ?? auto.registrationId,
-              reportPath:plan.report, text, request:rawChildArgs[3], operation:result.receipt.operation,
-              origin:recipeScope(cwd,env).origin, write:writeLocalReport
-            },{env,now:nowFn()});
-          }else if(plan.report)writeLocalReport(plan.report,text);
-          stderr.write("[n1nd local] "+result.receipt.operation+(result.receipt.transferred?" transferred":"")+"\n");
-          stdout.write(text);
-          delivered=true;
-        }finally{
-          if(auto){
-            try{await archiveMission(auto.id,{env,exitCode:delivered?0:1,local:true,stderr});}
-            catch(err){delivered=false;throw err;}
-          }
-        }
-        if(plan.report)stderr.write(`[pool] relatório local gravado em ${plan.report} (sha256:${createHash("sha256").update(text).digest("hex")}).\n`);
-        if(plan.explicit)stderr.write(`[pool] missão ${plan.explicit} segue aberta: feche com pathos mission done ${plan.explicit} após conferir o relatório.\n`);
-      }finally{await meter.finish(delivered);}
+      await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:rawChildArgs[3],
+        text:JSON.stringify(result.answer)+"\n",operation:result.receipt.operation,
+        receiptHash:result.receipt.promptSha256,label:result.receipt.operation+(result.receipt.transferred?" transferred":"")});
+      return 0;
+    }
+  }
+  // Formal list: 2-12 "- "/"* " lines, delivered locally only when every line resolves locally.
+  if (canonicalRead && (mission || report) &&
+      /^[-*] \S/.test(rawChildArgs[3]) && rawChildArgs[3].length<=4096) {
+    let packet=null, countDelivery;
+    try{
+      const {lightMissionPlan}=await import("./mission-plan.mjs");
+      packet=await lightMissionPlan(missionDataHome(env),rawChildArgs[3],{cwd,env,complete:true,deferCount:fn=>{countDelivery=fn;}});
+    }catch{packet=null;}
+    if(packet){
+      await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:rawChildArgs[3],
+        text:JSON.stringify(packet)+"\n",operation:"light/v1",receiptHash:packet.resultSha256,
+        label:`light ${packet.routing.local} results ${packet.resultSha256}`});
+      try { await countDelivery?.(); } catch { /* A metrics failure cannot revoke delivery. */ }
       return 0;
     }
   }

@@ -12,7 +12,10 @@ function database(home){
     id TEXT PRIMARY KEY,project TEXT,client TEXT,parent TEXT,started INTEGER,ended INTEGER,
     state TEXT,attempts INTEGER,tokens INTEGER,missing INTEGER,receipt TEXT,coord INTEGER,coverage TEXT);
     CREATE INDEX IF NOT EXISTS pending ON runs(parent,coverage);
-    CREATE TABLE IF NOT EXISTS stops(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT);`);
+    CREATE TABLE IF NOT EXISTS stops(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT);
+    CREATE TABLE IF NOT EXISTS marks(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT,mark TEXT,at INTEGER);
+    CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
+      attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);`);
   return db;
 }
 export function identity(env){
@@ -63,4 +66,43 @@ export function linkStop(home,project,m,session){
     db.prepare("INSERT OR REPLACE INTO stops VALUES(?,?,?,?)").run(parent,m.totalTokens,project,m.currentModel);
     db.exec("COMMIT");
   }finally{db.close();}
+}
+// Optional second boundary: an explicit manual `usage sample` mark. Aggregates several complete runs of the
+// same session, model and project between two marks into ONE window row. Tokens are never split per run and
+// never touch runs.coord, so Stop attribution and this window cannot count the same tokens twice.
+// First mark, identical mark, counter reset, other project/model, straddling, running or failed runs: no window.
+export function linkMark(home,project,m,session,mark){
+  if(!session||!m||m.source!=="native-"+m.client||!Number.isSafeInteger(m.totalTokens)||m.totalTokens<0||!m.currentModel||
+    (m.session && hash(m.client+":"+session)!==m.session)||
+    typeof mark!=="string"||!mark||!/^[a-f0-9]{64}$/.test(project))return "invalid";
+  const db=database(home),parent=hash(m.client+":"+session),markKey=hash(mark),model=hash(m.currentModel);
+  let status="no-baseline";
+  try{
+    db.exec("BEGIN IMMEDIATE");
+    const now=Date.now(),last=db.prepare("SELECT * FROM marks WHERE parent=?").get(parent);
+    if(last){
+      if(last.n===m.totalTokens && last.project===project && last.model===model)status="identical";
+      else if(m.totalTokens<last.n)status="counter-reset";
+      else if(last.mark===markKey)status="repeated-label";
+      else if(last.project!==project||last.model!==model)status="diverged";
+      else{
+        const runs=db.prepare("SELECT project,state,ended,started,attempts,tokens,missing FROM runs WHERE parent=? AND (ended IS NULL OR ended>?)")
+          .all(parent,last.at);
+        const inside=runs.filter(r=>r.started>last.at);
+        if(runs.length!==inside.length)status="straddling";
+        else if(inside.some(r=>r.ended===null||r.ended>now||!["receipt","exit-ok"].includes(r.state)||r.project!==project))status="incomplete";
+        else if(inside.length<2)status="single-run";
+        else{
+          const sum=k=>inside.reduce((n,r)=>n+(r[k]||0),0);
+          const r=db.prepare("INSERT OR IGNORE INTO windows VALUES(?,?,?,?,?,?,?,?,?,?)")
+            .run(hash(parent+":"+last.n+":"+m.totalTokens),project,m.client,model,inside.length,sum("attempts"),
+              sum("tokens"),sum("missing"),m.totalTokens-last.n,now);
+          status=r.changes?"window":"duplicate";
+        }
+      }
+    }
+    if(status!=="identical")db.prepare("INSERT OR REPLACE INTO marks VALUES(?,?,?,?,?,?)").run(parent,m.totalTokens,project,model,markKey,now);
+    db.exec("COMMIT");
+    return status;
+  }catch(e){try{db.exec("ROLLBACK");}catch{}return "failed";}finally{db.close();}
 }

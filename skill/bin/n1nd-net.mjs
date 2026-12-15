@@ -222,6 +222,11 @@ export function netReport(home,only,excluded=new Set()) {
       FROM runs GROUP BY project,client,state,coverage`).all()){
       if(inScope(id))(project(id).results??=[]).push({...row,netTokens:null});
     }
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='windows'").get())
+      for(const {project:id,...row} of db.prepare(`SELECT project,client,count(*) windows,sum(runs) runs,sum(attempts) attempts,
+        sum(streamTokens) streamTokens,sum(missing) missing,sum(tokens) observedTokens FROM windows GROUP BY project,client`).all()){
+        if(inScope(id))(project(id).delegationWindows??=[]).push(row);
+      }
   });
   result.projects=[...projects.values()];
   if(skipped.size) result.excludedNonWork=skipped.size;
@@ -242,10 +247,14 @@ export function netAggregate(report){
     pool:{local:{calls:0,failed:0,ms:0},model:{calls:0,failed:0,streamTokens:0,missing:0,ms:0},
       // observedTokens is null with no recorded interval; coverage tells none/partial/complete (partial = lower bound).
       coordination:{calls:0,intervals:0,observedTokens:null,coverage:"none",overlapDiscardedTokens:0},results:{runs:0,withoutTurnWindow:0,byCoverage:{}},
-      baseline:null,netTokens:null,savingsUsd:null},
+      baseline:null,netTokens:null,savingsUsd:null,
+      // Observed delegation windows between two manual usage marks: separate evidence, never summed with
+      // net tokens, savings or explicit coordination, and never split per run.
+      delegationWindows:{windows:0,runs:0,attempts:0,streamTokens:0,missing:0,observedTokens:null}},
     limits:["only valid verified direct/script vs plan/route/dispatch pairs with equal request, model and answer",
       "unpaired attempts and their tokens are reported, never netted","overlapping counter windows are not summed",
-      "pool calls have no baseline: calls and coverage only, no savings","laboratory, proof and excluded catalogs are out of scope",
+      "pool calls have no baseline: calls and coverage only, no savings",
+      "delegation windows are observed between manual usage marks, not split per run and not added to net or coordination","laboratory, proof and excluded catalogs are out of scope",
       "pairs without counter windows (recorded before overlap checks) are excluded from the economy and counted",
       "catalogs without an origin mark are counted in unmarkedCatalogs; an unreadable origin registry excludes every catalog"]};
   let usd=0;
@@ -278,6 +287,10 @@ export function netAggregate(report){
       agg.pool.results.byCoverage[k]=(agg.pool.results.byCoverage[k]||0)+r.runs;
       if(r.coverage!=="turn-window")agg.pool.results.withoutTurnWindow+=r.runs;
     }
+  }
+  for(const p of report.projects) for(const w of p.delegationWindows||[]){
+    const d=agg.pool.delegationWindows;
+    for(const k of Object.keys(d)) if(valid(w[k])) d[k]=(d[k]??0)+w[k];
   }
   const c=agg.pool.coordination;
   c.coverage=!c.intervals?"none":c.intervals<c.calls?"partial":"complete";

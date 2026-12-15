@@ -1209,6 +1209,17 @@ ${GUARD_REPORT_HELP}`);
         console.error(color(`PATHOS warning: No milestone supplied; using ${result.mark}.`, "gold"));
       }
       if (result?.warning) console.error(color(`PATHOS warning: ${result.warning}`, "gold"));
+      // Explicit manual sample with --session: optional extra boundary for delegation windows. Output unchanged.
+      if (command === "usage" && subcommand === "sample" && !args.automatic && typeof args.session === "string" &&
+          args.session && result?.metric && !result.queued && process.env.PATHOS_N1ND_METRICS !== "0") {
+        try {
+          const { markScope } = await import("./n1nd.mjs");
+          const { linkMark } = await import("./n1nd-results.mjs");
+          const { missionDataHome } = await import("./mission.mjs");
+          const m = result.metric, client = String(m.source ?? "").replace(/^native-/, "");
+          linkMark(missionDataHome(process.env), markScope(ROOT, process.env), { ...m, client }, args.session, result.mark);
+        } catch { /* best effort; unverified origin stores nothing */ }
+      }
       let found = "";
       if (command === "memory" && subcommand === "resume" && args.stage === undefined && typeof result === "string") {
         // Open findings of the project ride along with the resume, highest first, at most 5 lines.

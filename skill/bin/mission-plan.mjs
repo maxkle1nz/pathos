@@ -203,7 +203,8 @@ export async function buildMissionPlan(input, {
 
 const digest = value => createHash("sha256").update(value).digest("hex");
 
-export async function lightMissionPlan(home, input, { cwd, env, task, risk, verifyPlan }) {
+// complete: answer only when every line resolved locally; otherwise return null before saving or counting anything.
+export async function lightMissionPlan(home, input, { cwd, env, task, risk, verifyPlan, complete = false, deferCount }) {
   const { PROTOCOL: protocol } = await import("./n1nd-brief.mjs");
   let saved;
   if (verifyPlan !== undefined) {
@@ -232,6 +233,7 @@ export async function lightMissionPlan(home, input, { cwd, env, task, risk, veri
     result.ref = ref;
     return previous ? { item, ref } : { item, ref, answer };
   });
+  if (complete && (remaining.length || pending || results.length !== local || results.length < 2)) return null;
   const full = { ...plan, protocol, rootSha256 };
   if (saved) {
     const expected = sanitizedPlan(full);
@@ -242,20 +244,27 @@ export async function lightMissionPlan(home, input, { cwd, env, task, risk, veri
   saveMissionPlan(home, full);
   // Count answers actually delivered, once per compact reference. Verification
   // returns above, and a failed save never reaches the telemetry path.
-  if (env.PATHOS_N1ND_METRICS !== "0" && results.length) {
-    const { metric } = await import("./n1nd.mjs");
-    const seen = new Set();
-    for (const { ref, receipt } of results) {
-      if (seen.has(ref)) continue;
-      seen.add(ref);
-      metric(root, env, "advice", {
-        query: randomUUID().replaceAll("-", ""), channel: "light", elapsed: null,
-        status: "completed", detected: true, suggested: false,
-        localOperation: receipt.operation,
-      });
+  const count = async () => {
+    if (env.PATHOS_N1ND_METRICS !== "0" && results.length) {
+      const { metric } = await import("./n1nd.mjs");
+      const seen = new Set();
+      for (const { ref, receipt } of results) {
+        if (seen.has(ref)) continue;
+        seen.add(ref);
+        metric(root, env, "advice", {
+          query: randomUUID().replaceAll("-", ""), channel: "light", elapsed: null,
+          status: "completed", detected: true, suggested: false,
+          localOperation: receipt.operation,
+        });
+      }
     }
-  }
-  return { protocol, id: plan.id, routing: { local, pending, results: compact, remaining } };
+  };
+  if (complete && deferCount) deferCount(count);
+  else await count();
+  const routing = { local, pending, results: compact, remaining };
+  return complete
+    ? { protocol, id: plan.id, routing, resultSha256: digest(JSON.stringify(compact)) }
+    : { protocol, id: plan.id, routing };
 }
 
 function sanitizedPlan(plan) {
