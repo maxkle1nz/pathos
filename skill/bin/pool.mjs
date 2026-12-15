@@ -1793,8 +1793,25 @@ async function runPoolMeasured(tool, rawChildArgs, {
     allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
     list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
   let collectWriteReport = false, teamSlot;
-  const { groupSlot,groupRequest } = await import("./n1nd-group.mjs");
-  const { teamKey,teamMembers } = await import("./n1nd-results.mjs");
+  const { groupSlot,groupRequest,reportBatch,nextSlot } = await import("./n1nd-group.mjs");
+  const { teamKey,teamMembers,reserveBatch } = await import("./n1nd-results.mjs");
+  const batch=reportBatch(report);
+  if(batch){
+    if(mission || readOnly || allowPaid || !watch || !env.n1ndRun || env.PATHOS_N1ND_AUTO==="0" ||
+       writePromptIndex(tool,rawChildArgs)<0)
+      throw Error("Lote automático requer escrita explícita, vigia e métricas do N1ND em uma nova missão.");
+    const home=missionDataHome(env), key=teamKey(cwd,batch.group,env.PATHOS_N1ND_ORIGIN);
+    report=reserveBatch(home,key,batch,env.n1ndRun,nextSlot,file=>checkNewReport(resolve(cwd,file)));
+    stderr.write("[N1ND] report-slot "+report+"\n");
+    env.n1ndRun.batch=async()=>{
+      const {combineReports}=await import("./n1nd-brief-file.mjs");
+      const expected=teamMembers(home,key);
+      const text=await combineReports(cwd,"Consolide entregas: "+batch.files.join(", "),expected);
+      writeLocalReport(resolve(cwd,batch.summary),text);
+      stderr.write("[N1ND] auto-summary "+batch.summary+"\n");
+      return createHash("sha256").update(text).digest("hex");
+    };
+  }
   // Preserve the entire write instruction and its permissions. No script or edit runs here.
   if (!readOnly && !allowPaid && env.PATHOS_N1ND_AUTO !== "0") {
     const index = writePromptIndex(tool, rawChildArgs);
@@ -1805,6 +1822,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       const body = await readBrief(cwd, rawChildArgs[index]);
       const reads = writeReads(body ?? rawChildArgs[index]);
       const target = report ? resolve(cwd, report) : mission ? missionReportPath(mission, env) : null;
+      if (batch && lstatSync(target,{throwIfNoEntry:false})) throw Error("Relatório reservado já existe.");
       if (watch && target && !lstatSync(target, {throwIfNoEntry:false}) && /\.(md|txt)$/i.test(target)) {
         checkNewReport(target);
         collectWriteReport = true;
@@ -2069,7 +2087,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
         const digest=compareLocal(cwd,[report],1,chunks,32768n).sha256[0];
         if (!finalReport(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)))) throw Error();
         env.n1ndRun.group={key:teamKey(cwd,teamSlot.group,env.PATHOS_N1ND_ORIGIN),index:teamSlot.index,total:teamSlot.total,digest};
-      } catch { stderr.write("[N1ND] Entrega fora do grupo. Confira formato e origem.\n"); }
+      } catch { if(batch) code=1; stderr.write("[N1ND] Entrega fora do grupo. Confira formato e origem.\n"); }
     }
     if (autoRegistered) {
       delivery.registered = true;
@@ -2251,6 +2269,10 @@ async function runPoolMeasured(tool, rawChildArgs, {
             writeLocalReport(reportPath, text);
             stderr.write("[N1ND] report-from-final\n");
           }
+        }
+        if (batch && res.exitCode===0 && (res.watchStop || !lstatSync(reportPath,{throwIfNoEntry:false}))) {
+          stderr.write("[N1ND] Relatório do lote incompleto. Revise a entrega antes de repetir.\n");
+          return finish(1);
         }
         if (watch && res.exitCode === 0 && reportPath && !captureReport && !reportRetried) {
           const after = fileFingerprint(reportPath);

@@ -18,6 +18,8 @@ function database(home){
     CREATE TABLE IF NOT EXISTS marks(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT,mark TEXT,at INTEGER);
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
       attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);
+    CREATE TABLE IF NOT EXISTS batch_claims(groupKey TEXT,slot INTEGER,total INTEGER,run TEXT UNIQUE,PRIMARY KEY(groupKey,slot));
+    CREATE TABLE IF NOT EXISTS batch_summaries(run TEXT PRIMARY KEY,digest TEXT);
     CREATE TABLE IF NOT EXISTS team_slots(run TEXT PRIMARY KEY,groupKey TEXT,total INTEGER,slot INTEGER,digest TEXT);
     CREATE INDEX IF NOT EXISTS team_lookup ON team_slots(groupKey);
     CREATE TABLE IF NOT EXISTS team_turns(id TEXT PRIMARY KEY,project TEXT,client TEXT,runs INTEGER,stream INTEGER,parentTokens INTEGER);
@@ -49,7 +51,7 @@ export async function runResult(tool,cwd,env,execute){
   if(env.PATHOS_N1ND_METRICS==="0"||!["codex","claude"].includes(tool))return execute(env);
   const run={id:randomUUID(),attempts:0,tokens:0,missing:0,receipt:null};
   const home=missionDataHome(env);
-  let db,code;
+  let db,code,last=false,recorded=false;
   try{
     const {markScope}=await import("./n1nd.mjs");
     const project=markScope(cwd,env); // origin verified and marked before the first write
@@ -74,6 +76,10 @@ export async function runResult(tool,cwd,env,execute){
         if(updated.changes===1 && code===0 && run.group){
           const {key,total,index,digest}=run.group;
           end.prepare("INSERT INTO team_slots VALUES(?,?,?,?,?)").run(run.id,key,total,index,digest);
+          if(run.batch){
+            const n=end.prepare("SELECT count(*) n FROM batch_claims c JOIN team_slots s ON c.run=s.run WHERE c.groupKey=? AND c.total=?").get(key,total).n;
+            last=n===total;
+          }
         }
         // Same transaction; a failed route insert never costs the closing update.
         if(updated.changes===1 && route)try{
@@ -83,8 +89,18 @@ export async function runResult(tool,cwd,env,execute){
             end.prepare("INSERT OR IGNORE INTO run_arg_kind VALUES(?,?)").run(run.id,run.route.kind);
         }catch{}
         end.exec("COMMIT");
+        recorded=true;
       }catch(e){try{end.exec("ROLLBACK");}catch{}throw e;}
     }catch{}finally{end?.close();}
+    if(run.batch && code===0){
+      if(!recorded || !run.group) throw Error("Relatório automático sem recibo válido. Revise o lote.");
+      if(last){
+        const digest=await run.batch();
+        const db=database(home);
+        try { db.prepare("INSERT INTO batch_summaries VALUES(?,?)").run(run.id,digest); }
+        finally { db.close(); }
+      }
+    }
   }
 }
 export function linkStop(home,project,m,session){
@@ -167,4 +183,24 @@ export function teamMembers(home,key){
       throw Error("Missão incompleta ou ambígua. Confira os relatórios e use um identificador único por lote.");
     return members.map(r=>r.digest);
   } finally { db.close(); }
+}
+
+export function reserveBatch(home,key,batch,run,nextSlot,check){
+  const db=database(home);
+  try{
+    db.exec("BEGIN IMMEDIATE");
+    if(!db.prepare("SELECT 1 FROM runs WHERE id=? AND state='running'").get(run.id))
+      throw Error("Lote sem registro de execução.");
+    const rows=db.prepare("SELECT slot,total FROM batch_claims WHERE groupKey=?").all(key);
+    if(rows.some(r=>r.total!==batch.total) ||
+       db.prepare("SELECT 1 FROM team_slots s LEFT JOIN batch_claims c ON c.run=s.run WHERE s.groupKey=? AND c.run IS NULL").get(key))
+      throw Error("Nome de lote já reservado com outra configuração.");
+    const occupied=rows.map(r=>r.slot);
+    const index=nextSlot(batch,occupied);
+    check(batch.summary);
+    batch.files.forEach((file,i)=>{if(!occupied.includes(i+1))check(file);});
+    db.prepare("INSERT INTO batch_claims VALUES(?,?,?,?)").run(key,index,batch.total,run.id);
+    db.exec("COMMIT");
+    return batch.files[index-1];
+  }finally{db.close();}
 }

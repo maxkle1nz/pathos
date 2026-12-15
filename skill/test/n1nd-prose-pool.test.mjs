@@ -303,3 +303,36 @@ test('sem métricas não cria catálogo para procurar grupo', async()=>{
   assert.equal(existsSync(join(f.env.PATHOS_MEMORY_HOME,'n1nd-results.sqlite')),false);
   assert.deepEqual(prompts(f),[]);
 });
+
+test('auto numera em paralelo e consolida uma vez sem terceiro executor',async()=>{
+ const f=fixture({PATHOS_N1ND_METRICS:'1'}, {reply:'Entrega: saída.txt\nEvidência: 2 linhas\nPendências: revisar'});
+ const opts={readOnly:false,extra:['-s','workspace-write'],report:'lote.auto2.md'};
+ const run=()=>pool(f,'Conte as linhas de a.txt; Crie dados.txt',opts);
+ const results=await Promise.all([run(),run()]);
+ for(const r of results){assert.equal(r.error,undefined);assert.equal(r.code,0,r.err);}
+ assert.equal(results.filter(r=>r.err.includes('auto-summary')).length,1);
+ const text=readFileSync(join(f.cwd,'lote.summary.md'),'utf8');
+ assert.match(text,/lote.1of2.md[\s\S]*lote.2of2.md/);
+ assert.ok((await run()).error);
+ assert.equal(prompts(f).length,2);
+});
+test('auto preserva arquivos existentes e bloqueia relatório alterado',async()=>{
+ const f=fixture({PATHOS_N1ND_METRICS:'1'}, {reply:'Entrega: saída.txt\nEvidência: 2 linhas\nPendências: revisar'});
+ const run=report=>pool(f,'Conte as linhas de a.txt; Crie dados.txt',{readOnly:false,extra:['-s','workspace-write'],report});
+ writeFileSync(join(f.cwd,'original.summary.md'),'preservar');
+ assert.ok((await run('original.auto2.md')).error);
+ assert.equal(readFileSync(join(f.cwd,'original.summary.md'),'utf8'),'preservar');
+ assert.equal((await run('lote.auto2.md')).code,0);
+ assert.ok(!existsSync(join(f.cwd,'lote.summary.md')));
+ writeFileSync(join(f.cwd,'lote.1of2.md'),'Entrega: outra\nEvidência: 9 linhas\nPendências: nada');
+ assert.match(String((await run('lote.auto2.md')).error),/alterado/);
+ assert.ok(!existsSync(join(f.cwd,'lote.summary.md')));
+});
+
+test('auto não reabre sessão nem publica lote com resposta vazia ou incompleta',async()=>{
+ const f=fixture({PATHOS_N1ND_METRICS:'1'}, {reply:'OK'});
+ const r=await pool(f,'Crie dados.txt',{readOnly:false,extra:['-s','workspace-write'],report:'lote.auto2.md'});
+ assert.equal(r.code,1);
+ assert.equal(prompts(f).length,1);
+ assert.ok(!existsSync(join(f.cwd,'lote.summary.md')));
+});
