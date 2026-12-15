@@ -28,4 +28,12 @@ Em dois lotes adicionais de seis missões por braço, quatro sessões independen
 
 O custo de coordenação compartilhado não foi isolado por braço. Não use volume de tokens como promessa de economia financeira. A próxima rodada deve medir a coordenação em sessões separadas, alternar a ordem de partida e comparar também com um script disponível.
 
+## L1GHT e recuperação de decisões · 15 de dezembro de 2026
+
+Dois coordenadores GPT-6.3 Astra receberam um lote de 30 escolhas de testes cada. Ambos acertaram as 30 na primeira tentativa. Dos 90 pedidos mecânicos por braço, 79 foram resolvidos e 11 recusados. A saída do CLI caiu de 82.990 para 13.631 bytes incluindo revalidação. Os dois coordenadores receberam os mesmos 5.321 bytes após filtragem. Incluindo os despachos individuais, o total passou de 170.682 para 170.964 tokens. A preparação comum e a análise ficaram separadas. É um empate prático sem estimativa financeira.
+
+Em laboratório, o seletor do JANITOR sem adaptação escolheu corretamente em 5 dos 30 casos na ordem original, sempre a segunda opção. Ao exigir que a escolha se mantivesse após inverter as opções, sobrou 1 acerto, 26 abstenções e 3 bloqueios de entrada. Em 15 perguntas cujo requisito adicional não constava nos títulos, houve 12 abstenções e 3 bloqueios. Os dois conjuntos levaram cerca de 153 segundos em CPU. Isso avalia títulos, sem provar cobertura pelo corpo do teste.
+
+Um protótipo separado guardou apenas hashes de decisões conferidas. Outro processo releu as fontes atuais e recuperou 30 de 30 escolhas em 67 ms, incluindo a inicialização. Acertou também 30 inversões de ordem e recusou 195 variações negativas ou conflitantes. A memória vazia não respondeu a nenhuma. O teste reutilizou as mesmas decisões. Ainda falta medir demanda espontânea, revogação e custo de aprender antes de ativar nos clientes.
+
 [Voltar ao N1ND](README.md) · [Conhecer o PATHOS](../../README.pt-BR.md)
