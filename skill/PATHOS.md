@@ -304,7 +304,9 @@ For multiple projects, review `pathos projects list` before `pathos janitor cata
 
 ### Authorize document edits separately
 
-Run `pathos janitor check` at the project root to preview updates. Read `.pathos/janitor.json` and the named sources and targets before authorizing them. Only with permission, run `pathos janitor enable` to apply the plan and opt this root and manifest hash into local updates. A different checkout or a changed manifest needs its own review and authorization.
+Run `pathos janitor check` at the project root to preview updates. Read `.pathos/janitor.json` and the named sources and targets before authorizing them. Only with permission, run `pathos janitor enable` to apply the plan and opt this root and manifest hash into local updates. Review any changed manifest before enabling it.
+
+A registered Git worktree automatically inherits authorization from an explicitly enabled root in the same repository, including a sibling worktree, only when `.pathos/janitor.json` matches byte for byte. Check `inheritedFrom` in `pathos janitor status`. JANITOR rechecks the source authorization before writing. Run `pathos janitor disable` at the source to revoke that grant or in the receiving worktree to block inheritance locally. Copies and unrelated directories require separate approval. State and backups stay local to each worktree. Paid requests share the project quota.
 
 - Use `pathos janitor status` to check local authorization. Automatic updates look for an enabled project from the working directory up through its ancestors. Use `pathos janitor auto` to invoke that behavior explicitly, or `pathos janitor apply` to refresh an enabled project now.
 - Triggers include Codex UserPromptSubmit, active PATHOS Stop hooks for Codex, Claude Code and Antigravity, the Hermes `pre_llm_call` integration and local `map build`, `session close` or `memory checkpoint` with an implicit target. For continuous checks without hooks, `pathos janitor watch` runs in the foreground every five seconds. No daemon is installed.
@@ -312,7 +314,7 @@ Run `pathos janitor check` at the project root to preview updates. Read `.pathos
 - For `inline-count`, set `source` to a project-relative directory and `extension` to a suffix such as `.svg`. JANITOR replaces only the integer after the prefix. It counts eligible files directly in that directory and stops if none qualify. Verify the generator's expected outputs separately. A matching count can hide a missing file and an extra file.
 - Use at most one `semantic` rule per manifest. Set `topic` to a question of up to 160 characters. Supply a local `.txt` or `.md` source with 2 to 8 distinct approved sentences, each up to 240 characters on a line starting with `- `. The Markdown line keeps its literal `prefix`. JANITOR retains the current sentence if still listed. Otherwise it checks the cache and can ask a model to choose a numbered option. Only an exact source sentence can replace the existing text. Errors or unresolved choices leave it intact.
 - Preview with `pathos janitor check` without inference. Exit code 1 includes pending choices. Client hooks such as Stop use rules and cached decisions. Inference can start on explicit `enable`, `apply`, `auto`, `watch` and `MissionDone`. When the pool or `pathos mission done` records `DONE` without a forced close, check the mission's enabled workspace for the `pathos` / `MissionDone` receipt under `hooks` in `pathos janitor status`.
-- Each root allows 48 local Qwen3 1.7B Q8 attempts per UTC day for `semantic`. Registered roots share up to two small paid Cerebras requests per fixed UTC hour and 48 per UTC day per project. Inspect `semantic.projectHourCalls` and `semantic.projectCalls` in `pathos janitor status`. For an unregistered worktree of an enrolled project, include `--project SLUG` when enabling Cerebras.
+- Each root allows 48 local Qwen3 1.7B Q8 attempts per UTC day for `semantic`. Registered roots share up to two small paid Cerebras requests per fixed UTC hour and 48 per UTC day per project. Inspect `semantic.projectHourCalls` and `semantic.projectCalls` in `pathos janitor status`. When explicitly enabling Cerebras for an unregistered worktree, include `--project SLUG` to use the enrolled project's quota.
 - Only with explicit permission for paid external processing, review the question and all options before using `pathos janitor enable --allow-cerebras`. Only a local abstention permits this second opinion. Cerebras `qwen-3.8-27b` receives the filtered question and options. The current sentence stays local.
 - Change the source to update generated content. Keep manual explanations outside managed spans. Never use secrets as sources. Check every destination after an update, then run `pathos janitor check` again. A second pass should have no changes.
 - If an update is wrong, save any intervening edits. Use `pathos janitor restore` only when the documents still match the saved output. This pauses automatic refresh. Use `pathos janitor disable` to revoke authorization. Keep receipts and backups private in `~/.pathos/janitor` or the configured `PATHOS_JANITOR_HOME`. A successful refresh confers no approval to publish, remove files or close a stage.
@@ -342,7 +344,8 @@ Package version recorded in the PATHOS source tree
 <!-- janitor:usage -->
 ```sh
 pathos janitor status --json
-pathos janitor check
+pathos janitor check --json
+pathos n1nd advise "Status do JANITOR"
 ```
 <!-- /janitor:usage -->
 

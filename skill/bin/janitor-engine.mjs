@@ -521,7 +521,7 @@ export function semanticInput(root, config) {
   return readSemantic(realRoot, block, file.text);
 }
 
-export function runJanitor(root, config, { apply = false, beforeWrite, semantic, review = {}, systemMap, diff } = {}) {
+export function runJanitor(root, config, { apply = false, beforeWrite, guardWrite, semantic, review = {}, systemMap, diff } = {}) {
   // One request-scoped cache, even if the caller reuses its review options.
   review.n1ndPairs = new Map();
   const realRoot = rootDirectory(root);
@@ -645,6 +645,7 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic,
       for (const [path, original] of sourceFiles) {
         if (!readTextFile(realRoot, path, path).buf.equals(original.buf)) fail(path + ": source changed during generation");
       }
+      guardWrite?.();
       verify(c.p); // re-check right before each rename
       atomicWrite(c.abs, c.p.after, c.mode);
       written.push(c);

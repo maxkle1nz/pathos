@@ -23,7 +23,7 @@ try {
   const raw = payload.cwd || (payload.workspacePaths?.length === 1 ? payload.workspacePaths[0] : "");
   const cwd = typeof raw === "string" && isAbsolute(raw) ? raw : "";
 // JANITOR-BEGIN
-  if (cwd && (event === "Stop" || (client === "codex" && event === "UserPromptSubmit")) &&
+  if (cwd && (event === "Stop" || (event === "SubagentStop" && client !== "antigravity") || (client === "codex" && event === "UserPromptSubmit")) &&
       ["claude", "codex", "antigravity"].includes(client) &&
       !/^[\\/]{2}/.test(cwd)) {
     try {

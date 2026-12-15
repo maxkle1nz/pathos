@@ -257,7 +257,9 @@ For [whole-document review](docs/janitor.md#review-whole-documents), list each t
 
 The separate [`semantic` rule](docs/janitor.md#choose-a-reviewed-sentence) selects a sentence from a reviewed list. Only `pathos janitor enable --allow-cerebras` permits a paid second opinion if the local model abstains. Cerebras receives the filtered question and options. The current sentence stays local. Each project can make up to two small requests per fixed UTC hour and 48 per UTC day.
 
-Review `.pathos/janitor.json` and preview the changes with `pathos janitor check` without invoking a model. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. The permission is local to that root and manifest. JANITOR keeps a backup. Run `pathos janitor watch` for continuous updates.
+Review `.pathos/janitor.json` and preview the changes with `pathos janitor check` without invoking a model. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. Run `pathos janitor watch` for continuous updates.
+
+A [linked Git worktree](docs/janitor.md#linked-git-worktrees) automatically inherits approval from an explicitly enabled checkout in the same repository if both manifests match byte for byte. Check `inheritedFrom` in `pathos janitor status`. Each worktree keeps its own state and backups. The project shares its paid quota. Run `pathos janitor disable` in a worktree to opt out or at the source to revoke its grant.
 
 For a [committed change to an integer constant](docs/janitor.md#review-a-committed-constant-change), the optional `diffReview` rule can update one number in a guide. Review the public identifier, topic and eligible sentences before authorizing paid processing with `pathos janitor enable --allow-diffs --project SLUG`. This permission is independent of `--allow-cerebras`. Both share the project budget. The model can select a sentence. Local code changes only the number.
 
@@ -276,7 +278,8 @@ Package version in this checkout
 <!-- janitor:usage -->
 ```sh
 pathos janitor status --json
-pathos janitor check
+pathos janitor check --json
+pathos n1nd advise "Status do JANITOR"
 ```
 <!-- /janitor:usage -->
 

@@ -47,12 +47,17 @@ test("JANITOR refreshes enabled projects from client events and ignores others",
   }
   writeFileSync(source, "skipped\n");
   run("memory-hook", ["codex"], "SubagentStop");
-  check("hermes");
-  assert.equal(hooks().length, 4);
+  check("skipped");
+  assert.equal(hooks().length, 5);
+  writeFileSync(source, "child\n");
+  run("memory-hook", ["claude"], "SubagentStop");
+  check("child");
+  writeFileSync(source, "skipped\n");
   run("memory-hook", ["codex"], "UserPromptSubmit");
   check("skipped");
   const rows = hooks();
   assert.deepEqual(rows.map(h => [h.client, h.event]), [
+    ["codex", "SubagentStop"], ["claude", "SubagentStop"],
     ["codex", "Stop"], ["codex", "UserPromptSubmit"], ["claude", "Stop"],
     ["antigravity", "Stop"], ["hermes", "pre_llm_call"],
   ]);
@@ -64,10 +69,10 @@ test("JANITOR refreshes enabled projects from client events and ignores others",
   }
   run("memory-hook", ["codex"], "Stop");
   const latest = hooks();
-  assert.equal(latest.length, 5);
-  assert.equal(latest[0].changed, 0);
-  assert.notEqual(latest[0].at, rows[0].at);
-  assert.deepEqual(latest.slice(1), rows.slice(1));
+  assert.equal(latest.length, 7);
+  assert.equal(latest[2].changed, 0);
+  assert.notEqual(latest[2].at, rows[2].at);
+  assert.deepEqual(latest.slice(3), rows.slice(3));
   writeFileSync(doc, document("manual"));
   run("memory-hook", ["claude"], "Stop");
   assert.deepEqual(hooks(), latest);

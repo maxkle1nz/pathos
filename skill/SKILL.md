@@ -56,6 +56,14 @@ When the pool or `pathos mission done` records a non-forced `DONE`, JANITOR
 can use inference in the mission's enabled workspace. Look for the `pathos`
 / `MissionDone` receipt. Client Stop hooks use only rules and cached choices.
 
+In a registered Git worktree, check `inheritedFrom` in `pathos janitor status`.
+A byte-identical manifest can inherit approval from an explicitly enabled
+root or sibling in the same repository. JANITOR rechecks that grant before
+writing. Copies and unrelated directories need separate approval. Run
+`pathos janitor disable` locally to block inheritance or at the source to
+revoke its grant. Worktrees keep separate state and backups and share the
+project's paid quota.
+
 For a reviewed YAML map, preview `systemMap` with `pathos janitor check`
 before enabling it. Explicit `enable`, `apply`, `auto` and successful,
 non-forced `MissionDone` events refresh the map locally without AI. Prompt
@@ -70,7 +78,8 @@ Indexing grants no permission to edit the documents.
 <!-- janitor:usage -->
 ```sh
 pathos janitor status --json
-pathos janitor check
+pathos janitor check --json
+pathos n1nd advise "Status do JANITOR"
 ```
 <!-- /janitor:usage -->
 

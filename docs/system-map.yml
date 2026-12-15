@@ -143,6 +143,7 @@ unidades:
   skill/bin/guard-scripts.mjs: { papel: Módulo }
   skill/bin/guard.mjs: { papel: Módulo }
   skill/bin/inbox.mjs: { papel: Módulo }
+  skill/bin/janitor-worktree.mjs: { papel: Módulo }
   skill/bin/map-extract.mjs: { papel: Módulo }
   skill/bin/map-git.mjs: { papel: Módulo }
   skill/bin/map-manifest.mjs: { papel: Módulo }

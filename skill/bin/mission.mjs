@@ -1926,9 +1926,8 @@ export async function archiveMission(id, {
       const ws = mission.workspace;
       if (ws !== parse(ws).root && statSync(ws, { throwIfNoEntry: false })?.isDirectory() &&
           relative(ws, realpathSync.native(ws)) === "") {
-        const { autoJanitor } = await import("./janitor.mjs");
-        const result = await autoJanitor(ws, { client: "pathos", event: "MissionDone" }, { delivery: true });
-        if (result?.error) throw Error();
+        const { poolDelivery } = await import("./janitor.mjs");
+        await poolDelivery(ws, "MissionDone", stderr, mission.id);
       }
     } catch {
       stderr?.write?.("PATHOS warning: JANITOR delivery review incomplete.\n");

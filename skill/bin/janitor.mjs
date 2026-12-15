@@ -2,11 +2,12 @@
 // alone must never authorize a hook to write to a checkout.
 import { createHash, randomUUID } from "node:crypto";
 import {
-  lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync,
+  appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+import { worktreeFamily } from "./janitor-worktree.mjs";
 import { decide, usage as decisionUsage } from "./janitor-decision.mjs";
 
 const usage = "pathos janitor [check|enable|status|apply|auto|watch|restore|disable|index|catalog <enable|status|refresh|watch|disable>] [--json]";
@@ -25,7 +26,10 @@ function safeDir(dir, create = false) {
   let cursor = parse(dir).root;
   for (const part of dir.slice(cursor.length).split(sep).filter(Boolean)) {
     cursor = join(cursor, part);
-    if (create && !stat(cursor)) mkdirSync(cursor, { mode: 0o700 });
+    if (create && !stat(cursor)) {
+      try { mkdirSync(cursor, { mode: 0o700 }); }
+      catch (err) { if (err.code !== "EEXIST") throw err; }
+    }
     if (!stat(cursor)?.isDirectory()) throw Error("Unsafe directory: " + cursor);
   }
   return dir;
@@ -62,6 +66,75 @@ function loadState(root, dir) {
   return state;
 }
 
+// Local opt-outs and explicit grants always win. Never follow a chain of grants.
+// A receiver remembers its grantor, not an independent copy of the permission.
+function effectiveState(root, dir) {
+  const saved = loadState(root, dir);
+  if (saved && (!saved.enabled || !saved.inheritedFrom)) return saved;
+  if (!stat(join(root, ".git"))?.isFile() || !stat(join(root, manifest))) return null;
+  const family = worktreeFamily(root);
+  if (!family || family.main === root) return null;
+  const digest = hash(readConfig(root));
+  if (saved && saved.digest !== digest) return null;
+  for (const candidate of family.members) {
+    if (candidate === root || (saved && saved.inheritedFrom !== candidate)) continue;
+    let source;
+    try { source = loadState(candidate, home(candidate)); }
+    catch { continue; }
+    if (!source?.enabled || source.inheritedFrom || source.digest !== digest) continue;
+    try { if (hash(readConfig(candidate)) !== digest) continue; }
+    catch { continue; }
+    const state = saved ?? { version: 1, root, digest, enabled: true, inheritedFrom: candidate,
+      blocks: source.blocks, review: source.review, semantic: source.semantic, hooks: [],
+      systemMap: source.systemMap, initial: true };
+    return { ...state, quotaKey: source.quotaKey, allowCerebras: source.allowCerebras === true,
+      diffReview: source.diffReview?.enabled ? (state.diffReview ?? {
+        enabled: true, base: source.diffReview.base, signature: source.diffReview.signature,
+      }) : undefined };
+  }
+  return null;
+}
+
+export function inheritedReceiptValid(root, source) {
+  const current = effectiveState(root, home(root));
+  return Boolean(current?.enabled && current.inheritedFrom === source);
+}
+
+function guardGrant(root, state) {
+  assertAuthorized(root, state.digest);
+  if (!state.inheritedFrom) return;
+  const now = effectiveState(root, home(root));
+  if (!now?.enabled || now.inheritedFrom !== state.inheritedFrom || now.digest !== state.digest ||
+      now.allowCerebras !== state.allowCerebras || now.quotaKey !== state.quotaKey ||
+      Boolean(now.diffReview?.enabled) !== Boolean(state.diffReview?.enabled)) {
+    throw Error("JANITOR worktree authorization changed");
+  }
+}
+
+// The generated map varies by branch. Accept a different starting region only
+// when it matches the committed version in this checkout, never a dirty edit.
+async function branchBaseline(root, state, config) {
+  if (!state?.initial) return state;
+  const { git } = await import("./janitor-map-git.mjs");
+  if (config.systemMap && state.systemMap) {
+    const { fingerprint } = await import("./janitor-map.mjs");
+    const target = config.systemMap.target;
+    const text = readFileSync(localFile(root, target), "utf8");
+    const actual = fingerprint(text);
+    if (actual !== state.systemMap.fingerprint) {
+      const committed = git(root, ["cat-file", "blob", "HEAD:" + target]);
+      if (fingerprint(text.replace(/\r\n/g, "\n")) !== fingerprint(committed.replace(/\r\n/g, "\n"))) throw Error("Manual change in managed System Map units");
+    }
+    state.systemMap = { fingerprint: actual };
+  }
+  if (state.diffReview?.base) {
+    const base = state.diffReview.base;
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base)) throw Error("Invalid inherited Git base");
+    state.diffReview.base = git(root, ["merge-base", base, "HEAD"]).trim();
+  }
+  return state;
+}
+
 function publish(path, bytes, mode = 0o600) {
   const temp = path + "." + randomUUID() + ".tmp";
   writeFileSync(temp, bytes, { mode, flag: "wx", flush: true });
@@ -76,7 +149,8 @@ function save(dir, state) {
 // Keep only the latest successful event per pair in the existing private state.
 // Never serialize an event payload, a filename, a session id or a profile name.
 const hookPairs = [
-  ["pathos", "MissionDone"],
+  ["pathos", "MissionDone"], ["pathos", "PoolDone"],
+  ["codex", "SubagentStop"], ["claude", "SubagentStop"],
   ["codex", "Stop"], ["codex", "UserPromptSubmit"], ["claude", "Stop"],
   ["antigravity", "Stop"], ["hermes", "pre_llm_call"],
 ];
@@ -96,7 +170,7 @@ function hookReceipts(rows) {
 function recordHook(root, dir, { client, event }, changed) {
   const state = loadState(root, dir);
   if (!state?.enabled || !hookPairs.some(([c, e]) => client === c && event === e)) return;
-  assertAuthorized(root, state.digest);
+  guardGrant(root, state);
   const row = { client, event, at: new Date().toISOString(), changed, lab: process.env.PATHOS_N1ND_ORIGIN === "lab" };
   save(dir, { ...state, hooks: hookReceipts([...hookReceipts(state.hooks), row]) });
 }
@@ -186,21 +260,22 @@ function readLedger(dir) {
   return JSON.parse(readFileSync(localFile(dir, "semantic.json", 4096), "utf8"));
 }
 
-async function diffPlan(root, dir, config, digest, previous, action, enabled, budget, quotaKey) {
+async function diffPlan(root, dir, config, digest, previous, action, enabled, budget, quotaKey, guard) {
   const { prepareDiff } = await import("./janitor-diff.mjs");
   const read = () => new TextDecoder("utf-8", { fatal: true }).decode(
     readFileSync(localFile(root, config.diffReview.target, 1024 * 1024)));
   return prepareDiff(root, config.diffReview, {
     previous, read, enabled, preview: action === "check", enrolling: action === "enable", retry: action === "apply",
-    guard: () => assertAuthorized(root, digest),
+    guard: guard ?? (() => assertAuthorized(root, digest)),
     reserve: hour => budget.reserveCall(dirname(dir), quotaKey, hour.slice(0, 10), hour),
   });
 }
 
 async function update(root, dir, action, engine, { allowCerebras, allowDiffs, infer, project, refreshMap }) {
-  const state = loadState(root, dir);
+  const explicit = ["enable", "disable", "restore"].includes(action);
+  const state = explicit ? loadState(root, dir) : effectiveState(root, dir);
   if (action === "disable") {
-    if (state?.enabled) save(dir, { ...state, enabled: false });
+    save(dir, { version: 1, root, ...state, enabled: false });
     return { enabled: false, changed: [] };
   }
   if (action !== "enable" && !state?.enabled && action !== "restore") {
@@ -212,6 +287,20 @@ async function update(root, dir, action, engine, { allowCerebras, allowDiffs, in
   if (action !== "enable" && state?.digest !== digest) throw Error("Manifest changed. Review and run pathos janitor enable.");
   const config = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, ""));
   if (action === "restore") return restore(root, dir, config, state);
+  if (!explicit && state.initial) {
+    await branchBaseline(root, state, config);
+    // A sibling may already have newer generated content. Accept it only
+    // when the engine would leave that target untouched. Never use a
+    // pending overwrite as evidence that a manual edit was authorized.
+    const current = fingerprints(root, config, engine);
+    if (Object.keys(current).some(key => current[key] !== state.blocks[key])) {
+      const preview = engine.runJanitor(root, config, { apply: false, review: { previous: state.review } });
+      for (const [key, value] of Object.entries(current)) {
+        if (!preview.changed.includes(JSON.parse(key)[0])) state.blocks[key] = value;
+      }
+    }
+  }
+  const authorize = () => explicit ? assertAuthorized(root, digest) : guardGrant(root, state);
   const input = engine.semanticInput(root, config);
   if (allowCerebras && !input) throw Error("No semantic rule to authorize");
   const remote = action === "enable" ? allowCerebras : state?.allowCerebras === true;
@@ -222,7 +311,7 @@ async function update(root, dir, action, engine, { allowCerebras, allowDiffs, in
   const systemMap = config.systemMap && refreshMap ? {
     plan: (await import("./janitor-map.mjs")).planSystemMap,
     previous: state?.enabled && state.digest === digest ? state.systemMap : undefined,
-    guard: () => assertAuthorized(root, digest),
+    guard: () => authorize(),
   } : undefined;
   let decision;
   if (input) {
@@ -230,7 +319,7 @@ async function update(root, dir, action, engine, { allowCerebras, allowDiffs, in
     engine.runJanitor(root, config, { systemMap });
     verifyBase(state, fingerprints(root, config, engine));
     const guard = () => {
-      assertAuthorized(root, digest);
+      authorize();
       if (JSON.stringify(engine.semanticInput(root, config)) !== JSON.stringify(input)) {
         throw Error("Semantic input changed during selection");
       }
@@ -249,12 +338,12 @@ async function update(root, dir, action, engine, { allowCerebras, allowDiffs, in
     guard();
   }
   let diff;
-  if (config.diffReview && refreshMap && diffs) {
-    assertAuthorized(root, digest);
+  if (config.diffReview && refreshMap && diffs && infer) {
+    authorize();
     if (!input) engine.runJanitor(root, config, { systemMap });
     verifyBase(state, fingerprints(root, config, engine));
     diff = await diffPlan(root, dir, config, digest, action === "enable" ? null : state.diffReview,
-      action, true, budget, quotaKey);
+      action, true, budget, quotaKey, authorize);
   }
   let backup = null;
   let blocks;
@@ -266,8 +355,9 @@ async function update(root, dir, action, engine, { allowCerebras, allowDiffs, in
     systemMap,
     diff,
     semantic: decision?.semantic,
+    guardWrite: authorize,
     beforeWrite(plans) {
-      assertAuthorized(root, digest);
+      authorize();
       verifyBase(state, fingerprints(root, config, engine));
       blocks = fingerprints(root, config, engine, plans);
       if (!plans.length) return;
@@ -277,17 +367,18 @@ async function update(root, dir, action, engine, { allowCerebras, allowDiffs, in
       backup = randomUUID();
       const receipt = { root, digest, at: new Date().toISOString(), files };
       writeFileSync(join(safeDir(dir), backup + ".json"), JSON.stringify(receipt), { flag: "wx", mode: 0o600, flush: true });
-      assertAuthorized(root, digest);
+      authorize();
     },
   });
   if (result.changed.length && !backup) throw Error("Engine failed to record a backup");
   const current = fingerprints(root, config, engine);
   if (!blocks) verifyBase(state, current);
   else if (JSON.stringify(current) !== JSON.stringify(blocks)) throw Error("Post-write verification failed");
-  if (action === "enable" || backup || diff || result.systemMap || JSON.stringify(review.next) !== JSON.stringify(state?.review)) {
-    assertAuthorized(root, digest);
+  if (state?.initial || action === "enable" || backup || diff || result.systemMap || JSON.stringify(review.next) !== JSON.stringify(state?.review)) {
+    authorize();
     const previous = state?.digest === digest ? state.backup : null;
     save(dir, { version: 1, root, enabled: true, digest, blocks: current,
+      inheritedFrom: explicit ? undefined : state.inheritedFrom,
       review: review.next,
       diffReview: diff?.state ?? (diffs ? state?.diffReview : undefined),
       systemMap: result.systemMap ?? (config.systemMap ? state?.systemMap : undefined),
@@ -295,23 +386,27 @@ async function update(root, dir, action, engine, { allowCerebras, allowDiffs, in
       hooks: action === "enable" ? [] : hookReceipts(state.hooks),
       backup: backup || previous || null, at: new Date().toISOString() });
   }
-  return { enabled: true, changed: result.changed, checked: result.checked, backup,
+  return { enabled: true, inheritedFrom: explicit ? undefined : state.inheritedFrom, changed: result.changed, checked: result.checked, backup,
     semantic: decision?.summary, documents: result.documents, systemMap: result.systemMap, diffReview: diff?.report };
 }
 
 async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, project, refreshMap = true, allowDiffs = false) {
+  if (action === "auto") {
+    if (!isAbsolute(cwd) || /^[\\/]{2}/.test(cwd)) throw Error("Unsafe Janitor workspace");
+    safeDir(resolve(cwd));
+  }
   let root = realpathSync(cwd);
   if (action === "auto") {
     while (!stat(join(home(root), "state.json"))) {
-      if (root === dirname(root) || stat(join(root, ".git")) || stat(join(root, manifest))) {
-        return { enabled: false, changed: [] };
-      }
+      if (stat(join(root, ".git")) || stat(join(root, manifest))) break;
+      if (root === dirname(root)) return { enabled: false, changed: [] };
       root = dirname(root);
     }
   }
   const dir = home(root);
+  const activeState = ["restore", "enable", "disable"].includes(action) ? loadState(root, dir) : effectiveState(root, dir);
   if (action === "status") {
-    const state = loadState(root, dir);
+    const state = activeState;
     let matches = false;
     if (state) {
       try { matches = hash(readConfig(root)) === state.digest; }
@@ -332,16 +427,16 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     if (state?.enabled && matches && state.diffReview?.enabled) {
       const { callsUsed } = await import("./janitor-budget.mjs");
       const hour = new Date().toISOString().slice(0, 13), day = hour.slice(0, 10);
-      diffReview = { ...state.diffReview.report, hour, projectHourCalls: callsUsed(dirname(dir), state.quotaKey, day, hour),
+      diffReview = { enabled: true, ...state.diffReview.report, hour, projectHourCalls: callsUsed(dirname(dir), state.quotaKey, day, hour),
         projectCalls: callsUsed(dirname(dir), state.quotaKey, day) };
     }
-    return { root, enabled: Boolean(state?.enabled && matches), authorized: Boolean(state?.enabled), semantic, diffReview,
-      documents: state?.enabled && matches && state.review ? Object.values(state.review).map(v => v.report) : undefined,
-      systemMap: state?.enabled && matches ? state.systemMap : undefined,
+    return { root, inheritedFrom: state?.inheritedFrom, enabled: Boolean(state?.enabled && matches), authorized: Boolean(state?.enabled), semantic, diffReview,
+      documents: !state?.initial && state?.enabled && matches && state.review ? Object.values(state.review).map(v => v.report) : undefined,
+      systemMap: !state?.initial && state?.enabled && matches ? state.systemMap : undefined,
       hooks: state?.enabled && matches ? hookReceipts(state.hooks) : [],
       manifestMatches: matches, backup: state?.backup || null, at: state?.at || null };
   }
-  if (action !== "check" && action !== "enable" && !loadState(root, dir)?.enabled && action !== "restore") {
+  if (["auto", "apply"].includes(action) && !activeState?.enabled) {
     if (action === "apply") throw Error("Run pathos janitor enable in the project root first");
     return { enabled: false, changed: [] };
   }
@@ -350,7 +445,7 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     const bytes = readConfig(root);
     const config = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, ""));
     const input = engine.semanticInput(root, config);
-    const state = (input || config.documents?.length || config.systemMap || config.diffReview) && loadState(root, dir);
+    const state = await branchBaseline(root, activeState, config);
     const digest = hash(bytes);
     const active = state?.enabled && state.digest === digest;
     const decision = input && await decide(input, { digest, previous: active ? readLedger(dir) : null,
@@ -363,7 +458,8 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     const diff = config.diffReview && await diffPlan(root, dir, config, digest, prior, "check", Boolean(prior?.enabled));
     return { changed, checked: checked + Number(Boolean(diff)), documents, systemMap, semantic: decision?.summary, diffReview: diff?.report };
   }
-  safeDir(dir, action === "enable");
+  if (action === "disable" && !activeState && !stat(join(root, ".git"))?.isFile()) return { enabled: false, changed: [] };
+  safeDir(dir, action === "enable" || action === "disable" || Boolean(activeState?.inheritedFrom));
   const lock = join(dir, "lock");
   try { writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 }); }
   catch (error) {
@@ -383,13 +479,40 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
 
 // Hooks must not change the command's stdout or cause an unrelated command to fail.
 export async function autoJanitor(cwd = process.cwd(), hook, { watch = false, delivery = false } = {}) {
-  const done = delivery && hook?.client === "pathos" && hook.event === "MissionDone";
+  const done = delivery && hook?.client === "pathos" && ["MissionDone", "PoolDone"].includes(hook.event);
+  // Native hooks have a short deadline. Never start a paid or long inference from one.
+  // The enclosing pool mission owns its full review and map update.
+  const nativeMap = !process.env.PATHOS_MISSION && ["codex", "claude", "antigravity"].includes(hook?.client) &&
+    ["SubagentStop", "Stop"].includes(hook.event);
   for (let attempts = 0; ; attempts++) {
-    try { return await dispatch("auto", cwd, hook, false, (watch && !hook) || done, undefined, done); }
+    try { return await dispatch("auto", cwd, hook, false, (watch && !hook) || done, undefined, done || nativeMap); }
     catch (error) {
       if (!done || attempts >= 120 || !error.message.startsWith("Janitor is locked.")) return { error: error.message, changed: [] };
       await pause(500);
     }
+  }
+}
+
+// A private receipt survives the next hook and re-enrollment. Record only hashes,
+// never the prompt, workspace path, file contents, mission ID or error text.
+export async function poolDelivery(cwd, event, stderr, id) {
+  try {
+    if (!["MissionDone", "PoolDone"].includes(event)) return;
+    const result = await autoJanitor(cwd, { client: "pathos", event }, { delivery: true });
+    const at = new Date().toISOString();
+    const status = result.error ? "incomplete" : !result.enabled ? "unauthorized" :
+      result.changed.length ? "updated" : "checked";
+    const receipt = { at, event, status, changed: result.changed.length,
+      inherited: Boolean(result.inheritedFrom), map: Boolean(result.systemMap?.builtAt),
+      workspace: hash(resolve(cwd)), mission: id ? hash(id) : undefined, lab: process.env.PATHOS_N1ND_ORIGIN === "lab" };
+    const folder = safeDir(join(dirname(home(cwd)), "deliveries"), true);
+    const log = join(folder, at.slice(0, 10) + ".jsonl");
+    if (stat(log)) regular(log, maxBytes);
+    appendFileSync(log, JSON.stringify(receipt) + "\n", { mode: 0o600 });
+    if (result.error) throw Error();
+    return receipt;
+  } catch {
+    stderr?.write?.("PATHOS warning: JANITOR delivery review incomplete.\n");
   }
 }
 
@@ -411,6 +534,7 @@ export async function handleJanitor(args = []) {
     }
     if (["--help", "-h", "help"].includes(action)) {
       console.log(JSON.stringify({ usage, manifest, check: "Exit 1 when stale or unresolved",
+        worktrees: "Registered linked Git worktrees inherit a matching explicit grant. Check inheritedFrom. Local disable overrides it.",
         documents: "Local whole-document review against approved sources. Use enable after reviewing targets and sources.",
         diffReview: "enable --allow-diffs --project SLUG authorizes a filtered numeric Git change and public excerpts on delivery.",
         systemMap: "Approved YAML units and local catalog refresh on enable, apply, explicit auto and successful mission delivery.",

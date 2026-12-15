@@ -257,7 +257,9 @@ Para a [revisão de documentos inteiros](docs/janitor.md#review-whole-documents)
 
 A [regra independente `semantic`](docs/janitor.md#choose-a-reviewed-sentence) seleciona uma frase de uma lista revisada. Só `pathos janitor enable --allow-cerebras` permite uma segunda opinião paga quando o modelo local se abstém. O Cerebras recebe a pergunta e as opções filtradas. A frase atual fica na máquina. Cada projeto pode fazer até duas consultas pequenas por hora cheia em UTC e 48 por dia UTC.
 
-Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check` sem acionar um modelo. Execute `pathos janitor enable` na raiz do projeto para aplicar as mudanças e autorizar as próximas atualizações durante o uso do PATHOS. A permissão local vale para essa raiz e esse manifesto. O JANITOR guarda uma cópia de segurança. Use `pathos janitor watch` para acompanhar mudanças continuamente.
+Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check` sem acionar um modelo. Execute `pathos janitor enable` na raiz do projeto para aplicar as mudanças e autorizar as próximas atualizações durante o uso do PATHOS. Use `pathos janitor watch` para acompanhar mudanças continuamente.
+
+Um [worktree vinculado pelo Git](docs/janitor.md#linked-git-worktrees) herda automaticamente a autorização de uma raiz habilitada explicitamente no mesmo repositório quando os manifestos são idênticos byte a byte. Confira `inheritedFrom` em `pathos janitor status`. Cada worktree mantém seu estado e suas cópias de segurança. A cota paga é compartilhada pelo projeto. Execute `pathos janitor disable` no worktree para desativar a herança local ou na origem para revogar a autorização concedida por ela.
 
 Quando um [commit altera uma constante inteira](docs/janitor.md#review-a-committed-constant-change), a regra opcional `diffReview` pode atualizar um número no guia. Confira se o identificador, o tema e as frases elegíveis são públicos antes de autorizar o processamento pago com `pathos janitor enable --allow-diffs --project SLUG`. Essa permissão é independente de `--allow-cerebras`. As duas compartilham a cota do projeto. O modelo pode selecionar uma frase. O código local troca apenas o número.
 
@@ -276,7 +278,8 @@ Versão do pacote nesta cópia do repositório
 <!-- janitor:usage -->
 ```sh
 pathos janitor status --json
-pathos janitor check
+pathos janitor check --json
+pathos n1nd advise "Status do JANITOR"
 ```
 <!-- /janitor:usage -->
 

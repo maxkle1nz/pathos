@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { inheritedReceiptValid } from "./janitor.mjs";
 import { homedir } from "node:os";
 import { isAbsolute, join, parse, resolve, sep } from "node:path";
 
@@ -8,6 +9,7 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 const timestamp = s => typeof s === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s) &&
   Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s;
 const pairs = [
+  ["pathos", "PoolDone"], ["codex", "SubagentStop"], ["claude", "SubagentStop"],
   ["pathos", "MissionDone"], ["codex", "Stop"], ["codex", "UserPromptSubmit"],
   ["claude", "Stop"], ["antigravity", "Stop"], ["hermes", "pre_llm_call"],
 ];
@@ -44,6 +46,7 @@ export function janitorReceipt(cwd) {
     if (state.version !== 1 || state.root !== root || state.enabled !== true || !timestamp(state.at)) return;
     if (state.digest !== sha(read(join(root, ".pathos"), "janitor.json", 256 * 1024))) return;
 
+    if (state.inheritedFrom && !inheritedReceiptValid(root, state.inheritedFrom)) return;
     const documents = { count: 0 };
     if (state.review !== undefined && (!state.review || typeof state.review !== "object" || Array.isArray(state.review))) return;
     for (const { report } of Object.values(state.review ?? {})) {

@@ -38,8 +38,20 @@ Review new or moved projects before running `pathos janitor catalog enable` agai
    ```
 
 2. In the existing target file, put <code>&lt;!-- janitor:release --&gt;</code> and <code>&lt;!-- /janitor:release --&gt;</code> on separate lines, each starting in the first column. Leave the space between them for the generated version. Put comments and historical versions outside the block.
-3. From the project root, run `pathos janitor check`. Inspect the proposed targets and read the sources. Run `pathos janitor enable` to apply the first update and authorize that exact root and manifest hash on this machine. Sharing the manifest does not share authorization.
+3. From the project root, run `pathos janitor check`. Inspect the proposed targets and read the sources. Run `pathos janitor enable` to apply the first update and authorize that exact root and manifest hash on this machine. A copy of the manifest alone grants no permission.
 4. Change the version in the source. Run `pathos janitor auto` from a subdirectory to exercise the automatic refresh path explicitly. Inspect the resulting diff and run `pathos janitor check` at the root again. Expect no further edits.
+
+## Delivery receipts
+
+A successful PATHOS mission runs the review once at `MissionDone`. Successful pool operations without a mission use `PoolDone`. Installed Codex and Claude `SubagentStop` hooks run local checks. Standalone Stop and SubagentStop hooks refresh the map without inference. A parent pool mission handles the full review on delivery. The private `~/.pathos/janitor/deliveries/YYYY-MM-DD.jsonl` log stores UTC pool receipts with hashed identifiers, changed file counts, map refresh and inheritance flags. The outcomes are `checked`, `updated`, `unauthorized` or `incomplete`. A receipt describes the review independently of the agent result.
+
+## Linked Git worktrees
+
+JANITOR automatically checks whether Git registered the worktree in the same local repository as an explicitly enabled checkout. The source can be the main checkout or a sibling worktree. Both copies of `.pathos/janitor.json` must match the approved manifest byte for byte. A separate clone, a copied directory, an unrelated folder or a different manifest requires its own review and approval.
+
+Run `pathos janitor status` at the worktree root and check `inheritedFrom` for the source of the grant. JANITOR rechecks that authorization before writing. Run `pathos janitor disable` at the source to revoke its grant. To block automatic updates in just the receiving worktree, run the same command there. A local disable takes precedence over inheritance.
+
+Each worktree keeps its own state, receipts and backups. Paid requests share the project quota. After a successful delivery, check the `MissionDone` receipt in the mission's worktree.
 
 ## When updates run
 
@@ -198,7 +210,7 @@ On Windows the local selector uses Qwen3 1.7B Q8 on the CPU. The expected files 
 
 For `semantic`, Cerebras requires separate authorization and local abstention. Each project can make up to two small requests per fixed UTC hour and 48 per UTC day. The hourly window resets at the top of each hour. The `semantic` JSON containing `topic` and `candidates` is limited to 1,024 UTF-8 bytes. Responses are limited to 32 tokens. A failed request still consumes its reservation.
 
-Registered roots share the budget for their project. For a worktree outside the registry, use `pathos janitor enable --allow-cerebras --project SLUG` to share the registered project's budget. Otherwise an unregistered root gets its own budget. Inspect `semantic.projectHourCalls` for this hour and `semantic.projectCalls` for the UTC day. Text filters catch known patterns only. Use public options and keep private information out of the list.
+Registered roots and worktrees that inherit their authorization share the project budget. When explicitly enabling a worktree outside the registry, use `pathos janitor enable --allow-cerebras --project SLUG` to share the registered project's budget. Otherwise an independently enabled, unregistered root gets its own budget. Inspect `semantic.projectHourCalls` for this hour and `semantic.projectCalls` for the UTC day. Text filters catch known patterns only. Use public options and keep private information out of the list.
 
 Use `pathos janitor check` for a preview without inference. Exit code 1 can indicate a pending choice. Client hooks can reuse cached choices. Inference can run on `pathos janitor enable`, `pathos janitor apply`, explicit `pathos janitor auto`, `pathos janitor watch` and `MissionDone`.
 
@@ -247,12 +259,12 @@ JANITOR does not execute instructions in source documents or delete project file
 | --- | --- |
 | `pathos janitor status` | Inspect local authorization, hook receipts, `systemMap`, `diffReview`, document review results, semantic decisions and usage. |
 | `pathos janitor check` | Preview changes and inspect `documents` without changing files or invoking models. Exit 0 means current, 1 means stale or pending and 2 indicates an error. |
-| `pathos janitor enable` | Approve the current manifest locally and apply it. Review the plan again after changing the manifest or moving to another checkout. |
+| `pathos janitor enable` | Approve the current manifest locally and apply it. Review the plan again after changing the manifest or moving to a checkout without inherited approval. |
 | `pathos janitor apply` | Refresh an authorized project immediately. |
 | `pathos janitor auto` | Invoke the automatic refresh path on demand. No background daemon monitors the filesystem. |
 | `pathos janitor watch` | Check for changes continuously in the foreground until stopped. |
 | `pathos janitor restore` | Undo the last update that changed files when the destinations still match its output. This pauses automatic refresh. |
-| `pathos janitor disable` | Revoke automatic updates for this root. |
+| `pathos janitor disable` | Block local inheritance and revoke any grant from this root. |
 
 The local state directory, `~/.pathos/janitor` by default or `PATHOS_JANITOR_HOME` when set, stores authorizations, receipts and backups. Keep it private. Backups can contain entire documents.
 

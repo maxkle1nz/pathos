@@ -1697,7 +1697,7 @@ async function openLocalAutoMission({ tool, plan, cwd, env, nowFn }) {
 }
 
 // Shared by single reads and formal lists: obligations first, then report/mission receipt, then stdout.
-async function deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request,text,operation,receiptHash,label}){
+async function deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request,text,operation,receiptHash,label}){
   const {recipeScope}=await import("./n1nd.mjs");
   const pm=await import("./n1nd-pool.mjs");
   const meter=pm.attempt(tool,cwd,env,true,await pm.coordinator(env));
@@ -1719,6 +1719,7 @@ async function deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,st
       delivered=true;
     }finally{
       if(auto){
+        delivery.registered = true;
         try{await archiveMission(auto.id,{env,exitCode:delivered?0:1,local:true,stderr});}
         catch(err){delivered=false;throw err;}
       }
@@ -1728,14 +1729,29 @@ async function deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,st
   }finally{await meter.finish(delivered);}
 }
 
-export async function runPool(tool,rawChildArgs,options={}){
-  const {runResult}=await import("./n1nd-results.mjs");
-  return runResult(tool,poolWorkspace(tool,rawChildArgs,options.cwd??process.cwd()),options.env??process.env,
-    env=>runPoolMeasured(tool,rawChildArgs,{...options,env,guardInbox:options.guardInbox===undefined?
-      ((options.env??process.env)===process.env && process.env.PATHOS_GUARD_INBOX!=="0"?defaultGuardInbox:null):options.guardInbox}));
+// JANITOR-POOL-BEGIN
+export async function runPool(tool, rawChildArgs, options = {}) {
+  const { runResult } = await import("./n1nd-results.mjs");
+  const workspace = poolWorkspace(tool, rawChildArgs, options.cwd ?? process.cwd());
+  const delivery = { registered: Boolean(options.mission) };
+  const code = await runResult(tool, workspace, options.env ?? process.env,
+    env => runPoolMeasured(tool, rawChildArgs, { ...options, env, delivery,
+      guardInbox: options.guardInbox === undefined ?
+        ((options.env ?? process.env) === process.env && process.env.PATHOS_GUARD_INBOX !== "0" ?
+          defaultGuardInbox : null) : options.guardInbox }));
+  if (code === 0 && !delivery.registered) {
+    const stderr = options.stderr ?? process.stderr;
+    try {
+      const { poolDelivery } = await import("./janitor.mjs");
+      await poolDelivery(workspace, "PoolDone", stderr);
+    } catch { stderr.write("PATHOS warning: JANITOR delivery review incomplete.\n"); }
+  }
+  return code;
 }
+// JANITOR-POOL-END
 
 async function runPoolMeasured(tool, rawChildArgs, {
+  delivery,
   account = null,
   allowPaid = false,
   allowWindowsUac = false,
@@ -1818,7 +1834,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if(receipt?.route!=="local" || !text || receipt.answerSha256!==createHash("sha256").update(text).digest("hex"))
         throw new Error("Resposta local sem prova válida.");
       route("local",1);
-      await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+      await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
         text:text+"\n",operation:receipt.operation,
         receiptHash:receipt.promptSha256??receipt.answerSha256,label:receipt.operation+(receipt.transferred?" transferred":"")});
       return 0;
@@ -1835,7 +1851,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     }catch(error){if(isReadRefusal(error))throw error;packet=null;}
     if(packet){
       route("local",packet.routing.local);
-      await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+      await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
         text:JSON.stringify(packet)+"\n",operation:"light/v1",receiptHash:packet.resultSha256,
         label:`light ${packet.routing.local} results ${packet.resultSha256}`});
       try { await countDelivery?.(); } catch { /* A metrics failure cannot revoke delivery. */ }
@@ -2017,6 +2033,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
   const finish = async (code) => {
     await Promise.allSettled(inboxWrites);
     if (autoRegistered) {
+      delivery.registered = true;
       try {
         await archiveMission(mission, { env, exitCode: code, stream: stream.out, stderr });
       } catch (err) {

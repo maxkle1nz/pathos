@@ -5,7 +5,7 @@ import { prepareDeliveryMap } from "./map.mjs";
 import { trackedUnits } from "./janitor-map-git.mjs";
 import { renderUnits } from "./janitor-map-yaml.mjs";
 
-function fingerprint(text) {
+export function fingerprint(text) {
   const region = text.match(/^  # janitor:units\r?\n[\s\S]*?^  # \/janitor:units\r?$/m);
   return createHash("sha256").update(region?.[0] ?? "").digest("hex");
 }
