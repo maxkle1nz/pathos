@@ -13,6 +13,19 @@ description: >-
 
 # PATHOS
 
+For documentation maintained by JANITOR, inspect `.pathos/janitor.json` and use
+`pathos janitor check` at the project root. Enable only a reviewed manifest with
+permission to update its targets. In enabled projects, stop hooks or
+`pathos janitor watch` refresh marked blocks. Keep handwritten text outside the
+markers and report conflicts. See PATHOS.md for recovery and CLI triggers.
+
+<!-- janitor:usage -->
+```sh
+pathos janitor status --json
+pathos janitor check
+```
+<!-- /janitor:usage -->
+
 PATHOS is a total handoff protocol for preserving the observable continuity of a
 human/agent collaboration. It does not claim to transfer literal consciousness or
 hidden memory. It turns the session's working relationship, judgment patterns,

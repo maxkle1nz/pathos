@@ -158,6 +158,25 @@ For trusted agents in the same project, `pathos n1nd dispatch manifest.json` int
 
 The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server can compose files from references and literal text, preview changes and undo a write by receipt. The router never applies a proposed edit.
 
+## Keep documentation current with JANITOR
+
+[JANITOR](docs/janitor.md) refreshes marked sections from local files. In this checkout, changing the package version updates both READMEs and the field manual. Changes to the CLI help update the [command reference](docs/janitor.md#command-reference).
+
+Review `.pathos/janitor.json` and preview the changes with `pathos janitor check`. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. The permission is local to that root and manifest. JANITOR keeps a backup and leaves text outside the markers alone.
+
+Package version in this checkout
+
+<!-- janitor:version -->
+0.1.0
+<!-- /janitor:version -->
+
+<!-- janitor:usage -->
+```sh
+pathos janitor status --json
+pathos janitor check
+```
+<!-- /janitor:usage -->
+
 ## What PATHOS Captures
 
 | When you ask… | Where to look |
@@ -184,6 +203,7 @@ The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server
 | Task | Commands |
 | --- | --- |
 | Understand a workspace | `pathos projects` · `pathos status` · `pathos map` |
+| Review automatic documentation updates | `pathos janitor status` · `pathos janitor check` |
 | Close a session or brief the next agent | `pathos session` · `pathos handoff` · `pathos next-prompt` |
 | Coordinate work | `pathos role` · `pathos agent` · `pathos inbox` · `pathos tell` · `pathos found` |
 | Inspect safeguards and local artifacts | `pathos guard` · `pathos credentials` · `pathos custodian` |

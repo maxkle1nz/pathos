@@ -158,6 +158,25 @@ Para agentes confiáveis do mesmo projeto, `pathos n1nd dispatch manifest.json` 
 
 O motor incluído requer Python 3.10+ quando usado. A CLI e o servidor MCP por entrada e saída padrão permitem montar arquivos com referências e texto novo, conferir a prévia e desfazer a escrita pelo recibo. O roteador nunca aplica a edição proposta.
 
+## Mantenha a documentação em dia com o JANITOR
+
+O [JANITOR](docs/janitor.md) atualiza trechos marcados a partir de arquivos locais. Neste repositório, mudar a versão do pacote atualiza os dois READMEs e o manual dos agentes. Mudanças na ajuda da CLI atualizam a [referência de comandos](docs/janitor.md#command-reference).
+
+Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check`. Execute `pathos janitor enable` na raiz do projeto para aplicar as mudanças e autorizar as próximas atualizações durante o uso do PATHOS. A permissão local vale para essa raiz e esse manifesto. O JANITOR guarda uma cópia de segurança e preserva o texto fora das marcações.
+
+Versão do pacote nesta cópia do repositório
+
+<!-- janitor:version -->
+0.1.0
+<!-- /janitor:version -->
+
+<!-- janitor:usage -->
+```sh
+pathos janitor status --json
+pathos janitor check
+```
+<!-- /janitor:usage -->
+
 ## O que o PATHOS registra
 
 | Pergunta | Onde procurar |
@@ -184,6 +203,7 @@ O [PATHOS PANNEL para Windows](windows/) compara sessões e rodadas locais. `pat
 | Tarefa | Comandos |
 | --- | --- |
 | Entender o projeto | `pathos projects` · `pathos status` · `pathos map` |
+| Conferir atualizações automáticas da documentação | `pathos janitor status` · `pathos janitor check` |
 | Encerrar uma sessão ou preparar a próxima | `pathos session` · `pathos handoff` · `pathos next-prompt` |
 | Coordenar o trabalho | `pathos role` · `pathos agent` · `pathos inbox` · `pathos tell` · `pathos found` |
 | Conferir proteções e arquivos locais | `pathos guard` · `pathos credentials` · `pathos custodian` |

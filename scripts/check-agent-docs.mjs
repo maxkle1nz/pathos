@@ -12,6 +12,13 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (file) => readFileSync(join(root, file), "utf8");
 const problems = [];
 
+// CI never grants local write access. Compare all maintained copies with their sources.
+const { runJanitor } = await import(pathToFileURL(join(root, "skill/bin/janitor-engine.mjs")).href);
+const janitor = runJanitor(root, JSON.parse(read(".pathos/janitor.json")));
+for (const file of janitor.changed) {
+  problems.push(file + " is stale. Review the manifest and run pathos janitor apply in an enabled checkout.");
+}
+
 const help = execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "skill/bin/pathos.mjs", "--help"],
   { windowsHide: true, cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 const groups = [...new Set([...help.matchAll(/^\s+pathos ([a-z][a-z0-9-]*)/gm)].map((match) => match[1]))].sort();

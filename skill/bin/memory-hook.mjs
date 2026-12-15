@@ -22,6 +22,16 @@ try {
   if (!EVENTS.includes(event)) process.exit(0);
   const raw = payload.cwd || (payload.workspacePaths?.length === 1 ? payload.workspacePaths[0] : "");
   const cwd = typeof raw === "string" && isAbsolute(raw) ? raw : "";
+// JANITOR-BEGIN
+  if (cwd && (event === "Stop" || (client === "codex" && event === "UserPromptSubmit")) &&
+      ["claude", "codex", "antigravity"].includes(client) &&
+      !/^[\\/]{2}/.test(cwd)) {
+    try {
+      const { autoJanitor } = await import("./janitor.mjs");
+      await autoJanitor(cwd);
+    } catch { /* Never interfere with Stop, usage or handoff. */ }
+  }
+// JANITOR-END
   const session = payload.session_id ?? payload.conversationId;
   const transcript = payload.transcript_path ?? payload.transcriptPath;
   // Rotation is advisory; it never blocks the client. It follows the session, not the folder.

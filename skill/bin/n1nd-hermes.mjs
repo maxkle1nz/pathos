@@ -14,6 +14,12 @@ try {
     const { hook_event_name, cwd, extra } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (hook_event_name === "pre_llm_call" && typeof cwd === "string" && isAbsolute(cwd) &&
         resolve(cwd) === process.cwd() && !cwd.startsWith("\\\\") && !cwd.startsWith("//")) {
+// JANITOR-BEGIN
+      try {
+        const { autoJanitor } = await import("./janitor.mjs");
+        await autoJanitor(cwd);
+      } catch { /* Preserve Hermes' normal response even if a document conflicts. */ }
+// JANITOR-END
       const context = policyHint(cwd, { ...process.env, PATHOS_N1ND_CLIENT: "hermes" }, extra?.user_message);
       if (context) response = { context };
     }

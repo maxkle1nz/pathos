@@ -230,6 +230,28 @@ For local composition use `pathos n1nd --root <dir> plan` on stdin with `{"out":
 - Catalog of enrolled projects: `pathos projects list [--json]` is a read-only view of the memory catalog (opened readOnly, never writes) that prints `{slug, roots[], enrolled, lastEventAt, records}` per project (`records` = current heads, not raw events; roots are the catalog locators, lowercase on Windows). In code, `projectForCwd(...cwds)` in `memory.mjs` maps a folder or worktree to its slug with one git resolution per distinct cwd (hits cached for the process, misses for 30 s).
 - Out-of-scope findings: `pathos found "<t>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>]` (data only, never opened; 5 per mission; `alta` also goes to the inbox), `pathos found list [--open]`, `pathos found triage <id> missao|issue|descartar`, or `pathos found triage <id> resolvido --ref <commit|PR>`; `pathos role set delegador [--project <slug>]` marks who delegates (24 h, renewed by SessionStart), `pathos role list` and `pathos role clear` read and remove it.
 
+## Keep generated documentation current with JANITOR
+
+Run `pathos janitor check` at the project root to preview updates. Read `.pathos/janitor.json` and the named sources and targets before authorizing them. Only with permission, run `pathos janitor enable` to apply the plan and opt this root and manifest hash into local updates. A different checkout or a changed manifest needs its own review and authorization.
+
+- Use `pathos janitor status` to check local authorization. Automatic updates look for an enabled project from the working directory up through its ancestors. Use `pathos janitor auto` to invoke that behavior explicitly, or `pathos janitor apply` to refresh an enabled project now.
+- Triggers include Codex UserPromptSubmit, active PATHOS Stop hooks for Codex, Claude Code and Antigravity, the Hermes `pre_llm_call` integration and local `map build`, `session close` or `memory checkpoint` with an implicit target. For continuous checks without hooks, `pathos janitor watch` runs in the foreground every five seconds. No daemon is installed.
+- Change the source to update generated content. Preserve manual explanations outside the markers. Never use secrets as sources. Check every destination after an update, then run `pathos janitor check` again. A second pass should have no changes.
+- If an update is wrong, save any intervening edits. Use `pathos janitor restore` only when the documents still match the saved output. This pauses automatic refresh. Use `pathos janitor disable` to revoke authorization. Keep receipts and backups private in `~/.pathos/janitor` or the configured `PATHOS_JANITOR_HOME`. A successful refresh confers no approval to publish, remove files or close a stage.
+
+Package version recorded in the PATHOS source tree
+
+<!-- janitor:version -->
+0.1.0
+<!-- /janitor:version -->
+
+<!-- janitor:usage -->
+```sh
+pathos janitor status --json
+pathos janitor check
+```
+<!-- /janitor:usage -->
+
 ## Other commands
 
 - `pathos handoff --write docs/PATHOS.md` writes the handoff file; `pathos custodian scan --dry-run` lists leftovers (clean only with `--apply --yes`, after the owner's OK); `pathos credentials status <provider>` checks a stored key (set it with `credentials set <provider> --clipboard|--stdin`, never print it); `pathos panorama` prints the read-only status summary (`--json`, `serve [--port 4317]` for the local panel with Consumo and settings, `--html --out <file>`; its only write is its own settings file, `PANORAMA_CONFIG` or `%APPDATA%/pathos-panorama/config.json`); `pathos statusline` is the Claude Code status line (reads the session JSON on stdin; prints two lines: the session, then the whole pool read from the `statusline/pool.json` cache, refreshed by a detached worker with a lock when older than 2 min; all percentages show quota used, ⛔ exhausted with return time, ⚠ under 10% left; file-backed OAuth profiles can read the active subscription from Anthropic before the first model response; `PATHOS_STATUSLINE_REFRESH=off` disables that fallback and the pool worker).
