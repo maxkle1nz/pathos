@@ -1,7 +1,7 @@
 <!-- pathos-guidance -->
 ## PATHOS e N1ND · uso pelos agentes
 
-Consulte as skills pathos e n1nd e o manual skills/pathos/PATHOS.md. Em projeto cadastrado, retome com §pathos memory resume§ se necessário. Antes de cada brief leia §pathos memory norte§ e §pathos memory decisions --all§. Confirme comandos com §pathos --help§.
+Consulte as skills pathos e n1nd e o manual skills/pathos/PATHOS.md. Em projeto cadastrado, retome com `pathos memory resume` se necessário. Antes de cada brief leia `pathos memory norte` e `pathos memory decisions --all`. Confirme comandos com `pathos --help`.
 
 Em todos os projetos, considere Cerebras e Jev ao escolher modelos para desenvolvimento. Compare qualidade, latência e custo total com as demais opções. Preserve as autorizações de gasto e de envio de dados de cada serviço.
 
