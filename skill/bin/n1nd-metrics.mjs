@@ -21,8 +21,20 @@ function linkRequest(db, {query, cwd, directRequest}) {
   db.prepare("INSERT OR IGNORE INTO request_keys VALUES(?,?)").run(query,fingerprint);
 }
 
-// Correlation is sequence evidence only. Never persist the command or file name.
-export function linkDirect(dir,client,id,event,kind){
+const sequenceTotals=()=>({linked:0,repeats:0,crossClientGroups:0,conflicts:0});
+
+// Only standalone requests have a request key. Never persist the file name or raw digest.
+function linkSequence(db,id,kind,relativeName,sha){
+  if(typeof relativeName!=="string" || !relativeName || !/^[a-f0-9]{64}$/.test(sha))return;
+  const key=db.prepare(`SELECT secret FROM request_secret WHERE id=1
+    AND EXISTS(SELECT 1 FROM request_keys WHERE id=?)`).get(id);
+  if(!key)return;
+  const source=createHmac("sha256",key.secret).update(JSON.stringify([kind,relativeName,sha])).digest("hex");
+  db.exec("CREATE TABLE IF NOT EXISTS sequence_keys(id TEXT PRIMARY KEY,source TEXT NOT NULL)");
+  db.prepare("INSERT OR IGNORE INTO sequence_keys VALUES(?,?)").run(id,source);
+}
+
+export function linkDirect(dir,client,id,event,kind,relativeName,sha){
   if(!/^[a-f0-9]{32}$/.test(id)||!["read","sha256"].includes(kind)||!event)return;
   const file=join(dir,filename);
   if(!existsSync(file)||!lstatSync(file).isFile())return;
@@ -42,9 +54,12 @@ export function linkDirect(dir,client,id,event,kind){
         return;
       }
     }
-    db.prepare(`INSERT OR IGNORE INTO after_direct SELECT id,?,? FROM consultations
+    const {changes}=db.prepare(`INSERT OR IGNORE INTO after_direct SELECT id,?,? FROM consultations
       WHERE id=? AND client=? AND channel IN ('manual','brief') AND state='direct'
       AND at BETWEEN unixepoch()-120 AND unixepoch()`).run(digest(event),kind,id,client);
+    if(changes){
+      try { linkSequence(db,id,kind,relativeName,sha); } catch { /* Optional evidence, including on older catalogs. */ }
+    }
   }finally{db.close();}
 }
 const channels = ["prompt", "brief", "inline", "manual"];
@@ -354,7 +369,7 @@ function inventoryTotals(rows) {
 }
 
 export function allMetrics(root,excluded=new Set()) {
-  const totals = { afterDirect:{read:0,sha256:0}, processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   const inventoryClients = new Map();
@@ -390,7 +405,7 @@ export function allMetrics(root,excluded=new Set()) {
       totals.completedLocal+=r.completedLocal;
       totals.catalogReceipts+=r.catalogReceipts;
       for(const key of Object.keys(totals.afterDirect))totals.afterDirect[key]+=r.afterDirect[key];
-      for(const field of ["answerEvidence","requestEvidence"])
+      for(const field of ["answerEvidence","requestEvidence","sequenceEvidence"])
         for(const key of Object.keys(totals[field]))totals[field][key]+=r[field][key];
       if (r.autoHashes) for (const [key,n] of Object.entries(r.autoHashes)) {
         totals.autoHashes ??= {};
@@ -431,7 +446,7 @@ export function readMetrics(directory) {
     genericSkips: { format: 0, scope: 0, safety: 0 },
     inventory: inventoryTotals([]), inventoryByClient: [], usageByClient: [],
     schema: "pathos-n1nd-metrics-v1",
-    afterDirect:{read:0,sha256:0}, completedLocal:0, catalogReceipts:0, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
+    afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), completedLocal:0, catalogReceipts:0, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -485,6 +500,17 @@ export function readMetrics(directory) {
           SELECT count(*) n,count(distinct CASE WHEN client IN ('codex','claude','hermes') THEN client END) clients
           FROM request_keys JOIN consultations USING(id)
           WHERE state='direct' AND channel IN ('manual','brief') GROUP BY fingerprint)`).get()};
+    }
+    if(has('sequence_keys')&&has('after_direct')&&has('request_keys')&&has('consultations')){
+      report.sequenceEvidence={...db.prepare(`WITH groups_by_source AS (
+        SELECT fingerprint,source,count(*) n,
+          count(distinct CASE WHEN client IN ('codex','claude','hermes') THEN client END) clients
+        FROM sequence_keys JOIN after_direct USING(id) JOIN request_keys USING(id) JOIN consultations USING(id)
+        WHERE state='direct' AND channel IN ('manual','brief') GROUP BY fingerprint,source
+      ) SELECT coalesce(sum(n),0) linked,coalesce(sum(n-1),0) repeats,
+        coalesce(sum(clients>1),0) crossClientGroups,
+        (SELECT count(*) FROM (SELECT fingerprint FROM groups_by_source GROUP BY fingerprint HAVING count(*)>1)) conflicts
+        FROM groups_by_source`).get()};
     }
     if(has('answer_keys')&&has('local_answers')){
       report.answerEvidence={...db.prepare(`SELECT coalesce(sum(n),0) linked, coalesce(sum(n-1),0) repeats,

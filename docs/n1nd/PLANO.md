@@ -36,4 +36,16 @@ Em laboratório, o seletor do JANITOR sem adaptação escolheu corretamente em 5
 
 Um protótipo separado guardou apenas hashes de decisões conferidas. Outro processo releu as fontes atuais e recuperou 30 de 30 escolhas em 67 ms, incluindo a inicialização. Acertou também 30 inversões de ordem e recusou 195 variações negativas ou conflitantes. A memória vazia não respondeu a nenhuma. O teste reutilizou as mesmas decisões. Ainda falta medir demanda espontânea, revogação e custo de aprender antes de ativar nos clientes.
 
+## Cerebras como seletor experimental · 15 de dezembro de 2026
+
+Com os mesmos 30 temas e 15 casos sem suporte no título, o qwen-3.8-27b no Cerebras recebeu apenas perguntas e títulos revisados, em duas ordens. Exigimos concordância ao inverter os candidatos. A primeira tentativa de compactar a resposta em nove dígitos devolveu oito. Passamos a exigir um campo por caso.
+
+| Configuração | Acertos estáveis em 30 | Falsos positivos em 15 | Tempo somado das chamadas |
+| --- | ---: | ---: | ---: |
+| Lotes de nove | 24 | 12 | 3,49 s |
+| Lotes com instruções mais restritivas | 8 | 4 | 3,84 s |
+| Perguntas individuais com instruções ajustadas | 16 | 3 | 35,59 s |
+
+Os ajustes reutilizaram a mesma amostra. Modelo, prompt e agrupamento diferem do piloto local. O ensaio mede triagem por títulos. Ainda faltam uma amostra independente e validação do conteúdo antes de qualquer aceite. As 111 chamadas incluindo a tentativa inválida consumiram 46.901 tokens de entrada e 2.512 de saída. Estimativa de US$ 0,0502 pelas tarifas locais do Headlight, sem incluir trabalho de coordenação ou significar desconto na fatura.
+
 [Voltar ao N1ND](README.md) · [Conhecer o PATHOS](../../README.pt-BR.md)

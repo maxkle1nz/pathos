@@ -99,7 +99,7 @@ export function observeRead(root,env,file,event,output,raw=false,nativeRead=fals
   {
     hashHistory(library(root,env),'read:'+file,{client:metricClient(env),event,sha,kind:'read'});
     const query=env.takeDirect?.();
-    if(query)linkDirect(catalog(root,env,"n1nd-metrics"),metricClient(env),query,event,"read");
+    if(query)linkDirect(catalog(root,env,"n1nd-metrics"),metricClient(env),query,event,"read",file,sha);
   }
 }
 
@@ -169,7 +169,7 @@ export function observeVerifiedHash(root,env,file,event,expected){
   {
     hashHistory(library(root,env),file,{client:metricClient(env),event,sha:expected});
     const query=env.takeDirect?.();
-    if(query)linkDirect(catalog(root,env,"n1nd-metrics"),metricClient(env),query,event,"sha256");
+    if(query)linkDirect(catalog(root,env,"n1nd-metrics"),metricClient(env),query,event,"sha256",file,expected);
   }
 }
 const help = [

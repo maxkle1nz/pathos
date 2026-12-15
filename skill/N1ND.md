@@ -27,6 +27,8 @@ stats.answerEvidence liga recibos locais às consultas. repeats conta repetiçõ
 
 Em stats e stats --all, requestEvidence conta pedidos direct manuais ou brief isolados na mesma pasta a partir desta atualização. linked conta consultas, repeats conta repetições após a primeira e crossClientGroups conta grupos com clientes conhecidos distintos. O catálogo local guarda uma chave e impressões HMAC, sem texto. Exclui hooks e lotes. Repetição não autoriza reutilização. Para sintaxe Python, só use --query se houver followup explícito.
 
+Em stats e stats --all, sequenceEvidence vincula consultas isoladas de requestEvidence à primeira leitura integral ou SHA-256 verificado pelo hook em até 120 segundos. repeats exige o mesmo pedido, operação, caminho e conteúdo. crossClientGroups conta grupos entre clientes conhecidos. conflicts conta pedidos associados a mais de uma operação ou fonte. A sequência não comprova solução nem economia.
+
 Em missões de API Codex paga sem sessão, registre --agent codex:/pasta/ID.usage antes de criar o arquivo. Grave um JSON [modelo, usage, status] por missão com mesmo ID e modelo. mission done conta recibos completed e incomplete no intervalo da execução, sem inferir preço.
 
 Antes de validar uma integração, use `pathos n1nd preflight test` e `pathos n1nd recipe find build`. Com `choice=hybrid`, aproveite o inventário e confira as pendências em `remaining`. `pathos n1nd recipe verify <answerSha256>` compara o inventário atual. Um hash igual não prova aprovação, isolamento ou sucesso dos testes.

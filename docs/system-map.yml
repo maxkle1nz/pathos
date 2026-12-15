@@ -93,6 +93,7 @@ unidades:
   skill/bin/n1nd/intent.py: { papel: Resolver enumeração explícita de nomes de declarações Python }
   skill/bin/n1nd/rpc.py: { papel: Servidor MCP por stdio para ações do motor }
   skill/bin/memory-hook.mjs: { papel: Aviso de início de sessão quando o catálogo do projeto já existe }
+  skill/test/n1nd-sequence.test.mjs: { papel: Vincular leituras a consultas e distinguir fontes e operações }
   skill/test/n1nd-request-shadow.test.mjs: { papel: Repetição exata de consultas diretas sem registrar o pedido }
   skill/test/mission-light.test.mjs: { papel: L1GHT/1.0 com referências locais e revalidação de recibos por plano }
   skill/test/mission-compiler.test.mjs: { papel: Ordem, privacidade e recusa de instruções dependentes }
