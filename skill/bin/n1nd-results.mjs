@@ -19,6 +19,7 @@ function database(home){
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
       attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);
     CREATE TABLE IF NOT EXISTS batch_claims(groupKey TEXT,slot INTEGER,total INTEGER,run TEXT UNIQUE,PRIMARY KEY(groupKey,slot));
+    CREATE TABLE IF NOT EXISTS batch_requests(run TEXT PRIMARY KEY,fingerprint TEXT,replacesRun TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS batch_summaries(run TEXT PRIMARY KEY,digest TEXT);
     CREATE TABLE IF NOT EXISTS team_slots(run TEXT PRIMARY KEY,groupKey TEXT,total INTEGER,slot INTEGER,digest TEXT);
     CREATE INDEX IF NOT EXISTS team_lookup ON team_slots(groupKey);
@@ -185,7 +186,7 @@ export function teamMembers(home,key){
   } finally { db.close(); }
 }
 
-export function reserveBatch(home,key,batch,run,nextSlot,check){
+export function reserveBatch(home,key,batch,run,nextSlot,check,fingerprint,verify){
   const db=database(home);
   try{
     db.exec("BEGIN IMMEDIATE");
@@ -196,10 +197,25 @@ export function reserveBatch(home,key,batch,run,nextSlot,check){
        db.prepare("SELECT 1 FROM team_slots s LEFT JOIN batch_claims c ON c.run=s.run WHERE s.groupKey=? AND c.run IS NULL").get(key))
       throw Error("Nome de lote já reservado com outra configuração.");
     const occupied=rows.map(r=>r.slot);
-    const index=nextSlot(batch,occupied);
+    const index=batch.retry ?? nextSlot(batch,occupied);
+    let previous=null;
+    if(batch.retry!==undefined){
+      const old=db.prepare(`SELECT c.run,r.state,q.fingerprint,s.run delivered FROM batch_claims c
+        JOIN runs r ON r.id=c.run JOIN batch_requests q ON q.run=c.run
+        LEFT JOIN team_slots s ON s.run=c.run WHERE c.groupKey=? AND c.slot=?`).get(key,index);
+      if(!old || old.state!=="failed" || old.delivered || !fingerprint || fingerprint!==old.fingerprint)
+        throw Error("Retomada exige posição com falha confirmada e o mesmo pedido verificável.");
+      check(batch.files[index-1]);
+      for(const s of db.prepare("SELECT slot,digest FROM team_slots WHERE groupKey=?").all(key))
+        verify(batch.files[s.slot-1],s.digest);
+      previous=old.run;
+    }
     check(batch.summary);
     batch.files.forEach((file,i)=>{if(!occupied.includes(i+1))check(file);});
-    db.prepare("INSERT INTO batch_claims VALUES(?,?,?,?)").run(key,index,batch.total,run.id);
+    // Move only the failed claim. Keep every attempt in runs for accounting.
+    db.prepare("INSERT INTO batch_requests VALUES(?,?,?)").run(run.id,fingerprint ?? null,previous);
+    if(previous) db.prepare("UPDATE batch_claims SET run=? WHERE run=?").run(run.id,previous);
+    else db.prepare("INSERT INTO batch_claims VALUES(?,?,?,?)").run(key,index,batch.total,run.id);
     db.exec("COMMIT");
     return batch.files[index-1];
   }finally{db.close();}

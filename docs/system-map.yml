@@ -160,7 +160,7 @@ unidades:
   skill/bin/pathos.mjs: { papel: "Interpreta os comandos do PATHOS e encaminha cada operação para o módulo responsável." }
   skill/test/map-impact.test.mjs: { papel: "Verifica ciclos, consumidores, testes, privacidade e limites das consultas de impacto." }
   skill/test/map-imports.test.mjs: { papel: "Confere importações literais e rejeita exemplos em comentários, strings e padrões." }
-  skill/bin/n1nd-group.mjs: { papel: Valida modelos de lote, escolhe posições livres e reconhece pedidos de consolidação de uma missão. }
+  skill/bin/n1nd-group.mjs: { papel: Valida modelos de lote e retomadas por posição, escolhe posições livres e reconhece pedidos de consolidação de uma missão. }
   # janitor:units
   skill/bin/agy-bridge.mjs: { papel: Módulo }
   skill/bin/cli-diagnostics.mjs: { papel: Módulo }

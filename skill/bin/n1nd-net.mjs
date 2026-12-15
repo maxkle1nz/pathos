@@ -305,6 +305,11 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
         if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
           project(id).autoBatches=row;
       }
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='batch_requests'").get())
+      for(const {project:id,retries} of db.prepare("SELECT r.project,count(*) retries FROM batch_requests q JOIN runs r ON r.id=q.run WHERE q.replacesRun IS NOT NULL GROUP BY r.project").all()){
+        if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
+          (project(id).autoBatches??={}).retries=retries;
+      }
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='team_turns'").get())
       for(const {project:id,...row} of db.prepare(`SELECT project,client,count(*) turns,sum(runs) runs,
         sum(stream) streamTokens,sum(parentTokens) parentTokens FROM team_turns GROUP BY project,client`).all()){
@@ -421,8 +426,8 @@ export function netAggregate(report){
     }
     ro.unclassified+=Math.max(0,total-classified);
   }
-  agg.pool.autoBatches={reserved:0,summaries:0};
-  for(const p of report.projects) for(const k of ["reserved","summaries"])
+  agg.pool.autoBatches={reserved:0,summaries:0,retries:0};
+  for(const p of report.projects) for(const k of ["reserved","summaries","retries"])
     if(valid(p.autoBatches?.[k])) agg.pool.autoBatches[k]+=p.autoBatches[k];
   const team=agg.pool.teamTurns={turns:0,runs:0,streamTokens:0,parentTokens:0,totalTokens:null};
   for(const p of report.projects) for(const w of p.teamTurns||[]){

@@ -31,7 +31,7 @@ export function groupSlot(report) {
 }
 
 const AUTO_HINT_RE = /\.auto[0-9]/i;
-const AUTO_RE = new RegExp(`^((?:${SEG}/)?${SEG})\\.auto(0|[1-9][0-9]*)\\.md$`);
+const AUTO_RE = new RegExp(`^((?:${SEG}/)?${SEG})\\.auto(0|[1-9][0-9]*)(?:\\.retry([0-9]+))?\\.md$`);
 const DEVICE_RE = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$/i;
 
 // --report grupo.autoN.md ou pasta/grupo.autoN.md -> lote de N relatórios; relatório comum -> null.
@@ -45,7 +45,14 @@ export function reportBatch(value) {
   if (group.split("/").some(s => DEVICE_RE.test(s))) throw new Error("nome reservado do Windows");
   const slot = groupSlot(`${group}.1of${m[2]}.md`);
   if (!slot) throw new Error("grupo inseguro ou total fora de 2 a 12");
-  return { group: slot.group, total: slot.total, files: slot.files, summary: `${slot.group}.summary.md` };
+  const batch = { group: slot.group, total: slot.total, files: slot.files, summary: `${slot.group}.summary.md` };
+  if (m[3] !== undefined) {
+    if (!/^[1-9][0-9]{0,2}$/.test(m[3])) throw new Error("tentativa malformada");
+    const retry = Number(m[3]);
+    if (retry < 1 || retry > slot.total) throw new Error("tentativa fora de 1 a total");
+    batch.retry = retry;
+  }
+  return batch;
 }
 
 // Primeiro índice livre (1-based) do lote. batch: total inteiro ou objeto com total.

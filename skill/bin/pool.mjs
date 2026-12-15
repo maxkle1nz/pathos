@@ -1801,7 +1801,19 @@ async function runPoolMeasured(tool, rawChildArgs, {
        writePromptIndex(tool,rawChildArgs)<0)
       throw Error("Lote automático requer escrita explícita, vigia e métricas do N1ND em uma nova missão.");
     const home=missionDataHome(env), key=teamKey(cwd,batch.group,env.PATHOS_N1ND_ORIGIN);
-    report=reserveBatch(home,key,batch,env.n1ndRun,nextSlot,file=>checkNewReport(resolve(cwd,file)));
+    const {compareLocal}=await import("./n1nd.mjs");
+    const {briefFileRequest}=await import("./n1nd-brief-file.mjs");
+    const prompt=rawChildArgs[writePromptIndex(tool,rawChildArgs)];
+    const brief=briefFileRequest(prompt);
+    let source=null;
+    if(brief) try { source=compareLocal(cwd,[brief],1,[],65536n,true).sha256[0]; } catch {}
+    const fingerprint=brief && !source ? null :
+      createHash("sha256").update(JSON.stringify([prompt,source])).digest("hex");
+    report=reserveBatch(home,key,batch,env.n1ndRun,nextSlot,
+      file=>checkNewReport(resolve(cwd,file)),fingerprint,(file,digest)=>{
+        if(compareLocal(cwd,[file],1,[],32768n).sha256[0]!==digest)
+          throw Error("Relatório já entregue diverge do recibo. Revise antes de retomar.");
+      });
     stderr.write("[N1ND] report-slot "+report+"\n");
     env.n1ndRun.batch=async()=>{
       const {combineReports}=await import("./n1nd-brief-file.mjs");
