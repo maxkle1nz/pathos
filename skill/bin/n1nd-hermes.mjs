@@ -17,7 +17,7 @@ try {
 // JANITOR-BEGIN
       try {
         const { autoJanitor } = await import("./janitor.mjs");
-        await autoJanitor(cwd);
+        await autoJanitor(cwd, { client: "hermes", event: hook_event_name });
       } catch { /* Preserve Hermes' normal response even if a document conflicts. */ }
 // JANITOR-END
       const context = policyHint(cwd, { ...process.env, PATHOS_N1ND_CLIENT: "hermes" }, extra?.user_message);

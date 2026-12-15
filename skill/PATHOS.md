@@ -232,6 +232,8 @@ For local composition use `pathos n1nd --root <dir> plan` on stdin with `{"out":
 
 ## Keep generated documentation current with JANITOR
 
+Inspect `hooks` in `pathos janitor status` for the latest successful check per client and event since enabling. The `changed` field counts files. Set `PATHOS_N1ND_ORIGIN=lab` for synthetic events. Confirm the origin independently before reporting a native trigger.
+
 To locate documents, run `pathos janitor index` from the project root. It updates a private Markdown index outside the project using metadata for `.md`, `.txt` and `.rst` files directly in the root and in `docs/`. Keep filenames private.
 
 For multiple projects, review `pathos projects list` before `pathos janitor catalog enable`. It pins eligible registered roots and skips overly broad or overlapping directories. Inspect `pathos janitor catalog status`. Use `pathos janitor catalog refresh` once or `pathos janitor catalog watch` every 60 seconds while running. Only authorized roots still in the registry qualify. Use `pathos janitor catalog disable` to revoke indexing permission. These commands leave project documents untouched.
@@ -243,6 +245,7 @@ Run `pathos janitor check` at the project root to preview updates. Read `.pathos
 - Use `pathos janitor status` to check local authorization. Automatic updates look for an enabled project from the working directory up through its ancestors. Use `pathos janitor auto` to invoke that behavior explicitly, or `pathos janitor apply` to refresh an enabled project now.
 - Triggers include Codex UserPromptSubmit, active PATHOS Stop hooks for Codex, Claude Code and Antigravity, the Hermes `pre_llm_call` integration and local `map build`, `session close` or `memory checkpoint` with an implicit target. For continuous checks without hooks, `pathos janitor watch` runs in the foreground every five seconds. No daemon is installed.
 - Check unmarked Markdown rules as carefully as marked blocks. Each rule specifies `target`, `id`, `source`, `kind` and a unique literal `prefix` at the start of a prose line. With `inline-version`, only the semantic version following the prefix comes from `package.json`. With `sentence`, a one-line `.md` or `.txt` source replaces everything after the prefix on that line.
+- For `inline-count`, set `source` to a project-relative directory and `extension` to a suffix such as `.svg`. JANITOR replaces only the integer after the prefix. It counts eligible files directly in that directory and stops if none qualify. Verify the generator's expected outputs separately. A matching count can hide a missing file and an extra file.
 - Change the source to update generated content. Keep manual explanations outside managed spans. Never use secrets as sources. Check every destination after an update, then run `pathos janitor check` again. A second pass should have no changes.
 - If an update is wrong, save any intervening edits. Use `pathos janitor restore` only when the documents still match the saved output. This pauses automatic refresh. Use `pathos janitor disable` to revoke authorization. Keep receipts and backups private in `~/.pathos/janitor` or the configured `PATHOS_JANITOR_HOME`. A successful refresh confers no approval to publish, remove files or close a stage.
 

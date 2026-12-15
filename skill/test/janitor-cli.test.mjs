@@ -62,6 +62,25 @@ test("prose and blocks share a backup and manual conflicts stop automatic update
   assert.equal(read(), "Release: 2.0.0 in use.\r\nPolicy: Manual.\r\n" + doc("changed"));
 });
 
+test("an extension-filtered count follows additions, rejects manual changes and restores", () => {
+  const { manifest, block, write, read, run } = fixture();
+  manifest([{ ...block, kind: "inline-count", source: "docs", extension: ".svg", prefix: "Banner count: " }]);
+  write("README.md", "Banner count: 13 files.\n");
+  write("docs/one.svg", "");
+  run("enable");
+  assert.equal(read(), "Banner count: 1 files.\n");
+  write("docs/two.svg", "");
+  assert.deepEqual(run("hook").changed, ["README.md"]);
+  assert.equal(read(), "Banner count: 2 files.\n");
+  assert.deepEqual(run("auto").changed, []);
+  run("restore");
+  assert.equal(read(), "Banner count: 1 files.\n");
+  run("enable");
+  write("README.md", "Banner count: 15 files.\n");
+  assert.match(run("hook").error, /Manual change/);
+  assert.equal(read(), "Banner count: 15 files.\n");
+});
+
 test("check is read-only and an unapproved manifest cannot write through a hook", () => {
   const { read, home, run } = fixture();
   assert.deepEqual(run("check", 1).changed, ["README.md"]);

@@ -160,7 +160,7 @@ O motor incluído requer Python 3.10+ quando usado. A CLI e o servidor MCP por e
 
 ## Mantenha a documentação em dia com o JANITOR
 
-O [JANITOR](docs/janitor.md) atualiza trechos marcados a partir de arquivos locais. Em Markdown, um [prefixo único no início da linha](docs/janitor.md#update-a-line-without-markers) também permite atualizar só a versão (`inline-version`) ou o restante da linha (`sentence`). Neste repositório, a versão do pacote alimenta os dois READMEs e o manual dos agentes, e a ajuda da CLI alimenta a [referência de comandos](docs/janitor.md#command-reference).
+O [JANITOR](docs/janitor.md) atualiza trechos marcados a partir de arquivos locais. Em Markdown, um [prefixo único no início da linha](docs/janitor.md#update-a-line-without-markers) também permite atualizar a versão (`inline-version`), a [contagem de arquivos por extensão](docs/janitor.md#count-files-by-extension) (`inline-count`) ou o restante da linha (`sentence`). Neste repositório, a versão do pacote alimenta os dois READMEs e o manual dos agentes, e a ajuda da CLI alimenta a [referência de comandos](docs/janitor.md#command-reference).
 
 Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check`. Execute `pathos janitor enable` na raiz do projeto para aplicar as mudanças e autorizar as próximas atualizações durante o uso do PATHOS. A permissão local vale para essa raiz e esse manifesto. O JANITOR guarda uma cópia de segurança. Use `pathos janitor watch` para acompanhar mudanças continuamente.
 
@@ -205,7 +205,7 @@ O [PATHOS PANNEL para Windows](windows/) compara sessões e rodadas locais. `pat
 | Tarefa | Comandos |
 | --- | --- |
 | Entender o projeto | `pathos projects` · `pathos status` · `pathos map` |
-| Conferir atualizações automáticas da documentação | `pathos janitor status` · `pathos janitor check` |
+| Conferir atualizações automáticas e resultados recentes dos hooks | `pathos janitor status` · `pathos janitor check` |
 | Encerrar uma sessão ou preparar a próxima | `pathos session` · `pathos handoff` · `pathos next-prompt` |
 | Coordenar o trabalho | `pathos role` · `pathos agent` · `pathos inbox` · `pathos tell` · `pathos found` |
 | Conferir proteções e arquivos locais | `pathos guard` · `pathos credentials` · `pathos custodian` |

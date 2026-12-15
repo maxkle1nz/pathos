@@ -17,9 +17,14 @@ For documentation maintained by JANITOR, inspect `.pathos/janitor.json` and use
 `pathos janitor check` at the project root. Enable only a reviewed manifest with
 permission to update its targets. In enabled projects, stop hooks or
 `pathos janitor watch` refresh marked blocks and selected Markdown lines.
-Check each unique literal prefix. `inline-version` manages just the version,
-while `sentence` manages the rest of the line. Keep handwritten text outside
-managed spans and report conflicts. See PATHOS.md for recovery and CLI triggers.
+Check each unique literal prefix. `inline-version` manages the version,
+`inline-count` updates a file count by extension and `sentence` manages the
+rest of the line. Verify generator coverage separately from file counts.
+Keep handwritten text outside managed spans and report conflicts.
+See PATHOS.md for recovery and CLI triggers.
+
+Check `hooks` in `pathos janitor status` for the last successful check per
+client and event. A receipt alone cannot prove the application sent the event.
 
 Use `pathos janitor index` to refresh a private document index outside the
 project. Review registered roots before `pathos janitor catalog enable`.

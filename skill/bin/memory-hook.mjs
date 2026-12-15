@@ -28,7 +28,7 @@ try {
       !/^[\\/]{2}/.test(cwd)) {
     try {
       const { autoJanitor } = await import("./janitor.mjs");
-      await autoJanitor(cwd);
+      await autoJanitor(cwd, { client, event });
     } catch { /* Never interfere with Stop, usage or handoff. */ }
   }
 // JANITOR-END

@@ -160,7 +160,7 @@ The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server
 
 ## Keep documentation current with JANITOR
 
-[JANITOR](docs/janitor.md) updates marked sections from local files. In Markdown, a [unique line prefix](docs/janitor.md#update-a-line-without-markers) also lets you refresh just a version (`inline-version`) or the rest of a line (`sentence`). This checkout uses the package version in both READMEs and the field manual, and CLI help in the [command reference](docs/janitor.md#command-reference).
+[JANITOR](docs/janitor.md) updates marked sections from local files. In Markdown, a [unique line prefix](docs/janitor.md#update-a-line-without-markers) also lets you refresh a version (`inline-version`), a [file count by extension](docs/janitor.md#count-files-by-extension) (`inline-count`) or the rest of a line (`sentence`). This checkout uses the package version in both READMEs and the field manual, and CLI help in the [command reference](docs/janitor.md#command-reference).
 
 Review `.pathos/janitor.json` and preview the changes with `pathos janitor check`. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. The permission is local to that root and manifest. JANITOR keeps a backup. Run `pathos janitor watch` for continuous updates.
 
@@ -205,7 +205,7 @@ pathos janitor check
 | Task | Commands |
 | --- | --- |
 | Understand a workspace | `pathos projects` · `pathos status` · `pathos map` |
-| Review automatic documentation updates | `pathos janitor status` · `pathos janitor check` |
+| Review automatic updates and recent hook results | `pathos janitor status` · `pathos janitor check` |
 | Close a session or brief the next agent | `pathos session` · `pathos handoff` · `pathos next-prompt` |
 | Coordinate work | `pathos role` · `pathos agent` · `pathos inbox` · `pathos tell` · `pathos found` |
 | Inspect safeguards and local artifacts | `pathos guard` · `pathos credentials` · `pathos custodian` |

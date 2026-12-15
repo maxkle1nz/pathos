@@ -15,7 +15,7 @@ unidades:
   docs/janitor.md: { papel: configuração do JANITOR e referência de comandos e scripts }
   skill/bin/janitor.mjs: { papel: autorização local do JANITOR por raiz e manifesto, execução e recuperação }
   skill/bin/janitor-engine.mjs: { papel: validação e atualização dos blocos de documentação a partir das fontes locais }
-  skill/bin/janitor-prose.mjs: { papel: atualização de versões e frases em Markdown por prefixo literal único }
+  skill/bin/janitor-prose.mjs: { papel: "atualização de versões, frases e contagens de arquivos (inline-count) em Markdown por prefixo literal único" }
   skill/bin/janitor-index.mjs: { papel: índice Markdown privado de metadados dos documentos da raiz e de docs/ }
   skill/bin/janitor-catalog.mjs: { papel: autorização de raízes cadastradas e atualização dos índices privados }
   skill/bin/janitor-watch.mjs: { papel: verificação contínua do JANITOR em primeiro plano }

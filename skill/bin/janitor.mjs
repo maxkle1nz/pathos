@@ -71,8 +71,35 @@ function save(dir, state) {
   publish(join(safeDir(dir), "state.json"), JSON.stringify(state));
 }
 
+// Keep only the latest successful event per pair in the existing private state.
+// Never serialize an event payload, a filename, a session id or a profile name.
+const hookPairs = [
+  ["codex", "Stop"], ["codex", "UserPromptSubmit"], ["claude", "Stop"],
+  ["antigravity", "Stop"], ["hermes", "pre_llm_call"],
+];
+
+function hookReceipts(rows) {
+  if (!Array.isArray(rows)) return [];
+  const receipts = [];
+  for (const [client, event] of hookPairs) {
+    const row = rows.findLast(r => r?.client === client && r.event === event);
+    if (typeof row?.at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(row.at) ||
+        !Number.isSafeInteger(row.changed) || row.changed < 0 || typeof row.lab !== "boolean") continue;
+    receipts.push({ client, event, at: row.at, changed: row.changed, lab: row.lab });
+  }
+  return receipts;
+}
+
+function recordHook(root, dir, { client, event }, changed) {
+  const state = loadState(root, dir);
+  if (!state?.enabled || !hookPairs.some(([c, e]) => client === c && event === e)) return;
+  assertAuthorized(root, state.digest);
+  const row = { client, event, at: new Date().toISOString(), changed, lab: process.env.PATHOS_N1ND_ORIGIN === "lab" };
+  save(dir, { ...state, hooks: hookReceipts([...hookReceipts(state.hooks), row]) });
+}
+
 // Only fingerprint managed regions. Manual text around them is allowed to change.
-function fingerprints(root, config, { makeFenceTracker, proseValue }, plans = []) {
+function fingerprints(root, config, { makeFenceTracker, proseValue, isProseKind }, plans = []) {
   const rendered = new Map(plans.map(p => [p.target, p.after]));
   const lines = new Map();
   const result = {};
@@ -91,7 +118,7 @@ function fingerprints(root, config, { makeFenceTracker, proseValue }, plans = []
       lines.set(target, { rows, markers, text: bytes.toString("utf8").replace(/^\uFEFF/, "") });
     }
     const { rows, markers } = lines.get(target);
-    if (block.kind === "inline-version" || block.kind === "sentence") {
+    if (isProseKind(block.kind)) {
       result[JSON.stringify([target, id])] = hash(proseValue(lines.get(target).text, block));
       continue;
     }
@@ -189,12 +216,13 @@ function update(root, dir, action, engine) {
   if (action === "enable" || backup) {
     const previous = state?.digest === digest ? state.backup : null;
     save(dir, { version: 1, root, enabled: true, digest, blocks: current,
+      hooks: action === "enable" ? [] : hookReceipts(state.hooks),
       backup: backup || previous || null, at: new Date().toISOString() });
   }
   return { enabled: true, changed: result.changed, checked: result.checked, backup };
 }
 
-async function dispatch(action, cwd) {
+async function dispatch(action, cwd, hook) {
   let root = realpathSync(cwd);
   if (action === "auto") {
     while (!stat(join(home(root), "state.json"))) {
@@ -213,6 +241,7 @@ async function dispatch(action, cwd) {
       catch { /* a missing/unsafe manifest suspends writes */ }
     }
     return { root, enabled: Boolean(state?.enabled && matches), authorized: Boolean(state?.enabled),
+      hooks: state?.enabled && matches ? hookReceipts(state.hooks) : [],
       manifestMatches: matches, backup: state?.backup || null, at: state?.at || null };
   }
   if (action !== "check" && action !== "enable" && !loadState(root, dir)?.enabled && action !== "restore") {
@@ -232,13 +261,20 @@ async function dispatch(action, cwd) {
     if (error.code === "EEXIST") throw Error("Janitor is locked. Check the process recorded in " + lock);
     throw error;
   }
-  try { return update(root, dir, action, engine); }
+  try {
+    const result = update(root, dir, action, engine);
+    if (hook && action === "auto" && result.enabled) {
+      // Still under the per-root lock. A failed receipt must not fail a client hook.
+      try { recordHook(root, dir, hook, result.changed.length); } catch { /* best effort */ }
+    }
+    return result;
+  }
   finally { unlinkSync(lock); }
 }
 
 // Hooks must not change the command's stdout or cause an unrelated command to fail.
-export async function autoJanitor(cwd = process.cwd()) {
-  try { return await dispatch("auto", cwd); }
+export async function autoJanitor(cwd = process.cwd(), hook) {
+  try { return await dispatch("auto", cwd, hook); }
   catch (error) { return { error: error.message, changed: [] }; }
 }
 

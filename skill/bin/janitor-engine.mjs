@@ -5,6 +5,7 @@ import {
   closeSync,
   fsyncSync,
   lstatSync,
+  opendirSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -32,7 +33,8 @@ export const JANITOR_LIMITS = Object.freeze({
   maxListEntries: 500,
 });
 
-const KINDS = new Set(["copy", "scripts", "version", "commands", "files", "inline-version", "sentence"]);
+export { isProseKind };
+const KINDS = new Set(["copy", "scripts", "version", "commands", "files"]);
 const DOC_EXT = [".md", ".txt", ".rst"];
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MARKER_ANY = /<!--\s*\/?\s*janitor\s*:/i;
@@ -190,8 +192,15 @@ function validateConfig(config) {
   const sources = new Set();
   const out = config.blocks.map((b, i) => {
     const label = `blocks[${i}]`;
-    plainKeys(b, ["target", "id", "source", "kind", "prefix"], label);
-    if (!KINDS.has(b.kind)) fail(`${label}: kind invalido`);
+    plainKeys(b, ["target", "id", "source", "kind", "prefix", "extension"], label);
+    if (!KINDS.has(b.kind) && !isProseKind(b.kind)) fail(`${label}: kind invalido`);
+    if (b.kind === "inline-count") {
+      if (typeof b.extension !== "string" || !/^\.[a-z0-9]{1,12}$/i.test(b.extension)) {
+        fail(`${label}: extension obrigatoria, use ponto e 1 a 12 letras ou digitos`);
+      }
+    } else if (Object.hasOwn(b, "extension")) {
+      fail(`${label}: extension so vale para inline-count`);
+    }
     if (typeof b.id !== "string" || !ID_RE.test(b.id)) fail(`${label}: id invalido`);
     checkRelPath(b.target, `${label}.target`);
     checkRelPath(b.source, `${label}.source`);
@@ -209,15 +218,16 @@ function validateConfig(config) {
       if (b.kind === "inline-version" && basename(lowSource) !== "package.json") fail(`${label}: fonte inline-version deve ser package.json`);
       if (b.kind === "sentence" && ![".txt", ".md"].some((e) => lowSource.endsWith(e))) fail(`${label}: fonte sentence deve ser .txt ou .md`);
     } else if (b.prefix !== undefined) {
-      fail(`${label}: prefix so vale para inline-version e sentence`);
+      fail(`${label}: prefix so vale para inline-version, inline-count e sentence`);
     }
     const key = `${b.target.toLowerCase()}\0${b.id}`;
     if (seen.has(key)) fail(`${label}: bloco duplicado (${b.target} ${b.id})`);
     seen.add(key);
-    if (b.kind !== "files") sources.add(lowSource);
-    return isProseKind(b.kind)
-      ? { target: b.target, id: b.id, source: b.source, kind: b.kind, prefix: b.prefix }
-      : { target: b.target, id: b.id, source: b.source, kind: b.kind };
+    if (b.kind !== "files" && b.kind !== "inline-count") sources.add(lowSource);
+    const block = { target: b.target, id: b.id, source: b.source, kind: b.kind };
+    if (isProseKind(b.kind)) block.prefix = b.prefix;
+    if (b.kind === "inline-count") block.extension = b.extension.toLowerCase();
+    return block;
   });
   checkProseOverlap(out);
   for (const b of out) {
@@ -234,6 +244,29 @@ function parseJson(text, label) {
   } catch {
     fail(`${label}: JSON invalido`);
   }
+}
+
+function countFiles(realRoot, b, label) {
+  const segs = checkRelPath(b.source, label);
+  const { abs } = walkSafe(realRoot, segs, label, "dir");
+  const dir = opendirSync(abs);
+  let scanned = 0;
+  let count = 0;
+  try {
+    for (let entry; (entry = dir.readSync());) {
+      if (++scanned > JANITOR_LIMITS.maxListEntries) fail(`${label}: entradas demais`);
+      const name = entry.name;
+      if (!entry.isFile() || name.startsWith(".") || !name.toLowerCase().endsWith(b.extension)) continue;
+      if (SECRET_SEG.some(re => re.test(name)) || /secret|credential|password|token|api[ ._-]?key|senha|segredo/i.test(name)) continue;
+      const path = join(abs, name);
+      const st = lstatSync(path);
+      if (st.isFile() && st.nlink === 1 && sameFs(realpathSync.native(path), path)) count++;
+    }
+  } finally {
+    dir.closeSync();
+  }
+  if (!count) fail(`${label}: nenhum arquivo elegivel para inline-count`);
+  return String(count);
 }
 
 function generate(realRoot, b) {
@@ -266,6 +299,8 @@ function generate(realRoot, b) {
     const pkg = parseJson(text, `${label} fonte`);
     const v = pkg && typeof pkg === "object" ? pkg.version : undefined;
     lines = [checkProseNew("inline-version", v, `${label} fonte`)];
+  } else if (b.kind === "inline-count") {
+    lines = [countFiles(realRoot, b, `${label} fonte`)];
   } else if (b.kind === "sentence") {
     const { text } = readTextFile(realRoot, b.source, `${label} fonte`);
     const body = text.replace(/(\r\n|\n|\r)$/, "");

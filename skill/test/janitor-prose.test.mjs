@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runJanitor, proseValue } from "../bin/janitor-engine.mjs";
@@ -24,6 +24,62 @@ const sent = (extra = {}) => ({ target: "README.md", id: "tag", source: "tagline
 const pkg = (v) => JSON.stringify({ name: "x", version: v });
 const OPEN = "<!-- janitor:usage -->";
 const CLOSE = "<!-- /janitor:usage -->";
+
+const count = (extra = {}) => ({
+  target: "README.md", id: "banners", source: "assets/banners", extension: ".svg",
+  kind: "inline-count", prefix: "The banner directory contains ", ...extra,
+});
+
+test("inline-count: regular immediate files only, preview, suffix and idempotence", () => {
+  const doc = "The banner directory contains 13 SVG files. 2026\r\n";
+  const sb = sandbox({
+    "README.md": doc, "assets/banners/a.svg": Buffer.from([0xff]), "assets/banners/b_B.SVG": "hello",
+    "assets/banners/generate.py": "never run", "assets/banners/sub/a.svg": "", "assets/banners/.hide.svg": "",
+    "assets/banners/secrets.svg": "", "assets/banners/api-key.svg": "", "assets/banners/a.svg.bak": "",
+    "outside/file.svg": "",
+  });
+  linkSync(join(sb.root, "outside/file.svg"), join(sb.root, "assets/banners/hard.svg"));
+  symlinkSync(join(sb.root, "outside"), join(sb.root, "assets/banners/linked.svg"), "junction");
+  assert.equal(proseValue(doc, count()), "13");
+  assert.deepEqual(runJanitor(sb.root, cfg(count())).changed, ["README.md"]);
+  assert.equal(sb.text("README.md"), doc);
+  runJanitor(sb.root, cfg(count()), { apply: true });
+  assert.equal(sb.text("README.md"), doc.replace("13", "2"));
+  assert.deepEqual(runJanitor(sb.root, cfg(count({ extension: ".SVG" }))).changed, []);
+  assert.throws(() => runJanitor(sb.root, cfg(count({ source: "assets/banners/linked.svg" }))), /juncao/);
+});
+
+test("inline-count rejects ambiguous numeric tokens, unrelated fields and empty scans", () => {
+  const doc = count().prefix + "0.";
+  const sb = sandbox({ "README.md": doc, "assets/banners/generate.py": "" });
+  assert.equal(proseValue(doc, count()), "0");
+  for (const bad of ["-1", "1.2", "1,000", "1/2", "2-3", "1e3", "+1", "thirteen"]) {
+    assert.throws(() => proseValue(count().prefix + bad, count()), /contagem/);
+  }
+  for (const extension of [undefined, null, ".1234567890123", ".", "svg", ".tar.gz", ".s/g", ".*"]) {
+    assert.throws(() => runJanitor(sb.root, cfg(count({ extension }))), /extension/);
+  }
+  for (const rule of [ver(), sent(), { ...count(), kind: "files" }]) {
+    assert.throws(() => runJanitor(sb.root, cfg({ ...rule, extension: ".svg" })), /extension/);
+  }
+  mkdirSync(join(sb.root, "empty"));
+  for (const source of ["empty", "assets/banners"]) {
+    assert.throws(() => runJanitor(sb.root, cfg(count({ source })), { apply: true }), /nenhum arquivo/);
+  }
+  assert.equal(sb.text("README.md"), doc);
+});
+
+test("inline-count rejects changes during backup and bounds all scanned entries", () => {
+  const doc = count().prefix + "0 files.";
+  const sb = sandbox({ "README.md": doc, "assets/banners/one.svg": "" });
+  assert.throws(() => runJanitor(sb.root, cfg(count()), {
+    apply: true,
+    beforeWrite() { writeFileSync(join(sb.root, "assets/banners/two.svg"), ""); },
+  }), /source changed/);
+  for (let i = 0; i < 499; i++) writeFileSync(join(sb.root, "assets/banners", i + ".txt"), "");
+  assert.throws(() => runJanitor(sb.root, cfg(count()), { apply: true }), /entradas demais/);
+  assert.equal(sb.text("README.md"), doc);
+});
 
 test("inline-version: replaces only the version, keeps suffix, preview then apply, idempotent", () => {
   const sb = sandbox({ "README.md": "# T\n\nCurrent release: 1.0.0 (stable)\n\nfim\n", "package.json": pkg("1.2.3-rc.1") });

@@ -1,9 +1,9 @@
 // Janitor prose rules: update one literal value inside a line of a doc, with no markers.
 // Pure data transformation. Never executes or interpolates anything.
-// Kinds: "inline-version" (semver after a literal prefix) and "sentence" (rest of the line).
+// Replace a semver, a file count, or the rest of a sentence after a literal prefix.
 // Any ambiguity (0 or >1 matches, malformed markers, overlapping prefixes) fails.
 
-export const PROSE_KINDS = new Set(["inline-version", "sentence"]);
+export const PROSE_KINDS = new Set(["inline-version", "inline-count", "sentence"]);
 
 const OPEN_RE = /^<!-- janitor:([a-z0-9][a-z0-9-]{0,63}) -->$/;
 const CLOSE_RE = /^<!-- \/janitor:([a-z0-9][a-z0-9-]{0,63}) -->$/;
@@ -165,6 +165,10 @@ function locate(text, b, label) {
   if (b.kind === "inline-version") {
     value = versionAtStart(rest);
     if (!value) fail(`${label}: versao semver nao encontrada apos o prefixo`);
+  } else if (b.kind === "inline-count") {
+    // Do not replace the leading digits of a version, fraction, range or identifier.
+    value = /^\d+(?![\p{L}\p{N}_]|[.,:/+-]\d)/u.exec(rest)?.[0];
+    if (!value) fail(`${label}: contagem inteira nao encontrada apos o prefixo`);
   } else {
     value = rest;
   }
