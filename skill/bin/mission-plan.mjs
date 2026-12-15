@@ -1,3 +1,4 @@
+import { integrationQuestion } from "./n1nd-integration.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -294,16 +295,19 @@ export async function prepareMixedLight(input, { cwd, env, partialPlan }) {
   const { analysisRequest, janitorRequest, catalogRequest } = await import("./n1nd.mjs");
   const { symbolRequest } = await import("./n1nd-symbol.mjs");
   const { pendingRead } = await import("./n1nd-brief.mjs");
-  const simple = request => typeof request === "string" && pendingRead.test(request) && !BAD_TEXT.test(request) &&
+  const simple = request => typeof request === "string" && (pendingRead.test(request)||integrationQuestion(request)) && !BAD_TEXT.test(request) &&
     !catalogRequest(request) && !janitorRequest(request) && !analysisRequest(request) && !symbolRequest(request);
   if (!remaining.every(({ request }) => simple(request))) return null;
-  const questions = remaining.map(({ item, request }) => ({ id: item, question: request }));
+  // Identical questions share a model answer within this single verified snapshot.
+  const unique=new Map();
+  for(const {item,request} of remaining)if(!unique.has(request))unique.set(request,item);
+  const questions=Array.from(unique,([question,id])=>({id,question}));
   const prompt = [
     "L1GHT/1.0 mixed. Responda cada pergunta de forma independente, sem executar nem alterar nada.",
     'Saída: somente JSON {"answers":[{"id":<número>,"answer":"<texto>"}]}, um objeto por id, sem texto fora do JSON.',
     "Perguntas:", JSON.stringify(questions),
   ].join("\n");
-  return { input, root, prompt, ids: questions.map(({ id }) => id), items: lines.length, snapshot: snapshotOf(plan) };
+  return { input, root, prompt, ids: questions.map(({ id }) => id), items: lines.length, local, snapshot: snapshotOf(plan) };
 }
 
 function snapshotOf({ routing }) {
@@ -357,7 +361,13 @@ export async function finalizeMixedLight(home, prepared, output, { env }) {
     result.ref = ref;
     merged.set(item, previous ? { item, ref } : { item, ref, answer });
   }
-  for (const { item } of remaining) merged.set(item, { item, source: "model", answer: answers.get(item) });
+  const first=new Map();
+  for (const {item,request} of remaining){
+    if(!first.has(request))first.set(request,item);
+    const sourceId=first.get(request);
+    if(!answers.has(sourceId))throw Error("Missing model answer");
+    merged.set(item,{item,source:"model",answer:answers.get(sourceId),...(item===sourceId?{}:{reusedFrom:sourceId})});
+  }
   const ordered = [];
   for (let item = 1; item <= prepared.items; item++) {
     if (!merged.has(item)) throw new Error(`Item ${item} sem resposta.`);

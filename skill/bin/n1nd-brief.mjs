@@ -1,3 +1,4 @@
+import { integrationQuestion } from "./n1nd-integration.mjs";
 // Explicit refs stay in-process. Discovery sends only approved snapshots to an
 // isolated Python AST parser, never imports workspace code or executes it.
 import { spawnSync } from 'node:child_process';
@@ -292,7 +293,7 @@ function compileReads(input, { specialized, catalogRequest, resolveRead }) {
     const request = single ? line : line.slice(2);
     const spec = catalogRequest(request);
     const special = specialized(request);
-    if (!spec && !special && !pendingRead.test(request)) return;
+    if (!spec && !special && !pendingRead.test(request) && !integrationQuestion(request)) return;
     reads.push({ request, eligible: Boolean(special || (spec && spec.goal !== 'List JSON keys')) });
   }
 

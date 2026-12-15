@@ -130,6 +130,7 @@ unidades:
   src: { papel: site e painel web }
   windows: { papel: instalador e painel para Windows }
   skill/bin/n1nd-split.mjs: { papel: Separa leituras independentes em prosa para hooks, advise, planos L1GHT e pool. Preserva o pedido inteiro em caso de dúvida. }
+  skill/bin/n1nd-integration.mjs: { papel: Reconhece pedidos de revisão de integração entre dois arquivos em português e inglês. }
   # janitor:units
   skill/bin/agy-bridge.mjs: { papel: Módulo }
   skill/bin/cli-diagnostics.mjs: { papel: Módulo }

@@ -168,3 +168,24 @@ test('brief keeps the pending text and no phantom batch item in telemetry',async
  assert.equal(stats.catalogReceipts,2);
  assert.ok(stats.usageByClient.every(r=>r.incompleteBatches===0));
 });
+
+test('integration review delegates one unique question and preserves both positions',async()=>{
+ const f=fixture();
+ const ask='Avalie os riscos de integração entre api.js e app.js';
+ const req='Revisão de integração: Conte as linhas de a.txt; Calcule o SHA256 de b.txt; '+ask+'; '+ask;
+ const r=await pool(f,req,{report:null});
+ assert.equal(r.code,0,r.err);
+ const {routing}=JSON.parse(r.out);
+ assert.equal(routing.local,2);
+ assert.equal(routing.remote,2);
+ assert.equal(routing.results[3].reusedFrom,3);
+ assert.equal(prompts(f).length,1);
+ assert.equal(prompts(f)[0].split(ask).length,2);
+ assert.doesNotMatch(prompts(f)[0],/a\.txt|b\.txt/);
+});
+test('integration scope and dependencies cannot be dropped',()=>{
+ const f=fixture();
+ for(const end of ['Avalie a integração de api.js com app.js sem rede','depois altere app.js','Explique como api.js se integra com app.js usando o resultado anterior']){
+  assert.doesNotMatch(beforeAgent(f.cwd,f.env,'Revisão de integração: Conte as linhas de a.txt; '+end)||'',/Reuse verified reads/);
+ }
+});

@@ -1,3 +1,4 @@
+import { integrationBody, integrationQuestion } from "./n1nd-integration.mjs";
 import { janitorReceipt } from "./n1nd-janitor.mjs";
 import { openSync, closeSync, readSync, fstatSync, lstatSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
@@ -679,7 +680,7 @@ function independentLocal(q){
 export function splitReadMission(input){
   if(typeof input!=="string" || input.length>4096 || /^[-*] \S/.test(input.trim()) ||
      catalogRequest(input) || extraBriefRead(input,catalogRequest))return;
-  const tasks=splitMission(input,q=>independentLocal(q)||pendingRead.test(q));
+  const tasks=splitMission(integrationBody(input),q=>independentLocal(q)||pendingRead.test(q)||integrationQuestion(q));
   if(tasks?.some(independentLocal))return tasks;
 }
 

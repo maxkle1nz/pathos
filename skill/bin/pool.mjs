@@ -1815,7 +1815,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     const { prepareMixedLight } = await import("./mission-plan.mjs");
     mixed = await prepareMixedLight(readRequest, { cwd, env, partialPlan });
     if (mixed) {
-      route("mixed",mixed.items-mixed.ids.length,mixed.ids.length);
+      route("mixed",mixed.local,mixed.items-mixed.local);
       planLocalDelivery({ tool, mission, noMission, report, cwd, env });
       rawChildArgs = rawChildArgs.map((arg,index)=>index===promptIndex?mixed.prompt:arg);
     }
