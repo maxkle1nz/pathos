@@ -71,4 +71,16 @@ Três manuais sintéticos de 216 linhas e aproximadamente 24 KB cada continham 1
 
 O Qwen com trechos devolveu duas linhas redundantes. Sem descartá-las, apenas dois pacotes eram exatos. A reconstrução local produziu o mesmo texto final dos três resultados integrais aceitos do Inkling. O Qwen usou esforço desativado e os demais esforço baixo. As tarifas diferem. Tokens da API não incluem coordenação. O ensaio favorece correspondências literais, com nomes das opções presentes em todas as frases afetadas. Ainda faltam referências indiretas, alterações espalhadas entre documentos e revisão independente. Nenhuma edição automática foi habilitada.
 
+### Referências indiretas em dois manuais · 15/12/2026
+
+Cinco diffs sintéticos de padrões numéricos, dois manuais de seis linhas por caso, nove mudanças esperadas e um caso já atualizado. A busca literal pela opção alcançou 4/9 edições. Buscar também pelo valor antigo permite recuperar as outras cinco nesta amostra. Comparamos texto integral e linhas com o número antigo, com referências verificadas pelo N1ND. As mesmas cinco tarefas passaram pelos três modelos em cada condição, totalizando 30 chamadas. Aceite exige todas as alterações exatas e nenhuma alteração extra, descartando linhas idênticas.
+
+| Modelo | Casos exatos integral / recortes | Edições extras integral / recortes | Tokens totais integral / recortes |
+|---|---|---|---|
+| Inkling 2 Small | 5/5 e 5/5 | 0 e 0 | 4.919 e 5.035 |
+| GPT-OSS 120B | 0/5 e 0/5 | 11 e 14 | 4.041 e 3.611 |
+| Qwen 3.8 27B | 3/5 e 1/5 | 5 e 6 | 2.195 e 2.106 |
+
+Só Inkling preservou o caso sem mudanças. No integral, todos acertaram as nove edições necessárias. GPT-OSS também modificou exemplos e histórico. Sugestão para o JANITOR em textos curtos com referências indiretas autorizadas e filtradas é preservar o contexto e revisar propostas de reserva antes de gravar. Recortar reduziu a entrada do Inkling de 1.826 para 1.596 tokens, mas a saída aumentou de 3.093 para 3.439. Uma execução por condição, sem inferência de custo líquido, integração ou garantia em documentos reais. A seleção numérica não cobre números escritos por extenso.
+
 [Voltar ao N1ND](README.md) · [Conhecer o PATHOS](../../README.pt-BR.md)
