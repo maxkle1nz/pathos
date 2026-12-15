@@ -121,8 +121,9 @@ export async function buildMissionPlan(input, {
     const { analysisRequest, janitorRequest, catalogRequest, localCatalog } = await import("./n1nd.mjs");
     const { symbolRequest } = await import("./n1nd-symbol.mjs");
     const { compileReadList } = await import("./n1nd-brief.mjs");
+    const { npmCommandRequest } = await import("./n1nd-gold.mjs");
     checklist = compileReadList(input, {
-      specialized: request => janitorRequest(request) || analysisRequest(request) || symbolRequest(request),
+      specialized: request => janitorRequest(request) || analysisRequest(request) || symbolRequest(request) || npmCommandRequest(request),
       catalogRequest, resolveRead: request => localCatalog(cwd, env, request),
     });
     if (checklist && (light || !checklist.pending)) return {

@@ -1,4 +1,4 @@
-const CATALOG_OPERATION=/^(lines|lf-count|find|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing|symbol-location|janitor-status)\/v1$/;
+const CATALOG_OPERATION=/^(lines|lf-count|find|sha256|compare|json-keys|npm-runner|npm-command|compound|git-context|context|manifest|regression|economy|routing|symbol-location|janitor-status)\/v1$/;
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";

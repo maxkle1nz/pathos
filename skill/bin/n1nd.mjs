@@ -1815,6 +1815,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       ...["manifest","context","regression","economy","routing"].map(k=>[k+"/v1","advise","Analyze "+k+" data.json"]),
       ["git-context/v1","advise","Git context"],
       ["janitor-status/v1","advise","Janitor status"],
+      ["npm-command/v1","pool","Como rodar test:cli?"],
       ["npm-runner/v1","advise","Identify npm test runner"],
       ["compound/v1","advise","Count lines in package.json and identify npm test runner"],
       ["preflight/v1","preflight","preflight test"],

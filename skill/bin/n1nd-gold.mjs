@@ -120,7 +120,7 @@ export function route(input) {
 
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { composeBrief, isReadRefusal } from './n1nd-brief.mjs';
+import { composeBrief, isReadRefusal, npmCommandBrief } from './n1nd-brief.mjs';
 import { missionDataHome } from './mission.mjs';
 
 // Store only operation IDs and project digests. Never persist commands, paths or answers.
@@ -218,6 +218,11 @@ function compound(root,env,project,request,parse,parts) {
 
 export function solve(root,env,project,request,parse) {
   if (env.PATHOS_N1ND_AUTO === '0' || typeof request !== 'string' || request.length>600 || /[\r\n]/.test(request)) return;
+  const names=npmCommandRequest(request);
+  if(names){
+    try{return npmCommandBrief(root,names);}
+    catch(error){if(isReadRefusal(error))throw error;return;}
+  }
   const parts=pair(request,parse);
   if (parts) return compound(root,env,project,request,parse,parts);
   return single(root,env,project,request,parse);
@@ -570,6 +575,11 @@ function npmNatural(request) {
 export function inventoryTarget(request) {
   const match=/^(?:verificar|verifique|conferir|confira|validar|valide|checar|cheque|check|validate|verify) (?:os |a |o |the )?(testes|tests|build)(?: (?:locais|local|offline))?[.!]?$/i.exec(request);
   if(match)return match[1].toLowerCase()==='build'?'build':'test';
+}
+
+export function npmCommandRequest(request) {
+  const named=npmNamedTarget(request);
+  return named?[named]:npmDiscovery(request)||npmNatural(request);
 }
 
 export function hybrid(root,request,env,client,batch) {

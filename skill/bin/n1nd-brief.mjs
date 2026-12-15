@@ -16,6 +16,8 @@ export const LIMITS = Object.freeze({
   maxPacketBytes: 8 * 1024,
 });
 
+import {npmScriptName} from './n1nd-npm-target.mjs';
+
 export class BriefError extends Error {
   constructor(code, message) {
     super(code === 'secret'
@@ -330,6 +332,27 @@ export function capabilities() {
     { id: 'python-inventory/v1', examples: ['Inventário Python: `foo`', 'Python inventory: `foo`'],
       accept: 'python-inventory/v1', requirements: ['Python 3.8+', 'UTF-8 .py files', 'Unique module functions', 'No refs or packet'] },
   ];
+}
+
+// Keep the parsed manifest and its proof bound to the same protected bytes.
+export function npmCommandBrief(root,names) {
+  if(!Array.isArray(names)||!names.length||names.length>2 ||
+    !names.every(name=>name==='test'||name==='build'||npmScriptName(name)))return;
+  const path='package.json';
+  const dir=realpathSync(root);
+  const file=loadFile(resolveSafe(dir,checkRelPath(path),path),path,new Map(),dir);
+  if(file.bytes>262144||CONTROL.test(file.text)||file.lines.some(l=>l.includes('\r')))return;
+  assertNoSecret(file.text,'File');
+  const pkg=JSON.parse(file.text);
+  const scripts=pkg?.scripts;
+  if(!scripts || Array.isArray(scripts) || typeof scripts!=='object' ||
+    !names.every(name=>Object.hasOwn(scripts,name)&&typeof scripts[name]==='string'&&scripts[name].trim()))return;
+  const answer={source:path,commands:names.map(n=>n==='test'?'npm test':'npm run '+n),
+    executed:false,passed:null,review:'Review scripts, hooks and isolation before running.'};
+  const operation='npm-command/v1';
+  const refs=[{path,sha256:file.sha256,fileBytes:file.bytes,lines:file.lines.length}];
+  return {answer,receipt:{protocol:PROTOCOL,route:'local',operation,refs,
+    promptSha256:sha256(JSON.stringify({operation,names,refs})),answerSha256:sha256(JSON.stringify(answer))}};
 }
 
 function fileBrief(root, spec) {
