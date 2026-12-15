@@ -59,7 +59,7 @@ function assertNoSecret(text, what) {
   }
 }
 
-function checkText(value, what, { maxBytes = LIMITS.maxTextBytes, secrets = true } = {}) {
+export function checkText(value, what, { maxBytes = LIMITS.maxTextBytes, secrets = true } = {}) {
   if (typeof value !== 'string' || value.trim() === '') fail('invalid_spec', `${what} must be a non-empty string`);
   if (byteLength(value) > maxBytes) fail('too_large', `${what} exceeds ${maxBytes} bytes`);
   if (CONTROL.test(value) || value.includes('�')) fail('invalid_text', `${what} has invalid characters`);

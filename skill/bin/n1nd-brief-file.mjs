@@ -3,6 +3,9 @@
 
 const VERBS = [
   "leia e execute",
+  "execute as tarefas de",
+  "siga o briefing em",
+  "follow the instructions in",
   "siga as instruções de",
   "siga as instrucoes de",
   "execute o briefing em",
@@ -60,22 +63,67 @@ export function briefBody(text) {
     } else if (items && /^[ \t]+\S/.test(line)) {
       out.push(line.replace(/\s+$/, ""));
     } else {
-      return null;
+      return items ? null : proseBody(text);
     }
   }
-  if (!items) return null;
+  if (!items) return proseBody(text);
   const body = out.join("\n").trim();
   return body || null;
 }
 
-export async function readBrief(cwd, prompt) {
+// Prosa PT/EN: leituras e escrita separadas por ponto, vírgula antes de verbo de escrita,
+// ponto e vírgula ou linhas sem marcador. A validação é toda de writeReads; qualquer dúvida => null.
+const WRITE_VERB = "conte|calcule|count|compute|atualize|grave|escreva|crie|salve|gere|registre|update|write|create|save|generate|record";
+const PROSE_SPLIT = new RegExp(`;|\\.(?=\\s+\\p{L})|,\\s+(?:e\\s+|and\\s+)?(?=(?:${WRITE_VERB})\\b)`, "iu");
+
+function normalizeClause(c) {
+  return c
+    .replace(/`([^`\s]+)`/g, "$1")
+    .replace(/\b(de|do|in|of)\s+(?:o\s+|the\s+)?(?:arquivo|file)\s+(?=\S)/i, (_, p) => (/^do$/i.test(p) ? "de" : p) + " ")
+    .replace(/(\s)\.\//g, "$1")
+    .replace(/^\.\//, "")
+    .replace(/^(conte|calcule)\s+(bytes)\b/i, "$1 os $2")
+    .replace(/^(conte|calcule)\s+(?:os\s+)?(linhas)\b/i, "$1 as $2");
+}
+
+function proseBody(text, normalized = false) {
+  const t = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, "\n");
+  const lines = t.split("\n").map((l) => l.trim());
+  let i = 0;
+  while (i < lines.length && !lines[i]) i++;
+  if (i < lines.length && TITLE.test(lines[i])) i++;
+  const rest = lines.slice(i).filter(Boolean);
+  if (!rest.length || rest.some((l) => /^#/.test(l))) return null;
+  const clauses = [];
+  for (const line of rest) {
+    for (const part of line.split(PROSE_SPLIT)) {
+      const c = normalizeClause(part.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, "").replace(/\.$/, "").trim());
+      if (c) clauses.push(c);
+    }
+  }
+  if (clauses.length < 2 || !writeReadsSync(clauses.join("; "))) return null;
+  if (normalized) return clauses.join("; ");
+  const body = rest.join("\n").trim();
+  return body || null;
+}
+
+import { writeReads } from "./n1nd-write-split.mjs";
+function writeReadsSync(s) { return writeReads(s).length > 0; }
+
+export async function readBrief(cwd, prompt, consolidation = false) {
   const file = briefFileRequest(prompt);
   if (!file) return null;
   const { compareLocal } = await import("./n1nd.mjs");
   const chunks = [];
   try {
     compareLocal(cwd, [file], 1, chunks, 65536n, true);
-    return briefBody(new TextDecoder("utf-8", {fatal:true}).decode(Buffer.concat(chunks)));
+    const raw = new TextDecoder("utf-8", {fatal:true}).decode(Buffer.concat(chunks));
+    if (consolidation) {
+      const task = raw.trim().replace(/^# (?:Briefing|Missão|Missao)\r?\n\s*/iu,"").replace(/^[-*] +/,"");
+      return /^(?:consolide (?:as )?entregas|combine deliveries):/iu.test(task) ? task : null;
+    }
+    const body = briefBody(raw);
+    return body && (proseBody(body,true) ?? body);
   } catch { return null; }
 }
 
@@ -84,7 +132,42 @@ export function finalReport(message) {
   if (typeof message !== "string" || message.length > 32768 || /[\0\x1b]/.test(message)) return null;
   const text = message.trim().replace(/\r\n/g,"\n");
   const fields = text.split("\n").filter(line => line.trim());
-  if (fields.length !== 3 || !["Entrega","Evidência","Pendências"].every((name,i) =>
-    fields[i].startsWith(name + ":") && /[\p{L}\d]{2}/u.test(fields[i].slice(name.length + 1)))) return null;
-  return text + "\n";
+  if (fields.length !== 3) return null;
+  const labels = [
+    "Entrega|Delivery|Deliverables?|Delivered",
+    "Evid[êe]ncias?|Evidence|Proof|Provas?",
+    "Pend[êe]ncias?|Pending|Open\\s+items|Remaining|Todo",
+  ];
+  const ok = labels.every((label, i) => {
+    const m = new RegExp(`^(?:[-*•]\\s+)?(?:\\*\\*|__)?(?:${label})\\s*(?::\\s*(?:\\*\\*|__)|(?:\\*\\*|__)\\s*:|:)(.*)$`, "iu").exec(fields[i].trim());
+    if (!m) return false;
+    const value = m[1].replace(/(?:\*\*|__)/g, "").trim();
+    return /[\p{L}\d]{2}/u.test(value) && !PLACEHOLDER.test(value);
+  });
+  return ok ? text + "\n" : null;
+}
+const PLACEHOLDER = /^(?:ok|sim|yes|tbd|todo|xxx+|lorem.*|placeholder|preencher.*|fill.*|texto|text|<[^>]*>|\[[^\]]*\]|\.{2,}|-+)\.?$/i;
+
+// The caller explicitly names every source. No directory scans, model fallback or inferred approvals.
+export async function combineReports(cwd, request) {
+  const match = /^(?:consolide (?:as )?entregas|combine deliveries):\s*(.+)$/iu.exec(request.trim());
+  if (!match) return null;
+  const files = match[1].split(/\s*(?:,|;| e | and )\s*/i);
+  if (files.length < 2 || files.length > 12 ||
+      files.some(name => briefFileRequest("Read and follow " + name) !== name))
+    throw Error("Indique de 2 a 12 relatórios locais distintos.");
+  const { compareLocal } = await import("./n1nd.mjs");
+  const { checkText } = await import("./n1nd-brief.mjs");
+  const versions = compareLocal(cwd,files,2,undefined,32768n).sha256;
+  const entries = files.map((file,i) => {
+    const chunks = [];
+    const hash = compareLocal(cwd,[file],1,chunks,32768n).sha256[0];
+    const text = checkText(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)), "report",{maxBytes:32768});
+    const report = finalReport(text);
+    if (!report || hash !== versions[i]) throw Error("Relatório incompleto ou alterado. Revise as fontes.");
+    return {file,sha256:hash,report:report.trim()};
+  });
+  if (compareLocal(cwd,files,2,undefined,32768n).sha256.some((v,i)=>v!==versions[i]))
+    throw Error("Fontes alteradas durante a consolidação.");
+  return entries.map(({file,sha256,report}) => "## " + file + "\nSHA256 " + sha256 + "\n\n" + report + "\n").join("\n");
 }

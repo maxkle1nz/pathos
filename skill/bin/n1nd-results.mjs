@@ -24,14 +24,14 @@ function database(home){
 }
 // Route reason per RUN (not per attempt). Closed vocabulary; only counts are numeric, never text.
 export const ROUTE_REASONS=["disabled","write","brief-preflight","write-preflight","write-or-unspecified","options","child-args","no-match","list-no-report",
-  "list-unresolved","local","mixed","other-local"];
+  "list-unresolved","local","consolidated","mixed","other-local"];
 const count=x=>Number.isSafeInteger(x)&&x>=0&&x<=12;
 // Returns {reason,local,remote} or null (no row = unclassified). Items matter only for local and mixed.
 export function routeOf(route){
   try{
     const reason=route?.reason;
     if(typeof reason!=="string"||!ROUTE_REASONS.includes(reason))return null;
-    if(reason!=="local"&&reason!=="mixed"&&reason!=="write-preflight"&&reason!=="brief-preflight")return {reason,local:0,remote:0};
+    if(reason!=="local"&&reason!=="consolidated"&&reason!=="mixed"&&reason!=="write-preflight"&&reason!=="brief-preflight")return {reason,local:0,remote:0};
     const {local,remote}=route;
     return count(local)&&count(remote)&&local>0&&local+remote<=12&&(["write-preflight","brief-preflight"].includes(reason)?remote===1&&local<=6:reason==="mixed"?remote>0:remote===0)?{reason,local,remote}:null;
   }catch{return null;}

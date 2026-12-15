@@ -57,6 +57,48 @@ test("briefBody preserva restrições e recusa seções extras, prosa e código"
 });
 
 import {finalReport} from '../bin/n1nd-brief-file.mjs';
+test("briefBody aceita prosa com leituras e escrita, preservando o texto", () => {
+  const a = "Conte as linhas de api.js. Calcule o SHA256 de app.js, crie dados.txt com os resultados.";
+  assert.equal(briefBody(a), a);
+  const b = "# Missão\nConte as linhas de ./api.js\nCalcule o SHA256 do arquivo app.js\nCrie dados.txt";
+  assert.equal(briefBody(b), b.split("\n").slice(1).join("\n"));
+  assert.ok(briefBody("Count the lines in `a.js`; compute SHA256 of b.js; write out.md"));
+  assert.ok(briefBody("Conte as linhas de a.js, e grave r.md"));
+});
+
+test("briefBody em prosa recusa restrições, comandos, caminhos protegidos e sem escrita", () => {
+  for (const t of [
+    "Conte as linhas de a.js; Calcule o SHA256 de b.js",
+    "Conte as linhas de a.js; Grave r.md sem apagar o resto",
+    "Conte as linhas de a.js. Grave r.md. Não altere docs.",
+    "Conte as linhas de .env; Grave r.md",
+    "Conte as linhas de ../a.js; Grave r.md",
+    "Conte as linhas de a.js; Grave r.md; Rode npm test",
+    "Conte as linhas de a.js; Grave r.md e depois conte as linhas de r.md",
+    "Explique tudo\n## Extra\nGrave r.md",
+  ]) assert.equal(briefBody(t), null, t);
+});
+
+test("finalReport aceita Markdown e sinônimos, preservando o texto", () => {
+  const md = "- **Entrega:** arquivo criado\n- **Evidência:** 3 testes passaram\n- **Pendências:** nenhuma";
+  assert.equal(finalReport(md), md + "\n");
+  const en = "Delivery: file written\nEvidence: sha256 matched\nPending: none left";
+  assert.equal(finalReport(en), en + "\n");
+  const b2 = "**Entrega**: feito aqui\n**Evidencia**: 12 linhas\n**Pendencias**: nada";
+  assert.equal(finalReport(b2), b2 + "\n");
+});
+
+test("finalReport recusa placeholders, campos vazios e OK", () => {
+  for (const t of [
+    "Entrega: OK\nEvidência: 3 testes\nPendências: nenhuma",
+    "Entrega: feito\nEvidência: TBD\nPendências: nenhuma",
+    "- **Entrega:** \n- **Evidência:** 3 testes\n- **Pendências:** nenhuma",
+    "Entrega: feito\nEvidência: <preencher>\nPendências: nenhuma",
+    "Delivery: done\nEvidence: ok\nPending: none",
+    "Entrega: feito\nPendências: nenhuma\nEvidência: 3 testes",
+  ]) assert.equal(finalReport(t), null, t);
+});
+
 test('recusa respostas sem relatório completo',()=>{
   for(const text of ['OK','','Entrega: sim\nEvidência: ...\nPendências: nada','texto\nEntrega: sim\nEvidência: sim\nPendências: nada'])
     assert.equal(finalReport(text),null);

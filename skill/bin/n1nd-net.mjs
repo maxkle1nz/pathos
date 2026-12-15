@@ -282,13 +282,13 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
         sum(CASE WHEN r.state IN ('receipt','exit-ok') THEN x.local ELSE 0 END) localItems,
         sum(CASE WHEN r.state IN ('receipt','exit-ok') THEN x.remote ELSE 0 END) modelItems
         FROM runs r JOIN run_routes x ON x.id=r.id
-        WHERE x.reason IN ('disabled','write','brief-preflight','write-preflight','write-or-unspecified','options','child-args','no-match','list-no-report','list-unresolved','local','mixed','other-local')
+        WHERE x.reason IN ('disabled','write','brief-preflight','write-preflight','write-or-unspecified','options','child-args','no-match','list-no-report','list-unresolved','local','consolidated','mixed','other-local')
         AND typeof(x.local)='integer' AND typeof(x.remote)='integer'
         AND x.local BETWEEN 0 AND 12 AND x.remote BETWEEN 0 AND 12 AND x.local+x.remote<=12
         AND (x.reason!='mixed' OR (x.local>0 AND x.remote>0))
-        AND (x.reason!='local' OR (x.local>0 AND x.remote=0))
+        AND (x.reason NOT IN ('local','consolidated') OR (x.local>0 AND x.remote=0))
         AND (x.reason NOT IN ('write-preflight','brief-preflight') OR (x.local BETWEEN 1 AND 6 AND x.remote=1))
-        AND (x.reason IN ('local','mixed','write-preflight','brief-preflight') OR (x.local=0 AND x.remote=0))
+        AND (x.reason IN ('local','consolidated','mixed','write-preflight','brief-preflight') OR (x.local=0 AND x.remote=0))
         GROUP BY r.project,r.client,x.reason`).all()){
         if(inScope(id))(project(id).routing??=[]).push(row);
       }
@@ -330,7 +330,7 @@ export function netAggregate(report){
       byOrigin:Object.fromEntries(["work","unmarked","lab","proof"].map(k=>[k,{runs:0,attempts:0,missing:0,streamTokens:0}])),
       coordinators:Object.fromEntries(["current","other","unknown"].map(k=>[k,{runs:0,attempts:0,missing:0,streamTokens:0,pendingWithoutStop:0}])),
       routing:{noMatch:{unclassified:0},childArgs:{unclassified:0},byReason:Object.fromEntries(["disabled","write","brief-preflight","write-preflight","write-or-unspecified","options","child-args","no-match","list-no-report",
-        "list-unresolved","local","mixed","other-local"].map(k=>[k,0])),unclassified:0,deliveredLocalItems:{},deliveredModelItems:{}},
+        "list-unresolved","local","consolidated","mixed","other-local"].map(k=>[k,0])),unclassified:0,deliveredLocalItems:{},deliveredModelItems:{}},
       baseline:null,netTokens:null,savingsUsd:null,
       // Observed delegation windows between two manual usage marks: separate evidence, never summed with
       // net tokens, savings or explicit coordination, and never split per run.

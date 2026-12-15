@@ -132,7 +132,7 @@ unidades:
   skill/bin/n1nd-split.mjs: { papel: Separa leituras independentes em prosa para hooks, advise, planos L1GHT e pool. Preserva o pedido inteiro em caso de dúvida. }
   skill/bin/n1nd-integration.mjs: { papel: Reconhece pedidos de revisão de integração entre dois arquivos em português e inglês. }
   skill/bin/n1nd-write-split.mjs: { papel: Identifica leituras prévias explícitas em missões de escrita do pool. }
-  skill/bin/n1nd-brief-file.mjs: { papel: Reconhece listas em briefings de escrita e confere a estrutura do relatório final. }
+  skill/bin/n1nd-brief-file.mjs: { papel: Interpreta listas e prosa de escrita, confere a estrutura e reúne relatórios locais por fonte e hash. }
   skill/bin/janitor-worktree.mjs: { papel: "Verifica o registro Git recíproco antes de permitir herança entre worktrees locais." }
   skill/bin/map-extract.mjs: { papel: "Extrai símbolos C, títulos Markdown e importações JavaScript dos arquivos rastreados." }
   skill/bin/map-git.mjs: { papel: "Identifica repositórios, worktrees, revisões e arquivos rastreados pelo Git." }

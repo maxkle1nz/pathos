@@ -232,3 +232,51 @@ test('brief de arquivo prepara cálculos e usa resposta final uma vez', async ()
   assert.equal(readFileSync(join(f.cwd,'job.md'),'utf8'), reply+'\n');
   assert.match(r.err,/report-from-final/);
 });
+
+test('consolida fontes atribuídas sem abrir executor, inclusive pendências',async()=>{
+  const f=fixture();
+  for(const file of ['a.md','b.md']) writeFileSync(join(f.cwd,file),'Entrega: '+file+'\nEvidência: 12 linhas\nPendências: revisão');
+  const r=await pool(f,'Consolide as entregas: a.md, b.md');
+  assert.equal(r.error,undefined);
+  assert.equal(r.code,0,r.err);
+  const text=readFileSync(f.report,'utf8');
+  assert.match(text,/## a\.md[\s\S]*revisão[\s\S]*## b\.md[\s\S]*revisão/);
+  assert.deepEqual(prompts(f),[]);
+});
+test('consolidação incompleta, repetida ou sensível não sai da máquina',async()=>{
+  for(const b of ['OK','Entrega: teste\nEvidência: token=123456789012\nPendências: nada','repetido']){
+    const f=fixture();
+    writeFileSync(join(f.cwd,'a.md'),'Entrega: teste\nEvidência: 12 linhas\nPendências: nada');
+    writeFileSync(join(f.cwd,'b.md'),b);
+    const r=await pool(f,'Consolide entregas: a.md, '+(b==='repetido'?'a.md':'b.md'));
+    assert.ok(r.error);
+    assert.equal(existsSync(f.report),false);
+    assert.deepEqual(prompts(f),[]);
+  }
+});
+
+test('brief de equipe consolida sem modelo e não descarta restrições',async()=>{
+  const f=fixture();
+  for (const name of ['a','b']) writeFileSync(join(f.cwd,name+'.md'),'- **Entrega:** '+name+'.js\n- **Prova:** 5 testes\n- **Pendências:** revisar');
+  writeFileSync(join(f.cwd,'team.txt'),'# Missão\nConsolide entregas: a.md e b.md');
+  const r=await pool(f,'Execute as tarefas de team.txt');
+  assert.equal(r.error,undefined);
+  assert.equal(r.code,0,r.err);
+  assert.equal(prompts(f).length,0);
+  assert.match(readFileSync(f.report,'utf8'),/a\.js[\s\S]*b\.js/);
+  writeFileSync(join(f.cwd,'team.txt'),'Consolide entregas: a.md e b.md\nNão inclua pendências');
+  const blocked=await pool(f,'Execute as tarefas de team.txt',{report:join(f.cwd,'new.md')});
+  assert.ok(blocked.error);
+  assert.equal(prompts(f).length,0);
+});
+test('relatório em Markdown evita retomada e prosa chega como leituras',async()=>{
+  const reply='- **Entrega:** dados.txt\n- **Prova:** sete bytes\n- **Pendências:** revisão';
+  const f=fixture({}, {reply});
+  writeFileSync(join(f.cwd,'brief.txt'),'Conte as linhas de a.txt. Conte os bytes de a.txt, crie dados.txt.');
+  const r=await pool(f,'Leia e execute brief.txt',{readOnly:false,extra:['-s','workspace-write'],report:join(f.cwd,'new.md')});
+  assert.equal(r.error,undefined);
+  assert.equal(r.code,0,r.err);
+  assert.equal(prompts(f).length,1);
+  assert.match(prompts(f)[0],/N1ND pre-edit.*"a.txt":2.*"a.txt":7/);
+  assert.match(r.err,/report-from-final/);
+});

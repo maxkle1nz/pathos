@@ -1833,6 +1833,17 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if (collectWriteReport) rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + reportInstruction : arg);
     }
   }
+  const teamRequest = canonicalRead && (/^(?:consolide (?:as )?entregas|combine deliveries):/iu.test(readRequest.trim())
+    ? readRequest : await (await import("./n1nd-brief-file.mjs")).readBrief(cwd, readRequest, true));
+  if (teamRequest) {
+    const { combineReports } = await import("./n1nd-brief-file.mjs");
+    const text = await combineReports(cwd, teamRequest);
+    if (!text) throw Error("Pedido de consolidação incompleto.");
+    route("consolidated",1);
+    await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+      text,operation:"deliveries/v1",receiptHash:createHash("sha256").update(text).digest("hex"),label:"deliveries/v1"});
+    return 0;
+  }
   if (canonicalRead && !list && readRequest.length <= 600 && !/[\r\n]/.test(readRequest)) {
     // Use the same anchored operations as advise, without an extra prefix filter.
     const { localCatalog } = await import("./n1nd.mjs");
