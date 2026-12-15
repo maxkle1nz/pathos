@@ -280,3 +280,26 @@ test('relatório em Markdown evita retomada e prosa chega como leituras',async()
   assert.match(prompts(f)[0],/N1ND pre-edit.*"a.txt":2.*"a.txt":7/);
   assert.match(r.err,/report-from-final/);
 });
+
+test('grupo usa só entregas concluídas e recusa alteração',async()=>{
+  const f=fixture({PATHOS_N1ND_METRICS:'1'}, {reply:'Entrega: saída.txt\nEvidência: 2 linhas\nPendências: revisar'});
+  const options={readOnly:false,extra:['-s','workspace-write']};
+  for(const i of [2,1]){
+    const r=await pool(f,'Conte as linhas de a.txt; Crie dados.txt',{...options,report:'lote.'+i+'of2.md'});
+    assert.equal(r.error,undefined);
+    if(i===2)assert.ok((await pool(f,'Consolide a missão lote')).error);
+  }
+  const r=await pool(f,'Consolide a missão lote');
+  assert.equal(r.error,undefined);
+  assert.match(readFileSync(f.report,'utf8'),/lote.1of2.md[\s\S]*lote.2of2.md/);
+  writeFileSync(join(f.cwd,'lote.1of2.md'),'Entrega: outra\nEvidência: 1 linha\nPendências: nada');
+  assert.match(String((await pool(f,'Consolide a missão lote',{report:'out.md'})).error),/alterado/);
+  assert.equal(prompts(f).length,2);
+});
+
+test('sem métricas não cria catálogo para procurar grupo', async()=>{
+  const f=fixture();
+  assert.match(String((await pool(f,'Consolide a missão lote')).error),/Sem recibos/);
+  assert.equal(existsSync(join(f.env.PATHOS_MEMORY_HOME,'n1nd-results.sqlite')),false);
+  assert.deepEqual(prompts(f),[]);
+});

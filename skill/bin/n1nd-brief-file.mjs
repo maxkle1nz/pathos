@@ -149,7 +149,7 @@ export function finalReport(message) {
 const PLACEHOLDER = /^(?:ok|sim|yes|tbd|todo|xxx+|lorem.*|placeholder|preencher.*|fill.*|texto|text|<[^>]*>|\[[^\]]*\]|\.{2,}|-+)\.?$/i;
 
 // The caller explicitly names every source. No directory scans, model fallback or inferred approvals.
-export async function combineReports(cwd, request) {
+export async function combineReports(cwd, request, expected) {
   const match = /^(?:consolide (?:as )?entregas|combine deliveries):\s*(.+)$/iu.exec(request.trim());
   if (!match) return null;
   const files = match[1].split(/\s*(?:,|;| e | and )\s*/i);
@@ -159,6 +159,7 @@ export async function combineReports(cwd, request) {
   const { compareLocal } = await import("./n1nd.mjs");
   const { checkText } = await import("./n1nd-brief.mjs");
   const versions = compareLocal(cwd,files,2,undefined,32768n).sha256;
+  if (expected && (versions.length!==expected.length || versions.some((v,i)=>v!==expected[i]))) throw Error("Relatório alterado desde a entrega.");
   const entries = files.map((file,i) => {
     const chunks = [];
     const hash = compareLocal(cwd,[file],1,chunks,32768n).sha256[0];

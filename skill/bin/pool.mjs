@@ -1792,7 +1792,9 @@ async function runPoolMeasured(tool, rawChildArgs, {
   route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":
     allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
     list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
-  let collectWriteReport = false;
+  let collectWriteReport = false, teamSlot;
+  const { groupSlot,groupRequest } = await import("./n1nd-group.mjs");
+  const { teamKey,teamMembers } = await import("./n1nd-results.mjs");
   // Preserve the entire write instruction and its permissions. No script or edit runs here.
   if (!readOnly && !allowPaid && env.PATHOS_N1ND_AUTO !== "0") {
     const index = writePromptIndex(tool, rawChildArgs);
@@ -1806,6 +1808,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if (watch && target && !lstatSync(target, {throwIfNoEntry:false}) && /\.(md|txt)$/i.test(target)) {
         checkNewReport(target);
         collectWriteReport = true;
+        teamSlot = groupSlot(report);
       }
       if (reads.length) {
         const { localCatalog } = await import("./n1nd.mjs");
@@ -1825,7 +1828,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
           values.push([receipt.operation.split("/")[0], answer]);
         }
         if (values.length === reads.length) {
-          const note = "\n\nN1ND pre-edit verified. Reuse these results unless inputs changed or independent verification was requested. Not post-edit validation. " + JSON.stringify(values);
+          const note = "\n\nN1ND pre-edit verified. Use these values directly for unchanged inputs. Check the output against these values instead of rerunning source commands. Recompute if inputs changed or independent checks were requested. Not post-edit validation. " + JSON.stringify(values);
           rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + note : arg);
           route(body ? "brief-preflight" : "write-preflight", values.length, 1);
         }
@@ -1833,11 +1836,17 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if (collectWriteReport) rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + reportInstruction : arg);
     }
   }
-  const teamRequest = canonicalRead && (/^(?:consolide (?:as )?entregas|combine deliveries):/iu.test(readRequest.trim())
+  const group = canonicalRead && groupRequest(readRequest);
+  let expected;
+  if (group) {
+    if (!env.n1ndRun) throw Error("Sem recibos de grupo. Indique os arquivos com Consolide as entregas.");
+    expected=teamMembers(missionDataHome(env),teamKey(cwd,group,env.PATHOS_N1ND_ORIGIN));
+  }
+  const teamRequest = group ? "Consolide entregas: " + groupSlot(group+".1of"+expected.length+".md").files.join(", ") : canonicalRead && (/^(?:consolide (?:as )?entregas|combine deliveries):/iu.test(readRequest.trim())
     ? readRequest : await (await import("./n1nd-brief-file.mjs")).readBrief(cwd, readRequest, true));
   if (teamRequest) {
     const { combineReports } = await import("./n1nd-brief-file.mjs");
-    const text = await combineReports(cwd, teamRequest);
+    const text = await combineReports(cwd, teamRequest,expected);
     if (!text) throw Error("Pedido de consolidação incompleto.");
     route("consolidated",1);
     await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
@@ -2052,6 +2061,16 @@ async function runPoolMeasured(tool, rawChildArgs, {
   };
   const finish = async (code) => {
     await Promise.allSettled(inboxWrites);
+    if (code===0 && teamSlot && env.n1ndRun) {
+      try {
+        const { compareLocal }=await import("./n1nd.mjs");
+        const { finalReport }=await import("./n1nd-brief-file.mjs");
+        const chunks=[];
+        const digest=compareLocal(cwd,[report],1,chunks,32768n).sha256[0];
+        if (!finalReport(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)))) throw Error();
+        env.n1ndRun.group={key:teamKey(cwd,teamSlot.group,env.PATHOS_N1ND_ORIGIN),index:teamSlot.index,total:teamSlot.total,digest};
+      } catch { stderr.write("[N1ND] Entrega fora do grupo. Confira formato e origem.\n"); }
+    }
     if (autoRegistered) {
       delivery.registered = true;
       try {

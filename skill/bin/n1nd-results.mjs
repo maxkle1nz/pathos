@@ -18,6 +18,9 @@ function database(home){
     CREATE TABLE IF NOT EXISTS marks(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT,mark TEXT,at INTEGER);
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
       attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);
+    CREATE TABLE IF NOT EXISTS team_slots(run TEXT PRIMARY KEY,groupKey TEXT,total INTEGER,slot INTEGER,digest TEXT);
+    CREATE INDEX IF NOT EXISTS team_lookup ON team_slots(groupKey);
+    CREATE TABLE IF NOT EXISTS team_turns(id TEXT PRIMARY KEY,project TEXT,client TEXT,runs INTEGER,stream INTEGER,parentTokens INTEGER);
     CREATE TABLE IF NOT EXISTS run_arg_kind(id TEXT PRIMARY KEY,kind TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS run_routes(id TEXT PRIMARY KEY,reason TEXT NOT NULL,local INTEGER NOT NULL,remote INTEGER NOT NULL);`);
   return db;
@@ -68,6 +71,10 @@ export async function runResult(tool,cwd,env,execute){
       try{
         const updated=end.prepare("UPDATE runs SET ended=?,state=?,attempts=?,tokens=?,missing=?,receipt=? WHERE id=?")
           .run(Date.now(),code===0?(run.receipt?"receipt":"exit-ok"):"failed",run.attempts,run.tokens,run.missing,run.receipt,run.id);
+        if(updated.changes===1 && code===0 && run.group){
+          const {key,total,index,digest}=run.group;
+          end.prepare("INSERT INTO team_slots VALUES(?,?,?,?,?)").run(run.id,key,total,index,digest);
+        }
         // Same transaction; a failed route insert never costs the closing update.
         if(updated.changes===1 && route)try{
           end.prepare("INSERT OR IGNORE INTO run_routes VALUES(?,?,?,?)").run(run.id,route.reason,route.local,route.remote);
@@ -81,18 +88,29 @@ export async function runResult(tool,cwd,env,execute){
   }
 }
 export function linkStop(home,project,m,session){
-  if(!session||!m||m.source!=="native-"+m.client||!Number.isSafeInteger(m.totalTokens)||m.totalTokens<0||!m.currentModel)return;
+  if(!session||!m||m.source!=="native-"+m.client||!Number.isSafeInteger(m.totalTokens)||m.totalTokens<0||!m.currentModel||
+     (m.session && hash(m.client+":"+session)!==m.session))return;
 
   const db=database(home),parent=hash(m.client+":"+session);
   try{
     db.exec("BEGIN IMMEDIATE");
     const last=db.prepare("SELECT * FROM stops WHERE parent=?").get(parent);
 
-    const pending=db.prepare("SELECT id,project,ended FROM runs WHERE parent=? AND coverage='pending'").all(parent);
+    const pending=db.prepare("SELECT id,project,ended,state,missing,tokens FROM runs WHERE parent=? AND coverage='pending'").all(parent);
+    // An entire native turn is one observation, never prorated or added to manual windows.
+    const team = pending.length>1 && last?.project===project && last.model===m.currentModel &&
+        last.n<m.totalTokens &&
+        pending.every(r=>r.ended && r.project===project && !r.missing &&
+          Number.isSafeInteger(r.tokens) && r.tokens>=0 && ["receipt","exit-ok","failed"].includes(r.state));
+    if(team) {
+      db.prepare("INSERT OR IGNORE INTO team_turns VALUES(?,?,?,?,?,?)").run(
+        hash(parent+":"+last.n+":"+m.totalTokens),project,m.client,pending.length,
+        pending.reduce((n,r)=>n+r.tokens,0),m.totalTokens-last.n);
+    }
     const single=pending.length===1 && pending[0].ended && pending[0].project===project &&
       last?.project===project && last.n<m.totalTokens && last.model===m.currentModel;
     db.prepare("UPDATE runs SET coord=?,coverage=? WHERE parent=? AND coverage='pending'")
-      .run(single?m.totalTokens-last.n:null,single?"turn-window":!last?"no-baseline":"ambiguous",parent);
+      .run(single?m.totalTokens-last.n:null,single?"turn-window":team?"team-window":!last?"no-baseline":"ambiguous",parent);
     db.prepare("INSERT OR REPLACE INTO stops VALUES(?,?,?,?)").run(parent,m.totalTokens,project,m.currentModel);
     db.exec("COMMIT");
   }finally{db.close();}
@@ -135,4 +153,18 @@ export function linkMark(home,project,m,session,mark){
     db.exec("COMMIT");
     return status;
   }catch(e){try{db.exec("ROLLBACK");}catch{}return "failed";}finally{db.close();}
+}
+
+export function teamKey(cwd,group,origin){
+  return hash(JSON.stringify([cwd,group,origin||"unmarked"]));
+}
+export function teamMembers(home,key){
+  const db=database(home);
+  try {
+    const members=db.prepare("SELECT total,slot,digest FROM team_slots WHERE groupKey=? ORDER BY slot LIMIT 13").all(key);
+    if(members.length<2 || members.length>12 ||
+       members.some((r,i)=>r.slot!==i+1 || r.total!==members.length || !/^[a-f0-9]{64}$/.test(r.digest)))
+      throw Error("Missão incompleta ou ambígua. Confira os relatórios e use um identificador único por lote.");
+    return members.map(r=>r.digest);
+  } finally { db.close(); }
 }

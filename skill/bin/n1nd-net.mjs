@@ -300,6 +300,12 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
         if(reason==='no-match' && DIRECT_REASONS.includes(kind) && inScope(id))(project(id).noMatch??=[]).push({kind,client,runs});
       }
     }
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='team_turns'").get())
+      for(const {project:id,...row} of db.prepare(`SELECT project,client,count(*) turns,sum(runs) runs,
+        sum(stream) streamTokens,sum(parentTokens) parentTokens FROM team_turns GROUP BY project,client`).all()){
+        if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
+          (project(id).teamTurns??=[]).push(row);
+      }
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='windows'").get())
       for(const {project:id,...row} of db.prepare(`SELECT project,client,count(*) windows,sum(runs) runs,sum(attempts) attempts,
         sum(streamTokens) streamTokens,sum(missing) missing,sum(tokens) observedTokens FROM windows GROUP BY project,client`).all()){
@@ -410,6 +416,11 @@ export function netAggregate(report){
     }
     ro.unclassified+=Math.max(0,total-classified);
   }
+  const team=agg.pool.teamTurns={turns:0,runs:0,streamTokens:0,parentTokens:0,totalTokens:null};
+  for(const p of report.projects) for(const w of p.teamTurns||[]){
+    for(const k of ["turns","runs","streamTokens","parentTokens"]) if(valid(w[k])) team[k]+=w[k];
+  }
+  if(team.turns) team.totalTokens=team.streamTokens+team.parentTokens;
   for(const p of report.projects) for(const w of p.nativeIntervals||[]){
     const d=agg.pool.nativeIntervals;
     if(!d)continue;

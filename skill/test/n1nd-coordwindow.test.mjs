@@ -61,3 +61,16 @@ test("invalid input stores nothing",()=>{
  assert.equal(linkMark(root,id,{client:"codex",currentModel:"x",source:"native-codex",totalTokens:1},"","a"),"invalid");
  assert.equal(mark(1,"a"),"no-baseline");
 });
+
+test("team turns count a single native delta and include failed attempts",async()=>{
+ const {root,id,run}=setup();
+ const {linkStop}=await import("../bin/n1nd-results.mjs");
+ const stop=n=>linkStop(root,id,{client:"codex",currentModel:"x",source:"native-codex",totalTokens:n},"private-session");
+ stop(100);await run();await run(1);stop(150);stop(150);
+ assert.deepEqual(netAggregate(netReport(root)).pool.teamTurns,{turns:1,runs:2,streamTokens:10,parentTokens:50,totalTokens:60});
+ const db=new DatabaseSync(join(root,"n1nd-results.sqlite"));
+ try{
+   const rows=db.prepare("SELECT * FROM team_turns").all();
+   assert.equal(rows.length,1);assert.equal(rows[0].parentTokens,50);assert.equal(rows[0].stream,10);
+ }finally{db.close();}
+});
