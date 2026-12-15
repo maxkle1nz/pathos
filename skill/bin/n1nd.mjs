@@ -194,7 +194,7 @@ const help = [
   "  pathos n1nd preflight [test|build] | recipe find <terms> | recipe verify <answerSha256> | recipe syntax [--fresh | --query <queryId> | --batch <dir1> <dir2> ... (2-8 child directories)]",
   "  pathos n1nd brief <mission.brief.json>  (local prompt and receipt; pool --leitura with @brief:mission.brief.json)",
   "  pathos n1nd [--client codex|claude|hermes] read-stream",
-  "  pathos n1nd net [--all]",
+  "  pathos n1nd net [--all] [--intervals]",
   "  pathos n1nd read <relative-file> <literal>",
   "  pathos n1nd review-process <queryId> <child|timeout|other>  (observed diagnosis only)",
   "  pathos n1nd correct <review.json>  (trusted semantic feedback for this workspace)",
@@ -1663,7 +1663,7 @@ export async function prepareBrief(file, cwd) {
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
   if ((action==="stats" || action==="net") && args.length===1 && args[0]==="--help") {
-    emit("pathos n1nd "+action+" [--all | --project <slug>]\n--all includes work catalogs. Session attribution requires a known coordinator. Missing proof leaves net savings null.");
+    emit("pathos n1nd "+action+" [--all | --project <slug>]"+(action==="net"?" [--intervals]":"")+"\n--all includes work catalogs. Session attribution requires a known coordinator. Missing proof leaves net savings null.");
     return 0;
   }
   if(action==="analyze"){
@@ -1676,6 +1676,8 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     emit(JSON.stringify(bindRecipeRoot(cwd,env,...args)));
     return 0;
   }
+  const withIntervals=action==="net" && args.includes("--intervals");
+  if(withIntervals)args.splice(args.indexOf("--intervals"),1);
   if(["stats","net","mine"].includes(action) && args.includes("--project")){
     const current=recipeScope(cwd,env).project;
     if(args.length!==2 || args[0]!=="--project" || !current || current!==args[1])
@@ -1858,6 +1860,18 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     return 0;
   }
   if (action === "net") {
+    if(withIntervals){
+      const rest=args;
+      if(rest.length>1 || (rest.length && rest[0]!=="--all"))throw Error(help);
+      const {nativeIntervals}=await import("./n1nd-intervals.mjs");
+      const data=netReport(missionDataHome(env),rest.length?undefined:projectKey(cwd,env),excludedCatalogs(env),coordinatorIdentity(env),nativeIntervals);
+      const aggregate=netAggregate(data);
+      emit(JSON.stringify({scope:rest.length?"all-work":"current-work",unavailable:data.unavailable,
+        ...aggregate.pool.nativeIntervals,netTokens:null,savingsUsd:null,
+        note:"Coordinator activity between native readings may include unrelated work. Never add to other windows or claim as savings.",
+        projects:data.projects.filter(p=>p.nativeIntervals).map(p=>({project:p.project,intervals:p.nativeIntervals}))}));
+      return 0;
+    }
     if (args.length && (args.length!==1 || args[0]!=="--all")) throw Error(help);
     console.log(JSON.stringify(netReport(missionDataHome(env),args.length?undefined:catalog(cwd,env,"n1nd-metrics").slice(-64),excludedCatalogs(env),coordinatorIdentity(env))));
     return 0;

@@ -111,8 +111,9 @@ export function ledger(events,used=new Map(),strict=false) {
   }
   return [...groups.values()];
 }
-export function netReport(home,only,excluded=new Set(),viewer=null) {
+export function netReport(home,only,excluded=new Set(),viewer=null,intervals=null) {
   const result={projects:[],unavailable:0};
+  if(intervals)result.intervalsRequested=true;
   const projects=new Map(), claimed=new Map();
   function project(id){
     if(!projects.has(id)) projects.set(id,{project:id.slice(0,12),agents:[],activity:[],reads:[]});
@@ -235,6 +236,30 @@ export function netReport(home,only,excluded=new Set(),viewer=null) {
         if(inScope(id))(project(id).coordinators??=[]).push({...row,origin:origins.get(id)||"unmarked"});
       }
     }
+    if(intervals && !registryFailed){
+      // Keep all runs in the interval check, including other projects and lab runs.
+      // A parent session can switch workspaces between two native readings.
+      read(join(home,"state.sqlite"),usage=>{
+        if(!usage.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'").get())return;
+        const runs=db.prepare("SELECT id,parent,project,started,ended,state,attempts,tokens,missing,coverage FROM runs WHERE parent IS NOT NULL").all();
+        const parents=new Set(runs.filter(r=>r.coverage==="pending" && origins.get(r.project)==="work" && !nonWork.has(r.project) &&
+          (!only||only===r.project)).map(r=>r.parent));
+        if(!parents.size)return;
+        const samples=[];
+        for(const row of usage.prepare(`SELECT project,json_extract(payload,'$.session') parent,
+          json_extract(payload,'$.measuredAt') measured,json_extract(payload,'$.totalTokens') n,
+          json_extract(payload,'$.currentModel') model,json_extract(payload,'$.client') client,
+          json_extract(payload,'$.source') source FROM usage ORDER BY seq`).iterate()){
+          if(!parents.has(row.parent))continue;
+          const at=typeof row.measured==="string"?Date.parse(row.measured):NaN;
+          samples.push({...row,at,project:hash("project:"+row.project)});
+        }
+        for(const {project:id,...interval} of intervals(runs.filter(r=>parents.has(r.parent)),samples)){
+          if(origins.get(id)==="work" && !nonWork.has(id) && inScope(id))
+            (project(id).nativeIntervals??=[]).push(interval);
+        }
+      });
+    }
     // Optional per-run route reasons; legacy databases have no table and every run stays unclassified.
     // Items count only for delivered runs (receipt/exit-ok). Reasons and counts are re-validated on read.
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='run_routes'").get())
@@ -285,6 +310,7 @@ export function netAggregate(report){
       baseline:null,netTokens:null,savingsUsd:null,
       // Observed delegation windows between two manual usage marks: separate evidence, never summed with
       // net tokens, savings or explicit coordination, and never split per run.
+      ...(report.intervalsRequested?{nativeIntervals:{windows:0,runs:0,attempts:0,streamTokens:0,observedTokens:null}}:{}),
       delegationWindows:{windows:0,runs:0,attempts:0,streamTokens:0,missing:0,observedTokens:null}},
     limits:["only valid verified direct/script vs plan/route/dispatch pairs with equal request, model and answer",
       "unpaired attempts and their tokens are reported, never netted","overlapping counter windows are not summed",
@@ -341,6 +367,11 @@ export function netAggregate(report){
       if(valid(r.modelItems))ro.deliveredModelItems[who]=(ro.deliveredModelItems[who]||0)+r.modelItems;
     }
     ro.unclassified+=Math.max(0,total-classified);
+  }
+  for(const p of report.projects) for(const w of p.nativeIntervals||[]){
+    const d=agg.pool.nativeIntervals;
+    if(!d)continue;
+    for(const k of Object.keys(d))if(valid(w[k]))d[k]=(d[k]??0)+w[k];
   }
   for(const p of report.projects) for(const w of p.delegationWindows||[]){
     const d=agg.pool.delegationWindows;
