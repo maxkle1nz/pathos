@@ -75,6 +75,7 @@ function save(dir, state) {
 // Keep only the latest successful event per pair in the existing private state.
 // Never serialize an event payload, a filename, a session id or a profile name.
 const hookPairs = [
+  ["pathos", "MissionDone"],
   ["codex", "Stop"], ["codex", "UserPromptSubmit"], ["claude", "Stop"],
   ["antigravity", "Stop"], ["hermes", "pre_llm_call"],
 ];
@@ -104,7 +105,7 @@ function fingerprints(root, config, { makeFenceTracker, proseValue, isProseKind 
   const rendered = new Map(plans.map(p => [p.target, p.after]));
   const lines = new Map();
   const result = {};
-  for (const block of config.blocks) {
+  for (const block of config.blocks ?? []) {
     const { target, id } = block;
     if (!lines.has(target)) {
       const bytes = rendered.get(target) ?? readFileSync(localFile(root, target));
@@ -149,7 +150,7 @@ function restore(root, dir, config, state) {
   assertAuthorized(root, state.digest);
   const record = JSON.parse(readFileSync(localFile(dir, state.backup + ".json", 128 * 1024 * 1024), "utf8"));
   if (record.digest !== state.digest || record.root !== root) throw Error("Backup does not match this project");
-  const targets = new Set(config.blocks.map(b => b.target));
+  const targets = new Set([...(config.blocks ?? []), ...(config.documents ?? [])].map(b => b.target));
   const plans = record.files.map(file => {
     if (!targets.has(file.target)) throw Error("Unapproved backup target");
     const path = localFile(root, file.target);
@@ -215,9 +216,9 @@ async function update(root, dir, action, engine, { allowCerebras, infer, project
     };
     decision = await decide(input, {
       digest, previous: readLedger(dir), infer, retry: action === "apply", allowCerebras: remote,
-      reserve(day) {
+      reserve(day, hour) {
         guard();
-        return budget.reserveCall(dirname(dir), quotaKey, day);
+        return budget.reserveCall(dirname(dir), quotaKey, day, hour);
       },
       save(row) {
         guard();
@@ -228,8 +229,11 @@ async function update(root, dir, action, engine, { allowCerebras, infer, project
   }
   let backup = null;
   let blocks;
+  const review = { infer, retry: action === "apply", previous: action === "enable" ? undefined : state.review };
+  if (config.documents?.length && action !== "enable" && !review.previous) throw Error("Review document configuration and enable again");
   const result = engine.runJanitor(root, config, {
     apply: true,
+    review,
     semantic: decision?.semantic,
     beforeWrite(plans) {
       assertAuthorized(root, digest);
@@ -249,14 +253,16 @@ async function update(root, dir, action, engine, { allowCerebras, infer, project
   const current = fingerprints(root, config, engine);
   if (!blocks) verifyBase(state, current);
   else if (JSON.stringify(current) !== JSON.stringify(blocks)) throw Error("Post-write verification failed");
-  if (action === "enable" || backup) {
+  if (action === "enable" || backup || JSON.stringify(review.next) !== JSON.stringify(state?.review)) {
+    assertAuthorized(root, digest);
     const previous = state?.digest === digest ? state.backup : null;
     save(dir, { version: 1, root, enabled: true, digest, blocks: current,
+      review: review.next,
       semantic: Boolean(input), allowCerebras: Boolean(input && remote), quotaKey,
       hooks: action === "enable" ? [] : hookReceipts(state.hooks),
       backup: backup || previous || null, at: new Date().toISOString() });
   }
-  return { enabled: true, changed: result.changed, checked: result.checked, backup, semantic: decision?.summary };
+  return { enabled: true, changed: result.changed, checked: result.checked, backup, semantic: decision?.summary, documents: result.documents };
 }
 
 async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, project) {
@@ -285,9 +291,11 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
       if (state.allowCerebras) {
         const { callsUsed } = await import("./janitor-budget.mjs");
         semantic.projectCalls = callsUsed(dirname(dir), state.quotaKey, semantic.day);
+        semantic.projectHourCalls = callsUsed(dirname(dir), state.quotaKey, semantic.day, semantic.hour);
       }
     }
     return { root, enabled: Boolean(state?.enabled && matches), authorized: Boolean(state?.enabled), semantic,
+      documents: state?.enabled && matches && state.review ? Object.values(state.review).map(v => v.report) : undefined,
       hooks: state?.enabled && matches ? hookReceipts(state.hooks) : [],
       manifestMatches: matches, backup: state?.backup || null, at: state?.at || null };
   }
@@ -300,13 +308,14 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     const bytes = readConfig(root);
     const config = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, ""));
     const input = engine.semanticInput(root, config);
-    const state = input && loadState(root, dir);
+    const state = (input || config.documents?.length) && loadState(root, dir);
     const digest = hash(bytes);
     const active = state?.enabled && state.digest === digest;
     const decision = input && await decide(input, { digest, previous: active ? readLedger(dir) : null,
       allowCerebras: Boolean(active && state.allowCerebras) });
-    const { changed, checked } = engine.runJanitor(root, config, { apply: false, semantic: decision?.semantic });
-    return { changed, checked, semantic: decision?.summary };
+    const { changed, checked, documents } = engine.runJanitor(root, config, { apply: false, semantic: decision?.semantic,
+      review: { previous: active ? state.review : undefined } });
+    return { changed, checked, documents, semantic: decision?.summary };
   }
   safeDir(dir, action === "enable");
   const lock = join(dir, "lock");
@@ -327,8 +336,9 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
 }
 
 // Hooks must not change the command's stdout or cause an unrelated command to fail.
-export async function autoJanitor(cwd = process.cwd(), hook, { watch = false } = {}) {
-  try { return await dispatch("auto", cwd, hook, false, watch && !hook); }
+export async function autoJanitor(cwd = process.cwd(), hook, { watch = false, delivery = false } = {}) {
+  try { return await dispatch("auto", cwd, hook, false, (watch && !hook) ||
+    (delivery && hook?.client === "pathos" && hook.event === "MissionDone")); }
   catch (error) { return { error: error.message, changed: [] }; }
 }
 
@@ -346,6 +356,7 @@ export async function handleJanitor(args = []) {
     }
     if (["--help", "-h", "help"].includes(action)) {
       console.log(JSON.stringify({ usage, manifest, check: "Exit 1 when stale or unresolved",
+        documents: "Local whole-document review against approved sources. Use enable after reviewing targets and sources.",
         semantic: "Local by default. Only enable --allow-cerebras permits paid fallback on abstention.",
         watch: "Foreground, checks enabled project every 5s", restore: "Restores last batch and pauses auto" }));
       return 0;
@@ -362,7 +373,7 @@ export async function handleJanitor(args = []) {
     if (positional.length > 1 || !["enable", "disable", "status", "check", "apply", "restore", "auto"].includes(action)) throw Error(usage);
     const result = await dispatch(action, process.cwd(), null, allowCerebras, true, project);
     console.log(JSON.stringify({ action, ...result }));
-    return action === "check" && (result.changed.length || result.semantic?.pending) ? 1 : 0;
+    return action === "check" && (result.changed.length || result.semantic?.pending || result.documents?.some(d => d.pending)) ? 1 : 0;
   } catch (error) {
     console.log(JSON.stringify({ action, error: error.message }));
     return 2;

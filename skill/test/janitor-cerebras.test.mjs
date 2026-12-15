@@ -38,6 +38,7 @@ test("single fixed request includes only the topic and ordered sentences as user
   assert.equal(body.model, "qwen-3.8-27b");
   assert.equal(body.reasoning_effort, "none");
   assert.equal(body.stream, false);
+  assert.equal(body.max_completion_tokens, 32);
   assert.equal(body.messages.length, 2);
   assert.deepEqual(JSON.parse(body.messages[1].content), { topic: input.topic, candidates: input.candidates });
   assert.equal(body.response_format.type, "json_schema");
@@ -77,6 +78,17 @@ test("sensitive or malformed values fail before credential lookup or transport",
   assert.equal(touched, 0);
 });
 
+test("1 KiB cap covers the complete UTF-8 question and choices before reading a credential", async () => {
+  let touched = false;
+  const candidates = Array.from({ length: 8 }, (_, n) => n + " " + "área ".repeat(21) + "fim");
+  const payload = JSON.stringify({ topic: input.topic, candidates });
+  assert.ok(payload.length < 1024 && Buffer.byteLength(payload, "utf8") > 1024);
+  await assert.rejects(chooseCerebrasUsing({ ...input, candidates }, {
+    credential() { touched = true; }, request() { touched = true; },
+  }), /input refused/);
+  assert.equal(touched, false);
+});
+
 test("serialization copies validated text only and discards custom toJSON methods", () => {
   const candidates = [...input.candidates];
   candidates.toJSON = () => ["PRIVATE"];
@@ -114,6 +126,14 @@ test("no retries or diagnostic leaks on credential, HTTP, timeout or parsing err
     }), { message: "JANITOR: Cerebras selection unavailable." });
     assert.equal(attempts, ["vault", "no-key"].includes(failure) ? 0 : 1);
   }
+});
+
+test("a reservation from a previous UTC hour cannot start a new request", async () => {
+  let sent = false;
+  await assert.rejects(chooseCerebrasUsing(input, {
+    reservedHour: "2000-01-01T00", credential: () => "synthetic", request() { sent = true; },
+  }), /unavailable/);
+  assert.equal(sent, false);
 });
 
 test("a single deadline of at most 12 seconds covers fetch and reading the response", async t => {

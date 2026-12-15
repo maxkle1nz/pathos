@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join, basename, isAbsolute, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
+import { reviewDocument } from "./janitor-review.mjs";
 import { applyProse, checkProseNew, checkProseOverlap, isProseKind, proseValue as proseValueImpl, semanticText, validateProsePrefix, validateProseTarget } from "./janitor-prose.mjs";
 
 // Value governed by a prose rule inside a decoded .md text (no prefix, no suffix).
@@ -184,14 +185,16 @@ function plainKeys(obj, allowed, label) {
 }
 
 function validateConfig(config) {
-  plainKeys(config, ["version", "blocks"], "config");
+  plainKeys(config, ["version", "blocks", "documents"], "config");
   if (config.version !== 1) fail("config: version deve ser 1");
-  if (!Array.isArray(config.blocks) || config.blocks.length === 0) fail("config: blocks vazio");
-  if (config.blocks.length > JANITOR_LIMITS.maxBlocks) fail("config: blocos demais");
+  const { blocks = [], documents = [] } = config;
+  if (!Array.isArray(documents) || documents.length > 8) fail("config: documents aceita ate 8 documentos");
+  if (!Array.isArray(blocks) || (!blocks.length && !documents.length)) fail("config: blocks vazio");
+  if (blocks.length > JANITOR_LIMITS.maxBlocks) fail("config: blocos demais");
   const seen = new Set();
   const sources = new Set();
   let hasSemantic = false;
-  const out = config.blocks.map((b, i) => {
+  const out = blocks.map((b, i) => {
     const label = `blocks[${i}]`;
     plainKeys(b, ["target", "id", "source", "kind", "prefix", "extension", "topic"], label);
     if (!KINDS.has(b.kind) && !isProseKind(b.kind)) fail(`${label}: kind invalido`);
@@ -239,7 +242,21 @@ function validateConfig(config) {
     return block;
   });
   checkProseOverlap(out);
-  for (const b of out) {
+  const targets = new Set();
+  for (const doc of documents) {
+    plainKeys(doc, ["target", "sources"], "document");
+    if (!Array.isArray(doc.sources) || !doc.sources.length || doc.sources.length > 4) fail("document: 1 a 4 fontes");
+    for (const path of [doc.target, ...doc.sources]) {
+      checkRelPath(path, "document");
+      if (!/\.(md|txt)$/i.test(path)) fail("document: apenas .md ou .txt");
+      validateProseTarget(path.replace(/\.txt$/i, ".md"), "document");
+    }
+    const key = doc.target.toLowerCase();
+    if (targets.has(key) || out.some(b => b.target.toLowerCase() === key && b.target !== doc.target)) fail("document: alvo duplicado");
+    targets.add(key);
+    for (const source of doc.sources) sources.add(source.toLowerCase());
+  }
+  for (const b of [...out, ...documents]) {
     if (sources.has(b.target.toLowerCase())) fail(`alvo tambem e fonte: ${b.target}`);
   }
   return out;
@@ -473,7 +490,7 @@ export function semanticInput(root, config) {
   return readSemantic(realRoot, block, file.text);
 }
 
-export function runJanitor(root, config, { apply = false, beforeWrite, semantic } = {}) {
+export function runJanitor(root, config, { apply = false, beforeWrite, semantic, review = {} } = {}) {
   const realRoot = rootDirectory(root);
   if (beforeWrite !== undefined && typeof beforeWrite !== "function") fail("beforeWrite deve ser funcao");
   if (semantic !== undefined && typeof semantic !== "function") fail("semantic deve ser funcao");
@@ -501,6 +518,17 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic 
     if (!groups.has(k)) groups.set(k, { target: b.target, blocks: [] });
     groups.get(k).blocks.push(b);
   }
+  const sourceFiles = new Map();
+  const documents = [];
+  for (const doc of config.documents ?? []) {
+    const k = doc.target.toLowerCase();
+    if (!groups.has(k)) groups.set(k, { target: doc.target, blocks: [] });
+    const group = groups.get(k);
+    group.sources = doc.sources.map(path => {
+      if (!sourceFiles.has(path)) sourceFiles.set(path, readTextFile(realRoot, path, path));
+      return { path, text: sourceFiles.get(path).text };
+    });
+  }
   const plans = [];
   const blockReport = [];
   for (const [k, g] of groups) {
@@ -512,7 +540,12 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic 
     const marked = g.blocks.filter((b) => !isProseKind(b.kind));
     let work = file.text;
     if (prose.length) work = applyProse(work, prose.map((b) => ({ block: b, value: gen.get(b.id)[0] })), g.target);
-    const next = marked.length ? rewriteTarget(g.target, work, marked, gen) : work;
+    let next = marked.length ? rewriteTarget(g.target, work, marked, gen) : work;
+    if (g.sources) {
+      const doc = reviewDocument(next, g, review);
+      next = doc.text;
+      documents.push(doc.report);
+    }
     const afterBuf = Buffer.concat([file.bom ? Buffer.from([0xef, 0xbb, 0xbf]) : Buffer.alloc(0), Buffer.from(next, "utf8")]);
     if (afterBuf.length > JANITOR_LIMITS.maxFileBytes) fail(`${g.target}: resultado maior que o limite`);
     const changed = !afterBuf.equals(file.buf);
@@ -522,7 +555,8 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic 
 
   const result = {
     changed: plans.map((p) => p.target).sort(),
-    checked: blocks.length,
+    checked: blocks.length + documents.length,
+    ...(documents.length ? { documents } : {}),
     applied: false,
     blocks: blockReport,
   };
@@ -553,6 +587,9 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic 
   const written = [];
   try {
     for (const c of checked) {
+      for (const [path, original] of sourceFiles) {
+        if (!readTextFile(realRoot, path, path).buf.equals(original.buf)) fail(path + ": source changed during generation");
+      }
       verify(c.p); // re-check right before each rename
       atomicWrite(c.abs, c.p.after, c.mode);
       written.push(c);

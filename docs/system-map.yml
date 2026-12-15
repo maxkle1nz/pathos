@@ -13,12 +13,16 @@ unidades:
   .pathos/janitor.json: { papel: fontes e destinos de blocos e linhas de prosa na documentação do PATHOS }
   docs/janitor-usage.md: { papel: exemplo canônico do JANITOR nos dois idiomas e nos guias dos agentes }
   docs/janitor.md: { papel: configuração do JANITOR e referência de comandos e scripts }
+  docs/janitor-facts.md: { papel: limites operacionais de referência do guia do JANITOR }
   skill/bin/janitor.mjs: { papel: autorização local do JANITOR por raiz e manifesto, execução e recuperação }
   skill/bin/janitor-engine.mjs: { papel: validação e atualização dos blocos de documentação a partir das fontes locais }
   skill/bin/janitor-prose.mjs: { papel: "atualização de versões, frases e contagens de arquivos (inline-count) em Markdown por prefixo literal único" }
-  skill/bin/janitor-decision.mjs: { papel: "decisão da regra semantic, cache e limites diários por raiz" }
-  skill/bin/janitor-budget.mjs: { papel: reservas diárias compartilhadas do Cerebras por projeto }
-  skill/bin/janitor-model.mjs: { papel: escolha local de uma frase revisada com Qwen3 1.7B Q8 }
+  skill/bin/janitor-decision.mjs: { papel: "decisão da regra semantic, cache e controle de uso" }
+  skill/bin/janitor-budget.mjs: { papel: reservas do Cerebras por hora e dia UTC compartilhadas por projeto }
+  skill/bin/janitor-model.mjs: { papel: escolha de frase e comparação local de paráfrases com Qwen3 1.7B Q8 }
+  skill/bin/janitor-reader.mjs: { papel: extração de frases em português e inglês com proteção de código e histórico }
+  skill/bin/janitor-pairs.mjs: { papel: comparação de frases com fontes e identificação de conflitos e correções numéricas }
+  skill/bin/janitor-review.mjs: { papel: revisão local de documentos inteiros configurados em documents }
   skill/bin/janitor-cerebras.mjs: { papel: segunda opinião autorizada do Cerebras após abstenção local }
   skill/bin/janitor-index.mjs: { papel: índice Markdown privado de metadados dos documentos da raiz e de docs/ }
   skill/bin/janitor-catalog.mjs: { papel: autorização de raízes cadastradas e atualização dos índices privados }
@@ -109,6 +113,6 @@ unidades:
   windows: { papel: instalador e painel para Windows }
 produtos:
   - { nome: cli, de: [bin, skill/bin, skill/test] }
-  - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-decision.mjs, skill/bin/janitor-budget.mjs, skill/bin/janitor-model.mjs, skill/bin/janitor-cerebras.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md, docs/janitor-options.txt] }
+  - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-reader.mjs, skill/bin/janitor-pairs.mjs, skill/bin/janitor-review.mjs, skill/bin/janitor-decision.mjs, skill/bin/janitor-budget.mjs, skill/bin/janitor-model.mjs, skill/bin/janitor-cerebras.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md, docs/janitor-options.txt] }
   - { nome: site, de: [src, public] }
   - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }

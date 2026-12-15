@@ -48,11 +48,40 @@ The automatic path looks for an enabled project in the current directory or its 
 - The Codex UserPromptSubmit hook or the PATHOS Stop hook in Codex, Claude Code or Antigravity, when installed and active.
 - The Hermes integration on `pre_llm_call`, when enabled.
 - Local `pathos map build`, `pathos session close` or `pathos memory checkpoint` invocations with an implicit project. Help, dry runs and explicit `--project` or `--root` arguments skip this trigger.
+- A mission that reaches `DONE` through the pool or `pathos mission done` without a forced close. JANITOR uses the mission's enabled workspace and can invoke a model if needed. Look for client `pathos` and event `MissionDone` under `hooks` in `pathos janitor status`. Client hooks such as Stop use only rules and cached decisions.
 - A foreground `pathos janitor watch` process, which checks every five seconds while running. This option works independently of client hooks.
 
 The command that triggered a refresh can succeed even when the document update was skipped. Check the documents and run `pathos janitor status` and `pathos janitor check` before relying on them.
 
-In an enabled root, `pathos janitor status` lists the most recent successful check for each client and event under `hooks`. Each entry stores the time, number of files changed and whether the caller set `PATHOS_N1ND_ORIGIN=lab`. A zero count means the check found nothing to update. The flag identifies marked tests. An unmarked call alone cannot establish that the client triggered it. Enabling again clears this history. The monitor and explicit CLI commands leave no hook receipt.
+In an enabled root, `pathos janitor status` lists the most recent successful check for each client and event under `hooks`. Each entry stores the time, number of files changed and whether the caller set `PATHOS_N1ND_ORIGIN=lab`. A zero count means no files changed. The flag identifies marked tests. An unmarked call alone cannot establish that the client triggered it. Enabling again clears this history. The monitor and direct `pathos janitor` commands leave no hook receipt.
+
+## Review whole documents
+
+This guide is itself checked against [operational limits](janitor-facts.md).
+The project watcher checks approved sources every 5 seconds.
+The catalog watcher refreshes the private index every 60 seconds.
+
+The hourly Cerebras limit is 2 requests per project.
+The daily Cerebras limit is 48 requests per project.
+
+Use `documents` when a guide repeats facts from a manual or policy throughout its prose. In a version 1 manifest, list up to eight Markdown or plain-text targets (`.md` or `.txt`) with one to four independent sources each. Keep sources separate from targets and avoid cycles. No markers or prefixes are required. You can omit `blocks` when you use only document review.
+
+```json
+{
+  "version": 1,
+  "documents": [
+    { "target": "guide.md", "sources": ["manual.md", "policy.txt"] }
+  ]
+}
+```
+
+Suppose `guide.md` says “The catalog monitor refreshes every 30s.” and `manual.md` says “The catalog monitor refreshes every 60s.” With a single unambiguous match and no conflicting evidence, JANITOR copies the source sentence into the guide. It checks English and Portuguese prose across each target. Rules handle safe numeric changes. For possible paraphrases, local Qwen3 1.7B compares up to five pairs at a time. A confirmed correction always uses the exact source sentence. Document pairs stay local even when Cerebras is enabled for a separate `semantic` rule.
+
+1. Review the targets and sources. Run `pathos janitor check` and inspect `documents`. This preview and client hooks use only rules and cached decisions.
+2. With permission, run `pathos janitor enable` to apply the plan. Subsequent `pathos janitor apply`, explicit `pathos janitor auto`, `pathos janitor watch` and `MissionDone` can also start local review. Inspect `documents` in `pathos janitor status` and compare the diff with the sources.
+3. Review unresolved text yourself. JANITOR preserves conflicting or unmatched claims, history, examples and code. A clean check cannot establish that every claim is accurate.
+
+JANITOR protects manual edits made after enablement. If a target changes by hand, save the edit, inspect the new document and its sources, then run `pathos janitor enable` again only after approving that baseline. To undo the last batch, use `pathos janitor restore` while all affected files still match the saved output.
 
 ## Choose a source
 
@@ -142,11 +171,13 @@ Use plain text. Keep the `topic` question within 160 characters and the current 
 
 JANITOR keeps the current sentence while it remains on the list, even if the order changes. Otherwise it checks for a cached decision. If a new decision is needed, the model selects an option by number or abstains. JANITOR copies only a listed sentence, preserving the prefix. If the choice remains uncertain or an error occurs, the original sentence stays in place.
 
-On Windows the local selector uses Qwen3 1.7B Q8 on the CPU. The expected files are `D:/Tools/llama.cpp/llama-completion.exe` and `D:/Models/PATHOS-JANITOR/Qwen3-1.7B-Q8_0.gguf`. This integration pins the Windows runtime and model digests in `janitor-model.mjs`. Other builds require a reviewed runtime update. Each root can make up to eight local attempts per UTC day. The separately authorized Cerebras limit is eight attempts per project per UTC day. A failed request still consumes a reservation.
+On Windows the local selector uses Qwen3 1.7B Q8 on the CPU. The expected files are `D:/Tools/llama.cpp/llama-completion.exe` and `D:/Models/PATHOS-JANITOR/Qwen3-1.7B-Q8_0.gguf`. This integration pins the Windows runtime and model digests in `janitor-model.mjs`. Other builds require a reviewed runtime update. Each root can make up to 48 local `semantic` attempts per UTC day.
 
-Registered roots share the budget for their project. For a worktree outside the registry, use `pathos janitor enable --allow-cerebras --project SLUG` to share the registered project's budget. Otherwise an unregistered root gets its own budget. Inspect `semantic.projectCalls` for shared usage. Enabling again without the flag removes remote authorization. Text filters catch known patterns only. Use public options and keep private information out of the list.
+Only the `semantic` rule can use Cerebras, with separate authorization and only after local abstention. Each project can make up to two small requests per fixed UTC hour and 48 per UTC day. The hourly window resets at the top of each hour. The JSON containing `topic` and `candidates` is limited to 1,024 UTF-8 bytes. Responses are limited to 32 tokens. A failed request still consumes its reservation.
 
-Use `pathos janitor check` for a preview without inference. Exit code 1 can indicate a pending choice. Hooks can reuse cached choices. Only `pathos janitor enable`, `pathos janitor apply`, explicit `pathos janitor auto` and `pathos janitor watch` can start inference.
+Registered roots share the budget for their project. For a worktree outside the registry, use `pathos janitor enable --allow-cerebras --project SLUG` to share the registered project's budget. Otherwise an unregistered root gets its own budget. Inspect `semantic.projectHourCalls` for this hour and `semantic.projectCalls` for the UTC day. Text filters catch known patterns only. Use public options and keep private information out of the list.
+
+Use `pathos janitor check` for a preview without inference. Exit code 1 can indicate a pending choice. Client hooks can reuse cached choices. Inference can run on `pathos janitor enable`, `pathos janitor apply`, explicit `pathos janitor auto`, `pathos janitor watch` and `MissionDone`.
 
 In an enabled project, inspect `semantic` in `pathos janitor status` for the last recorded attempt and daily usage. After correcting a model availability issue, use `pathos janitor apply` to retry within the daily limit. Review the resulting line against the question before relying on it.
 
@@ -162,8 +193,8 @@ JANITOR does not execute instructions in source documents or delete project file
 
 | Command at the project root | Effect |
 | --- | --- |
-| `pathos janitor status` | Inspect local authorization, hook receipts, semantic decisions and usage. |
-| `pathos janitor check` | Preview without changing documents or invoking models. Exit 0 means current, 1 means stale or pending and 2 indicates an error. |
+| `pathos janitor status` | Inspect local authorization, hook receipts, document review results, semantic decisions and usage. |
+| `pathos janitor check` | Preview changes and inspect `documents` without changing files or invoking models. Exit 0 means current, 1 means stale or pending and 2 indicates an error. |
 | `pathos janitor enable` | Approve the current manifest locally and apply it. Review the plan again after changing the manifest or moving to another checkout. |
 | `pathos janitor apply` | Refresh an authorized project immediately. |
 | `pathos janitor auto` | Invoke the automatic refresh path on demand. No background daemon monitors the filesystem. |
