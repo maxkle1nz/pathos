@@ -100,6 +100,8 @@ function install() {
     "bin/janitor.mjs", "bin/janitor-engine.mjs", "bin/janitor-watch.mjs",
     "bin/janitor-reader.mjs", "bin/janitor-pairs.mjs", "bin/janitor-review.mjs",
     "bin/janitor-map.mjs", "bin/janitor-map-yaml.mjs", "bin/janitor-map-git.mjs",
+    "bin/janitor-diff.mjs", "bin/janitor-diff-cloud.mjs", "bin/janitor-diff-git.mjs",
+    "bin/janitor-diff-lines.mjs",
     "bin/janitor-model.mjs", "bin/janitor-decision.mjs", "bin/janitor-cerebras.mjs", "bin/janitor-budget.mjs",
     "bin/janitor-prose.mjs", "bin/janitor-index.mjs", "bin/janitor-catalog.mjs"]) {
     if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);

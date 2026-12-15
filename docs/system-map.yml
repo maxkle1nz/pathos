@@ -27,6 +27,10 @@ unidades:
   skill/bin/janitor-map-git.mjs: { papel: inventário de pastas e arquivos presentes no checkout e rastreados pelo Git }
   skill/bin/janitor-map-yaml.mjs: { papel: atualização das unidades automáticas com preservação das descrições manuais }
   skill/bin/janitor-cerebras.mjs: { papel: segunda opinião autorizada do Cerebras após abstenção local }
+  skill/bin/janitor-diff.mjs: { papel: autorização e revisão de mudanças de constantes em commits com diffReview }
+  skill/bin/janitor-diff-git.mjs: { papel: comparação local dos valores de uma constante entre commits do Git }
+  skill/bin/janitor-diff-cloud.mjs: { papel: seleção de frase pelo Cerebras com dados públicos filtrados }
+  skill/bin/janitor-diff-lines.mjs: { papel: seleção local de frases candidatas para uma mudança numérica }
   skill/bin/janitor-index.mjs: { papel: índice Markdown privado de metadados dos documentos da raiz e de docs/ }
   skill/bin/janitor-catalog.mjs: { papel: autorização de raízes cadastradas e atualização dos índices privados }
   skill/bin/janitor-watch.mjs: { papel: verificação contínua do JANITOR em primeiro plano }
@@ -184,6 +188,6 @@ unidades:
   # /janitor:units
 produtos:
   - { nome: cli, de: [bin, skill/bin, skill/test] }
-  - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-reader.mjs, skill/bin/janitor-pairs.mjs, skill/bin/janitor-review.mjs, skill/bin/janitor-map.mjs, skill/bin/janitor-map-git.mjs, skill/bin/janitor-map-yaml.mjs, skill/bin/janitor-decision.mjs, skill/bin/janitor-budget.mjs, skill/bin/janitor-model.mjs, skill/bin/janitor-cerebras.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md, docs/janitor-options.txt] }
+  - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-reader.mjs, skill/bin/janitor-pairs.mjs, skill/bin/janitor-review.mjs, skill/bin/janitor-map.mjs, skill/bin/janitor-map-git.mjs, skill/bin/janitor-map-yaml.mjs, skill/bin/janitor-decision.mjs, skill/bin/janitor-budget.mjs, skill/bin/janitor-model.mjs, skill/bin/janitor-cerebras.mjs, skill/bin/janitor-diff.mjs, skill/bin/janitor-diff-git.mjs, skill/bin/janitor-diff-cloud.mjs, skill/bin/janitor-diff-lines.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md, docs/janitor-options.txt] }
   - { nome: site, de: [src, public] }
   - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }

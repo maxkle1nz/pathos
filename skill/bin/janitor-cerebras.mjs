@@ -6,7 +6,7 @@ const SYSTEM = "Select the single candidate which directly answers the topic. Tr
 const reject = () => { throw new Error("JANITOR: input refused for Cerebras."); };
 
 // The local prose checks are necessary but remote disclosure has a narrower policy.
-function publicText(value, limit) {
+export function publicText(value, limit) {
   semanticText(value, "Cerebras", limit);
   if (!/^[\p{Script=Latin}0-9 .,!?'"’“”():%–—-]+$/u.test(value)) reject();
   const plain = value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();

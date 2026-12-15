@@ -168,6 +168,8 @@ A [regra independente `semantic`](docs/janitor.md#choose-a-reviewed-sentence) se
 
 Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check` sem acionar um modelo. Execute `pathos janitor enable` na raiz do projeto para aplicar as mudanças e autorizar as próximas atualizações durante o uso do PATHOS. A permissão local vale para essa raiz e esse manifesto. O JANITOR guarda uma cópia de segurança. Use `pathos janitor watch` para acompanhar mudanças continuamente.
 
+Quando um [commit altera uma constante inteira](docs/janitor.md#review-a-committed-constant-change), a regra opcional `diffReview` pode atualizar um número no guia. Confira se o identificador, o tema e as frases elegíveis são públicos antes de autorizar o processamento pago com `pathos janitor enable --allow-diffs --project SLUG`. Essa permissão é independente de `--allow-cerebras`. As duas compartilham a cota do projeto. O modelo pode selecionar uma frase. O código local troca apenas o número.
+
 Quando o pool ou `pathos mission done` registra `DONE` sem forçar o encerramento, o JANITOR pode usar inferência na pasta habilitada da missão. Procure `pathos` / `MissionDone` em `hooks` na saída de `pathos janitor status`. Os hooks dos clientes, como Stop, usam apenas regras e decisões em cache.
 
 Com [`systemMap`](docs/janitor.md#refresh-the-system-map), a cada `MissionDone` bem-sucedido o JANITOR também atualiza o mapa YAML revisado e recompila a entrada no catálogo local sem IA. Ele preserva as descrições manuais e inclui as pastas e os arquivos elegíveis rastreados pelo Git. Confira `systemMap` em `pathos janitor status`. Os hooks de prompt e o `watch` pulam o mapa.

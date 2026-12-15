@@ -29,8 +29,16 @@ Client hooks use the cache. `pathos janitor check` skips inference and returns 1
 a pending choice. Inspect `semantic` in `pathos janitor status`. Only use
 `pathos janitor enable --allow-cerebras` with explicit approval for paid
 processing of the filtered question and options after local abstention.
-The current sentence stays local. Only `semantic` may use Cerebras, with up
+The current sentence stays local. Cerebras usage is shared, with up
 to two small requests per fixed UTC hour per project and 48 per UTC day.
+
+For `diffReview`, review the public identifier, topic and matching sentences
+before authorizing paid reviews with `pathos janitor enable --allow-diffs --project SLUG`.
+This separate permission records a local Git baseline. After a descendant
+commit changes an integer constant, only explicit `apply`, explicit `auto`
+or successful `MissionDone` can trigger review. The model selects a sentence
+and local code changes only the number. Preview with `pathos janitor check`
+and inspect `diffReview` in `pathos janitor status`.
 
 Use `documents` to review English or Portuguese prose without prefixes.
 Check up to eight Markdown or plain-text targets against up to four

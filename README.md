@@ -168,6 +168,8 @@ The separate [`semantic` rule](docs/janitor.md#choose-a-reviewed-sentence) selec
 
 Review `.pathos/janitor.json` and preview the changes with `pathos janitor check` without invoking a model. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. The permission is local to that root and manifest. JANITOR keeps a backup. Run `pathos janitor watch` for continuous updates.
 
+For a [committed change to an integer constant](docs/janitor.md#review-a-committed-constant-change), the optional `diffReview` rule can update one number in a guide. Review the public identifier, topic and eligible sentences before authorizing paid processing with `pathos janitor enable --allow-diffs --project SLUG`. This permission is independent of `--allow-cerebras`. Both share the project budget. The model can select a sentence. Local code changes only the number.
+
 When the pool or `pathos mission done` records a non-forced `DONE`, JANITOR can use inference in the mission's enabled workspace. Look for `pathos` / `MissionDone` under `hooks` in `pathos janitor status`. Client hooks such as Stop use only rules and cached decisions.
 
 With [`systemMap`](docs/janitor.md#refresh-the-system-map), each successful `MissionDone` also refreshes the reviewed YAML map and rebuilds its local catalog entry without AI. JANITOR preserves manual descriptions and adds eligible Git-tracked folders and files. Check `systemMap` in `pathos janitor status`. Prompt hooks and `watch` skip the map.
