@@ -281,6 +281,10 @@ pathos janitor check
 
 ## System Map
 
+- To automate an existing reviewed YAML map, use `{"version":1,"systemMap":{"target":"docs/system-map.yml","project":"pathos","include":["skill/bin"]}}` in `.pathos/janitor.json`. This works on its own. Match `project` to the target's `projeto`. Top-level folders come from tracked paths. Optional `include` subtrees add files present in both the Git index and the checkout. Git history uses commits.
+- Preview with `pathos janitor check`. With permission, `pathos janitor enable` applies the plan with a protected backup. Preserve manual entries outside the `# janitor:units` and `# /janitor:units` markers in `unidades`. Check `systemMap` in `pathos janitor status` and verify an entry with `pathos map context --project pathos --files skill/bin/janitor.mjs`.
+- Explicit `pathos janitor apply`, `pathos janitor auto` and successful, non-forced `MissionDone` events also refresh the map in the authorized workspace. Each such delivery rebuilds the local catalog map without AI. Prompt hooks and `pathos janitor watch` skip map updates.
+
 - Before answering what we did or what changed since a date or ref, or drafting release notes, run `pathos map since <ref|AAAA-MM-DD> [--project <slug>] [--until <ref|data>] [--budget <tokens>] [--json]` and use its local evidence.
 
 - `pathos map build [--root <dir>] [--manifest <yml>] [--project <slug>] [--json]` saves a snapshot in the local catalog. The default manifest is `.pathos/map.yml` under the scan root. Fix any validation problems shown in the result and build again.

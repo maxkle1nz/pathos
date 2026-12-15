@@ -46,6 +46,12 @@ When the pool or `pathos mission done` records a non-forced `DONE`, JANITOR
 can use inference in the mission's enabled workspace. Look for the `pathos`
 / `MissionDone` receipt. Client Stop hooks use only rules and cached choices.
 
+For a reviewed YAML map, preview `systemMap` with `pathos janitor check`
+before enabling it. Explicit `enable`, `apply`, `auto` and successful,
+non-forced `MissionDone` events refresh the map locally without AI. Prompt
+hooks and `watch` skip it. Inspect `systemMap` in `pathos janitor status`.
+Keep handwritten unit descriptions outside the generated YAML block.
+
 Use `pathos janitor index` to refresh a private document index outside the
 project. Review registered roots before `pathos janitor catalog enable`.
 `pathos janitor catalog watch` refreshes authorized indexes every 60 seconds.

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "systemMap": {"target":"docs/system-map.yml","project":"pathos","include":["skill/bin"]},
   "documents": [
     {"target": "docs/janitor.md", "sources": ["docs/janitor-facts.md"]}
   ],

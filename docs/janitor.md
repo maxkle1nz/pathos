@@ -55,6 +55,29 @@ The command that triggered a refresh can succeed even when the document update w
 
 In an enabled root, `pathos janitor status` lists the most recent successful check for each client and event under `hooks`. Each entry stores the time, number of files changed and whether the caller set `PATHOS_N1ND_ORIGIN=lab`. A zero count means no files changed. The flag identifies marked tests. An unmarked call alone cannot establish that the client triggered it. Enabling again clears this history. The monitor and direct `pathos janitor` commands leave no hook receipt.
 
+## Refresh the system map
+
+Use `systemMap` to keep an existing, reviewed YAML map in sync with the checkout. This is a complete version 1 `.pathos/janitor.json` for a project that only maintains its map. You can also add `systemMap` alongside `blocks` or `documents`.
+
+```json
+{
+  "version": 1,
+  "systemMap": {
+    "target": "docs/system-map.yml",
+    "project": "pathos",
+    "include": ["skill/bin"]
+  }
+}
+```
+
+Set `project` to the exact value of `projeto` in the target YAML. JANITOR inventories top-level folders from tracked files. The optional `include` list selects additional subtrees for individual file entries. A file must be in the Git index and present in the checkout. For example, an untracked file under `skill/bin` stays out of the map until you stage it. Git history still reflects commits.
+
+1. Run `pathos janitor check` at the root. Review the proposed units and the existing descriptions before granting write access.
+2. Run `pathos janitor enable` to authorize and apply the reviewed manifest. JANITOR protects the previous YAML with a backup and preserves handwritten entries. It manages entries between `# janitor:units` and `# /janitor:units` under `unidades`. Keep manual descriptions outside those markers.
+3. Check `systemMap` in `pathos janitor status` and inspect the diff. For this example, use `pathos map context --project pathos --files skill/bin/janitor.mjs` to verify the role recorded in the local catalog.
+
+In an authorized workspace, `pathos janitor apply`, explicit `pathos janitor auto` and a successful, non-forced `MissionDone` also refresh the map. On each such delivery JANITOR rebuilds the catalog map locally using Node and Git, without calling a model. Prompt hooks and `pathos janitor watch` skip this work. The separate private document index has its own authorization.
+
 ## Review whole documents
 
 This guide is itself checked against [operational limits](janitor-facts.md).
@@ -193,7 +216,7 @@ JANITOR does not execute instructions in source documents or delete project file
 
 | Command at the project root | Effect |
 | --- | --- |
-| `pathos janitor status` | Inspect local authorization, hook receipts, document review results, semantic decisions and usage. |
+| `pathos janitor status` | Inspect local authorization, hook receipts, `systemMap`, document review results, semantic decisions and usage. |
 | `pathos janitor check` | Preview changes and inspect `documents` without changing files or invoking models. Exit 0 means current, 1 means stale or pending and 2 indicates an error. |
 | `pathos janitor enable` | Approve the current manifest locally and apply it. Review the plan again after changing the manifest or moving to another checkout. |
 | `pathos janitor apply` | Refresh an authorized project immediately. |

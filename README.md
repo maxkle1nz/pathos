@@ -170,6 +170,8 @@ Review `.pathos/janitor.json` and preview the changes with `pathos janitor check
 
 When the pool or `pathos mission done` records a non-forced `DONE`, JANITOR can use inference in the mission's enabled workspace. Look for `pathos` / `MissionDone` under `hooks` in `pathos janitor status`. Client hooks such as Stop use only rules and cached decisions.
 
+With [`systemMap`](docs/janitor.md#refresh-the-system-map), each successful `MissionDone` also refreshes the reviewed YAML map and rebuilds its local catalog entry without AI. JANITOR preserves manual descriptions and adds eligible Git-tracked folders and files. Check `systemMap` in `pathos janitor status`. Prompt hooks and `watch` skip the map.
+
 To find documents without editing them, run `pathos janitor index`. It builds a private Markdown index outside the project from file metadata in the root and directly in `docs/`. For registered projects, [review the roots](docs/janitor.md#index-documents-without-editing-them) before running `pathos janitor catalog enable`. Use `pathos janitor catalog watch` to refresh authorized indexes every 60 seconds. Indexing grants no permission to edit documents.
 
 Package version in this checkout

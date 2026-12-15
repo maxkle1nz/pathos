@@ -170,6 +170,8 @@ Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check` sem a
 
 Quando o pool ou `pathos mission done` registra `DONE` sem forçar o encerramento, o JANITOR pode usar inferência na pasta habilitada da missão. Procure `pathos` / `MissionDone` em `hooks` na saída de `pathos janitor status`. Os hooks dos clientes, como Stop, usam apenas regras e decisões em cache.
 
+Com [`systemMap`](docs/janitor.md#refresh-the-system-map), a cada `MissionDone` bem-sucedido o JANITOR também atualiza o mapa YAML revisado e recompila a entrada no catálogo local sem IA. Ele preserva as descrições manuais e inclui as pastas e os arquivos elegíveis rastreados pelo Git. Confira `systemMap` em `pathos janitor status`. Os hooks de prompt e o `watch` pulam o mapa.
+
 Para localizar documentos sem editá-los, execute `pathos janitor index`. Ele cria um índice Markdown privado fora do projeto com os metadados dos arquivos da raiz e do primeiro nível de `docs/`. Para projetos cadastrados, [confira as raízes](docs/janitor.md#index-documents-without-editing-them) antes de executar `pathos janitor catalog enable`. Use `pathos janitor catalog watch` para atualizar os índices autorizados a cada 60 segundos. A indexação não dá permissão para editar documentos.
 
 Versão do pacote nesta cópia do repositório

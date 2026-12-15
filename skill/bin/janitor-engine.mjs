@@ -185,11 +185,22 @@ function plainKeys(obj, allowed, label) {
 }
 
 function validateConfig(config) {
-  plainKeys(config, ["version", "blocks", "documents"], "config");
+  plainKeys(config, ["version", "blocks", "documents", "systemMap"], "config");
   if (config.version !== 1) fail("config: version deve ser 1");
   const { blocks = [], documents = [] } = config;
   if (!Array.isArray(documents) || documents.length > 8) fail("config: documents aceita ate 8 documentos");
-  if (!Array.isArray(blocks) || (!blocks.length && !documents.length)) fail("config: blocks vazio");
+  if (config.systemMap !== undefined) {
+    const rule = config.systemMap;
+    plainKeys(rule, ["target", "project", "include"], "systemMap");
+    checkRelPath(rule.target, "systemMap.target");
+    if (!/^(?:docs\/system-map|\.pathos\/map)\.ya?ml$/.test(rule.target) ||
+        typeof rule.project !== "string" || !/^[a-z0-9][a-z0-9._-]{0,95}$/.test(rule.project)) fail("invalid systemMap target or project");
+    if (rule.include !== undefined) {
+      if (!Array.isArray(rule.include) || rule.include.length > 32) fail("invalid systemMap.include");
+      for (const path of rule.include) checkRelPath(path, "systemMap.include");
+    }
+  }
+  if (!Array.isArray(blocks) || (!blocks.length && !documents.length && !config.systemMap)) fail("config: blocks vazio");
   if (blocks.length > JANITOR_LIMITS.maxBlocks) fail("config: blocos demais");
   const seen = new Set();
   const sources = new Set();
@@ -242,6 +253,7 @@ function validateConfig(config) {
     return block;
   });
   checkProseOverlap(out);
+  if (config.systemMap && sources.has(config.systemMap.target.toLowerCase())) fail("systemMap target is a block source");
   const targets = new Set();
   for (const doc of documents) {
     plainKeys(doc, ["target", "sources"], "document");
@@ -490,7 +502,7 @@ export function semanticInput(root, config) {
   return readSemantic(realRoot, block, file.text);
 }
 
-export function runJanitor(root, config, { apply = false, beforeWrite, semantic, review = {} } = {}) {
+export function runJanitor(root, config, { apply = false, beforeWrite, semantic, review = {}, systemMap } = {}) {
   const realRoot = rootDirectory(root);
   if (beforeWrite !== undefined && typeof beforeWrite !== "function") fail("beforeWrite deve ser funcao");
   if (semantic !== undefined && typeof semantic !== "function") fail("semantic deve ser funcao");
@@ -553,14 +565,24 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic,
     if (changed) plans.push({ target: g.target, before: file.buf, after: afterBuf });
   }
 
+  let map, mapBytes;
+  if (config.systemMap && systemMap) {
+    const { target } = config.systemMap;
+    const file = readTextFile(realRoot, target, target);
+    map = systemMap.plan(realRoot, config.systemMap, file.text, systemMap.previous, apply);
+    mapBytes = Buffer.from((file.bom ? "\uFEFF" : "") + map.text);
+    if (mapBytes.length > JANITOR_LIMITS.maxFileBytes) fail("System Map exceeds file limit");
+    if (!mapBytes.equals(file.buf)) plans.push({ target, before: file.buf, after: mapBytes });
+  }
   const result = {
     changed: plans.map((p) => p.target).sort(),
-    checked: blocks.length + documents.length,
+    checked: blocks.length + documents.length + Number(Boolean(map)),
+    ...(map ? { systemMap: map.report } : {}),
     ...(documents.length ? { documents } : {}),
     applied: false,
     blocks: blockReport,
   };
-  if (!apply || plans.length === 0) return result;
+  if (!apply || (!plans.length && !map)) return result;
 
   // Phase 2: hand copies to the caller (backup) before touching anything.
   if (beforeWrite) {
@@ -586,6 +608,7 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic,
   }
   const written = [];
   try {
+    map?.verify();
     for (const c of checked) {
       for (const [path, original] of sourceFiles) {
         if (!readTextFile(realRoot, path, path).buf.equals(original.buf)) fail(path + ": source changed during generation");
@@ -593,6 +616,12 @@ export function runJanitor(root, config, { apply = false, beforeWrite, semantic,
       verify(c.p); // re-check right before each rename
       atomicWrite(c.abs, c.p.after, c.mode);
       written.push(c);
+    }
+    if (map) {
+      const { target } = config.systemMap;
+      systemMap.guard();
+      if (!readTextFile(realRoot, target, target).buf.equals(mapBytes)) fail("System Map changed before publication");
+      map.publish();
     }
   } catch (err) {
     const stuck = [];
