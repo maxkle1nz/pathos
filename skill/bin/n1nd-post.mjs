@@ -160,9 +160,10 @@ async function run(e, client) {
       try{
         const telemetry={};
         const file=sourceOf(e,root,true,telemetry);
-        if(file){
+        const nativeRead=e.tool_name==="Read" && client==="claude";
+        if(file && !(nativeRead && (Object.hasOwn(e.tool_input,"offset") || Object.hasOwn(e.tool_input,"limit")))){
           const {observeRead}=await import("./n1nd.mjs");
-          observeRead(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},file,id+":"+e.tool_use_id,output,telemetry.raw);
+          observeRead(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},file,id+":"+e.tool_use_id,output,telemetry.raw,nativeRead);
         }
       }catch{ /* optional, independent of the pending request */ }
     }
