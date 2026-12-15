@@ -1,3 +1,4 @@
+import { DIRECT_REASONS } from "./n1nd-reasons.mjs";
 import { READ_ARG_REASONS as ARG_KINDS } from "./n1nd-read-args.mjs";
 import {createHash,randomUUID} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
@@ -70,7 +71,8 @@ export async function runResult(tool,cwd,env,execute){
         // Same transaction; a failed route insert never costs the closing update.
         if(updated.changes===1 && route)try{
           end.prepare("INSERT OR IGNORE INTO run_routes VALUES(?,?,?,?)").run(run.id,route.reason,route.local,route.remote);
-          if(route.reason==="child-args" && ARG_KINDS.includes(run.route.kind))
+          if((route.reason==="child-args" && ARG_KINDS.includes(run.route.kind)) ||
+             (route.reason==="no-match" && DIRECT_REASONS.includes(run.route.kind)))
             end.prepare("INSERT OR IGNORE INTO run_arg_kind VALUES(?,?)").run(run.id,run.route.kind);
         }catch{}
         end.exec("COMMIT");

@@ -1,3 +1,4 @@
+import { directReason } from "./n1nd-reasons.mjs";
 import { isReadRefusal } from "./n1nd-brief.mjs";
 import { readPromptIndex, readArgReason } from "./n1nd-read-args.mjs";
 import { spawn, spawnSync } from "node:child_process";
@@ -1765,7 +1766,9 @@ async function runPoolMeasured(tool, rawChildArgs, {
   // Record one routing decision per run, even if an account fails and the pool retries.
   const route=(reason,local=0,remote=0)=>{
     if(env.n1ndRun)env.n1ndRun.route=reason==="child-args"
-      ? {reason,kind:readArgReason(tool,rawChildArgs)} : {reason,local,remote};
+      ? {reason,kind:readArgReason(tool,rawChildArgs)}
+      : reason==="no-match" ? {reason,kind:directReason(readRequest,{choice:"direct"})}
+      : {reason,local,remote};
   };
   const list=canonicalRead && /^[-*] \S/.test(readRequest);
   route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":

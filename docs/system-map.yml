@@ -71,7 +71,7 @@ unidades:
   skill/bin/n1nd-worker.mjs: { papel: N1ND → leitor local com expiração e origem explícita }
   skill/bin/n1nd-loop.mjs: { papel: N1ND → leitor persistente autenticado em loopback }
   skill/bin/n1nd-pool.mjs: { papel: N1ND → custos observados por tentativa do pool }
-  skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados com coordenação, exclusão de sobreposições, janelas do delegador, intervalos nativos, rotas, origem, resultados, tentativas e cobertura do pool }
+  skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados com coordenação, exclusão de sobreposições, janelas do delegador, intervalos nativos, rotas, temas sem correspondência, origem, resultados, tentativas e cobertura do pool }
   skill/bin/n1nd-read.mjs: { papel: N1ND → índice local compartilhado por origem e conteúdo e verificação de projeto externo }
   skill/bin/n1nd-symbol.mjs: { papel: N1ND → localiza função Python única e entrega trecho numerado com recibo }
   skill/bin/n1nd-hermes-stats.mjs: { papel: N1ND → audita próxima rodada Hermes sob demanda em agregados locais }
