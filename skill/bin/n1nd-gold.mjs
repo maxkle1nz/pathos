@@ -564,6 +564,11 @@ function npmNatural(request) {
   }
 }
 
+export function inventoryTarget(request) {
+  const match=/^(?:verificar|verifique|conferir|confira|validar|valide|checar|cheque|check|validate|verify) (?:os |a |o |the )?(testes|tests|build)(?: (?:locais|local|offline))?[.!]?$/i.exec(request);
+  if(match)return match[1].toLowerCase()==='build'?'build':'test';
+}
+
 export function hybrid(root,request,env,client,batch) {
   const plain=npmDiscovery(request);
   const natural=plain?undefined:npmNatural(request);
@@ -580,15 +585,14 @@ export function hybrid(root,request,env,client,batch) {
     !natural&&/\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const diagnostic=error||symptom?{code:error?.[1],symptom,lines:new Map()}:undefined;
-    const snap={};
-    const result=batch && !discovery && !diagnostic && !search && !syntax
-      ? (batch.inventory ??= preflight(root))
-      : inventory(root,diagnostic,snap);
+    const target=inventoryTarget(request);
+    const snap=batch && target ? batch : {};
+    const result=snap.inventory ??= inventory(root,diagnostic,snap);
     if(!result.answer.recipes.length)return;
+    const available=name=>typeof snap.scripts?.[name]==='string' && snap.scripts[name].trim() &&
+      result.answer.recipes.some(r=>r.source==='package.json'&&r.name===name);
     if(discovery){
-      const scripts=snap.scripts;
-      if(!discovery.every(name=>typeof scripts?.[name]==='string' && scripts[name].trim() &&
-        result.answer.recipes.some(r=>r.source==='package.json'&&r.name===name)))return;
+      if(!discovery.every(available))return;
       const commands=discovery.map(name=>name==='test'?'npm test':'npm run build');
       return {choice:'hybrid',partial:true,syntaxEligible:false,...result,commands,
         remaining:'package.json: '+commands.join(', ')+'. Inventory only. Review scripts and isolation. No build or test ran.'};
@@ -614,8 +618,9 @@ export function hybrid(root,request,env,client,batch) {
     if(eligible && env && env.PATHOS_N1ND_AUTO!=='0'){
       try{proof=syntaxProof(root,env,client,syntax?'normal':'lookup',result);}catch{}
     }
-    return {choice:'hybrid',partial:true,syntaxEligible:eligible,...result,...(proof?{proof}:{}),
-      remaining:(result.answer.isolationRisk?'Check sibling imports and sys.path under Python -I. ':'')+
+    const commands=target && available(target)?[target==='test'?'npm test':'npm run build']:undefined;
+    return {choice:'hybrid',partial:true,syntaxEligible:eligible,...result,...(proof?{proof}:{}),...(commands?{commands}:{}),
+      remaining:(commands?'Root package.json only. Review scripts and hooks. Offline use unverified. ':'')+(result.answer.isolationRisk?'Check sibling imports and sys.path under Python -I. ':'')+
         (result.answer.recipes.some(r=>r.unresolvedImports?.length)?'Resolve flagged imports in the target Python environment. ':'')+
         'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
   }catch{return;}
