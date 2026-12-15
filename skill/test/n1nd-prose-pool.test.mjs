@@ -53,12 +53,12 @@ function fixture(extraEnv = {}, executor = {}) {
   return { root, cwd, env, log, report: join(root, 'relatorio.json') };
 }
 
-async function pool(f, request, { readOnly = true, report = f.report } = {}) {
+async function pool(f, request, { extra = [], readOnly = true, report = f.report } = {}) {
   let out = '', err = '', code, error;
   const sink = target => ({ write: chunk => { target.push(chunk); return true; } });
   const o = [], e = [];
   try {
-    code = await runPool('codex', ['exec', '-m', 'test-model', request], {
+    code = await runPool('codex', ['exec', '-m', 'test-model', ...extra, request], {
       readOnly, report, cwd: f.cwd, env: f.env, allowWindowsUac: true,
       stdout: sink(o), stderr: sink(e), guardInbox: null,
     });
@@ -188,4 +188,33 @@ test('integration scope and dependencies cannot be dropped',()=>{
  for(const end of ['Avalie a integração de api.js com app.js sem rede','depois altere app.js','Explique como api.js se integra com app.js usando o resultado anterior']){
   assert.doesNotMatch(beforeAgent(f.cwd,f.env,'Revisão de integração: Conte as linhas de a.txt; '+end)||'',/Reuse verified reads/);
  }
+});
+
+test('write preflight preserves instruction and model dispatch', async () => {
+  const f = fixture();
+  const request = LOCAL + '; Atualize relatorio.md com os resultados';
+  const result = await pool(f, request, {readOnly:false, extra:['-s','workspace-write']});
+  assert.equal(result.error, undefined);
+  assert.equal(result.code, 0, result.err);
+  const [prompt] = prompts(f);
+  assert.ok(prompt.startsWith(request + '\n\nN1ND pre-edit'));
+  assert.ok(prompt.includes('["lines",{"a.txt":2}]'));
+  assert.ok(prompt.includes('["bytes",{"a.txt":7}]'));
+  assert.ok(prompt.includes('["sha256",{"b.txt":'));
+  assert.equal(prompts(f).length, 1);
+});
+test('write preflight leaves unclear, missing, disabled and post-edit checks intact', async () => {
+  for (const [request, extra, auto] of [
+    ['Conte as linhas de a.txt; Atualize r.md', [], '1'],
+    ['Conte as linhas de a.txt; Atualize r.md', ['-s','workspace-write'], '0'],
+    ['Atualize a.txt; Conte as linhas de a.txt', ['-s','workspace-write'], '1'],
+    ['Conte as linhas de a.txt; Conte os bytes de missing.txt; Atualize r.md', ['-s','workspace-write'], '1'],
+  ]) {
+    const f = fixture({PATHOS_N1ND_AUTO:auto});
+    const result = await pool(f,request,{readOnly:false,extra});
+    assert.equal(result.error,undefined);
+    assert.equal(prompts(f).length, 1);
+    assert.equal(prompts(f)[0].split("\n\n---")[0],request);
+    assert.doesNotMatch(prompts(f)[0],/N1ND pre-edit/);
+  }
 });

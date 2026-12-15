@@ -56,7 +56,7 @@ function isPrompt(a) {
 }
 
 // Returns { index } for an accepted shape or { reason } for a rejected one.
-function scan(tool, args) {
+function scan(tool, args, writing = false) {
   if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) return { reason: "syntax" };
   if (tool !== "codex" && tool !== "claude") return { reason: "other" };
   let i = 0;
@@ -89,7 +89,7 @@ function scan(tool, args) {
       continue;
     }
     if (tool === "codex" && (a === "-s" || a === "--sandbox")) {
-      if (seen.has("s") || next !== "read-only") return { reason: "permissions" };
+      if (seen.has("s") || next !== (writing ? "workspace-write" : "read-only")) return { reason: "permissions" };
       seen.add("s");
       i += 2;
       continue;
@@ -101,7 +101,7 @@ function scan(tool, args) {
       continue;
     }
     if (tool === "claude" && a === "--permission-mode") {
-      if (seen.has("pm") || next !== "plan") return { reason: "permissions" };
+      if (seen.has("pm") || next !== (writing ? "acceptEdits" : "plan")) return { reason: "permissions" };
       seen.add("pm");
       i += 2;
       continue;
@@ -137,7 +137,12 @@ function scan(tool, args) {
   if (seen.has("t") && !seen.has("pm")) return { reason: "permissions" };
   if (!seen.has("m") || prompt === -1) return { reason: "syntax" };
   if (tool === "claude" && !seen.has("p")) return { reason: "syntax" };
+  if (writing && (!seen.has(tool === "codex" ? "s" : "pm") || seen.has("t"))) return { reason: "permissions" };
   return { index: prompt };
+}
+
+export function writePromptIndex(tool, args) {
+  return scan(tool, args, true).index ?? -1;
 }
 
 export function readPromptIndex(tool, args) {

@@ -1,6 +1,6 @@
 import { directReason } from "./n1nd-reasons.mjs";
 import { isReadRefusal } from "./n1nd-brief.mjs";
-import { readPromptIndex, readArgReason } from "./n1nd-read-args.mjs";
+import { writePromptIndex, readPromptIndex, readArgReason } from "./n1nd-read-args.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -1776,6 +1776,38 @@ async function runPoolMeasured(tool, rawChildArgs, {
   route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":
     allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
     list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
+  // Preserve the entire write instruction and its permissions. No script or edit runs here.
+  if (!readOnly && !allowPaid && env.PATHOS_N1ND_AUTO !== "0") {
+    const index = writePromptIndex(tool, rawChildArgs);
+    if (index >= 0) {
+      route("write");
+      const { writeReads } = await import("./n1nd-write-split.mjs");
+      const reads = writeReads(rawChildArgs[index]);
+      if (reads.length) {
+        const { localCatalog } = await import("./n1nd.mjs");
+        const values = [];
+        const versions = new Map();
+        for (const request of reads) {
+          let result;
+          try { result = localCatalog(cwd, env, request); }
+          catch (error) { if (isReadRefusal(error)) throw error; break; }
+          const { answer, receipt } = result ?? {};
+          const ref = receipt?.refs?.[0];
+          if (receipt?.route !== "local" || receipt.refs?.length !== 1 || !ref ||
+              !["sha256/v1","lines/v1","bytes/v1"].includes(receipt.operation) ||
+              !answer || receipt.answerSha256 !== createHash("sha256").update(JSON.stringify(answer)).digest("hex") ||
+              (versions.has(ref.path) && versions.get(ref.path) !== ref.sha256)) break;
+          versions.set(ref.path, ref.sha256);
+          values.push([receipt.operation.split("/")[0], answer]);
+        }
+        if (values.length === reads.length) {
+          const note = "\n\nN1ND pre-edit verified. Reuse these results unless inputs changed or independent verification was requested. Not post-edit validation. " + JSON.stringify(values);
+          rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + note : arg);
+          route("write-preflight", values.length, 1);
+        }
+      }
+    }
+  }
   if (canonicalRead && !list && readRequest.length <= 600 && !/[\r\n]/.test(readRequest)) {
     // Use the same anchored operations as advise, without an extra prefix filter.
     const { localCatalog } = await import("./n1nd.mjs");
