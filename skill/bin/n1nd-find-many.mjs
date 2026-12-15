@@ -32,9 +32,26 @@ export function metadataManyRequest(text){
   if(files)return {goal:/sha/i.test(hit[1])?'Compute SHA-256':'Count lines',files,accept:'json'};
 }
 
-function paths(input,pattern) {
+// Explicit size-in-bytes request for 1 to 12 files. Anchored patterns: anything
+// extra (wc -c, totals, LF, KB, sums, write intent) leaves a non-path item or
+// misses the prefix, so it returns undefined.
+const SIZE_PT1 = /^qual (?:é |e )?o tamanho (?:de|do arquivo|dos arquivos) (.+?) em bytes\s*[?.]?$/i;
+const SIZE_PT2 = /^tamanho em bytes (?:de|do arquivo|dos arquivos) (.+?)\s*[?.]?$/i;
+const SIZE_PT3 = /^conte (?:os )?bytes (?:de|em|dos arquivos) (.+?)\s*[?.]?$/i;
+const SIZE_EN1 = /^what is the size of (.+?) in bytes\s*[?.]?$/i;
+const SIZE_EN2 = /^count bytes (?:in|of) (.+?)\s*[?.]?$/i;
+export function fileSizeRequest(text) {
+  if (typeof text !== 'string' || text.length > 600 || /[\r\n]/.test(text)) return;
+  const t = text.trim();
+  const hit = SIZE_PT1.exec(t) || SIZE_PT2.exec(t) || SIZE_PT3.exec(t) || SIZE_EN1.exec(t) || SIZE_EN2.exec(t);
+  if (!hit) return;
+  const files = paths(hit[1], METADATA, 1);
+  if (files) return { goal: 'Count bytes', files, accept: 'json' };
+}
+
+function paths(input,pattern,min = FIND_MANY_MIN) {
   const files = input.split(SEPARATOR);
-  if (files.length < FIND_MANY_MIN || files.length > FIND_MANY_MAX) return;
+  if (files.length < min || files.length > FIND_MANY_MAX) return;
   const seen = new Set();
   for (const file of files) {
     // Whatever is not a plain relative path (globs, flags, negations, extra

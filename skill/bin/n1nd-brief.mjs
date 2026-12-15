@@ -318,6 +318,7 @@ const fileOperations = [
   ['sha256/v1', 'Calcule SHA-256', 'Compute SHA-256', 'SHA-256 of raw bytes per path'],
   ['compare/v1', 'Compare arquivos', 'Compare files', 'Exactly two files, byte equality'],
   ['lines/v1', 'Conte linhas', 'Count lines', 'LF or CRLF, including final unterminated line'],
+  ['bytes/v1', 'Conte bytes', 'Count bytes', 'Raw byte count per UTF-8 file, including BOM and line endings'],
   ['lf-count/v1', 'Conte bytes LF', 'Count LF bytes', 'Count LF bytes per path, excluding any unterminated final line'],
   ['json-keys/v1', 'Liste chaves JSON', 'List JSON keys', 'Top-level JSON objects, sorted keys'],
   ['find/v1', 'Localize `literal`', 'Find `literal`', 'Case-sensitive literal, 1-based line numbers'],
@@ -383,6 +384,7 @@ function fileBrief(root, spec) {
     switch (operation) {
       case 'sha256/v1': values.set(path, file.sha256); break;
       case 'lines/v1': values.set(path, file.lines.length); break;
+      case 'bytes/v1': values.set(path, file.bytes); break;
       case 'lf-count/v1': {
         let count = 0;
         for (const byte of file.raw) if (byte === 10) count++;

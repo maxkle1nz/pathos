@@ -156,6 +156,7 @@ function pair(request, parse) {
       const noun=part.replace(/^(?:(?:me )?(?:dê|passe|calcule|mostre|informe|quero|preciso|conte|qual é|confira|gere|apure|verifique|contem|calculem|apurem|trazer|grab both|find|count|get|give me|show|compute|calculate|return|provide|report|check) )?(?:the |as |a |o |do |da |de )?/iu,'');
       if (/^(?:line count|number of lines|lines|(?:(?:número|quantidade|total|contagem) de )?linhas|quantas linhas(?: há)?)$/iu.test(noun))
         return 'Count lines in ';
+      if (/^(?:bytes|byte count|size in bytes|tamanho em bytes)$/iu.test(noun)) return 'Count bytes in ';
       if (/^(?:hash )?sha-?256(?: hash)?$/iu.test(noun)) return 'Compute SHA-256 of ';
     });
     if (ops.length===2 && ops.every(Boolean) && ops[0]!==ops[1])
@@ -169,7 +170,7 @@ function pair(request, parse) {
       .replace(/^dê também o sha-256 de /i,'Calcule SHA-256 de ')
       .replace(/^(\S+) e (\S+) são idênticos byte a byte$/i,'Compare byte a byte $1 e $2');
     const spec=parse(canonical);
-    if (['Count lines','Compute SHA-256','Compare files'].includes(spec?.goal)) return canonical;
+    if (['Count lines','Count bytes','Compute SHA-256','Compare files'].includes(spec?.goal)) return canonical;
   }
   for (const m of text.matchAll(/(?:[?;.] | e | and )/gi)) {
     const a=clause(text.slice(0,m.index)), b=clause(text.slice(m.index+m[0].length));
@@ -181,19 +182,21 @@ function compound(root,env,project,request,parse,parts) {
   const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
   try {
     const specs=parts.map(parse);
-    const hashIndex=specs.findIndex(s=>s?.goal==='Compute SHA-256');
-    const linesIndex=specs.findIndex(s=>s?.goal==='Count lines');
+    const fields=new Map([['Compute SHA-256',['sha256','sha256/v1']],['Count lines',['lines','lines/v1']],['Count bytes',['fileBytes','bytes/v1']]]);
     let results;
-    if (hashIndex>=0 && linesIndex>=0 && specs.every(s=>s.files.length===1 && s.files[0]===specs[0].files[0])) {
-      // A validated digest receipt already includes the line count of the exact same bytes.
-      const hash=single(root,env,project,parts[hashIndex],parse);
-      const ref=hash?.receipt.refs[0];
-      if (!ref || !Number.isSafeInteger(ref.lines) || ref.path!==specs[0].files[0]) return;
-      const operation='lines/v1',refs=[ref],goal=specs[linesIndex].goal;
-      results=[];
-      results[hashIndex]=hash;
-      results[linesIndex]={answer:{[ref.path]:ref.lines},receipt:{route:'local',protocol:hash.receipt.protocol,
-        operation,refs,promptSha256:digest({operation,goal,refs})}};
+    if (specs.every(s=>fields.has(s?.goal) && s.files.length===1 && s.files[0]===specs[0].files[0])) {
+      // One validated receipt contains all three metadata values over the same bytes.
+      const first=Math.max(0,specs.findIndex(s=>s.goal==='Compute SHA-256'));
+      const source=single(root,env,project,parts[first],parse);
+      const ref=source?.receipt.refs[0];
+      if(!ref || ref.path!==specs[0].files[0])return;
+      results=specs.map(({goal},i)=>{
+        if(i===first)return source;
+        const [field,operation]=fields.get(goal),refs=[ref];
+        if(!Number.isSafeInteger(ref[field]) && field!=='sha256')throw Error('Invalid metadata');
+        return {answer:{[ref.path]:ref[field]},receipt:{route:'local',protocol:source.receipt.protocol,
+          operation,refs,promptSha256:digest({operation,goal,refs})}};
+      });
     } else results=parts.map(p=>single(root,env,project,p,parse));
     if (results.some(r=>r?.receipt.route!=='local')) return;
     const refs=new Map();
