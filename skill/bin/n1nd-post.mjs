@@ -80,13 +80,21 @@ async function run(e, client) {
   const success=!e.error && !response?.is_error && !response?.interrupted && (response?.exit_code===0 ||
     (client==="claude" && e.tool_name==="Bash" && response?.exit_code===undefined &&
      response?.interrupted===false && typeof response?.stdout==="string" && !response.stderr));
+  // Codex Bash sends plain text without a status. Only pass it to evidence
+  // checks below, never infer command success or enable an action from it.
+  const nativeText=client==="codex" && e.hook_event_name==="PostToolUse" &&
+    e.tool_name==="Bash" && typeof response==="string" && !e.error && !e.interrupted &&
+    e.exit_code===undefined && !e.is_error && !e.stderr && sameRoot &&
+    [e.turn_id,e.tool_use_id,e.tool_input?.command].every(v=>typeof v==="string" && v.trim()) &&
+    e.tool_input.cmd===undefined;
+  const evidence=nativeText ? response : success ? response.stdout??response.output : undefined;
   if(e.hook_event_name==="PostToolUse" && /\bn1nd\s+(?:--client\s+\w+\s+)?advise\b/i.test(command)){
     takeDirect();
     if(process.env.PATHOS_N1ND_AUTO!=="0" && process.env.PATHOS_N1ND_METRICS!=="0" &&
-       success && sameRoot &&
+       typeof evidence==="string" && sameRoot &&
        /^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name) &&
        /^(?:&\s+)?["']?(?:[\w.:/\\-]+[/\\])?pathos(?:\.cmd)?["']?\s+n1nd\s+(?:--client\s+(?:codex|claude)\s+)?advise\s+[^;\r\n|&]+$/i.test(command)){
-      const raw=String(response.stdout??response.output??"").trim();
+      const raw=evidence.trim();
       if(!raw || raw.length>65536)return;
       const rows=raw.split(/\r?\n/).map(line=>JSON.parse(line));
       const result=rows[0];
@@ -135,13 +143,13 @@ async function run(e, client) {
   }
   if(e.hook_event_name==="PostToolUse" && process.env.PATHOS_N1ND_AUTO!=="0" &&
       process.env.PATHOS_N1ND_METRICS!=="0" && !e.error && !e.tool_response?.is_error &&
-      success && e.tool_use_id && /^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name)){
+      typeof evidence==="string" && e.tool_use_id && /^(Bash|shell_command|exec_command|Shell)$/.test(e.tool_name)){
     const t=e.tool_input||{};
     const cmd=/^sha256sum ([\w./-]{1,180})$/.exec(t.command||t.cmd||"");
-    const output=/^([a-fA-F0-9]{64}) [ *]([\w./-]{1,180})$/.exec(String(e.tool_response.stdout||e.tool_response.output||"").trim());
+    const output=/^([a-fA-F0-9]{64}) [ *]([\w./-]{1,180})$/.exec(evidence.trim());
     // Accept only the scalar SHA256 projection. Recompute locally before learning.
     const ps=/^\(Get-FileHash (?:-(?:Literal)?Path )?(['"]?)((?:[\w-]+[\\/]){0,6}[\w-][\w.-]{0,150})\1(?: -Algorithm SHA256)?\)\.Hash$/i.exec(t.command||t.cmd||"");
-    const value=String(e.tool_response.stdout??e.tool_response.output??"").trim();
+    const value=evidence.trim();
     if(ps && /^[a-f0-9]{64}$/i.test(value) && sameRoot){
       const {observeVerifiedHash}=await import("./n1nd.mjs");
       observeVerifiedHash(root,{...process.env,PATHOS_N1ND_CLIENT:client,takeDirect},ps[2].replaceAll("\\","/"),id+":"+e.tool_use_id,value.toLowerCase());
@@ -153,9 +161,8 @@ async function run(e, client) {
   }
   if(e.hook_event_name==="PostToolUse" && e.tool_use_id && !e.error && !e.tool_response?.is_error &&
      process.env.PATHOS_N1ND_AUTO!=="0" && process.env.PATHOS_N1ND_METRICS!=="0"){
-    const response=e.tool_response;
     const output=e.tool_name==="Read" ? response?.file?.content :
-      success && sameRoot ? response.stdout??response.output : null;
+      sameRoot ? evidence : null;
     if(typeof output==="string" && output.length<=262144){
       try{
         const telemetry={};
