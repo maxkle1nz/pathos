@@ -545,7 +545,10 @@ export function mixedReads(cwd,env,request,channel){
   if(checked.length)return {partial:true,checked,remaining:"Continue the original task. Only listed checks ran on current files. Recheck after changes."};
 }
 
+import { findManyRequest, metadataManyRequest } from "./n1nd-find-many.mjs";
 export function catalogRequest(prompt) {
+  const search=findManyRequest(prompt) || metadataManyRequest(prompt);
+  if(search)return search;
   if (typeof prompt !== "string" || prompt.length > 600 || /[\r\n]/.test(prompt)) return;
   const filePattern = extra => "((?:[\\w-]+/){0,6}[\\w-][\\w.-]*\\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg" + extra + "))";
   const path = filePattern(""), metadataPath = filePattern("|ini|ya?ml");
@@ -666,7 +669,7 @@ function promptReads(cwd,env,query){
   const lines=query.trim().split(/\r?\n/);
   if(lines.length<2||lines.length>12||!lines.every(s=>/^[-*] \S/.test(s)))return;
   const tasks=lines.map(line=>line.slice(2).trim());
-  const allowed=q=>janitorRequest(q) || ["Count lines","Count LF bytes","Compute SHA-256","Compare files"].includes(catalogRequest(q)?.goal) || symbolRequest(q);
+  const allowed=q=>janitorRequest(q) || findManyRequest(q) || ["Count lines","Count LF bytes","Compute SHA-256","Compare files"].includes(catalogRequest(q)?.goal) || symbolRequest(q);
   if(!tasks.every(allowed)||tasks.filter(symbolRequest).length>1)return;
   const results=[],remaining=[],id=randomUUID().replaceAll("-","");
   const items=[...new Set(tasks)];
@@ -1953,7 +1956,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
             inventory:plan.receipt.answerSha256,queryId:env[trace].id}));
           return 0;
         }
-        const explicitRead = janitorRequest(args[0]) || symbolRequest(args[0]) || extraBriefRead(args[0],catalogRequest) ||
+        const explicitRead = findManyRequest(args[0]) || janitorRequest(args[0]) || symbolRequest(args[0]) || extraBriefRead(args[0],catalogRequest) ||
           ["Compute SHA-256","Count lines","Count LF bytes","Compare files"].includes(catalogRequest(args[0])?.goal);
         if(explicitRead || /^(?:hash|linhas|lines) [\w./-]{1,180}$/i.test(args[0])){
           const hit=localCatalog(cwd,env,args[0]);

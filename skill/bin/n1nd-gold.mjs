@@ -250,7 +250,7 @@ function single(root,env,project,request,parse) {
   const result=composeBrief(root,spec);
   if (result.receipt.route!=='local' || !result.answer) throw Error('Expected local answer');
   if (alias) result.receipt.transferred=true;
-  else if (result.receipt.operation==='sha256/v1') {
+  else if (result.receipt.operation==='sha256/v1' && spec.files.length===1) {
     inspect(root,(name,v,scripts)=>{
       if (/^[A-Za-z0-9:_.-]{1,64}$/.test(name) && v==='sha256sum '+spec.files[0] &&
           !Object.hasOwn(scripts,'pre'+name) && !Object.hasOwn(scripts,'post'+name))

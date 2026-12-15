@@ -1,3 +1,4 @@
+const CATALOG_OPERATION=/^(lines|lf-count|find|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing|symbol-location|janitor-status)\/v1$/;
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
@@ -211,7 +212,7 @@ export function recordMetric(directory, kind, result, env = {}) {
               ["manual","brief"].includes(row[1]) && env.PATHOS_N1ND_METRICS!=="0"){
             try { linkRequest(db,result); } catch { /* Optional shadow evidence must not suppress other metrics. */ }
           }
-          if(result.status==="completed" && /^(lines|sha256|compare|json-keys|npm-runner|compound|git-context|context|manifest|regression|economy|routing|symbol-location|janitor-status)\/v1$/.test(result.localOperation)){
+          if(result.status==="completed" && CATALOG_OPERATION.test(result.localOperation)){
             if(/^[0-9a-f]{64}$/.test(result.answerKey)){
               db.exec("CREATE TABLE IF NOT EXISTS answer_keys(id TEXT PRIMARY KEY, fingerprint TEXT)");
               db.prepare("INSERT OR IGNORE INTO answer_keys VALUES(?,?)").run(result.query,result.answerKey);
@@ -378,6 +379,7 @@ export function allMetrics(root,excluded=new Set()) {
   const days = new Map();
   const inventoryClients = new Map();
   const usage = new Map();
+  const operations = new Map();
   const janitor = new Map();
   const reasons = new Map();
   for (const entry of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) {
@@ -422,6 +424,10 @@ export function allMetrics(root,excluded=new Set()) {
       totals.catalogs++;
       totals.completedLocal+=r.completedLocal;
       totals.catalogReceipts+=r.catalogReceipts;
+      for(const {operation,n} of r.localByOperation??[]){
+        if(typeof operation==="string" && CATALOG_OPERATION.test(operation) && Number.isSafeInteger(n) && n>0)
+          operations.set(operation,(operations.get(operation)||0)+n);
+      }
       for(const key of Object.keys(totals.afterDirect))totals.afterDirect[key]+=r.afterDirect[key];
       for(const field of ["answerEvidence","requestEvidence","batchEvidence","sequenceEvidence"])
         for(const key of Object.keys(totals[field]))totals[field][key]+=r[field][key];
@@ -454,6 +460,7 @@ export function allMetrics(root,excluded=new Set()) {
   totals.dailyUTC = [...days.values()].sort((a,b) => a.day.localeCompare(b.day));
   totals.inventoryByClient = [...inventoryClients.keys()].sort().map(key => inventoryClients.get(key));
   totals.inventory = inventoryTotals(totals.inventoryByClient);
+  totals.localByOperation=[...operations.keys()].sort().map(operation=>({operation,n:operations.get(operation)}));
   totals.usageByClient = [...usage.keys()].sort().map(key=>usage.get(key));
   totals.janitorUsage = [...janitor.keys()].sort().map(key => janitor.get(key));
   totals.directReasons = [...reasons.keys()].sort().map(key => reasons.get(key));
