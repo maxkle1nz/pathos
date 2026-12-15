@@ -330,7 +330,7 @@ pathos janitor check
 
 O comando `pathos n1nd advise "Conte as linhas de src/a.py"` também resolve pedidos completos sem criar um brief. Outros exemplos são `Calcule o SHA-256 de a.py`, `Liste as chaves JSON de package.json` e `Compare byte a byte a.py e b.py`. Requer execução automática ativa e caminho local. Confira `receipt.route` e `answer`.
 
-Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, apenas contagem de linhas e SHA-256.
+Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, .yml e .yaml, apenas contagem de linhas e SHA-256.
 Codex e Claude usam stats.afterDirect para contar a primeira leitura ou SHA256 verificado em até 120 s após pathos n1nd advise manual isolado com direct sem resposta, na mesma sessão e pasta. Sequência não prova economia.
 Nos três clientes, envie de 2 a 12 leituras independentes em linhas iniciadas por `- ` (linhas, SHA-256, comparação de arquivos, até uma função Python). Reutilize `results` e trate apenas `remaining`. Durante a tarefa, agrupe as verificações da mesma pasta com `pathos n1nd --client codex advise --brief --batch "Verificar testes offline" "Verificar build"`. Substitua codex pelo cliente real (codex, claude ou hermes). Prefira uma consulta específica para uma dúvida, por exemplo `pathos n1nd advise "Mostre o trecho da função calcular em app.py"`. O inventário de testes e build não executa scripts.
 

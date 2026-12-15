@@ -305,7 +305,7 @@ PATHOS is released under the [MIT License](LICENSE). The bundled [agy bridge](sk
 
 Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks without a brief. Also supported are `Compute SHA-256 of a.py`, `List JSON keys in package.json` and `Compare bytes of a.py and b.py`. Automatic execution must be enabled. Verify `receipt.route` and `answer`.
 
-N1ND can answer `Get the SHA256 and line count for package.json` with both results in `answer.operations`. The pair shares one file read. INI support is limited to line counts and SHA-256.
+N1ND can answer `Get the SHA256 and line count for package.json` with both results in `answer.operations`. The pair shares one file read. INI and YAML support is limited to line counts and SHA-256.
 Codex and Claude: stats.afterDirect counts a verified read or SHA256 after a standalone manual pathos n1nd advise returning direct without an answer, within 120 seconds in the same session and folder. Sequence alone does not prove savings.
 In Codex, Claude and Hermes, list 2–12 independent reads using one `- ` bullet per item (line counts, SHA-256, file comparisons, at most one Python function). Reuse `results` and resolve only `remaining`. During work, group independent checks with `pathos n1nd --client codex advise --brief --batch "Check tests" "Check build"`. Set the actual client (codex, claude or hermes). For a single question try `pathos n1nd advise "Show function calculate in app.py"`. Test and build inventories never run scripts.
 

@@ -48,4 +48,12 @@ Com os mesmos 30 temas e 15 casos sem suporte no título, o qwen-3.8-27b no Cere
 
 Os ajustes reutilizaram a mesma amostra. Modelo, prompt e agrupamento diferem do piloto local. O ensaio mede triagem por títulos. Ainda faltam uma amostra independente e validação do conteúdo antes de qualquer aceite. As 111 chamadas incluindo a tentativa inválida consumiram 46.901 tokens de entrada e 2.512 de saída. Estimativa de US$ 0,0502 pelas tarifas locais do Headlight, sem incluir trabalho de coordenação ou significar desconto na fatura.
 
+## Seleção de funções e documentação · 15 de dezembro de 2026
+
+Em 30 pedidos sintéticos com duas descrições por pedido, exigimos a mesma escolha com as opções invertidas. Jev 1.14.0 e Qwen 3.8 27B no Cerebras acertaram os 15 alvos únicos, recusaram 10 ausências e aceitaram indevidamente 2 de 5 ambiguidades cada. Exigir concordância entre provedores ainda deixou um falso positivo. A mediana por chamada foi 170 ms no Jev e 350 ms no Qwen. O Jev informou 24.808 tokens de entrada e 3.575 de saída. O Qwen informou 13.952 e 420. O custo estimado de 60 chamadas foi US$ 0,00104 para o Jev considerando apenas entrada, conforme o medidor histórico, e US$ 0,01444 para o Qwen. Não inclui coordenação.
+
+Em uma variação exploratória, o Qwen avaliou cada descrição separadamente. Aceitar somente uma resposta positiva recuperou 14 de 15 alvos únicos sem falso positivo nas 15 negativas. Repetir com amostra independente antes de adotar.
+
+Em outro piloto, oito diffs sintéticos curtos pediram revisão de uma frase de manual em português. Inkling 2 Small preservou a opção depreciada e a nova, a exigência de --apply e o escopo limitado do SHA-256 para YAML. GPT-OSS 120B omitiu a opção nova e Qwen a depreciação. Ambos mantiveram a frase sobre JSON sem mencionar o novo suporte ao hash de YAML. A instrução permitia manter a frase quando ainda era válida. A mediana foi 387 ms no Inkling, 308 ms no GPT-OSS e 294 ms no Qwen, em chamadas concorrentes. Os dois primeiros usaram esforço baixo e o último, sem raciocínio. Sem medição de PR longo, saturação ou revisão de imagens. Nenhuma troca automática do JANITOR.
+
 [Voltar ao N1ND](README.md) · [Conhecer o PATHOS](../../README.pt-BR.md)

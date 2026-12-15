@@ -491,7 +491,7 @@ export function mixedReads(cwd,env,request,channel){
 export function catalogRequest(prompt) {
   if (typeof prompt !== "string" || prompt.length > 600 || /[\r\n]/.test(prompt)) return;
   const filePattern = extra => "((?:[\\w-]+/){0,6}[\\w-][\\w.-]*\\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg" + extra + "))";
-  const path = filePattern(""), metadataPath = filePattern("|ini");
+  const path = filePattern(""), metadataPath = filePattern("|ini|ya?ml");
   const wc = /^[ \t]*wc[ \t]+-l[ \t]+(\S+(?:[ \t]+\S+){0,11})[ \t]*$/.exec(prompt);
   if (wc) {
     const files = wc[1].split(/[ \t]+/);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -87,6 +88,29 @@ test('light accepts repeated --line and verifies across both input formats', () 
     const flags = Array(size).fill(['--line', 'Explain b.md']).flat();
     assert.equal(compact(invoke(cwd, '--light', ...flags)).routing.pending, size);
   }
+});
+
+test('light counts YAML alongside MJS and keeps YAML limited to metadata', () => {
+  const { cwd, plans, invoke } = fixture();
+  mkdirSync(join(cwd, 'docs'));
+  mkdirSync(join(cwd, 'skill/bin'), { recursive: true });
+  const body = 'name: private-marker\r\nunits: []';
+  for (const name of ['docs/system-map.yml', 'copy.yaml']) writeFileSync(join(cwd, name), body);
+  writeFileSync(join(cwd, 'skill/bin/mission.mjs'), 'export {};\n');
+  const flags = ['--light', '--line', 'Conte as linhas de docs/system-map.yml',
+    '--line', 'Conte as linhas de skill/bin/mission.mjs'];
+  const { id, routing } = compact(invoke(cwd, ...flags));
+  assert.equal(routing.local, 2);
+  assert.deepEqual(routing.results.map(r => r.answer), [{ 'docs/system-map.yml': 2 }, { 'skill/bin/mission.mjs': 1 }]);
+  assert.doesNotMatch(readFileSync(join(plans, id + '.json'), 'utf8'), /private-marker/);
+  assert.deepEqual(compact(invoke(cwd, ...flags, '--verify-plan', id)), { verified: true, id });
+  const yaml = ['--light', '--line', 'Calcule o SHA256 de copy.yaml', '--line'];
+  const pair = compact(invoke(cwd, ...yaml, 'Conte as linhas de copy.yaml'));
+  assert.deepEqual(pair.routing.results.map(r => r.answer), [
+    { 'copy.yaml': createHash('sha256').update(body).digest('hex') }, { 'copy.yaml': 2 },
+  ]);
+  for (const request of ['Liste as chaves JSON de copy.yaml', 'Compare byte a byte docs/system-map.yml e copy.yaml',
+    'Localize "name" em copy.yaml']) refused(invoke(cwd, ...yaml, request));
 });
 
 test('light rejects mixed, malformed or out-of-range --line requests', () => {
