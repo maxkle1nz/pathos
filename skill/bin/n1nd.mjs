@@ -1847,7 +1847,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
         if(plan){
           env[trace].states.push("partial");
           trackAdvice(cwd,env,"brief",plan,true);
-          emit(JSON.stringify({choice:"hybrid",proof:plan.proof,followup:plan.followup,remaining:plan.remaining,count:plan.answer.recipes.length,
+          emit(JSON.stringify({choice:"hybrid",commands:plan.commands,proof:plan.proof,followup:plan.followup,remaining:plan.remaining,count:plan.answer.recipes.length,
             inventory:plan.receipt.answerSha256,queryId:env[trace].id}));
           return 0;
         }

@@ -502,7 +502,33 @@ function processSymptom(request){
     return words=>/\b(child|children|process|subprocess|helper)\b/.test(words)&&/\b(surviving|survives|survived|lingering|remaining|orphaned)\b/.test(words);
 }
 
+// Only answer discovery questions about the two root package scripts.
+function npmDiscovery(request) {
+  if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request))return;
+  const text=request.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+    .trim().replace(/[.?]$/,'').replace(/ +/g,' ');
+  const goal=text
+    .replace(/^(?:quais sao |qual e |qual |que |quais |mostre |liste |encontre |me mostre |me diga |cade |com que |what is |what are |which |what |show me |show |list |find )(?:the |o |a |os |as )?(?:npm )?(?:comandos?|scripts?|entradas?|atalhos?|commands?)(?: do npm| npm)?(?: temos aqui)?(?: para| pra| de| do| dos| for| to| que)? /,'')
+    .replace(/^(?:como (?:eu )?|how (?:do i |can i |to )?)(?=rodar |rodo |executar |executo |compilar|testar|run |build|test)/,'')
+    .replace(/^qual linha eu colo no terminal (?:pra|para) /,'');
+  if(goal===text){
+    const reversed=/^(?:what is|what are|show|list|find) (?:the )?(?:npm )?(test|build|test and build) (?:commands?|scripts?)$/.exec(text);
+    if(!reversed)return;
+    return reversed[1].split(' and ');
+  }
+  const items=goal.replace(/ (?:no package\.json|in package\.json|com npm|with npm|desse projeto|deste projeto|esse projeto|este projeto|aqui|daqui|this project|locally)$/,'')
+    .split(/ (?:e|and) /);
+  if(items.length>2)return;
+  const names=items.map(item=>{
+    const target=item.replace(/^(?:(?:rodar|rodo|roda|executar|executo|executa|run|fazer|faco|gerar) )?(?:os |a |o |the )?(?:npm )?/,'');
+    if(/^(?:testes?|tests?|testar|suite|test suite)$/.test(target))return 'test';
+    if(/^(?:build|compilacao|compilar)$/.test(target))return 'build';
+  });
+  if(names.every(Boolean)&&new Set(names).size===names.length)return names;
+}
+
 export function hybrid(root,request,env,client) {
+  const discovery=npmDiscovery(request);
   const symptom=processSymptom(request);
   const error=typeof request==='string' && request.length<=180 &&
     /^(?:erro|error|falha|failure|bloqueado|blocked)[: ]+[\x60'"]?([a-z]\w{2,79})[\x60'"]?(?: (?:na|no|ao|em|during|in|on) [\p{L}\w -]+)?[.!?]?$/iu.exec(request);
@@ -510,13 +536,21 @@ export function hybrid(root,request,env,client) {
     /^(?:encontrar|encontre|localizar|localize|buscar|achar|find|locate) (?:o |os |the )?(?:testes?(?: de regress[aã]o)?|(?:regression )?tests?) (?:do |de |da |para |for )?([a-z0-9_-]+(?: [a-z0-9_-]+){0,5})[.?!]?$/i.exec(request);
   const syntax=typeof request==='string' && /^(?:verificar|verifique|validar|valide|conferir|confira|check|verify|validate) (?:a |the )?(?:sintaxe python|python syntax)(?: (?:dos testes descobertos|of discovered scripts))?[.!]?$/i.test(request);
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
-    !syntax && !search && !error && !symptom &&
+    !discovery && !syntax && !search && !error && !symptom &&
     !/^(?:validar?|valide|verifique|verificar|confira|conferir|checar|cheque|validate|verify|check) (?:a |o |os |as |the )?(?:integração|integracao|integration|testes|tests|build|fixture|executor|replay|preflight|pacote|offline|módulo|modulo|CLI)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
     /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const diagnostic=error||symptom?{code:error?.[1],symptom,lines:new Map()}:undefined;
     const result=preflight(root,diagnostic);
     if(!result.answer.recipes.length)return;
+    if(discovery){
+      const {scripts}=JSON.parse(readSafe(root,'package.json'));
+      if(!discovery.every(name=>typeof scripts?.[name]==='string' && scripts[name].trim() &&
+        result.answer.recipes.some(r=>r.source==='package.json'&&r.name===name)))return;
+      const commands=discovery.map(name=>name==='test'?'npm test':'npm run build');
+      return {choice:'hybrid',partial:true,syntaxEligible:false,...result,commands,
+        remaining:'package.json: '+commands.join(', ')+'. Inventory only. Review scripts and isolation. No build or test ran.'};
+    }
     if(search||diagnostic){
       const terms=(search?.[1]??'diagnostic').toLowerCase().split(/[ _-]+/).filter(Boolean);
       if(!terms.length)return;
