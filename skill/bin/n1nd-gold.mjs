@@ -1,3 +1,4 @@
+import {npmNamedTarget,npmScriptName} from './n1nd-npm-target.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -478,6 +479,8 @@ function inventory(root,diagnostic,snap) {
   }
   const npmBuilds=[];
   const checks=inspect(root,(name,body)=>{
+    if(name.startsWith('build:') && npmScriptName(name) && body.trim())
+      npmBuilds.push({source:'package.json',name,kind:'npm-build',eligible:false,reason:'Named build script. Inventory only.'});
     if(name==='build' && body.trim())
       npmBuilds.push({source:'package.json',name,kind:'npm-build',eligible:false,
         reason:body.includes('&&')
@@ -570,7 +573,8 @@ export function inventoryTarget(request) {
 }
 
 export function hybrid(root,request,env,client,batch) {
-  const plain=npmDiscovery(request);
+  const named=npmNamedTarget(request);
+  const plain=named?[named]:npmDiscovery(request);
   const natural=plain?undefined:npmNatural(request);
   const discovery=plain||natural;
   const symptom=processSymptom(request);
@@ -593,7 +597,7 @@ export function hybrid(root,request,env,client,batch) {
       result.answer.recipes.some(r=>r.source==='package.json'&&r.name===name);
     if(discovery){
       if(!discovery.every(available))return;
-      const commands=discovery.map(name=>name==='test'?'npm test':'npm run build');
+      const commands=discovery.map(name=>name==='test'?'npm test':'npm run '+name);
       return {choice:'hybrid',partial:true,syntaxEligible:false,...result,commands,
         remaining:'package.json: '+commands.join(', ')+'. Inventory only. Review scripts and isolation. No build or test ran.'};
     }
@@ -619,8 +623,10 @@ export function hybrid(root,request,env,client,batch) {
       try{proof=syntaxProof(root,env,client,syntax?'normal':'lookup',result);}catch{}
     }
     const commands=target && available(target)?[target==='test'?'npm test':'npm run build']:undefined;
-    return {choice:'hybrid',partial:true,syntaxEligible:eligible,...result,...(proof?{proof}:{}),...(commands?{commands}:{}),
-      remaining:(commands?'Root package.json only. Review scripts and hooks. Offline use unverified. ':'')+(result.answer.isolationRisk?'Check sibling imports and sys.path under Python -I. ':'')+
+    const related=target && !commands ? [...new Set(result.answer.recipes.map(r=>r.name)
+      .filter(n=>npmScriptName(n) && n.startsWith(target+':') && available(n)))].sort().slice(0,4) : [];
+    return {choice:'hybrid',partial:true,...(related.length?{relatedScripts:related}:{}),syntaxEligible:eligible,...result,...(proof?{proof}:{}),...(commands?{commands}:{}),
+      remaining:(related.length?'Related root scripts only. Review their scope. ':'')+(commands?'Root package.json only. Review scripts and hooks. Offline use unverified. ':'')+(result.answer.isolationRisk?'Check sibling imports and sys.path under Python -I. ':'')+
         (result.answer.recipes.some(r=>r.unresolvedImports?.length)?'Resolve flagged imports in the target Python environment. ':'')+
         'Review compatibility, environment and isolation. No build or test ran. Validate actual outcomes independently.'};
   }catch{return;}
