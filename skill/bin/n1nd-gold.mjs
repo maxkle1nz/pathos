@@ -218,9 +218,14 @@ export function solve(root,env,project,request,parse) {
   if (parts) return compound(root,env,project,request,parse,parts);
   return single(root,env,project,request,parse);
 }
+const runnerRequest = /^(?:identify npm test runner|identifique o executor de testes npm|qual o executor de testes npm\?)$/i;
+export function extraBriefRead(request, parse) {
+  return typeof request === 'string' && request.length <= 600 && !/[\r\n]/.test(request) &&
+    Boolean(runnerRequest.test(request) || pair(request, parse));
+}
 function single(root,env,project,request,parse) {
   // Report a declared runner, never claim that tests ran or passed.
-  if (/^(?:identify npm test runner|identifique o executor de testes npm|qual o executor de testes npm\?)$/i.test(request)) {
+  if (runnerRequest.test(request)) {
     const spec=parse('Compute SHA-256 of package.json');
     const result=composeBrief(root,spec);
     const bytes=readSafe(root,'package.json');

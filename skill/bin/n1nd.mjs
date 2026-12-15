@@ -31,7 +31,7 @@ const bin = fileURLToPath(new URL(".", import.meta.url));
 import {registered,lookup,readStats} from "./n1nd-read.mjs";
 import {accounting,ledger,netReport,recordStop} from "./n1nd-net.mjs";
 export function projectKey(cwd,env){return catalog(cwd,env).slice(-64);}
-import { solve, mine, route, preflight, hybrid, syntaxProof } from "./n1nd-gold.mjs";
+import { solve, extraBriefRead, mine, route, preflight, hybrid, syntaxProof } from "./n1nd-gold.mjs";
 import {symbolLocation,symbolRequest} from "./n1nd-symbol.mjs";
 import {dirname} from 'node:path';
 const scopeHash=s=>createHash('sha256').update(s).digest('hex');
@@ -445,7 +445,7 @@ export function trackAdvice(cwd, env, channel, decision, suggestion, plan) {
   const partial = Boolean(decision.partial || decision.opportunities?.length);
   if (partial && channel === "brief" && !suggestion) suggestion = "PATHOS N1ND · " + subtaskHint(decision);
   metric(cwd, env, "advice", {
-    directRequest:status==="direct" && (channel==="manual" || channel==="brief") && !env[adviceBatch] &&
+    directRequest:status==="direct" && (channel==="manual" || channel==="brief") &&
       env.PATHOS_N1ND_METRICS!=="0" && typeof t?.request==="string" && t.request.trim() ? t.request : undefined,
     syntaxLink:decision.syntaxEligible?binding(cwd,env,decision.receipt):undefined,syntaxProof:decision.proof,
     shadow:status==='direct'&&env.PATHOS_N1ND_METRICS!=='0'?processShadow(t?.request):undefined,
@@ -1881,7 +1881,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
             inventory:plan.receipt.answerSha256,queryId:env[trace].id}));
           return 0;
         }
-        const explicitRead = janitorRequest(args[0]) || symbolRequest(args[0]) ||
+        const explicitRead = janitorRequest(args[0]) || symbolRequest(args[0]) || extraBriefRead(args[0],catalogRequest) ||
           ["Compute SHA-256","Count lines","Count LF bytes","Compare files"].includes(catalogRequest(args[0])?.goal);
         if(explicitRead || /^(?:hash|linhas|lines) [\w./-]{1,180}$/i.test(args[0])){
           const hit=localCatalog(cwd,env,args[0]);

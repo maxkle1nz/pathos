@@ -8,7 +8,7 @@ import { DIRECT_REASONS } from "./n1nd-reasons.mjs";
 const filename = "metrics.sqlite";
 
 // The catalog key and fingerprints stay local. Only aggregate counts leave stats.
-function linkRequest(db, {query, cwd, directRequest}) {
+function linkRequest(db, {query, cwd, directRequest, adviceBatch}) {
   db.exec(`CREATE TABLE IF NOT EXISTS request_secret(id INTEGER PRIMARY KEY CHECK(id=1), secret BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS request_keys(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)`);
   let secret=db.prepare("SELECT secret FROM request_secret WHERE id=1").get()?.secret;
@@ -18,7 +18,11 @@ function linkRequest(db, {query, cwd, directRequest}) {
     db.prepare("INSERT INTO request_secret VALUES(1,?)").run(secret);
   }
   const fingerprint=createHmac("sha256",secret).update(JSON.stringify([cwd,directRequest])).digest("hex");
-  db.prepare("INSERT OR IGNORE INTO request_keys VALUES(?,?)").run(query,fingerprint);
+  if (adviceBatch) {
+    // A following tool call cannot be attributed to a particular batch item.
+    db.exec("CREATE TABLE IF NOT EXISTS batch_keys(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)");
+    db.prepare("INSERT OR IGNORE INTO batch_keys VALUES(?,?)").run(query,fingerprint);
+  } else db.prepare("INSERT OR IGNORE INTO request_keys VALUES(?,?)").run(query,fingerprint);
 }
 
 const sequenceTotals=()=>({linked:0,repeats:0,crossClientGroups:0,conflicts:0});
@@ -203,7 +207,7 @@ export function recordMetric(directory, kind, result, env = {}) {
           db.prepare("INSERT OR IGNORE INTO consultations VALUES(?,unixepoch(),?,?,?,?,?,NULL,NULL)")
             .run(result.query,client,result.discovered?"discovered":row[1],result.status,result.elapsed,
               result.suggested?digest(result.preview):null);
-          if(result.directRequest && result.status==="direct" && !result.adviceBatch &&
+          if(result.directRequest && result.status==="direct" &&
               ["manual","brief"].includes(row[1]) && env.PATHOS_N1ND_METRICS!=="0"){
             try { linkRequest(db,result); } catch { /* Optional shadow evidence must not suppress other metrics. */ }
           }
@@ -369,7 +373,7 @@ function inventoryTotals(rows) {
 }
 
 export function allMetrics(root,excluded=new Set()) {
-  const totals = { afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, batchEvidence:{linked:0,repeats:0,crossClientGroups:0}, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   const inventoryClients = new Map();
@@ -412,7 +416,7 @@ export function allMetrics(root,excluded=new Set()) {
       totals.completedLocal+=r.completedLocal;
       totals.catalogReceipts+=r.catalogReceipts;
       for(const key of Object.keys(totals.afterDirect))totals.afterDirect[key]+=r.afterDirect[key];
-      for(const field of ["answerEvidence","requestEvidence","sequenceEvidence"])
+      for(const field of ["answerEvidence","requestEvidence","batchEvidence","sequenceEvidence"])
         for(const key of Object.keys(totals[field]))totals[field][key]+=r[field][key];
       if (r.autoHashes) for (const [key,n] of Object.entries(r.autoHashes)) {
         totals.autoHashes ??= {};
@@ -454,7 +458,7 @@ export function readMetrics(directory) {
     genericSkips: { format: 0, scope: 0, safety: 0 },
     inventory: inventoryTotals([]), inventoryByClient: [], usageByClient: [], janitorUsage: [],
     schema: "pathos-n1nd-metrics-v1",
-    afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), completedLocal:0, catalogReceipts:0, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
+    afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), completedLocal:0, catalogReceipts:0, batchEvidence:{linked:0,repeats:0,crossClientGroups:0}, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -508,6 +512,14 @@ export function readMetrics(directory) {
       if(has('direct_reasons'))report.directReasons=db.prepare("SELECT client,channel,reason,count(*) n FROM direct_reasons JOIN consultations USING(id) GROUP BY client,channel,reason").all();
       report.localByClient=db.prepare("SELECT client,channel,count(*) n FROM consultations WHERE state='completed' GROUP BY client,channel").all();
       report.completedLocal=report.localByClient.reduce((n,r)=>n+r.n,0);
+    }
+    if(has("batch_keys") && has("advice_batches") && has("consultations")){
+      report.batchEvidence={...db.prepare(`SELECT coalesce(sum(items),0) linked, coalesce(sum(groups_seen-1),0) repeats,
+        coalesce(sum(clients>1),0) crossClientGroups FROM (
+          SELECT count(*) items,count(distinct group_id) groups_seen,
+          count(distinct CASE WHEN client IN ('codex','claude','hermes') THEN client END) clients
+          FROM batch_keys JOIN consultations USING(id) JOIN advice_batches USING(id)
+          WHERE state='direct' AND channel='brief' GROUP BY fingerprint)`).get()};
     }
     if(has('request_keys')&&has('consultations')){
       report.requestEvidence={...db.prepare(`SELECT coalesce(sum(n),0) linked, coalesce(sum(n-1),0) repeats,
