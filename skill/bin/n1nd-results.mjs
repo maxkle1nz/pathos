@@ -19,6 +19,7 @@ function database(home){
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
       attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);
     CREATE TABLE IF NOT EXISTS batch_claims(groupKey TEXT,slot INTEGER,total INTEGER,run TEXT UNIQUE,PRIMARY KEY(groupKey,slot));
+    CREATE TABLE IF NOT EXISTS team_candidates(run TEXT PRIMARY KEY,mode TEXT);
     CREATE TABLE IF NOT EXISTS batch_requests(run TEXT PRIMARY KEY,fingerprint TEXT,replacesRun TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS batch_summaries(run TEXT PRIMARY KEY,digest TEXT);
     CREATE TABLE IF NOT EXISTS team_slots(run TEXT PRIMARY KEY,groupKey TEXT,total INTEGER,slot INTEGER,digest TEXT);
@@ -186,6 +187,23 @@ export function teamMembers(home,key){
   } finally { db.close(); }
 }
 
+// A concurrent sibling is a hint only. No prompts, paths or session IDs are stored here.
+export function noteCandidate(home,run){
+  let db;
+  try{
+    db=database(home);
+    db.exec("BEGIN IMMEDIATE");
+    const peer=db.prepare(`SELECT 1 FROM runs me JOIN runs other
+      ON me.parent=other.parent AND me.project=other.project AND other.id<>me.id
+      JOIN team_candidates t ON t.run=other.id
+      WHERE me.id=? AND other.state='running' AND other.started>=? AND t.mode IN ('solo','hint') LIMIT 1`)
+      .get(run.id,Date.now()-1800000);
+    db.prepare("INSERT INTO team_candidates VALUES(?,?)").run(run.id,peer?"hint":"solo");
+    db.exec("COMMIT");
+    return !!peer;
+  }catch{return false;}finally{db?.close();}
+}
+
 export function reserveBatch(home,key,batch,run,nextSlot,check,fingerprint,verify){
   const db=database(home);
   try{
@@ -197,7 +215,18 @@ export function reserveBatch(home,key,batch,run,nextSlot,check,fingerprint,verif
        db.prepare("SELECT 1 FROM team_slots s LEFT JOIN batch_claims c ON c.run=s.run WHERE s.groupKey=? AND c.run IS NULL").get(key))
       throw Error("Nome de lote já reservado com outra configuração.");
     const occupied=rows.map(r=>r.slot);
-    const index=batch.retry ?? nextSlot(batch,occupied);
+    const index=batch.retry ?? batch.position ?? nextSlot(batch,occupied);
+    if(batch.position && occupied.includes(index)) throw Error("Posição de equipe já reservada.");
+    const scope=db.prepare("SELECT parent FROM runs WHERE id=?").get(run.id).parent;
+    const members=db.prepare(`SELECT t.mode,r.parent FROM batch_claims c JOIN runs r ON r.id=c.run
+      LEFT JOIN team_candidates t ON t.run=c.run WHERE c.groupKey=?`).all(key);
+    const discovered=batch.position || members.some(m=>m.mode==="discovered");
+    if(discovered){
+      if(!scope || (!batch.position && !batch.retry) ||
+         members.some(m=>m.mode!=="discovered" || m.parent!==scope))
+        throw Error("Equipe de outro delegador ou lote incompatível.");
+      db.prepare("INSERT INTO team_candidates VALUES(?,'discovered')").run(run.id);
+    }
     let previous=null;
     if(batch.retry!==undefined){
       const old=db.prepare(`SELECT c.run,r.state,q.fingerprint,s.run delivered FROM batch_claims c

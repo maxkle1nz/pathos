@@ -374,3 +374,46 @@ test('mudança do briefing ou relatório existente bloqueia a retomada antes do 
  assert.match(String((await run('lote.auto2.retry1.md')).error),/existe/);
  assert.equal(prompts(f).length,1);
 });
+const teamFixture=()=>fixture({PATHOS_N1ND_METRICS:'1',PATHOS_N1ND_ORIGIN:'work',PATHOS_N1ND_COORD_SESSION:'delegator-31'},
+ {reply:'Entrega: saída.txt\nEvidência: 2 linhas\nPendências: revisar'});
+const writeJob=(f,prompt,report=null)=>pool(f,prompt,{readOnly:false,extra:['-s','workspace-write'],report});
+test('equipe descobre briefings numerados, conserva ordem e separa delegadores',async()=>{
+ const f=teamFixture();
+ mkdirSync(join(f.cwd,'.agent'));
+ for(const i of [1,2])writeFileSync(join(f.cwd,'.agent','sprint.'+i+'of2.md'),'Crie saída'+i+'.txt');
+ const run=i=>writeJob(f,'Leia e execute .agent/sprint.'+i+'of2.md');
+ const second=await run(2);
+ assert.equal(second.code,0,String(second.error || second.err));
+ assert.match(second.err,/report-slot sprint-team.2of2.md/);
+ assert.ok((await run(2)).error);
+ f.env.PATHOS_N1ND_COORD_SESSION='different';
+ assert.match(String((await run(1)).error),/delegador/);
+ f.env.PATHOS_N1ND_COORD_SESSION='delegator-31';
+ assert.ok((await writeJob(f,'Crie outro.txt','sprint-team.auto2.md')).error);
+ const first=await run(1);
+ assert.equal(first.code,0,String(first.error || first.err));
+ assert.match(readFileSync(join(f.cwd,'sprint-team.summary.md'),'utf8'),/1of2.md[\s\S]*2of2.md/);
+ assert.equal(prompts(f).length,2);
+ const {netAggregate,netReport}=await import('../bin/n1nd-net.mjs');
+ const stats=netAggregate(netReport(f.env.PATHOS_MEMORY_HOME)).pool;
+ assert.equal(stats.teamDiscovery.discovered,2);
+ assert.equal(stats.autoBatches.summaries,1);
+});
+test('equipe por cabeçalho preserva relatório explícito e recusa briefing ausente',async()=>{
+ const f=teamFixture();
+ assert.ok((await writeJob(f,'Leia e execute missing.1of2.md')).error);
+ assert.equal(prompts(f).length,0);
+ const send=i=>writeJob(f,'Equipe: demo '+i+'/2\nCrie arquivo'+i+'.txt');
+ const jobs=await Promise.all([send(1),send(2)]);
+ assert.equal(jobs.filter(j=>j.err.includes('auto-summary')).length,1,JSON.stringify(jobs));
+ assert.equal((await writeJob(f,'Team: other 1/2\nCrie arquivo.txt','manual.md')).code,0);
+ assert.ok(existsSync(join(f.cwd,'manual.md')));
+ assert.ok(!existsSync(join(f.cwd,'other-team.1of2.md')));
+});
+test('contemporaneidade apenas sugere equipe e não cria relatórios',async()=>{
+ const f=teamFixture();
+ const jobs=await Promise.all(['Crie um.txt','Crie dois.txt'].map(q=>writeJob(f,q)));
+ assert.equal(jobs.filter(j=>j.err.includes('Escritas simultâneas')).length,1,JSON.stringify(jobs));
+ assert.ok(jobs.every(j=>j.code===0 && !j.err.includes('report-slot')));
+ assert.equal(prompts(f).length,2);
+});

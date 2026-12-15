@@ -1,6 +1,8 @@
 // Agrupamento puro de relatórios da mesma missão: pasta/slug.NofM.md e consolidação por pedido.
 // Sem I/O. A integração (leitura, SHA256, catálogo) fica com o chamador.
 
+import { briefFileRequest } from "./n1nd-brief-file.mjs";
+
 const SEG = "[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
 const GROUP_RE = new RegExp(`^(?:(${SEG})/)?(${SEG})$`);
 const REPORT_RE = new RegExp(`^((?:${SEG}/)?${SEG})\\.(0|[1-9][0-9]*)of([1-9][0-9]*)\\.md$`);
@@ -67,6 +69,44 @@ export function nextSlot(batch, occupied) {
   }
   for (let i = 1; i <= total; i++) if (!used.has(i)) return i;
   throw new Error("lote cheio");
+}
+
+const TEAM_HEAD_RE = new RegExp(`^(?:Equipe|Team): (${SEG}) ([0-9]{1,2})/([0-9]{1,2})$`);
+const TEAM_ANY_RE = /^(?:Equipe|Team):/m;
+const TEAM_FILE_RE = new RegExp(`^(?:\\.agent/)?(${SEG})\\.([0-9]{1,2})of([0-9]{1,2})\\.md$`);
+
+// Descoberta pura de equipe: cabeçalho na primeira linha ou pedido de ler .agent/grupo.NofM.md.
+// Retorna {group,total,index} ou null. Nunca lança.
+export function discoverTeam(prompt) {
+  try {
+    if (typeof prompt !== "string" || prompt.length > 70000) return null;
+    let g, i, t;
+    const nl = prompt.search(/\r?\n/);
+    const first = nl < 0 ? prompt : prompt.slice(0, nl);
+    const h = TEAM_HEAD_RE.exec(first);
+    if (h) {
+      const rest = prompt.slice(nl).replace(/^\r?\n/, "");
+      if (nl<0 || !rest.trim() || TEAM_ANY_RE.test(rest) || briefFileRequest(rest)) return null;
+      [, g, i, t] = h;
+    } else {
+      const text = prompt.trim();
+      if (/^(?:Equipe|Team):/.test(text)) return null;
+      const file = briefFileRequest(text);
+      if (!file) return null;
+      const f = TEAM_FILE_RE.exec(file);
+      if (!f) return null;
+      [, g, i, t] = f;
+    }
+    if (g.length>59 || /^(?:0[0-9])/.test(i) || /^0[0-9]/.test(t)) return null;
+    const total = Number(t);
+    const index = Number(i);
+    if (index < 1 || index > total) return null;
+    const batch = reportBatch(`${g}.auto${total}.md`);
+    if (!batch || batch.group !== g || batch.total !== total) return null;
+    return { group: g, total, index };
+  } catch {
+    return null;
+  }
 }
 
 export function groupRequest(prompt) {

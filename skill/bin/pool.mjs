@@ -1793,9 +1793,14 @@ async function runPoolMeasured(tool, rawChildArgs, {
     allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
     list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
   let collectWriteReport = false, teamSlot;
-  const { groupSlot,groupRequest,reportBatch,nextSlot } = await import("./n1nd-group.mjs");
-  const { teamKey,teamMembers,reserveBatch } = await import("./n1nd-results.mjs");
-  const batch=reportBatch(report);
+  const { groupSlot,groupRequest,reportBatch,nextSlot,discoverTeam } = await import("./n1nd-group.mjs");
+  const { teamKey,teamMembers,reserveBatch,identity,noteCandidate } = await import("./n1nd-results.mjs");
+  const candidate=!report && !mission && !noMission && !readOnly && !allowPaid && watch &&
+    env.n1ndRun && env.PATHOS_N1ND_AUTO!=="0" && identity(env) ? writePromptIndex(tool,rawChildArgs) : -1;
+  const team=candidate>=0 ? discoverTeam(rawChildArgs[candidate]) : null;
+  if(candidate>=0 && !team && noteCandidate(missionDataHome(env),env.n1ndRun))
+    stderr.write("[N1ND] Escritas simultâneas. Se forem da mesma equipe, use Equipe: nome 1/2 na primeira linha da próxima delegação.\n");
+  const batch=team ? {...reportBatch(team.group+"-team.auto"+team.total+".md"),position:team.index} : reportBatch(report);
   if(batch){
     if(mission || readOnly || allowPaid || !watch || !env.n1ndRun || env.PATHOS_N1ND_AUTO==="0" ||
        writePromptIndex(tool,rawChildArgs)<0)
@@ -1807,6 +1812,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     const brief=briefFileRequest(prompt);
     let source=null;
     if(brief) try { source=compareLocal(cwd,[brief],1,[],65536n,true).sha256[0]; } catch {}
+    if(team && brief && !source) throw Error("Briefing de equipe indisponível. Confira o arquivo antes de delegar.");
     const fingerprint=brief && !source ? null :
       createHash("sha256").update(JSON.stringify([prompt,source])).digest("hex");
     report=reserveBatch(home,key,batch,env.n1ndRun,nextSlot,
