@@ -1667,6 +1667,40 @@ export async function prepareBrief(file, cwd) {
   return composeBrief(cwd, spec);
 }
 
+// Only consecutive explicit catalog reads can share a snapshot. A generic request
+// may await a tool or change the workspace, and always starts a new boundary.
+function prepareAdviceGroup(cwd,env,requests,start,id){
+  if(env.PATHOS_N1ND_AUTO==="0")return;
+  let end=start;
+  const files=new Set();
+  let repeated=false;
+  for(;end<requests.length;end++){
+    const spec=catalogRequest(requests[end]);
+    if(!spec || spec.goal==="List JSON keys")break;
+    for(const file of spec.files){
+      if(files.has(file))repeated=true;
+      files.add(file);
+    }
+  }
+  if(!repeated || end-start<2)return;
+  const contexts=requests.slice(start,end).map((q,i)=>{
+    const ctx=consultation({...env,[adviceBatch]:{id,index:start+i,size:requests.length}});
+    ctx[trace].request=q;
+    return ctx;
+  });
+  try{
+    return withReadBatch(()=>contexts.map(ctx=>{
+      try{
+        const hit=localCatalog(cwd,ctx,ctx[trace].request);
+        return hit ? {ctx,hit} : {ctx,failed:true};
+      }catch(error){return {ctx,failed:true,error};}
+    }));
+  }catch(error){
+    // Never emit a stale value or count a completion after final validation failed.
+    return contexts.map(ctx=>({ctx,failed:true,error}));
+  }
+}
+
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
   if ((action==="stats" || action==="net") && args.length===1 && args[0]==="--help") {
@@ -1913,10 +1947,20 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       throw new AdviceUsageError("Use 2 a 12 pedidos independentes entre aspas.");
     let failed=false;
     const id=randomUUID().replaceAll("-","");
+    let prepared;
     for(const [index,q] of requests.entries()){
       try{
         let answer;
-        await executeN1nd(["advise","--brief",q],cwd,{...env,[adviceBatch]:{id,index,size:requests.length}},value=>{answer=value;});
+        if(!prepared?.length)prepared=prepareAdviceGroup(cwd,env,requests,index,id);
+        if(prepared?.length){
+          const {ctx,hit,failed:refused,error}=prepared.shift();
+          ctx[trace].states.push(refused?"refused":"completed");
+          trackAdvice(cwd,ctx,"brief",{family:"literal",localOperation:hit?.receipt.operation,localResult:hit},false);
+          if(refused)throw error??new Error("Read unavailable");
+          answer=JSON.stringify({...hit,queryId:ctx[trace].id});
+        }else{
+          await executeN1nd(["advise","--brief",q],cwd,{...env,[adviceBatch]:{id,index,size:requests.length}},value=>{answer=value;});
+        }
         if(typeof answer!=="string")throw Error();
         // One opaque key is enough to link a whole short-form batch to the local catalog.
         const batchId=index===0 && env.PATHOS_N1ND_METRICS!=="0" ? id : undefined;
