@@ -565,7 +565,9 @@ export function hybrid(root,request,env,client) {
         remaining:(symptom?'Possible process regression by test name: ':error?'Python test candidates by error assertion: ':'Python test candidates by filename: ')+matches.slice(0,3).join(', ')+
           '. Check coverage and isolation before running. No test ran.'};
     }
-    const eligible=!result.answer.skipped.length && result.answer.recipes.some(r=>['python-test','python-build'].includes(r.kind));
+    const hasPython=result.answer.recipes.some(r=>['python-test','python-build'].includes(r.kind));
+    if(syntax && !hasPython)return;
+    const eligible=!result.answer.skipped.length && hasPython;
     let proof;
     if(eligible && env && env.PATHOS_N1ND_AUTO!=='0'){
       try{proof=syntaxProof(root,env,client,syntax?'normal':'lookup',result);}catch{}

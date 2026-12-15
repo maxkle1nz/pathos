@@ -128,6 +128,16 @@ test('only exact pool guard suffix allows compound hook reuse',()=>{
 });
 
 import {preflight,hybrid} from '../bin/n1nd-gold.mjs';
+test('Python syntax ignores npm-only inventory while generic validation keeps it',()=>{
+ const root=mkdtempSync(join(tmpdir(),'syntax-npm-'));
+ writeFileSync(join(root,'package.json'),JSON.stringify({scripts:{test:'node --test',build:'node build.js'}}));
+ const q='Verificar sintaxe Python';
+ assert.equal(hybrid(root,q),undefined);
+ assert.equal(hybrid(root,'Verificar testes offline').choice,'hybrid');
+ writeFileSync(join(root,'test_demo.py'),'pass');
+ assert.equal(hybrid(root,q).syntaxEligible,true);
+});
+
 test('hybrid inventories without importing scripts and invalidates sibling edits',()=>{
  const root=mkdtempSync(join(tmpdir(),'recipe-'));
  const q='Validar integração KTX → ezQuake';

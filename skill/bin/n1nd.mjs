@@ -438,6 +438,8 @@ export function trackAdvice(cwd, env, channel, decision, suggestion, plan) {
   const partial = Boolean(decision.partial || decision.opportunities?.length);
   if (partial && channel === "brief" && !suggestion) suggestion = "PATHOS N1ND · " + subtaskHint(decision);
   metric(cwd, env, "advice", {
+    directRequest:status==="direct" && (channel==="manual" || channel==="brief") && !env[adviceBatch] &&
+      env.PATHOS_N1ND_METRICS!=="0" && typeof t?.request==="string" && t.request.trim() ? t.request : undefined,
     syntaxLink:decision.syntaxEligible?binding(cwd,env,decision.receipt):undefined,syntaxProof:decision.proof,
     shadow:status==='direct'&&env.PATHOS_N1ND_METRICS!=='0'?processShadow(t?.request):undefined,
     channel, partial, reason, adviceBatch:env[adviceBatch], query:t?.id, discovered:decision.discovered===true, status, learnedAlias:decision.learnedAlias===true, localOperation:decision.localOperation, answerKey:answerKey(decision.localResult), checks:t?.ops, elapsed:t?Math.ceil(performance.now()-t.start):0, preview:decision.proposal?.preview, ready: Boolean(decision.proposal),

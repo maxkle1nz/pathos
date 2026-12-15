@@ -579,6 +579,8 @@ Use pathos n1nd advise "Find regression tests for executor job" to find Python c
 
 stats.answerEvidence links local receipts to queries. repeats counts identical operation, inputs and answer after the first per catalog. crossClientGroups counts groups seen by multiple known clients. Neither proves savings.
 
+In stats and stats --all, requestEvidence counts standalone manual or brief direct requests in the same directory from this update onward. linked counts queries, repeats counts occurrences after the first and crossClientGroups counts groups spanning distinct known clients. The local catalog stores a key and HMAC fingerprints without request text. Hooks and batches are excluded. Repetition does not authorize reuse. For Python syntax, use --query only with an explicit followup. Counts are summed within catalogs. The per-catalog random HMAC key lives in the same SQLite database, so protect that file against offline guessing. Set PATHOS_N1ND_METRICS=0 to opt out. Counts do not validate the sources, report avoided inference or authorize a saved decision.
+
 For paid Codex API missions without a session, register --agent codex:/path/to/ID.usage before the file exists. Write one JSON array [model, usage, status] per mission matching its ID and model. mission done counts completed and incomplete receipts within the run, with no price inferred.
 
 Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
