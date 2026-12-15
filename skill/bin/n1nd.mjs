@@ -490,6 +490,14 @@ export function catalogRequest(prompt) {
   if (typeof prompt !== "string" || prompt.length > 600 || /[\r\n]/.test(prompt)) return;
   const filePattern = extra => "((?:[\\w-]+/){0,6}[\\w-][\\w.-]*\\.(?:[cm]?js|tsx?|py|cpp|c|h|hpp|rs|go|md|txt|json|css|html|cfg" + extra + "))";
   const path = filePattern(""), metadataPath = filePattern("|ini");
+  const wc = /^[ \t]*wc[ \t]+-l[ \t]+(\S+(?:[ \t]+\S+){0,11})[ \t]*$/.exec(prompt);
+  if (wc) {
+    const files = wc[1].split(/[ \t]+/);
+    const valid = new RegExp("^" + metadataPath + "$","i");
+    if (files.some(file=>file.startsWith("-") || !valid.test(file)) ||
+        new Set(files.map(file=>file.toLowerCase())).size !== files.length) return;
+    return {goal:"Count LF bytes",files,accept:"json"};
+  }
   for (const [pattern,goal] of [
     ["(?:calcule (?:o )?sha-256 (?:de|do arquivo)|compute sha-256 (?:of|for)) ", "Compute SHA-256"],
     ["(?:conte (?:as )?linhas (?:de|em|do arquivo)|count lines in) ", "Count lines"],
@@ -599,7 +607,7 @@ function promptReads(cwd,env,query){
   const lines=query.trim().split(/\r?\n/);
   if(lines.length<2||lines.length>12||!lines.every(s=>/^[-*] \S/.test(s)))return;
   const tasks=lines.map(line=>line.slice(2).trim());
-  const allowed=q=>["Count lines","Compute SHA-256","Compare files"].includes(catalogRequest(q)?.goal) || symbolRequest(q);
+  const allowed=q=>["Count lines","Count LF bytes","Compute SHA-256","Compare files"].includes(catalogRequest(q)?.goal) || symbolRequest(q);
   if(!tasks.every(allowed)||tasks.filter(symbolRequest).length>1)return;
   const results=[],remaining=[],id=randomUUID().replaceAll("-","");
   const items=[...new Set(tasks)];
@@ -1864,7 +1872,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
           return 0;
         }
         const explicitRead = symbolRequest(args[0]) ||
-          ["Compute SHA-256","Count lines","Compare files"].includes(catalogRequest(args[0])?.goal);
+          ["Compute SHA-256","Count lines","Count LF bytes","Compare files"].includes(catalogRequest(args[0])?.goal);
         if(explicitRead || /^(?:hash|linhas|lines) [\w./-]{1,180}$/i.test(args[0])){
           const hit=localCatalog(cwd,env,args[0]);
           if(hit && (explicitRead || hit.receipt.learnedAlias)){
