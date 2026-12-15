@@ -15,6 +15,31 @@ Read PATHOS.md for command contracts and N1ND.md before reusable work. Check ins
 
 # PATHOS
 
+For documentation maintained by JANITOR, inspect `.pathos/janitor.json` and use
+`pathos janitor check` at the project root. Enable only a reviewed manifest with
+permission to update its targets. In enabled projects, stop hooks or
+`pathos janitor watch` refresh marked blocks and selected Markdown lines.
+Check each unique literal prefix. `inline-version` manages the version,
+`inline-count` updates a file count by extension and `sentence` manages the
+rest of the line. Verify generator coverage separately from file counts.
+Keep handwritten text outside managed spans and report conflicts.
+See PATHOS.md for recovery and CLI triggers.
+
+Check `hooks` in `pathos janitor status` for the last successful check per
+client and event. A receipt alone cannot prove the application sent the event.
+
+Use `pathos janitor index` to refresh a private document index outside the
+project. Review registered roots before `pathos janitor catalog enable`.
+`pathos janitor catalog watch` refreshes authorized indexes every 60 seconds.
+Indexing grants no permission to edit the documents.
+
+<!-- janitor:usage -->
+```sh
+pathos janitor status --json
+pathos janitor check
+```
+<!-- /janitor:usage -->
+
 PATHOS is a total handoff protocol for preserving the observable continuity of a
 human/agent collaboration. It does not claim to transfer literal consciousness or
 hidden memory. It turns the session's working relationship, judgment patterns,
@@ -62,6 +87,8 @@ the shared truth surface that keeps them coherent:
   state, doctrine, and next moves.
 
 ## Repeated agent work
+
+For mixed missions, pass 2–12 independent read requests to `pathos mission plan --json` as one multiline argument, each line starting with `- `. Validate `routing.results` and receipts locally. Send only authorized `routing.remaining` requests to the agent and join answers by the original one-based `item`. Without routing, keep the original request intact. Never split dependencies. Planning does not dispatch an agent.
 
 Before delegating, check for exact source spans (plan or stitch), repeated verifiable edits (agent route), or independent batches from trusted agents in the same project (dispatch). Skip batching for one-off judgment or a cheaper verified script. A cold catalog can still compose by reference. Validate each result at its destination. Never learn from an unchecked proposal.
 

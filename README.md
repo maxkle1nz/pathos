@@ -2,21 +2,51 @@
 
 # PATHOS
 
-**Pick up where the evidence leaves off.**
+**Pick up the work without rebuilding the conversation.**
 
-Your coding agent says the recovery test passed. Tomorrow a different agent takes over. Did anyone actually restart the desktop app?
+You finish a fix and close your laptop. Tomorrow another agent takes over. It needs to know what changed, which test passed and what might still break. Why should you have to explain all of that again?
 
-PATHOS keeps a local project record that Codex, Claude Code and Antigravity can read across sessions. In the [Lighthouse example](docs/examples/lighthouse-checkpoint.json), the next agent gets this handoff.
+PATHOS is a local coordination system for people building software with AI agents. It keeps project decisions, prepares missions and connects deliveries to evidence. You set direction and step in when a decision needs you.
 
-> **Passed** · The previous checkpoint survived an interrupted write on build `demo-1`.
+[Start in minutes](#quickstart) · [Meet N1ND](docs/n1nd/README.en.md) · [Technical manual](skill/PATHOS.md) · [MIT](LICENSE) · [Product plan in Portuguese](docs/n1nd/PLANO.md)
+
+```text
+Your request
+    │
+    ▼
+ PATHOS ── recalls the goal, decisions and open work
+    │
+    ├── N1ND resolves the reads it can verify
+    │
+    ├── The agent investigates what remains
+    │
+    └── You check the result and its evidence
+                    │
+                    ▼
+           The next session starts here
+```
+
+## One team, three responsibilities
+
+| When you want to… | Use | What you get |
+|---|---|---|
+| Hand work to another agent | PATHOS | Current state, evidence and first action |
+| Avoid repeating a read or rewriting an excerpt | [N1ND](docs/n1nd/README.en.md) | A local result or a preview with references |
+| Maintain one fact across several manuals | [JANITOR](docs/janitor.md) | Scoped updates in authorized projects |
+
+**Our goal** is to reduce the attention coordination takes while keeping you in control of delivery. An open question is more useful than a claim nobody can verify.
+
+## What a handoff looks like
+
+In the [Lighthouse example](docs/examples/lighthouse-checkpoint.json), one agent tests recovery after an interruption. Its successor gets three facts.
+
+> **Passed** · On `demo-1`, the last checkpoint survived an interrupted write.
 >
-> **Still open** · Restart from the desktop shortcut.
+> **Still open** · Restarting from the desktop shortcut.
 >
-> **First action** · Read the [test report](docs/examples/checkpoint-proof.txt), then run the restart check. If the report is missing, repeat the recovery test first.
+> **First action** · Read the [test report](docs/examples/checkpoint-proof.txt) and check the shortcut. If the evidence is missing, repeat the recovery test first.
 
-You can close the chat. The distinction survives.
-
-[Try the example](#quickstart) · [Install](#install) · [Operations guide](docs/guide.md) · [Agent manual](skill/PATHOS.md) · [MIT](LICENSE)
+Another session can read the same local record. [Explore the operations guide](docs/guide.md).
 
 <p align="center"><img src="docs/images/panorama.png" width="360" alt="PATHOS Panorama · Lighthouse · demo"></p>
 
@@ -79,6 +109,8 @@ Review the client's trust prompt and confirm the next session receives the expec
 In your working repository, run `pathos memory init my-project` once. Record a decision with `pathos memory decide "Use SQLite for the catalog" --id catalog-store`. Start another shell there and run `pathos memory resume`. Give each project its own stable ID.
 
 ## Reuse work with N1ND
+
+For mixed missions, pass 2–12 independent read requests to `pathos mission plan --json` as one multiline argument, each line starting with `- `. Validate `routing.results` and receipts locally. Send only authorized `routing.remaining` requests to the agent and join answers by the original one-based `item`. Without routing, keep the original request intact. Never split dependencies. Planning does not dispatch an agent.
 
 [How N1ND works](docs/n1nd/README.en.md) · [Quick start](docs/n1nd/GUIDE.md)
 
@@ -191,6 +223,27 @@ For trusted agents in the same project, `pathos n1nd dispatch manifest.json` int
 
 The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server can compose files from references and literal text, preview changes and undo a write by receipt. The router never applies a proposed edit.
 
+## Keep documentation current with JANITOR
+
+[JANITOR](docs/janitor.md) updates marked sections from local files. In Markdown, a [unique line prefix](docs/janitor.md#update-a-line-without-markers) also lets you refresh a version (`inline-version`), a [file count by extension](docs/janitor.md#count-files-by-extension) (`inline-count`) or the rest of a line (`sentence`). This checkout uses the package version in both READMEs and the field manual, and CLI help in the [command reference](docs/janitor.md#command-reference).
+
+Review `.pathos/janitor.json` and preview the changes with `pathos janitor check`. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. The permission is local to that root and manifest. JANITOR keeps a backup. Run `pathos janitor watch` for continuous updates.
+
+To find documents without editing them, run `pathos janitor index`. It builds a private Markdown index outside the project from file metadata in the root and directly in `docs/`. For registered projects, [review the roots](docs/janitor.md#index-documents-without-editing-them) before running `pathos janitor catalog enable`. Use `pathos janitor catalog watch` to refresh authorized indexes every 60 seconds. Indexing grants no permission to edit documents.
+
+Package version in this checkout
+
+<!-- janitor:version -->
+0.1.0
+<!-- /janitor:version -->
+
+<!-- janitor:usage -->
+```sh
+pathos janitor status --json
+pathos janitor check
+```
+<!-- /janitor:usage -->
+
 ## What PATHOS Captures
 
 | When you ask… | Where to look |
@@ -217,6 +270,7 @@ The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server
 | Task | Commands |
 | --- | --- |
 | Understand a workspace | `pathos projects` · `pathos status` · `pathos map` |
+| Review automatic updates and recent hook results | `pathos janitor status` · `pathos janitor check` |
 | Close a session or brief the next agent | `pathos session` · `pathos handoff` · `pathos next-prompt` |
 | Coordinate work | `pathos role` · `pathos agent` · `pathos inbox` · `pathos tell` · `pathos found` |
 | Inspect safeguards and local artifacts | `pathos guard` · `pathos credentials` · `pathos custodian` |

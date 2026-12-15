@@ -193,6 +193,41 @@ function discoverFunctions(root, goal, paths, cache, answers) {
   });
 }
 
+// Only split independent reads. Free-form instructions could mutate a source
+// or depend on an earlier answer, so decline the entire split before reading.
+const pendingRead = /^(?:read|leia|summarize|resuma|explain|explique|analyze|analise|review|revise|discuta|discuss) (?:(?:the|a|o) )?(?:(?:[\w-]+\/){0,6}[\w-][\w.-]*\.[\w]+|documentação|documentation|docs|readme|código|code|arquitetura|architecture|testes|tests)[.?!]?$/iu;
+
+export function compileReadList(input, { specialized, catalogRequest, resolveRead }) {
+  const single = specialized(input);
+  const lines = single ? [input] : input.trim().split(/\r?\n/);
+  if (!single && (lines.length < 2 || lines.length > 12 || !lines.every(line => /^[-*] \S/.test(line)))) return;
+  const reads = [];
+  for (const line of lines) {
+    const request = single ? line : line.slice(2);
+    const spec = catalogRequest(request);
+    const special = specialized(request);
+    if (!spec && !special && !pendingRead.test(request)) return;
+    reads.push({ request, eligible: Boolean(special || (spec && spec.goal !== 'List JSON keys')) });
+  }
+
+  const results = [], remaining = [];
+  for (const [index, { request, eligible }] of reads.entries()) {
+    const item = index + 1;
+    if (eligible) {
+      try {
+        const result = resolveRead(request);
+        if (result?.receipt?.route === 'local' && result.answer !== undefined &&
+            byteLength(JSON.stringify([...results, result])) <= 8192) {
+          results.push({ item, ...result });
+          continue;
+        }
+      } catch { /* Unavailable or rejected reads stay with the agent. */ }
+    }
+    remaining.push({ item, request });
+  }
+  if (!single || results.length) return { local: results.length, pending: remaining.length, results, remaining };
+}
+
 const fileOperations = [
   ['sha256/v1', 'Calcule SHA-256', 'Compute SHA-256', 'SHA-256 of raw bytes per path'],
   ['compare/v1', 'Compare arquivos', 'Compare files', 'Exactly two files, byte equality'],
@@ -214,7 +249,8 @@ export function capabilities() {
 }
 
 function fileBrief(root, spec) {
-  const { goal, files } = spec;
+  const { files } = spec;
+  const goal = spec.goal.replace(/^(Calcule|Compute) SHA256$/, '$1 SHA-256');
   const literal = /^(?:Localize|Find) `([^`\r\n]+)`$/.exec(goal)?.[1];
   const operation = literal ? 'find/v1' : fileOperations.find(([, pt, en]) => goal === pt || goal === en)?.[0];
   if (!operation) return null;

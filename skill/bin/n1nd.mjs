@@ -499,7 +499,7 @@ export function catalogRequest(prompt) {
     return {goal:"Count LF bytes",files,accept:"json"};
   }
   for (const [pattern,goal] of [
-    ["(?:calcule (?:o )?sha-256 (?:de|do arquivo)|compute sha-256 (?:of|for)) ", "Compute SHA-256"],
+    ["(?:calcule (?:o )?sha-?256 (?:de|do arquivo)|compute sha-?256 (?:of|for)) ", "Compute SHA-256"],
     ["(?:conte (?:as )?linhas (?:de|em|do arquivo)|count lines in) ", "Count lines"],
     ["(?:liste (?:as )?chaves json (?:de|em)|list json keys in) ", "List JSON keys"],
     ["compare (?:byte a byte|bytes of) ", "Compare files"],

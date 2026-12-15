@@ -9,6 +9,16 @@ linhas:
   .: { papel: tronco do checkout analisado }
 unidades:
   .github: { papel: CI e publicacao das paginas }
+  .pathos: { papel: configuração do projeto e estado local privado }
+  .pathos/janitor.json: { papel: fontes e destinos de blocos e linhas de prosa na documentação do PATHOS }
+  docs/janitor-usage.md: { papel: exemplo canônico do JANITOR nos dois idiomas e nos guias dos agentes }
+  docs/janitor.md: { papel: configuração do JANITOR e referência de comandos e scripts }
+  skill/bin/janitor.mjs: { papel: autorização local do JANITOR por raiz e manifesto, execução e recuperação }
+  skill/bin/janitor-engine.mjs: { papel: validação e atualização dos blocos de documentação a partir das fontes locais }
+  skill/bin/janitor-prose.mjs: { papel: "atualização de versões, frases e contagens de arquivos (inline-count) em Markdown por prefixo literal único" }
+  skill/bin/janitor-index.mjs: { papel: índice Markdown privado de metadados dos documentos da raiz e de docs/ }
+  skill/bin/janitor-catalog.mjs: { papel: autorização de raízes cadastradas e atualização dos índices privados }
+  skill/bin/janitor-watch.mjs: { papel: verificação contínua do JANITOR em primeiro plano }
   bin: { papel: entrada do CLI e instalação local }
   bin/install.mjs: { papel: conferência dos módulos N1ND e instalação das skills PATHOS e N1ND, seção global gerenciada e lançadores com backup e hooks opcionais }
   docs/n1nd/GUIA.md: { papel: N1ND → montagem passo a passo }
@@ -79,7 +89,8 @@ unidades:
   skill/bin/n1nd/intent.py: { papel: Resolver enumeração explícita de nomes de declarações Python }
   skill/bin/n1nd/rpc.py: { papel: Servidor MCP por stdio para ações do motor }
   skill/bin/memory-hook.mjs: { papel: Aviso de início de sessão quando o catálogo do projeto já existe }
-  skill/bin/mission-plan.mjs: { papel: Planejar lote .jobs.json e dispensar provedor se houver cobertura integral }
+  skill/test/mission-compiler.test.mjs: { papel: Ordem, privacidade e recusa de instruções dependentes }
+  skill/bin/mission-plan.mjs: { papel: Compilar leituras independentes, devolver pendências por índice e planejar lote .jobs.json }
   skill/test/n1nd: { papel: Provas de montagem e aprendizado do motor }
   skill/test/n1nd.test.mjs: { papel: Provas de integração do agente }
   skill/test/n1nd-edit.test.mjs: { papel: Provar prévia por referência e seleção opcional do Jev com recusa segura }
@@ -101,6 +112,7 @@ unidades:
   windows: { papel: instalador e painel para Windows }
 produtos:
   - { nome: cli, de: [bin, skill/bin, skill/test] }
+  - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md] }
   - { nome: site, de: [src, public] }
   - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd-symbol.mjs, skill/bin/n1nd-hermes-stats.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
 

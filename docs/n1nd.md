@@ -554,6 +554,12 @@ Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks witho
 
 ## Local evidence
 
+### Mission compiler
+
+For mixed missions, pass 2–12 independent read requests to `pathos mission plan --json` as one multiline argument, each line starting with `- `. Validate `routing.results` and receipts locally. Send only authorized `routing.remaining` requests to the agent and join answers by the original one-based `item`. Without routing, keep the original request intact. Never split dependencies. Planning does not dispatch an agent.
+
+The compiler accepts bounded catalog reads and independent review requests such as `Explain README.md` or `Discuss the documentation`. A rejected file stays pending. An unrecognized instruction leaves the whole list unsplit. Local results have an 8192-byte budget. The saved plan retains item numbers and receipt fingerprints. Full JSON is a local interface, and its size can exceed the original request. A local result does not prove a saved model call.
+
 `pathos n1nd mine` reports candidates in the current root (package.json and Makefiles up to 256 KiB). Names are hints. Scripts never run. `Identify npm test runner` accepts exact simple test commands such as tap or jest. A pool shortcut needs --leitura, one model flag and one prompt, without --allow-paid, mission or report. Example: `pathos pool run claude --leitura -- -p --model claude-sonnet-5-5 "Count lines in package.json"`. **An unmatched pool request can still call the model.** Use n1nd advise for a local check.
 
 After two other project keys have independently matched the same runner, `Qual o executor de testes npm?` can use that evidence. For identical npm script names and relative paths with the exact body `sha256sum FILE`, first request `Compute SHA-256 of FILE` in two projects. Then `check npm NAME` rechecks the current script and computes a fresh digest. Pre/post lifecycle commands disqualify this shortcut. Only operation identifiers and project digests persist in n1nd-evidence.sqlite under the memory home. PATHOS_N1ND_AUTO=0 disables shortcuts. PATHOS_N1ND_METRICS=0 disables evidence. A match is not proof that tests passed.

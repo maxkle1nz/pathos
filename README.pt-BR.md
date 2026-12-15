@@ -2,21 +2,51 @@
 
 # PATHOS
 
-**Continue de onde a prova termina.**
+**Dê o próximo passo sem reconstruir a conversa.**
 
-O agente diz que o teste de recuperação passou. Amanhã, outro agente assume o trabalho. Alguém chegou a reiniciar o aplicativo pelo atalho da área de trabalho?
+Você fecha o computador com uma correção aprovada. De manhã, outro agente assume. Ele precisa saber o que mudou, qual teste passou e o que ainda pode dar errado. Por que você teria de explicar tudo outra vez?
 
-O PATHOS mantém um registro local do projeto que Codex, Claude Code e Antigravity podem consultar a cada sessão. No [exemplo Lighthouse](docs/examples/lighthouse-checkpoint.json), o próximo agente recebe uma passagem de trabalho assim.
+PATHOS é um sistema local de coordenação para quem constrói software com agentes de IA. Ele guarda as decisões do projeto, prepara missões e liga entregas às provas. Você escolhe o rumo e intervém quando uma decisão realmente precisa de você.
 
-> **Passou** · Na versão `demo-1`, o último checkpoint sobreviveu a uma interrupção durante a gravação.
+[Comece em minutos](#primeiros-passos) · [Conheça o N1ND](docs/n1nd/README.md) · [Manual técnico](skill/PATHOS.md) · [MIT](LICENSE) · [Plano de produto](docs/n1nd/PLANO.md)
+
+```text
+Seu pedido
+    │
+    ▼
+ PATHOS ── recupera objetivo, decisões e pendências
+    │
+    ├── N1ND resolve as leituras que consegue verificar
+    │
+    ├── O agente investiga o que ficou em aberto
+    │
+    └── Você confere a entrega e a prova
+                    │
+                    ▼
+          A próxima sessão retoma daqui
+```
+
+## Uma equipe, três responsabilidades
+
+| Quando você quer… | Use | O que recebe |
+|---|---|---|
+| Passar uma entrega a outro agente | PATHOS | Estado, evidência e primeira ação |
+| Evitar repetir uma leitura ou reescrever um trecho | [N1ND](docs/n1nd/README.md) | Resultado local ou prévia com referências |
+| Manter uma informação em vários manuais | [JANITOR](docs/janitor.md) | Atualizações delimitadas em projetos autorizados |
+
+**Nosso norte** é reduzir a atenção que a coordenação exige sem perder o controle da entrega. Por isso uma pendência visível vale mais que uma conclusão sem prova.
+
+## Como isso muda uma entrega
+
+No [exemplo Lighthouse](docs/examples/lighthouse-checkpoint.json), um agente testa a recuperação após uma interrupção. O próximo recebe três informações.
+
+> **Passou** · Na versão `demo-1`, o último checkpoint sobreviveu à interrupção durante a gravação.
 >
 > **Falta verificar** · A reinicialização pelo atalho da área de trabalho.
 >
-> **Primeira ação** · Ler o [relatório do teste](docs/examples/checkpoint-proof.txt) e verificar a reinicialização. Se o relatório sumiu, repetir primeiro o teste de recuperação.
+> **Primeira ação** · Ler o [relatório do teste](docs/examples/checkpoint-proof.txt) e conferir o atalho. Se a prova sumiu, repetir o teste de recuperação.
 
-Você pode fechar o chat. Essa diferença fica registrada.
-
-[Experimentar](#primeiros-passos) · [Instalar](#instalação) · [Guia de operação](docs/guide.pt-BR.md) · [Manual dos agentes](skill/PATHOS.md) · [MIT](LICENSE)
+O mesmo registro local pode ser consultado em outra sessão. [Veja o guia de operação](docs/guide.pt-BR.md).
 
 <p align="center"><img src="docs/images/panorama.png" width="360" alt="PATHOS Panorama · Lighthouse · demo"></p>
 
@@ -79,6 +109,8 @@ Confira a solicitação de confiança do cliente e verifique se a próxima sess�
 No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Registre uma decisão com `pathos memory decide "Usar SQLite no catálogo" --id catalog-store`. Abra outro terminal na mesma pasta e rode `pathos memory resume`. Use um identificador estável por projeto.
 
 ## Reaproveite trabalho com o N1ND
+
+**Antes de delegar uma missão mista**, use `pathos mission plan --json` com 2 a 12 leituras independentes, uma por linha iniciada por `- `. Exemplo de ordem válida: `Conte as linhas de package.json`, `Explique README.md`, `Calcule o SHA256 de package.json`. Confira `routing.results` e os recibos localmente. Passe ao agente só os pedidos de `routing.remaining` depois de verificar permissões e reúna pelo número `item`. Se faltar `routing`, preserve o pedido completo. Nunca separe ações dependentes ou envie o JSON inteiro ao modelo. Planejar não despacha agentes.
 
 [Como funciona o N1ND](docs/n1nd/README.md) · [Guia rápido](docs/n1nd/GUIA.md)
 
@@ -191,6 +223,27 @@ Para agentes confiáveis do mesmo projeto, `pathos n1nd dispatch manifest.json` 
 
 O motor incluído requer Python 3.10+ quando usado. A CLI e o servidor MCP por entrada e saída padrão permitem montar arquivos com referências e texto novo, conferir a prévia e desfazer a escrita pelo recibo. O roteador nunca aplica a edição proposta.
 
+## Mantenha a documentação em dia com o JANITOR
+
+O [JANITOR](docs/janitor.md) atualiza trechos marcados a partir de arquivos locais. Em Markdown, um [prefixo único no início da linha](docs/janitor.md#update-a-line-without-markers) também permite atualizar a versão (`inline-version`), a [contagem de arquivos por extensão](docs/janitor.md#count-files-by-extension) (`inline-count`) ou o restante da linha (`sentence`). Neste repositório, a versão do pacote alimenta os dois READMEs e o manual dos agentes, e a ajuda da CLI alimenta a [referência de comandos](docs/janitor.md#command-reference).
+
+Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check`. Execute `pathos janitor enable` na raiz do projeto para aplicar as mudanças e autorizar as próximas atualizações durante o uso do PATHOS. A permissão local vale para essa raiz e esse manifesto. O JANITOR guarda uma cópia de segurança. Use `pathos janitor watch` para acompanhar mudanças continuamente.
+
+Para localizar documentos sem editá-los, execute `pathos janitor index`. Ele cria um índice Markdown privado fora do projeto com os metadados dos arquivos da raiz e do primeiro nível de `docs/`. Para projetos cadastrados, [confira as raízes](docs/janitor.md#index-documents-without-editing-them) antes de executar `pathos janitor catalog enable`. Use `pathos janitor catalog watch` para atualizar os índices autorizados a cada 60 segundos. A indexação não dá permissão para editar documentos.
+
+Versão do pacote nesta cópia do repositório
+
+<!-- janitor:version -->
+0.1.0
+<!-- /janitor:version -->
+
+<!-- janitor:usage -->
+```sh
+pathos janitor status --json
+pathos janitor check
+```
+<!-- /janitor:usage -->
+
 ## O que o PATHOS registra
 
 | Pergunta | Onde procurar |
@@ -217,6 +270,7 @@ O [PATHOS PANNEL para Windows](windows/) compara sessões e rodadas locais. `pat
 | Tarefa | Comandos |
 | --- | --- |
 | Entender o projeto | `pathos projects` · `pathos status` · `pathos map` |
+| Conferir atualizações automáticas e resultados recentes dos hooks | `pathos janitor status` · `pathos janitor check` |
 | Encerrar uma sessão ou preparar a próxima | `pathos session` · `pathos handoff` · `pathos next-prompt` |
 | Coordenar o trabalho | `pathos role` · `pathos agent` · `pathos inbox` · `pathos tell` · `pathos found` |
 | Conferir proteções e arquivos locais | `pathos guard` · `pathos credentials` · `pathos custodian` |

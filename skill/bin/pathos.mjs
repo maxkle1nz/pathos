@@ -595,6 +595,7 @@ Usage:
   pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]
   pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar|resolvido [--ref <commit|PR>]
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
+  pathos janitor <check|enable|status|apply|auto|watch|restore|disable|index|catalog [enable|status|refresh|watch|disable]> [--json]
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]
   pathos custodian clean --dry-run [--json]
@@ -904,6 +905,33 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd(), env = process.env 
 }
 
 async function main() {
+// JANITOR-BEGIN
+  if (process.argv[2] === "janitor") {
+    try {
+      const args = process.argv.slice(3);
+      if (args[0] === "watch" && !args.includes("--help")) {
+        const { watchJanitor } = await import("./janitor-watch.mjs");
+        await watchJanitor(ROOT, args.slice(1));
+      } else {
+        const { handleJanitor } = await import("./janitor.mjs");
+        process.exitCode = await handleJanitor(args);
+      }
+    } catch (error) {
+      console.error(JSON.stringify({ error: error.message }));
+      process.exitCode = 2;
+    }
+    return;
+  }
+  const operation = process.argv.slice(2, 4).join(" ");
+  if (["session close", "memory checkpoint", "map build"].includes(operation) &&
+      !process.argv.slice(4).some(arg => ["--dry-run", "--help", "-h", "--project", "--root"].includes(arg) ||
+        arg.startsWith("--project=") || arg.startsWith("--root="))) {
+    try {
+      const { autoJanitor } = await import("./janitor.mjs");
+      await autoJanitor(ROOT);
+    } catch { /* Optional automation cannot break an existing command. */ }
+  }
+// JANITOR-END
   const args = parseArgs(process.argv.slice(2));
   const [command, subcommand] = args._;
   try {

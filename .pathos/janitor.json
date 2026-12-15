@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "blocks": [
+    {"target": "docs/janitor.md", "id": "current", "source": "package.json", "kind": "inline-version", "prefix": "Current PATHOS version: "},
+    {"target": "docs/janitor.md", "id": "policy", "source": "docs/janitor-note.txt", "kind": "sentence", "prefix": "Editing policy: "},
+    {"target": "README.md", "id": "version", "source": "package.json", "kind": "version"},
+    {"target": "README.pt-BR.md", "id": "version", "source": "package.json", "kind": "version"},
+    {"target": "skill/PATHOS.md", "id": "version", "source": "package.json", "kind": "version"},
+    {"target": "docs/janitor.md", "id": "commands", "source": "skill/bin/pathos.mjs", "kind": "commands"},
+    {"target": "docs/janitor.md", "id": "scripts", "source": "package.json", "kind": "scripts"},
+    {"target": "README.md", "id": "usage", "source": "docs/janitor-usage.md", "kind": "copy"},
+    {"target": "README.pt-BR.md", "id": "usage", "source": "docs/janitor-usage.md", "kind": "copy"},
+    {"target": "skill/PATHOS.md", "id": "usage", "source": "docs/janitor-usage.md", "kind": "copy"},
+    {"target": "skill/SKILL.md", "id": "usage", "source": "docs/janitor-usage.md", "kind": "copy"}
+  ]
+}

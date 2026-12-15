@@ -1,8 +1,36 @@
 # N1ND
 
-**Let AI think and write only what’s missing. Let the computer assemble the rest.**
+**AI writes what’s missing. The computer preserves what’s already right.**
 
-[Português](README.md) · [Try it in minutes](GUIDE.md) · [Technical reference](../n1nd.md) · [Results](#what-does-a-correct-result-cost)
+[Português](README.md) · [Try it in minutes](GUIDE.md) · [Technical reference](../n1nd.md) · [Results](#what-does-a-correct-result-cost) · [Product plan in Portuguese](PLANO.md)
+
+N1ND is the local execution engine in [PATHOS](../../README.md). It turns references into files, resolves verifiable reads and separates questions that still need judgment.
+
+**Why build it?** Every time a model retypes an approved passage, you pay for generation and have to check for accidental changes. When the computer copies the source bytes and checks the revision, reviewers can focus on the change.
+
+**Our goal** is to make N1ND the first tool agents reach for when reuse delivers equal quality with less total work. That includes discovery, coordination, verification and repair.
+
+## One mission, two ways to work
+
+Imagine reviewing a release. The agent receives three independent requests in the PATHOS repository root.
+
+```sh
+node bin/pathos.mjs mission plan --json "- Count lines in package.json
+- Explain README.md
+- Compute SHA256 of package.json"
+```
+
+```text
+1. Count lines ──▶ computer ──▶ result 1
+2. Explain README ▶ agent    ──▶ answer 2
+3. Check digest ─▶ computer ──▶ result 3
+```
+
+The mission compiler tries each independent read. Check the receipts in `routing.results`, forward only `routing.remaining` and join answers by original item number. This command plans the mission. The caller controls delegation.
+
+A list can contain 2 to 12 items. If an instruction changes a file, depends on another step or falls outside the supported forms, keep the entire request for review. If a file cannot be read, inspect the pending item before forwarding any content.
+
+## When the deliverable is a file
 
 You ask an agent to prepare release notes. The introduction already has approval. The list of fixes lives in another file. All that’s missing is a paragraph between them explaining a breaking change.
 

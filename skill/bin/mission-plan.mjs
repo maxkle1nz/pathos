@@ -116,33 +116,20 @@ export async function buildMissionPlan(input, {
   if (risk !== null && !["low", "med", "high"].includes(risk)) throw new Error("--risk aceita low, med ou high.");
   const { brief, text } = briefFingerprint(input, cwd);
   let checklist;
-  if(brief.kind==="text" && env.PATHOS_N1ND_AUTO!=="0" && input.length<=4096){
-    const {analysisRequest}=await import("./n1nd.mjs");
-    const {symbolRequest}=await import("./n1nd-symbol.mjs");
-    const standalone=analysisRequest(input)||symbolRequest(input);
-    const items=standalone?["- "+input]:input.trim().split(/\r?\n/);
-    if((items.length>=2 || standalone) && items.length<=12 && items.every(item=>/^[-*] \S/.test(item))){
-      const {localCatalog,catalogRequest}=await import("./n1nd.mjs");
-      const results=[];
-      for(const [i,line] of items.entries()){
-        const request=line.slice(2);
-        const spec=catalogRequest(request);
-        if(!analysisRequest(request) && !symbolRequest(request) && (!spec || spec.goal==="List JSON keys"))break;
-        try{
-          const result=localCatalog(cwd,env,request);
-          if(result?.receipt.route!=="local")break;
-          if((analysisRequest(request)||symbolRequest(request)) && Buffer.byteLength(JSON.stringify([...results,result]))>8192)break;
-          results.push({item:i+1,...result});
-        }catch{break;}
-      }
-      if(results.length){
-        checklist={local:results.length,pending:items.length-results.length,results};
-        if(!checklist.pending)return {schema:MISSION_PLAN_SCHEMA,command:"plan",id:randomUUID(),
-          createdAt:new Date(now).toISOString(),task,risk,brief,routing:checklist,options:[],excluded:[]};
-      }
-    }
+  if (brief.kind === "text" && env.PATHOS_N1ND_AUTO !== "0" && input.length <= 4096) {
+    const { analysisRequest, catalogRequest, localCatalog } = await import("./n1nd.mjs");
+    const { symbolRequest } = await import("./n1nd-symbol.mjs");
+    const { compileReadList } = await import("./n1nd-brief.mjs");
+    checklist = compileReadList(input, {
+      specialized: request => analysisRequest(request) || symbolRequest(request),
+      catalogRequest, resolveRead: request => localCatalog(cwd, env, request),
+    });
+    if (checklist && !checklist.pending) return {
+      schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(),
+      createdAt: new Date(now).toISOString(), task, risk, brief, routing: checklist, options: [], excluded: [],
+    };
   }
-  const hint = brief.kind === "text" ? (await import("./n1nd.mjs")).policyHint(cwd, env, input, "inline") : await fileHint(cwd, env, text);
+  const hint = checklist ? "" : brief.kind === "text" ? (await import("./n1nd.mjs")).policyHint(cwd, env, input, "inline") : await fileHint(cwd, env, text);
   let routing=checklist;
   if (brief.kind === "file" && input.endsWith(".jobs.json")) {
     const { routeBatch } = await import("./n1nd.mjs");
@@ -215,12 +202,18 @@ export async function buildMissionPlan(input, {
 export function saveMissionPlan(home, plan) {
   const path = join(home, "missions", "plans", `${plan.id}.json`);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  // Analysis answers can contain private file names. Keep only receipts in history.
-  const saved=plan.routing?.results ? {...plan,routing:{...plan.routing,results:plan.routing.results.map(
-    entry=>entry.receipt?.operation==="symbol-location/v1"
-      ? {item:entry.item,receipt:{operation:entry.receipt.operation,route:"local",answerSha256:entry.receipt.answerSha256}}
-      : entry.receipt?.sourceSha256 && /^(git-context|context|manifest|regression|economy|routing)\/v1$/.test(entry.receipt.operation)
-      ? {item:entry.item,receipt:entry.receipt} : entry)}} : plan;
+  // Neither instructions, answers nor raw refs belong in mission history.
+  let saved = plan;
+  if (plan.routing?.results) {
+    const { local, pending, results, remaining = [] } = plan.routing;
+    saved = { ...plan, routing: {
+      local, pending, remaining: remaining.map(({ item }) => ({ item })),
+      results: results.map(({ item, receipt }) => {
+        const { operation, route, answerSha256, sourceSha256, promptSha256 } = receipt;
+        return { item, receipt: { operation, route, answerSha256, sourceSha256, promptSha256 } };
+      }),
+    } };
+  }
   writeFileSync(path, JSON.stringify(saved, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 }
 
@@ -284,7 +277,8 @@ export function missionPlanHistory(history) {
 
 export function formatMissionPlan(plan) {
   const label = (plan.hint ? plan.hint + "\n" : "") + (plan.routing ? "N1ND · " + plan.routing.local + " locais, " + plan.routing.pending + " para o agente. " : "") +
-    (plan.routing?.results ? JSON.stringify(plan.routing.results.map(({item,answer})=>({item,answer})))+"\n" : "");
+    (plan.routing?.results ? JSON.stringify(plan.routing.results.map(({item,answer})=>({item,answer})))+"\n" : "") +
+    (plan.routing?.remaining?.length ? "Delegar somente " + JSON.stringify(plan.routing.remaining) + "\n" : "");
   if(plan.routing?.results && !plan.routing.pending)return label+"Leituras locais concluídas. Plano "+plan.id;
   if (plan.routing?.pending === 0) return label + "Confira com pathos agent route. Plano " + plan.id;
   const numbers = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 2 });

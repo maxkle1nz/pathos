@@ -95,8 +95,15 @@ function install() {
     "__init__", "__main__", "agent", "anchors", "automatic", "build", "collective", "discovery", "edit", "safe_copy", "engine",
     "declarations", "semantic", "free_refs", "intent", "learning", "multi", "operations", "parts", "rpc", "select_text", "selective", "storage", "transfer",
   ];
-  const engine = [...modules.map(name => "bin/n1nd/" + name + ".py"), "bin/n1nd.mjs", ...["auto","brief","gold","hermes","loop","net","pool","post","read","results","shared","worker"].map(name => `bin/n1nd-${name}.mjs`), "bin/n1nd-repeat.mjs", "bin/n1nd-reasons.mjs", "bin/n1nd-policy.mjs", "bin/n1nd-metrics.mjs", "bin/n1nd-meter.mjs"];
-  for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
+  const components = ["adoption", "auto", "brief", "context", "economy", "git", "gold", "hermes", "hermes-stats", "loop", "manifest", "meter", "metrics", "net", "policy", "pool", "post", "read", "reasons", "regression", "repeat", "results", "routing", "shared", "symbol", "worker"];
+  const engine = [
+    ...modules.map(name => "bin/n1nd/" + name + ".py"),
+    "bin/n1nd.mjs", "bin/mission-plan.mjs", "references/agent-sync.md",
+    ...components.map(name => "bin/n1nd-" + name + ".mjs"),
+  ];
+  for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs",
+    "bin/janitor.mjs", "bin/janitor-engine.mjs", "bin/janitor-watch.mjs",
+    "bin/janitor-prose.mjs", "bin/janitor-index.mjs", "bin/janitor-catalog.mjs"]) {
     if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);
   }
   const version = read(join(source, "bin", "n1nd", "__init__.py")).toString()

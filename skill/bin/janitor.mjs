@@ -1,0 +1,307 @@
+// Only an explicit local enable may grant write access. A checked-in manifest
+// alone must never authorize a hook to write to a checkout.
+import { createHash, randomUUID } from "node:crypto";
+import {
+  lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+
+const usage = "pathos janitor [check|enable|status|apply|auto|watch|restore|disable|index|catalog <enable|status|refresh|watch|disable>] [--json]";
+const hash = data => createHash("sha256").update(data).digest("hex");
+const stat = path => lstatSync(path, { throwIfNoEntry: false });
+const manifest = ".pathos/janitor.json";
+const maxBytes = 8 * 1024 * 1024;
+
+function regular(path, limit) {
+  const s = stat(path);
+  if (!s?.isFile() || s.nlink !== 1 || s.size > limit) throw Error("Unsafe, missing or oversized file: " + path);
+  return s;
+}
+
+function safeDir(dir, create = false) {
+  let cursor = parse(dir).root;
+  for (const part of dir.slice(cursor.length).split(sep).filter(Boolean)) {
+    cursor = join(cursor, part);
+    if (create && !stat(cursor)) mkdirSync(cursor, { mode: 0o700 });
+    if (!stat(cursor)?.isDirectory()) throw Error("Unsafe directory: " + cursor);
+  }
+  return dir;
+}
+
+function home(root) {
+  const base = process.env.PATHOS_JANITOR_HOME || join(homedir(), ".pathos", "janitor");
+  if (!isAbsolute(base)) throw Error("PATHOS_JANITOR_HOME must be absolute");
+  return join(resolve(base), hash(root));
+}
+
+function localFile(root, name, limit = maxBytes) {
+  if (typeof name !== "string" || isAbsolute(name) || name.includes(":") ||
+      name.split(/[\\/]/).some(p => !p || p === "." || p === ".." || /[ .]$/.test(p))) {
+    throw Error("Unsafe Janitor path");
+  }
+  const path = join(root, name);
+  safeDir(dirname(path));
+  regular(path, limit);
+  return path;
+}
+
+function readConfig(root) {
+  return readFileSync(localFile(root, manifest, 256 * 1024));
+}
+
+function loadState(root, dir) {
+  const path = join(dir, "state.json");
+  if (!stat(path)) return null;
+  safeDir(dir);
+  regular(path, maxBytes);
+  const state = JSON.parse(readFileSync(path, "utf8"));
+  if (state.root !== root || state.version !== 1) throw Error("Wrong Janitor root or state version");
+  return state;
+}
+
+function publish(path, bytes, mode = 0o600) {
+  const temp = path + "." + randomUUID() + ".tmp";
+  writeFileSync(temp, bytes, { mode, flag: "wx", flush: true });
+  try { renameSync(temp, path); }
+  catch (error) { unlinkSync(temp); throw error; }
+}
+
+function save(dir, state) {
+  publish(join(safeDir(dir), "state.json"), JSON.stringify(state));
+}
+
+// Keep only the latest successful event per pair in the existing private state.
+// Never serialize an event payload, a filename, a session id or a profile name.
+const hookPairs = [
+  ["codex", "Stop"], ["codex", "UserPromptSubmit"], ["claude", "Stop"],
+  ["antigravity", "Stop"], ["hermes", "pre_llm_call"],
+];
+
+function hookReceipts(rows) {
+  if (!Array.isArray(rows)) return [];
+  const receipts = [];
+  for (const [client, event] of hookPairs) {
+    const row = rows.findLast(r => r?.client === client && r.event === event);
+    if (typeof row?.at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(row.at) ||
+        !Number.isSafeInteger(row.changed) || row.changed < 0 || typeof row.lab !== "boolean") continue;
+    receipts.push({ client, event, at: row.at, changed: row.changed, lab: row.lab });
+  }
+  return receipts;
+}
+
+function recordHook(root, dir, { client, event }, changed) {
+  const state = loadState(root, dir);
+  if (!state?.enabled || !hookPairs.some(([c, e]) => client === c && event === e)) return;
+  assertAuthorized(root, state.digest);
+  const row = { client, event, at: new Date().toISOString(), changed, lab: process.env.PATHOS_N1ND_ORIGIN === "lab" };
+  save(dir, { ...state, hooks: hookReceipts([...hookReceipts(state.hooks), row]) });
+}
+
+// Only fingerprint managed regions. Manual text around them is allowed to change.
+function fingerprints(root, config, { makeFenceTracker, proseValue, isProseKind }, plans = []) {
+  const rendered = new Map(plans.map(p => [p.target, p.after]));
+  const lines = new Map();
+  const result = {};
+  for (const block of config.blocks) {
+    const { target, id } = block;
+    if (!lines.has(target)) {
+      const bytes = rendered.get(target) ?? readFileSync(localFile(root, target));
+      const rows = bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
+      // Match the engine's Markdown parser, including examples that contain
+      // an identically named marker inside a fenced code block.
+      const fence = makeFenceTracker();
+      const markers = new Map();
+      for (const [i, row] of rows.entries()) {
+        if (!fence.step(row) && row.startsWith("<!-- ")) markers.set(row, i);
+      }
+      lines.set(target, { rows, markers, text: bytes.toString("utf8").replace(/^\uFEFF/, "") });
+    }
+    const { rows, markers } = lines.get(target);
+    if (isProseKind(block.kind)) {
+      result[JSON.stringify([target, id])] = hash(proseValue(lines.get(target).text, block));
+      continue;
+    }
+    const start = markers.get("<!-- janitor:" + id + " -->");
+    const end = markers.get("<!-- /janitor:" + id + " -->");
+    if (!(end > start)) throw Error("Missing markers: " + target + " / " + id);
+    result[JSON.stringify([target, id])] = hash(rows.slice(start + 1, end).join("\n"));
+  }
+  return result;
+}
+
+function verifyBase(state, current) {
+  if (!state?.enabled) return;
+  for (const [key, digest] of Object.entries(current)) {
+    if (Object.hasOwn(state.blocks, key) && state.blocks[key] !== digest) {
+      throw Error("Manual change in managed block " + key + ". Review before disabling and re-enabling.");
+    }
+  }
+}
+
+function assertAuthorized(root, digest) {
+  if (hash(readConfig(root)) !== digest) throw Error("Janitor manifest changed. Review and run pathos janitor enable.");
+}
+
+function restore(root, dir, config, state) {
+  if (!state?.backup || !/^[0-9a-f-]{36}$/.test(state.backup)) throw Error("No Janitor backup available");
+  assertAuthorized(root, state.digest);
+  const record = JSON.parse(readFileSync(localFile(dir, state.backup + ".json", 128 * 1024 * 1024), "utf8"));
+  if (record.digest !== state.digest || record.root !== root) throw Error("Backup does not match this project");
+  const targets = new Set(config.blocks.map(b => b.target));
+  const plans = record.files.map(file => {
+    if (!targets.has(file.target)) throw Error("Unapproved backup target");
+    const path = localFile(root, file.target);
+    const current = readFileSync(path);
+    const before = Buffer.from(file.bytes, "base64");
+    if (hash(current) !== file.after || hash(before) !== file.before) throw Error("Restore conflict: " + file.target);
+    return { ...file, current, path, bytes: before };
+  });
+  const done = [];
+  try {
+    for (const plan of plans) {
+      assertAuthorized(root, state.digest);
+      if (hash(readFileSync(localFile(root, plan.target))) !== plan.after) throw Error("Restore conflict: " + plan.target);
+      publish(plan.path, plan.bytes, stat(plan.path).mode);
+      done.push(plan);
+    }
+    // Restoring pauses automatic updates, otherwise the next hook would redo the change.
+    save(dir, { ...state, backup: null, enabled: false, restored: state.backup, at: new Date().toISOString() });
+  } catch (error) {
+    for (const plan of done.reverse()) {
+      if (hash(readFileSync(localFile(root, plan.target))) === plan.before) publish(plan.path, plan.current, stat(plan.path).mode);
+    }
+    throw error;
+  }
+  return { enabled: false, restored: state.backup, changed: plans.map(p => p.target) };
+}
+
+function update(root, dir, action, engine) {
+  const state = loadState(root, dir);
+  if (action === "disable") {
+    if (state?.enabled) save(dir, { ...state, enabled: false });
+    return { enabled: false, changed: [] };
+  }
+  if (action !== "enable" && !state?.enabled && action !== "restore") {
+    if (action === "auto") return { enabled: false, changed: [] };
+    throw Error("Run pathos janitor enable in the project root first");
+  }
+  const bytes = readConfig(root);
+  const digest = hash(bytes);
+  if (action !== "enable" && state?.digest !== digest) throw Error("Manifest changed. Review and run pathos janitor enable.");
+  const config = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, ""));
+  if (action === "restore") return restore(root, dir, config, state);
+  let backup = null;
+  let blocks;
+  const result = engine.runJanitor(root, config, {
+    apply: true,
+    beforeWrite(plans) {
+      assertAuthorized(root, digest);
+      verifyBase(state, fingerprints(root, config, engine));
+      blocks = fingerprints(root, config, engine, plans);
+      if (!plans.length) return;
+      const files = plans.map(({ target, before, after }) => ({
+        target, before: hash(before), after: hash(after), bytes: before.toString("base64"),
+      }));
+      backup = randomUUID();
+      const receipt = { root, digest, at: new Date().toISOString(), files };
+      writeFileSync(join(safeDir(dir), backup + ".json"), JSON.stringify(receipt), { flag: "wx", mode: 0o600, flush: true });
+      assertAuthorized(root, digest);
+    },
+  });
+  if (result.changed.length && !backup) throw Error("Engine failed to record a backup");
+  const current = fingerprints(root, config, engine);
+  if (!blocks) verifyBase(state, current);
+  else if (JSON.stringify(current) !== JSON.stringify(blocks)) throw Error("Post-write verification failed");
+  if (action === "enable" || backup) {
+    const previous = state?.digest === digest ? state.backup : null;
+    save(dir, { version: 1, root, enabled: true, digest, blocks: current,
+      hooks: action === "enable" ? [] : hookReceipts(state.hooks),
+      backup: backup || previous || null, at: new Date().toISOString() });
+  }
+  return { enabled: true, changed: result.changed, checked: result.checked, backup };
+}
+
+async function dispatch(action, cwd, hook) {
+  let root = realpathSync(cwd);
+  if (action === "auto") {
+    while (!stat(join(home(root), "state.json"))) {
+      if (root === dirname(root) || stat(join(root, ".git")) || stat(join(root, manifest))) {
+        return { enabled: false, changed: [] };
+      }
+      root = dirname(root);
+    }
+  }
+  const dir = home(root);
+  if (action === "status") {
+    const state = loadState(root, dir);
+    let matches = false;
+    if (state) {
+      try { matches = hash(readConfig(root)) === state.digest; }
+      catch { /* a missing/unsafe manifest suspends writes */ }
+    }
+    return { root, enabled: Boolean(state?.enabled && matches), authorized: Boolean(state?.enabled),
+      hooks: state?.enabled && matches ? hookReceipts(state.hooks) : [],
+      manifestMatches: matches, backup: state?.backup || null, at: state?.at || null };
+  }
+  if (action !== "check" && action !== "enable" && !loadState(root, dir)?.enabled && action !== "restore") {
+    if (action === "apply") throw Error("Run pathos janitor enable in the project root first");
+    return { enabled: false, changed: [] };
+  }
+  const engine = await import("./janitor-engine.mjs");
+  if (action === "check") {
+    const config = JSON.parse(readConfig(root).toString("utf8").replace(/^\uFEFF/, ""));
+    const { changed, checked } = engine.runJanitor(root, config, { apply: false });
+    return { changed, checked };
+  }
+  safeDir(dir, action === "enable");
+  const lock = join(dir, "lock");
+  try { writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 }); }
+  catch (error) {
+    if (error.code === "EEXIST") throw Error("Janitor is locked. Check the process recorded in " + lock);
+    throw error;
+  }
+  try {
+    const result = update(root, dir, action, engine);
+    if (hook && action === "auto" && result.enabled) {
+      // Still under the per-root lock. A failed receipt must not fail a client hook.
+      try { recordHook(root, dir, hook, result.changed.length); } catch { /* best effort */ }
+    }
+    return result;
+  }
+  finally { unlinkSync(lock); }
+}
+
+// Hooks must not change the command's stdout or cause an unrelated command to fail.
+export async function autoJanitor(cwd = process.cwd(), hook) {
+  try { return await dispatch("auto", cwd, hook); }
+  catch (error) { return { error: error.message, changed: [] }; }
+}
+
+export async function handleJanitor(args = []) {
+  const positional = args.filter(arg => arg !== "--json");
+  const [action = "check"] = positional;
+  try {
+    if (["--help", "-h", "help"].includes(action)) {
+      console.log(JSON.stringify({ usage, manifest, check: "Exit 1 when stale",
+        watch: "Foreground, checks enabled project every 5s", restore: "Restores last batch and pauses auto" }));
+      return 0;
+    }
+    if (action === "index" && positional.length === 1) {
+      const { indexRoot } = await import("./janitor-index.mjs");
+      console.log(JSON.stringify(indexRoot(process.cwd(), { apply: true })));
+      return 0;
+    }
+    if (action === "catalog" && positional.length <= 2) {
+      const { catalogCommand } = await import("./janitor-catalog.mjs");
+      return await catalogCommand(positional[1] ?? "status");
+    }
+    if (positional.length > 1 || !["enable", "disable", "status", "check", "apply", "restore", "auto"].includes(action)) throw Error(usage);
+    const result = await dispatch(action, process.cwd());
+    console.log(JSON.stringify({ action, ...result }));
+    return action === "check" && result.changed.length ? 1 : 0;
+  } catch (error) {
+    console.log(JSON.stringify({ action, error: error.message }));
+    return 2;
+  }
+}
