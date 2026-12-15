@@ -1,30 +1,80 @@
 import {createHash} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
-import {existsSync,readdirSync,lstatSync} from "node:fs";
+import {existsSync,readdirSync,lstatSync,mkdirSync} from "node:fs";
 import {join} from "node:path";
 const hash=s=>createHash("sha256").update(s).digest("hex");
 const valid=x=>Number.isSafeInteger(x)&&x>=0;
 const clients=["codex","claude","hermes"];
-export function accounting(o,client) {
+// Origin registry: every writer marks its catalog key BEFORE storing anything, so the aggregate can
+// leave lab/proof data out even when no metrics catalog exists. A failed mark means nothing is written.
+export function markOrigin(home,key,origin){
+  if(!/^[a-f0-9]{64}$/.test(key)||!["work","lab","proof"].includes(origin)) throw Error("Invalid origin mark");
+  mkdirSync(home,{recursive:true,mode:0o700});
+  const db=new DatabaseSync(join(home,"n1nd-origins.sqlite"),{timeout:300});
+  try{
+    db.exec("PRAGMA trusted_schema=OFF; CREATE TABLE IF NOT EXISTS origins(key TEXT PRIMARY KEY,origin TEXT NOT NULL)");
+    db.prepare("INSERT OR IGNORE INTO origins VALUES(?,?)").run(key,origin);
+    if(db.prepare("SELECT origin FROM origins WHERE key=?").get(key)?.origin!==origin) throw Error("Conflicting origin mark");
+  } finally {db.close();}
+}
+function readOrigins(home){
+  const file=join(home,"n1nd-origins.sqlite");
+  if(!existsSync(file)) return new Map();
+  if(!lstatSync(file).isFile()) throw Error("Origin registry is not a file");
+  const db=new DatabaseSync(file,{readOnly:true,timeout:300});
+  try{
+    db.exec("PRAGMA trusted_schema=OFF");
+    return new Map(db.prepare("SELECT key,origin FROM origins").all().map(r=>[r.key,r.origin]));
+  } finally {db.close();}
+}
+export function accounting(o,client,local) {
   const tasks=o.usage?.filter(u=>u.role==="task")||[];
-  const who=tasks[0]?.before.metric.client??client;
+  const who=local?.client??tasks[0]?.before.metric.client??client;
   const meta={client:clients.includes(who)?who:"unknown"};
   if (!o.pair) return meta;
   if (!/^[a-zA-Z0-9._-]{1,100}$/.test(o.pair) || typeof o.pair!=="string" ||
-      tasks.length!==1 || meta.client==="unknown" || o.coordinationComplete!==true ||
+      tasks.length!==(local?0:1) || meta.client==="unknown" || o.coordinationComplete!==true ||
       !o.usage.every(u=>clients.includes(u.before.metric.client) && u.before.metric.source==="native-"+u.before.metric.client))
     throw Error("Pair requires one native task, all coordination intervals and coordinationComplete");
   if (o.costNanoUsd!==undefined && !valid(o.coordinationCostNanoUsd)) throw Error("Missing coordination price");
-  return {...meta,pair:hash(o.pair),model:hash(tasks[0].before.metric.currentModel),
-    requestKey:hash(o.request),answer:hash(o.output)};
+  // Hashed counter windows let the ledger refuse pairs whose intervals overlap one already counted.
+  const windows=o.usage.map(u=>[hash(u.before.metric.client+":"+u.before.metric.session),
+    u.before.metric.totalTokens,u.after.metric.totalTokens]);
+  return {...meta,pair:hash(o.pair),model:hash(local?.model??tasks[0].before.metric.currentModel),
+    ...(local?{localReceipt:local.id}:{}),
+    requestKey:hash(o.request),answer:hash(o.output),windows};
 }
-export function ledger(events) {
+function claim(list,used){
+  const mine=new Map();
+  for(const [s,a,b] of list){
+    if(!valid(a)||!valid(b)||b<=a) return false;
+    for(const [x,y] of [...(used.get(s)||[]),...(mine.get(s)||[])]) if(a<y&&b>x) return false;
+    if(!mine.has(s)) mine.set(s,[]);
+    mine.get(s).push([a,b]);
+  }
+  for(const [s,v] of mine) used.set(s,[...(used.get(s)||[]),...v]);
+  return true;
+}
+function mergedLength(rows){
+  let total=0,bySession=new Map();
+  for(const r of rows){ if(!bySession.has(r.session)) bySession.set(r.session,[]); bySession.get(r.session).push([r.start,r.end]); }
+  for(const spans of bySession.values()){
+    spans.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    let [s,e]=spans[0];
+    for(const [a,b] of spans.slice(1)){ if(a<=e) e=Math.max(e,b); else {total+=e-s;[s,e]=[a,b];} }
+    total+=e-s;
+  }
+  return total;
+}
+// strict (aggregate audit): pairs recorded before counter windows existed cannot be checked for overlap,
+// so they stay out of the economy and are counted in noWindows. Policy decisions keep the lenient mode.
+export function ledger(events,used=new Map(),strict=false) {
   const groups=new Map(), pairs=new Map();
   for (const e of events) {
     const client=clients.includes(e.client)?e.client:"unknown";
     const id=client+"/"+e.family;
     if (!groups.has(id)) groups.set(id,{client,family:e.family,attempts:0,matched:0,unpaired:0,tokens:0,
-      coordinationTokens:0,baseTokens:0,n1ndTokens:0,baseCoord:0,n1ndCoord:0,netTokens:null,netUsd:null});
+      coordinationTokens:0,baseTokens:0,n1ndTokens:0,baseCoord:0,n1ndCoord:0,netTokens:null,netUsd:null,overlapExcluded:0,noWindows:0});
     const g=groups.get(id);
     g.attempts++;g.tokens+=e.tokens;
     g.coordinationTokens=valid(g.coordinationTokens)&&valid(e.coordinationTokens)?g.coordinationTokens+e.coordinationTokens:null;
@@ -43,6 +93,8 @@ export function ledger(events) {
     const successes=list=>list.filter(([e])=>e.verified);
     if(successes(base).length!==1||successes(n).length!==1||successes(base)[0][0].answer!==successes(n)[0][0].answer) continue;
     const sum=(list,k)=>list.reduce((v,[e])=>v+e[k],0);
+    if(strict&&rows.some(([e])=>!Array.isArray(e.windows)||!e.windows.length)){g.noWindows++;continue;}
+    if(!claim(rows.flatMap(([e])=>Array.isArray(e.windows)?e.windows:[]),used)){g.overlapExcluded++;continue;}
     g.baseTokens+=sum(base,"tokens");g.n1ndTokens+=sum(n,"tokens");
     g.baseCoord+=sum(base,"coordinationTokens");g.n1ndCoord+=sum(n,"coordinationTokens");
     g.netTokens=g.baseTokens-g.n1ndTokens;
@@ -53,6 +105,7 @@ export function ledger(events) {
   }
   for(const g of groups.values()){
     g.unpaired=g.attempts-(g.pairedAttempts||0);
+    g.unpairedTokens=g.tokens-g.baseTokens-g.n1ndTokens;
     g.recommendation=g.matched<3||g.unpaired?"insufficient":
       (g.netUsd??g.netTokens)>0?"n1nd":"direct";
   }
@@ -60,7 +113,7 @@ export function ledger(events) {
 }
 export function netReport(home,only,excluded=new Set()) {
   const result={projects:[],unavailable:0};
-  const projects=new Map();
+  const projects=new Map(), claimed=new Map();
   function project(id){
     if(!projects.has(id)) projects.set(id,{project:id.slice(0,12),agents:[],activity:[],reads:[]});
     return projects.get(id);
@@ -74,12 +127,35 @@ export function netReport(home,only,excluded=new Set()) {
       fn(db);
     } catch {result.unavailable++;} finally {db?.close();}
   }
+  // Aggregate scope is work only: lab/proof catalogs and excluded roots leave every table.
+  const nonWork=new Set(excluded), skipped=new Set(), unmarked=new Set();
+  let origins=new Map(), registryFailed=false;
+  // Origin verification failure excludes every catalog from the aggregate (fail closed).
+  try{origins=readOrigins(home);}catch{registryFailed=true;result.unavailable++;}
+  if(!only) for(const [k,o] of origins) if(o!=="work") nonWork.add(k);
+  const metricsRoot=join(home,"n1nd-metrics");
+  if(!only && existsSync(metricsRoot)) for(const ent of readdirSync(metricsRoot,{withFileTypes:true})){
+    if(!ent.isDirectory()||!/^[a-f0-9]{64}$/.test(ent.name)) continue;
+    let db;
+    try{
+      const file=join(metricsRoot,ent.name,"metrics.sqlite");
+      if(!existsSync(file)||!lstatSync(file).isFile()) continue;
+      db=new DatabaseSync(file,{readOnly:true,timeout:300});
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='metric_origin'").get()) nonWork.add(ent.name);
+    }catch{nonWork.add(ent.name);/* origin unverifiable: out of the aggregate */}finally{db?.close();}
+  }
+  const inScope=id=>{
+    if(only) return only===id;
+    if(registryFailed||nonWork.has(id)){skipped.add(id);return false;}
+    if(!origins.has(id)) unmarked.add(id);
+    return true;
+  };
   for(const [dir,file] of [["n1nd","policy.sqlite"],["n1nd-metrics","metrics.sqlite"]]){
     const root=join(home,dir);
     if(!existsSync(root)) continue;
     for (const ent of readdirSync(root,{withFileTypes:true})) {
       if(!ent.isDirectory()||!/^[a-f0-9]{64}$/.test(ent.name)||only&&only!==ent.name) continue;
-      if(!only && excluded.has(ent.name))continue;
+      if(!inScope(ent.name))continue;
       read(join(root,ent.name,file),db=>{
         if(!only && dir==='n1nd-metrics' && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='metric_origin'").get())return;
         if(dir==="n1nd-metrics" && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operations'").get())
@@ -109,7 +185,8 @@ export function netReport(home,only,excluded=new Set()) {
         }
         if(dir==="n1nd"){
           const events=db.prepare("SELECT data FROM observations").all().map(r=>JSON.parse(r.data));
-          if(events.length) project(ent.name).agents=ledger(events);
+          if(events.length && (only || origins.get(ent.name)==="work"))
+            project(ent.name).agents=ledger(events,claimed,true);
         } else if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='usage_daily'").get()){
           if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='attribution'").get())
             project(ent.name).unknownReasons=db.prepare("SELECT reason,n FROM attribution").all();
@@ -121,18 +198,20 @@ export function netReport(home,only,excluded=new Set()) {
   read(join(home,"n1nd-reads.sqlite"),db=>{
     if(!db.prepare("SELECT 1 FROM sqlite_master WHERE name='read_cost'").get()) return;
     for(const {project:id,...r} of db.prepare("SELECT project,client,bucket,calls,hits,probes,scanMs,indexMs,bypassed FROM read_cost").all()){
-      if(/^[a-f0-9]{64}$/.test(id)&&(!only||id===only)) project(id).reads.push(r);
+      if(/^[a-f0-9]{64}$/.test(id)&&inScope(id)) project(id).reads.push(r);
     }
   });
   read(join(home,"n1nd-turns.sqlite"),db=>{
     for(const {project:id,...row} of db.prepare("SELECT project,client,turns,tokens FROM usage").all()){
-      if(!only||only===id) (project(id).sessionDeltas??=[]).push(row);
+      if(inScope(id)) (project(id).sessionDeltas??=[]).push(row);
     }
   });
   read(join(home,"n1nd-pool.sqlite"),db=>{
     for(const {project:id,...row} of db.prepare("SELECT * FROM attempts").all()){
-      if(!only||only===id){
-        const coord=db.prepare("SELECT count(*) intervals,sum(end-start) observedCoordTokens FROM coordination WHERE project=? AND client=? AND mode=?").get(id,row.client,row.mode);
+      if(inScope(id)){
+        const spans=db.prepare("SELECT session,start,end FROM coordination WHERE project=? AND client=? AND mode=?").all(id,row.client,row.mode);
+        const raw=spans.reduce((n,s)=>n+(s.end-s.start),0), merged=spans.length?mergedLength(spans):null;
+        const coord={intervals:spans.length,observedCoordTokens:merged,overlapTokens:spans.length?raw-merged:0};
         (project(id).pool??=[]).push({...row,...coord,netTokens:null});
       }
     }
@@ -141,11 +220,68 @@ export function netReport(home,only,excluded=new Set()) {
     for(const {project:id,...row} of db.prepare(`SELECT project,client,state,coverage,count(*) runs,
       sum(attempts) attempts,sum(tokens) streamTokens,sum(missing) missing,sum(coord) turnWindowTokens
       FROM runs GROUP BY project,client,state,coverage`).all()){
-      if(!only||only===id)(project(id).results??=[]).push({...row,netTokens:null});
+      if(inScope(id))(project(id).results??=[]).push({...row,netTokens:null});
     }
   });
   result.projects=[...projects.values()];
+  if(skipped.size) result.excludedNonWork=skipped.size;
+  if(registryFailed) result.originRegistryUnavailable=true;
+  if(unmarked.size) result.unmarkedCatalogs=unmarked.size;
   return result;
+}
+
+// Auditable aggregate over valid WORK pairs only. Tokens already include coordination and failed retries
+// inside each pair; USD exists only when every matched group carries a complete price. Never extrapolated.
+export function netAggregate(report){
+  const agg={schema:"pathos-n1nd-net-aggregate-v1",scope:"work",unit:"valid-pairs",pairs:0,groups:0,
+    tokens:{base:0,n1nd:0,baseCoordination:0,n1ndCoordination:0,net:null},
+    usd:{net:null,complete:false,pricedGroups:0,unpricedGroups:0},
+    coverage:{projects:report.projects.length,attempts:0,pairedAttempts:0,unpairedAttempts:0,unpairedTokens:0,
+      overlapExcludedPairs:0,pairsWithoutWindows:0,excludedNonWork:report.excludedNonWork||0,unavailable:report.unavailable||0,
+      originRegistryUnavailable:report.originRegistryUnavailable===true,unmarkedCatalogs:report.unmarkedCatalogs||0},
+    pool:{local:{calls:0,failed:0,ms:0},model:{calls:0,failed:0,streamTokens:0,missing:0,ms:0},
+      // observedTokens is null with no recorded interval; coverage tells none/partial/complete (partial = lower bound).
+      coordination:{calls:0,intervals:0,observedTokens:null,coverage:"none",overlapDiscardedTokens:0},results:{runs:0,withoutTurnWindow:0,byCoverage:{}},
+      baseline:null,netTokens:null,savingsUsd:null},
+    limits:["only valid verified direct/script vs plan/route/dispatch pairs with equal request, model and answer",
+      "unpaired attempts and their tokens are reported, never netted","overlapping counter windows are not summed",
+      "pool calls have no baseline: calls and coverage only, no savings","laboratory, proof and excluded catalogs are out of scope",
+      "pairs without counter windows (recorded before overlap checks) are excluded from the economy and counted",
+      "catalogs without an origin mark are counted in unmarkedCatalogs; an unreadable origin registry excludes every catalog"]};
+  let usd=0;
+  for(const p of report.projects) for(const g of p.agents||[]){
+    agg.coverage.attempts+=g.attempts;agg.coverage.pairedAttempts+=g.pairedAttempts||0;
+    agg.coverage.unpairedAttempts+=g.unpaired;agg.coverage.unpairedTokens+=g.unpairedTokens||0;
+    agg.coverage.overlapExcludedPairs+=g.overlapExcluded||0;
+    agg.coverage.pairsWithoutWindows+=g.noWindows||0;
+    if(!g.matched) continue;
+    agg.groups++;agg.pairs+=g.matched;
+    agg.tokens.base+=g.baseTokens;agg.tokens.n1nd+=g.n1ndTokens;
+    agg.tokens.baseCoordination+=g.baseCoord;agg.tokens.n1ndCoordination+=g.n1ndCoord;
+    if(g.netUsd===null) agg.usd.unpricedGroups++; else {agg.usd.pricedGroups++;usd+=g.netUsd;}
+  }
+  if(agg.pairs) agg.tokens.net=agg.tokens.base-agg.tokens.n1nd;
+  if(agg.pairs&&!agg.usd.unpricedGroups){agg.usd.net=usd;agg.usd.complete=true;}
+  for(const p of report.projects){
+    for(const r of p.pool||[]){
+      const t=r.mode==="local"?agg.pool.local:agg.pool.model;
+      t.calls+=r.calls;t.failed+=r.failed;t.ms+=r.ms;
+      if(t===agg.pool.model){t.streamTokens+=r.streamTokens;t.missing+=r.missing;}
+      const c=agg.pool.coordination;
+      c.calls+=r.calls;c.intervals+=r.intervals||0;
+      if(valid(r.observedCoordTokens)) c.observedTokens=(c.observedTokens??0)+r.observedCoordTokens;
+      c.overlapDiscardedTokens+=r.overlapTokens||0;
+    }
+    for(const r of p.results||[]){
+      agg.pool.results.runs+=r.runs;
+      const k=String(r.coverage??"unknown");
+      agg.pool.results.byCoverage[k]=(agg.pool.results.byCoverage[k]||0)+r.runs;
+      if(r.coverage!=="turn-window")agg.pool.results.withoutTurnWindow+=r.runs;
+    }
+  }
+  const c=agg.pool.coordination;
+  c.coverage=!c.intervals?"none":c.intervals<c.calls?"partial":"complete";
+  return agg;
 }
 
 export function recordStop(home,project,{metric:m}={}){

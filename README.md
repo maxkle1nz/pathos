@@ -116,6 +116,8 @@ Use `advise --brief --batch` for paired reads and declared npm test runners. Tes
 
 In `stats --all`, `directReasons` groups diagnostic labels by client and channel, separating batches. New topic labels apply only to future requests and do not establish missed work.
 
+**Read-only missions.** Use `--leitura --report new.json -- -p --model MODEL "Count lines in README.md"` with Claude or `exec -m MODEL` with Codex. N1ND can answer exact reads locally. Verify the receipt. Explicit missions stay open until `mission done`. In `n1nd stats --all`, `netAccounting` separates paired costs including coordination from unmatched pool calls. `null` means insufficient evidence.
+
 **L1GHT for independent reads.** Use `pathos mission plan --light --line "Count lines in package.json" --line "Explain README.md"` with 2–12 requests. Each distinct answer appears once. Resolve `@1` from its first matching `answer` in the same plan. In the same directory, repeat the command with `--verify-plan <id>` to check local evidence. Delegate only authorized `routing.remaining` items and reassemble by `item`. Discard results if verification fails. Use `pathos mission plan --json` for account options and detailed receipts. Keep dependent requests together. Planning does not dispatch an agent.
 
 [How N1ND works](docs/n1nd/README.en.md) · [Quick start](docs/n1nd/GUIDE.md)

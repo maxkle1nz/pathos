@@ -29,8 +29,14 @@ import { linkDirect, syntaxStatus, syntaxLink, recordMetric, reviewProcess, read
 
 const bin = fileURLToPath(new URL(".", import.meta.url));
 import {registered,lookup,readStats} from "./n1nd-read.mjs";
-import {accounting,ledger,netReport,recordStop} from "./n1nd-net.mjs";
+import {accounting,ledger,netReport,netAggregate,recordStop,markOrigin} from "./n1nd-net.mjs";
 export function projectKey(cwd,env){return catalog(cwd,env).slice(-64);}
+// Marks the catalog origin (work/lab/proof, honoring bound roots) before any writer stores data. Throws on failure.
+export function markScope(cwd,env){
+  const key=projectKey(cwd,env);
+  markOrigin(missionDataHome(env),key,recipeScope(cwd,env).origin);
+  return key;
+}
 import { solve, extraBriefRead, mine, route, preflight, hybrid, syntaxProof } from "./n1nd-gold.mjs";
 import {symbolLocation,symbolRequest} from "./n1nd-symbol.mjs";
 import {dirname} from 'node:path';
@@ -205,6 +211,7 @@ const help = [
   "  pathos n1nd report <agent> <project> <operation> <sanitized summary>  (test feedback to pathos-next-prompt)",
   "  pathos n1nd advise [--brief] <request> [--project <slug>] [--meter <id> [<claude|hermes> <session>]]",
   "  pathos n1nd observe   (JSON on stdin with id, request, sources, output, method, verified, tokens)",
+  "  Paired local dispatch: localMission, comparisonModel, coordinationComplete, native coordination usage and exact JSON output; see docs/n1nd.md.",
   "  pathos n1nd route <batch.jobs.json>",
   "  pathos n1nd queue <a.jobs.json> [b.jobs.json ...]",
   "  pathos n1nd dispatch <manifest.json>",
@@ -265,15 +272,42 @@ export async function meterSample(client, session) {
 import {linkStop} from "./n1nd-results.mjs";
 export function trackStop(cwd,env,sample,session){
   if(env.PATHOS_N1ND_METRICS==="0") return;
-  try {linkStop(missionDataHome(env),projectKey(cwd,env),sample?.metric,session);} catch { /* best effort */ }
+  try {linkStop(missionDataHome(env),markScope(cwd,env),sample?.metric,session);} catch { /* best effort; unverified origin stores nothing */ }
   try {if(recipeScope(cwd,env).origin==="work")recordStop(missionDataHome(env),catalog(cwd,env).slice(-64),sample);} catch { /* optional telemetry */ }
 }
 
+// A zero-token executor is eligible only from a completed, unchanged local pool delivery.
+// Coordinator windows remain mandatory, independently metered and charged to the local arm.
+function localEvidence(cwd,env,o){
+  if(o.localMission===undefined)return;
+  const fail=()=>{throw Error("Expected a verified local mission, matching request, JSON result and coordinator windows");};
+  if(typeof o.localMission!=="string" || !/^[a-z0-9][a-z0-9._-]{0,127}$/.test(o.localMission) ||
+     !o.pair || !o.verified || o.method!=="dispatch" || o.coordinationComplete!==true ||
+     typeof o.comparisonModel!=="string" || !o.comparisonModel.trim() ||
+     !Array.isArray(o.usage) || !o.usage.length || !o.usage.every(u=>u.role==="coordination") ||
+     o.costNanoUsd!==o.coordinationCostNanoUsd)fail();
+  const archive=join(missionDataHome(env),"missions","archive",o.localMission+".json");
+  if(!lstatSync(archive).isFile() || lstatSync(archive).size>1048576)fail();
+  const m=JSON.parse(readFileSync(archive,"utf8")),r=m.localDelivery;
+  if(m.id!==o.localMission || !r?.verified || !m.registrationId || r.registrationId!==m.registrationId ||
+     m.finalState!=="DONE" || m.forcedWhileAlive || m.usage?.source!=="n1nd-local" || m.usage.totalTokens!==0 ||
+     m.verification?.status==="rejected" || m.verification?.status==="edited" ||
+     r.origin!==recipeScope(cwd,env).origin || m.report?.path!==r.reportPath ||
+     realpathSync(m.workspace)!==realpathSync(cwd) || r.requestSha256!==scopeHash(o.request))fail();
+  const st=lstatSync(r.reportPath);
+  if(!st.isFile() || st.nlink!==1 || st.size>1048576)fail();
+  const text=readFileSync(r.reportPath);
+  if(scopeHash(text)!==r.reportSha256 || !isDeepStrictEqual(JSON.parse(text),JSON.parse(o.output)))fail();
+  return {id:scopeHash(m.registrationId),client:r.client,model:o.comparisonModel};
+}
 export function policyFor(cwd, env, request, observation, summarize = false, meter) {
   const dir = catalog(cwd, env);
   const file = join(dir, "policy.sqlite");
   if (!observation && !meter && !existsSync(file)) return summarize ? observedCosts([]) : advise(request);
-  if (observation || meter) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (observation || meter) {
+    markOrigin(missionDataHome(env), dir.slice(-64), recipeScope(cwd, env).origin);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  }
   const db = new DatabaseSync(file, { readOnly: !observation && !meter });
   try {
     db.exec("PRAGMA busy_timeout=1500");
@@ -314,6 +348,8 @@ export function policyFor(cwd, env, request, observation, summarize = false, met
       db.prepare("DELETE FROM meter_start WHERE key=?").run(key);
     }
     if (!observation) return pick(request);
+    const receipt=localEvidence(cwd,env,observation);
+    if(receipt && history.some(e=>e.localReceipt===receipt.id))throw Error("Local receipt already accounted");
     const result = observe(observation, history);
     if (observation.usage) {
       db.exec("CREATE TABLE IF NOT EXISTS usage_ranges(session TEXT, start INTEGER, end INTEGER, PRIMARY KEY(session,start))");
@@ -326,7 +362,7 @@ export function policyFor(cwd, env, request, observation, summarize = false, met
         insert.run(key, start, end);
       }
     }
-    const event = { ...result.event, ...accounting(observation,metricClient(env)), id: createHash("sha256").update(result.event.id).digest("hex") };
+    const event = { ...result.event, ...accounting(observation,metricClient(env),receipt), id: createHash("sha256").update(result.event.id).digest("hex") };
     db.prepare("INSERT INTO observations VALUES(?, ?)").run(event.id, JSON.stringify(event));
     db.exec("COMMIT");
     return { ...result, event };
@@ -1818,7 +1854,11 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   }
   if (action === "stats") {
     if (args.length === 1 && args[0] === "--all") {
-      console.log(JSON.stringify({...allMetrics(join(missionDataHome(env), "n1nd-metrics"),excludedCatalogs(env)),...readStats(missionDataHome(env))}));
+      const home=missionDataHome(env);
+      const netAccounting=netAggregate(netReport(home,undefined,excludedCatalogs(env)));
+      const metrics=allMetrics(join(home, "n1nd-metrics"),excludedCatalogs(env));
+      // savingsUsd is the audited net of valid work pairs, null unless every matched pair group is fully priced.
+      console.log(JSON.stringify({...metrics,savingsUsd:netAccounting.usd.net,netAccounting,...readStats(home)}));
       return 0;
     }
     if (args.length) throw new Error(help);

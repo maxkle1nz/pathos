@@ -28,7 +28,7 @@ import { codexEntries } from "./usage-native.mjs";
 import { readTailLines } from "./panorama-tail.mjs";
 import { claudeQuotaFromRateLimitEvent, readClaudeAccountQuota, resetSeconds, saveClaudeAccountQuota } from "./usage-quota.mjs";
 import {
-  archiveMission, assertSlug, createMissionHandoff, isPidAlive, missionDataHome, prepareMeasuredMission,
+  archiveMission, assertLocalDeliveryEligible, recordLocalDelivery, startMission, assertSlug, createMissionHandoff, isMissionActive, isPidAlive, missionDataHome, prepareMeasuredMission,
   recordMissionProfile, recordMissionRun, registerMeasuredMission,
 } from "./mission.mjs";
 import { createMissionStream } from "./mission-measurement.mjs";
@@ -179,7 +179,7 @@ Mostra a variável de ambiente da conta escolhida.`,
 
 @assemble:<arquivo.jobs.json> autoriza criar novos arquivos locais e envia apenas exceções ao modelo.
 Com um único pedido @jobs:<arquivo.jobs.json>, PATHOS busca operações aceitas antes de chamar o modelo.
-Use exec -m <modelo> ou -p --model <modelo> sem --mission e --report. Consulte pathos n1nd --help.
+Para @jobs, @brief e @assemble use exec -m <modelo> ou -p --model <modelo> sem --mission e --report. Leituras simples em --leitura aceitam --report novo ou --mission aberta. Consulte pathos n1nd --help.
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
 Por padrão, registra uma missão e arquiva o uso na saída. --mission <id> vincula uma missão existente para fechamento manual. --no-mission dispensa o registro.
 
@@ -1625,6 +1625,7 @@ async function noteMissionRun(mission, fields, { env, stderr, nowFn }) {
   try {
     await recordMissionRun(mission, fields, { env, now: nowFn() });
   } catch (err) {
+    if(err.code==="N1ND_DELIVERED")throw err;
     stderr.write(`[pool] conta não gravada na missão ${mission}: ${err.message}
 `);
   }
@@ -1640,6 +1641,53 @@ function poolWorkspace(tool, args, cwd) {
     else if (CODEX_RESUME_VALUE_FLAGS.has(arg) || CODEX_EXEC_ONLY_VALUE_FLAGS.has(arg)) i += 1;
   }
   return resolve(cwd, workspace);
+}
+
+// Obligations of a local N1ND delivery. Throws before anything is written: a promise that cannot be kept fails closed.
+function planLocalDelivery({ tool, mission, noMission, report, cwd, env }) {
+  if (noMission && mission !== null) throw new Error("Use --mission ou --no-mission.");
+  let reportPath = report ? resolve(cwd, report) : null;
+  let explicit = null;
+  let registrationId = null;
+  if (mission !== null) {
+    assertSlug(mission, "mission");
+    if (!isMissionActive(mission, env)) throw new Error(`Missão ${mission} não está ativa; a entrega local exige missão aberta.`);
+    const active=readPoolMission(mission,env);
+    if(!active?.workspace || resolve(active.workspace)!==resolve(cwd)) throw new Error("O workspace da missão difere da pasta atual.");
+    assertLocalDeliveryEligible(active,{client:tool,workspace:cwd});
+    registrationId=active.registrationId;
+    const registered = missionReportPath(mission, env);
+    if (!registered) throw new Error(`Missão ${mission} sem relatório registrado; a entrega local não tem onde gravar.`);
+    const key = (p) => process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
+    if (reportPath && key(reportPath) !== key(registered)) throw new Error(`--report difere do relatório da missão ${mission}.`);
+    reportPath = registered;
+    explicit = mission;
+  }
+  if (reportPath) {
+    if (lstatSync(reportPath, { throwIfNoEntry: false })) throw new Error(`Relatório já existe e não será sobrescrito: ${reportPath}`);
+    for(let dirName=dirname(reportPath);;dirName=dirname(dirName)){
+      const dir = lstatSync(dirName, { throwIfNoEntry: false });
+      if (!dir || dir.isSymbolicLink() || !dir.isDirectory()) throw new Error(`Pasta do relatório ausente ou é um link: ${dirname(reportPath)}`);
+      if(dirname(dirName)===dirName)break;
+    }
+  }
+  return { explicit, registrationId, report: reportPath, auto: mission === null && !noMission && reportPath !== null };
+}
+
+// "wx" creates exclusively and never follows a link at the final component.
+function writeLocalReport(path, text) {
+  writeFileSync(path, text, { encoding: "utf8", flag: "wx" });
+  if (!lstatSync(path).isFile()) throw new Error(`Relatório não é um arquivo regular: ${path}`);
+}
+
+// Registers the automatic mission the model flow would have: file, workspace and pid, but no account, model or session.
+async function openLocalAutoMission({ tool, plan, cwd, env, nowFn }) {
+  const hash = createHash("sha256").update(JSON.stringify([tool, plan.report])).update(randomUUID()).digest("hex").slice(0, 12);
+  const id = `pool-${tool}-${nowFn().toString(36)}-${hash}`;
+  const record=startMission({
+    id, workspace: cwd, agent: `${tool}:${process.pid}`, automaticPool: true, report: plan.report,
+  }, { cwd, env });
+  return record;
 }
 
 export async function runPool(tool,rawChildArgs,options={}){
@@ -1670,20 +1718,45 @@ async function runPoolMeasured(tool, rawChildArgs, {
   guardInbox = env === process.env && env.PATHOS_GUARD_INBOX !== "0" ? defaultGuardInbox : null,
 } = {}) {
   assertTool(tool);
-  if (readOnly && !allowPaid && !mission && !report && env.PATHOS_N1ND_AUTO !== "0" &&
+  // A mission or report obligation joins the local path only with plain options; anything else keeps the model flow.
+  const plainOptions = !mission && !report || (readOnly && !allowPaid && watchSilenceSec === null && (profile === null || normalizeProfile(profile)) &&
+    (account === null || loadPoolConfig(env)[tool]?.some(a=>a.name===account && !a.paid)));
+  if (readOnly && !allowPaid && plainOptions && env.PATHOS_N1ND_AUTO !== "0" &&
       rawChildArgs.length===4 && rawChildArgs[0]===(tool==="codex"?"exec":"-p") &&
       (rawChildArgs[1]==="--model" || (tool==="codex" && rawChildArgs[1]==="-m")) &&
       /^[a-z0-9][a-z0-9._:-]*$/i.test(rawChildArgs[2]) &&
       /^(?:quantas linhas |[\w./-]+ e [\w./-]+ são idênticos byte a byte|identify npm |identifique o executor |qual o executor |check npm |verifique npm |count |conte |list |liste |compute |calcule |compare (?:bytes of|byte a byte))/i.test(rawChildArgs[3])) {
-    const {localCatalog}=await import("./n1nd.mjs");
+    const {localCatalog,recipeScope}=await import("./n1nd.mjs");
     const result=localCatalog(cwd,env,rawChildArgs[3]);
     if(result){
       const pm=await import("./n1nd-pool.mjs");
       const meter=pm.attempt(tool,cwd,env,true,await pm.coordinator(env));
-      if(env.n1ndRun)env.n1ndRun.receipt=result.receipt.promptSha256;
-      stderr.write("[n1nd local] "+result.receipt.operation+(result.receipt.transferred?" transferred":"")+"\n");
-      stdout.write(JSON.stringify(result.answer)+"\n");
-      await meter.finish(true);
+      let delivered=false;
+      try{
+        const plan=planLocalDelivery({tool,mission,noMission,report,cwd,env});
+        if(env.n1ndRun)env.n1ndRun.receipt=result.receipt.promptSha256;
+        const text=JSON.stringify(result.answer)+"\n";
+        const auto=plan.auto?await openLocalAutoMission({tool,plan,cwd,env,nowFn}):null;
+        try{
+          if(plan.explicit || auto){
+            await recordLocalDelivery(plan.explicit ?? auto.id,{
+              client:tool, workspace:cwd, registrationId:plan.registrationId ?? auto.registrationId,
+              reportPath:plan.report, text, request:rawChildArgs[3], operation:result.receipt.operation,
+              origin:recipeScope(cwd,env).origin, write:writeLocalReport
+            },{env,now:nowFn()});
+          }else if(plan.report)writeLocalReport(plan.report,text);
+          stderr.write("[n1nd local] "+result.receipt.operation+(result.receipt.transferred?" transferred":"")+"\n");
+          stdout.write(text);
+          delivered=true;
+        }finally{
+          if(auto){
+            try{await archiveMission(auto.id,{env,exitCode:delivered?0:1,local:true,stderr});}
+            catch(err){delivered=false;throw err;}
+          }
+        }
+        if(plan.report)stderr.write(`[pool] relatório local gravado em ${plan.report} (sha256:${createHash("sha256").update(text).digest("hex")}).\n`);
+        if(plan.explicit)stderr.write(`[pool] missão ${plan.explicit} segue aberta: feche com pathos mission done ${plan.explicit} após conferir o relatório.\n`);
+      }finally{await meter.finish(delivered);}
       return 0;
     }
   }

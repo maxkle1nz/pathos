@@ -71,7 +71,7 @@ unidades:
   skill/bin/n1nd-worker.mjs: { papel: N1ND → leitor local com expiração }
   skill/bin/n1nd-loop.mjs: { papel: N1ND → leitor persistente autenticado em loopback }
   skill/bin/n1nd-pool.mjs: { papel: N1ND → custos observados por tentativa do pool }
-  skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados por cliente e projeto com coordenação e registro de lotes de consultas }
+  skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados com coordenação, exclusão de sobreposições e cobertura do pool }
   skill/bin/n1nd-read.mjs: { papel: N1ND → índice local compartilhado por conteúdo e verificação de projeto externo }
   skill/bin/n1nd-symbol.mjs: { papel: N1ND → localiza função Python única e entrega trecho numerado com recibo }
   skill/bin/n1nd-hermes-stats.mjs: { papel: N1ND → audita próxima rodada Hermes sob demanda em agregados locais }
@@ -118,7 +118,7 @@ unidades:
   skill/bin/hook-config.mjs: { papel: configuração compartilhada de hooks por cliente }
   skill/bin/mission-acceptance.mjs: { papel: validação das provas e custo até o aceite com retrabalho }
   skill/bin/promise-priority.mjs: { papel: identificação de pedidos de decisão humana no Panorama e no início da sessão }
-  skill/bin/pool.mjs: { papel: seleção de contas, orientação gerenciada do N1ND e registro local de recusas do provedor }
+  skill/bin/pool.mjs: { papel: seleção de contas, entrega formal local do N1ND com recibo e registro de recusas do provedor }
   skill/bin/memory-drift-evidence.mjs: { papel: limites de leitura e hashes da prova na retomada e no drift }
   skill/bin/memory-drift-cli.mjs: { papel: organiza divergencias e revisoes de um projeto ou de todos os projetos cadastrados }
   skill/bin/memory-drift.mjs: { papel: verifica conflitos e a validade da revisão de prova dos checkpoints e compara decisoes e evidencias com a referencia privada do projeto }

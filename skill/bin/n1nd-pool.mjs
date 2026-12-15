@@ -34,9 +34,9 @@ export function attempt(tool,cwd,env,local=false,before){
       }
       let db;
       try{
-        const {projectKey}=await import("./n1nd.mjs");
+        const {markScope}=await import("./n1nd.mjs");
         const after=before && await coordinator(env);
-        const project=projectKey(cwd,env);
+        const project=markScope(cwd,env); // origin verified and marked before the first write
         const home=missionDataHome(env);
         mkdirSync(home,{recursive:true,mode:0o700});
         db=new DatabaseSync(join(home,"n1nd-pool.sqlite"),{timeout:300});

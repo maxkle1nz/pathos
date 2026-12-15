@@ -27,8 +27,8 @@ export async function runResult(tool,cwd,env,execute){
   const home=missionDataHome(env);
   let db,code;
   try{
-    const {projectKey}=await import("./n1nd.mjs");
-    const project=projectKey(cwd,env);
+    const {markScope}=await import("./n1nd.mjs");
+    const project=markScope(cwd,env); // origin verified and marked before the first write
     db=database(home);
     db.prepare("INSERT INTO runs VALUES(?,?,?,?,?,NULL,'running',0,0,0,NULL,NULL,?)")
       .run(run.id,project,tool,identity(env),Date.now(),identity(env)?"pending":"unknown");
