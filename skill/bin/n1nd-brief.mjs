@@ -195,7 +195,7 @@ function discoverFunctions(root, goal, paths, cache, answers) {
 
 // Only split independent reads. Free-form instructions could mutate a source
 // or depend on an earlier answer, so decline the entire split before reading.
-const pendingRead = /^(?:read|leia|summarize|resuma|explain|explique|analyze|analise|review|revise|discuta|discuss) (?:(?:the|a|o) )?(?:(?:[\w-]+\/){0,6}[\w-][\w.-]*\.[\w]+|documentação|documentation|docs|readme|código|code|arquitetura|architecture|testes|tests)[.?!]?$/iu;
+export const pendingRead = /^(?:read|leia|summarize|resuma|explain|explique|analyze|analise|review|revise|discuta|discuss) (?:(?:the|a|o) )?(?:(?:[\w-]+\/){0,6}[\w-][\w.-]*\.[\w]+|documentação|documentation|docs|readme|código|code|arquitetura|architecture|testes|tests)[.?!]?$/iu;
 
 export function compileReadList(input, { specialized, catalogRequest, resolveRead }) {
   const single = specialized(input);

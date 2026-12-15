@@ -25,7 +25,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { meterExpansion } from "./n1nd-meter.mjs";
 export { meterExpansion };
-import { linkDirect, syntaxStatus, syntaxLink, recordMetric, reviewProcess, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
+import { linkDirect, syntaxStatus, syntaxDiagnosis, syntaxLink, recordMetric, reviewProcess, readMetrics, allMetrics, hashHistory, classifyPlan, metricClient } from "./n1nd-metrics.mjs";
 
 const bin = fileURLToPath(new URL(".", import.meta.url));
 import {registered,lookup,readStats} from "./n1nd-read.mjs";
@@ -452,6 +452,19 @@ function proofEnv(cwd,env){
 function binding(cwd,env,receipt){
   return scopeHash(JSON.stringify([realpathSync(cwd),recipeScope(cwd,env).origin,receipt.answerSha256]));
 }
+const syntaxQueryHints={
+  disabled:"Metrics are disabled for this call. Do not repeat --query; use `pathos n1nd recipe syntax --fresh`.",
+  "no-catalog":"No metrics catalog in this workspace, so no pending link was recorded. Do not repeat --query; request a new inventory or use `recipe syntax --fresh`.",
+  unknown:"That query id has no recorded link here (wrong folder or origin, or no saved followup). Do not repeat --query; request a new inventory and use its followup.",
+  stale:"The workspace inventory changed after that query (files, directory or origin differ). The old proof is not reused. Request a new inventory, then run its new followup once.",
+  running:"Another validation for this query is running or was interrupted. Do not repeat --query; request a new inventory.",
+  failed:"Syntax validation for this query already ran and failed. Fix the files, then request a new inventory.",
+  unavailable:"Syntax validation was unavailable for this query. Request a new inventory once the validator is available.",
+  pending:"The link exists but could not be claimed. Request a new inventory."
+};
+function syntaxQueryMessage(state){
+  return "No matching pending validation ("+state+"). "+(syntaxQueryHints[state]||syntaxQueryHints.unknown);
+}
 function validationPlan(cwd,env,request){
   if(typeof request!=='string'||request.length>180)return;
   // Preparing an inventory is safe even when the actual run needs an agent.
@@ -480,7 +493,7 @@ export function trackAdvice(cwd, env, channel, decision, suggestion, plan) {
   const reason=status==="direct"?directReason(t?.request||"",decision):null;
   const partial = Boolean(decision.partial || decision.opportunities?.length);
   if (partial && channel === "brief" && !suggestion) suggestion = "PATHOS N1ND · " + subtaskHint(decision);
-  metric(cwd, env, "advice", {
+  const stored=metric(cwd, env, "advice", {
     directRequest:status==="direct" && (channel==="manual" || channel==="brief") &&
       env.PATHOS_N1ND_METRICS!=="0" && typeof t?.request==="string" && t.request.trim() ? t.request : undefined,
     syntaxLink:decision.syntaxEligible?binding(cwd,env,decision.receipt):undefined,syntaxProof:decision.proof,
@@ -488,6 +501,7 @@ export function trackAdvice(cwd, env, channel, decision, suggestion, plan) {
     channel, partial, reason, adviceBatch:env[adviceBatch], query:t?.id, discovered:decision.discovered===true, status, learnedAlias:decision.learnedAlias===true, localOperation:decision.localOperation, answerKey:answerKey(decision.localResult), checks:t?.ops, elapsed:t?Math.ceil(performance.now()-t.start):0, preview:decision.proposal?.preview, ready: Boolean(decision.proposal),
     detected: partial || ["literal", "repeated", "agents", "directory"].includes(decision.family),
     suggested: decision.family !== "directory" && Boolean(suggestion), plan: suggestion && plan, cwd });
+  if(decision.followup && !stored) delete decision.followup;
   return suggestion;
 }
 
@@ -831,7 +845,7 @@ export function jobsFile(prompt) {
 
 export function metric(cwd, env, kind, result) {
   if (env.PATHOS_N1ND_METRICS === "0") return;
-  try { recordMetric(catalog(cwd, env, "n1nd-metrics"), kind, result, {...env,PATHOS_N1ND_ORIGIN:recipeScope(cwd,env).origin}); }
+  try { return recordMetric(catalog(cwd, env, "n1nd-metrics"), kind, result, {...env,PATHOS_N1ND_ORIGIN:recipeScope(cwd,env).origin}); }
   catch { /* Never retry a write because its counters failed. */ }
 }
 
@@ -1681,7 +1695,7 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       const state=env.PATHOS_N1ND_METRICS!=="0" && syntaxStatus(dir,id,key);
       if(state==="cached" || state==="compiled")
         throw Error("No pending validation. Syntax proof already "+(state==="cached"?"reused":"compiled")+". Do not repeat --query. Check the original result or request a new inventory.");
-      throw Error("No matching pending validation. Request a fresh inventory.");
+      throw Error(syntaxQueryMessage(env.PATHOS_N1ND_METRICS==="0"?"disabled":syntaxDiagnosis(dir,id,key)));
     }
     let proof;
     try{proof=syntaxProof(cwd,proofEnv(cwd,env),client,"normal",inventory);}

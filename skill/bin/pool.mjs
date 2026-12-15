@@ -1663,20 +1663,23 @@ function planLocalDelivery({ tool, mission, noMission, report, cwd, env }) {
     reportPath = registered;
     explicit = mission;
   }
-  if (reportPath) {
+  if (reportPath) checkNewReport(reportPath);
+  return { explicit, registrationId, report: reportPath, auto: mission === null && !noMission && reportPath !== null };
+}
+
+function checkNewReport(reportPath) {
     if (lstatSync(reportPath, { throwIfNoEntry: false })) throw new Error(`Relatório já existe e não será sobrescrito: ${reportPath}`);
     for(let dirName=dirname(reportPath);;dirName=dirname(dirName)){
       const dir = lstatSync(dirName, { throwIfNoEntry: false });
       if (!dir || dir.isSymbolicLink() || !dir.isDirectory()) throw new Error(`Pasta do relatório ausente ou é um link: ${dirname(reportPath)}`);
       if(dirname(dirName)===dirName)break;
     }
-  }
-  return { explicit, registrationId, report: reportPath, auto: mission === null && !noMission && reportPath !== null };
 }
 
 // "wx" creates exclusively and never follows a link at the final component.
 function writeLocalReport(path, text) {
-  writeFileSync(path, text, { encoding: "utf8", flag: "wx" });
+  checkNewReport(path);
+  writeFileSync(path, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
   if (!lstatSync(path).isFile()) throw new Error(`Relatório não é um arquivo regular: ${path}`);
 }
 
@@ -1768,13 +1771,14 @@ async function runPoolMeasured(tool, rawChildArgs, {
       return 0;
     }
   }
+  let partialPlan, mixed;
   // Formal list: 2-12 "- "/"* " lines, delivered locally only when every line resolves locally.
   if (canonicalRead && (mission || report) &&
       /^[-*] \S/.test(rawChildArgs[3]) && rawChildArgs[3].length<=4096) {
     let packet=null, countDelivery;
     try{
       const {lightMissionPlan}=await import("./mission-plan.mjs");
-      packet=await lightMissionPlan(missionDataHome(env),rawChildArgs[3],{cwd,env,complete:true,deferCount:fn=>{countDelivery=fn;}});
+      packet=await lightMissionPlan(missionDataHome(env),rawChildArgs[3],{cwd,env,complete:true,onPartial:plan=>{partialPlan=plan;},deferCount:fn=>{countDelivery=fn;}});
     }catch{packet=null;}
     if(packet){
       await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:rawChildArgs[3],
@@ -1782,6 +1786,15 @@ async function runPoolMeasured(tool, rawChildArgs, {
         label:`light ${packet.routing.local} results ${packet.resultSha256}`});
       try { await countDelivery?.(); } catch { /* A metrics failure cannot revoke delivery. */ }
       return 0;
+    }
+  }
+  // Mixed list: local reads stay local, only simple independent questions reach the model. Any ineligible request keeps the model flow untouched.
+  if (partialPlan) {
+    const { prepareMixedLight } = await import("./mission-plan.mjs");
+    mixed = await prepareMixedLight(rawChildArgs[3], { cwd, env, partialPlan });
+    if (mixed) {
+      planLocalDelivery({ tool, mission, noMission, report, cwd, env });
+      rawChildArgs = [...rawChildArgs.slice(0, 3), mixed.prompt];
     }
   }
   if (!mission && !report && env.PATHOS_N1ND_AUTO !== "0" &&
@@ -1923,7 +1936,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
 
   const reportPath = report ? resolve(cwd, report) : (mission ? missionReportPath(mission, env) : null);
   // Capture only when the report was asked for: an explicit --report, or a watched mission.
-  const captureReport = Boolean(reportPath && !expectWrites && (watch || report));
+  const captureReport = Boolean(reportPath && !expectWrites && (watch || report || mixed));
   const captureDir = captureReport && tool === "codex" ? mkdtempSync(join(tmpdir(), "pathos-report-")) : null;
   const captureFile = captureDir ? join(captureDir, "last-message.txt") : null;
   if (captureFile) {
@@ -2021,7 +2034,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
         if (tool === "claude") {
           captureClaudeQuotaLine(line, acc, env, nowFn);
           if (captureReport) {
-            try { const event = JSON.parse(line); if (event.type === "result" && typeof event.result === "string") lastMessage = event.result; }
+            try { const event = JSON.parse(line); if (event.type === "result" && typeof event.result === "string") lastMessage = event.result; else if (mixed && event.answers) lastMessage = line; }
             catch { lastMessage += line + "\n"; }
           }
         }
@@ -2041,10 +2054,22 @@ async function runPoolMeasured(tool, rawChildArgs, {
         blindLines: expectsJsonStream(tool, currentArgs) ? WATCH_BLIND_LINES : 0,
         expectWrites,
       }) : null;
-      let res;
-      try {res = await spawnAttempt(resolvedBin, currentArgs, {
-        cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
-      });} finally {await n1ndMeter.finish(res?.exitCode===0&&!res.watchStop);}
+      let res, mixedDone = null, mixedError = null;
+      try {
+        res = await spawnAttempt(resolvedBin, currentArgs, {
+          cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
+        });
+        // The model attempt only counts as delivered if its answers validate against the plan.
+        if (mixed && res.exitCode === 0 && !res.watchStop) {
+          try {
+            const message = captureFile && existsSync(captureFile) ? readFileSync(captureFile, "utf8") : lastMessage;
+            const {finalizeMixedLight}=await import("./mission-plan.mjs");
+            mixedDone = await finalizeMixedLight(missionDataHome(env), mixed, message, { env });
+            if (!captureReport) throw new Error("Relatório não capturável.");
+            writeLocalReport(reportPath, mixedDone.text);
+          } catch (err) { mixedError = err; }
+        }
+      } finally {await n1ndMeter.finish(res?.exitCode===0&&!res.watchStop&&!mixedError);}
       await Promise.allSettled(earlyNotes);
       if (guardInbox && agentCommands.size) await noticeGuardWarnings([...agentCommands], guardInbox, {
         cwd: workspace ?? currentCwd, agent: `${tool}/${acc.name}${mission ? ` (${mission})` : ""}`, env, stderr,
@@ -2086,6 +2111,15 @@ async function runPoolMeasured(tool, rawChildArgs, {
       const isExhausted = !refusal && res.exitCode !== 0 && EXHAUSTED_RE.test(res.tailText);
 
       if (!isExhausted) {
+        if (mixed && res.exitCode === 0 && !res.watchStop) {
+          if (!mixedDone || mixedError) {
+            stderr.write(`[pool] relatório misto não gravado: ${mixedError ? mixedError.message : "relatório não capturável"}\n`);
+            return finish(1);
+          }
+          stderr.write(`[pool] relatório misto gravado em ${reportPath} (${mixedDone.local} locais, ${mixedDone.remote} do modelo, sha256:${mixedDone.resultSha256}).\n`);
+          try { await mixedDone.count(); } catch { /* A metrics failure cannot revoke delivery. */ }
+          return finish(0);
+        }
         if (res.exitCode === 0 && captureReport) {
           const message = captureFile && existsSync(captureFile) ? readFileSync(captureFile, "utf8") : lastMessage;
           if (!message.trim()) { stderr.write("[pool] relatório não gravado: última mensagem vazia ou ausente.\n"); return finish(1); }

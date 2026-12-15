@@ -651,6 +651,21 @@ export function syntaxStatus(directory,id,binding){
     return db.prepare('SELECT outcome FROM syntax_links WHERE id=? AND binding=?').get(id,binding)?.outcome;
   }catch{return;}finally{db?.close();}
 }
+// Read-only diagnosis of why a --query link cannot be claimed. Never grants a proof.
+// Returns: no-catalog | unknown | stale | pending | running | cached | compiled | failed | unavailable
+export function syntaxDiagnosis(directory,id,binding){
+  if(!/^[a-f0-9]{32}$/.test(id))return 'unknown';
+  const file=join(directory,filename);
+  if(!existsSync(file))return 'no-catalog';
+  let db;
+  try{
+    db=new DatabaseSync(file,{readOnly:true,timeout:300});
+    const row=db.prepare('SELECT binding,outcome FROM syntax_links WHERE id=?').get(id);
+    if(!row)return 'unknown';
+    if(row.binding!==binding)return 'stale';
+    return row.outcome??'pending';
+  }catch{return 'unknown';}finally{db?.close();}
+}
 export function syntaxLink(directory,id,binding,executor,proof){
   if(!/^[a-f0-9]{32}$/.test(id))return false;
   const file=join(directory,filename);

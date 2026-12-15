@@ -532,8 +532,35 @@ function npmDiscovery(request) {
   if(names.every(Boolean)&&new Set(names).size===names.length)return names;
 }
 
+// Natural PT questions about the root test/build scripts. Closed grammar: any
+// qualifier (CI, Make, flags, subpackage, test kind, negation, action) fails to match.
+// The only negation allowed is an explicit "consult only" tail.
+const NPM_SLOT='(?:testes?|suite(?: de testes?)?|builds?|compilacao|compilacoes|compilar)';
+const NPM_SLOTS='('+NPM_SLOT+'(?: e '+NPM_SLOT+')?)';
+const NPM_SCOPE='(?: (?:daqui|aqui|da raiz|deste projeto|desse projeto|do projeto))?';
+const NPM_TAIL='(?:,? (?:sem (?:executar|rodar)(?: nada)?|nao (?:execute|rode)(?: nada)?|so consultando|apenas consultando))?';
+const NPM_NATURAL=[
+  new RegExp('^(?:o que|que comando|qual comando) (?:eu )?(?:digito|escrevo|coloco|uso) (?:pra|para) (?:rodar|executar) (?:a |o |os |as )?'+NPM_SLOTS+NPM_SCOPE+NPM_TAIL+'$'),
+  new RegExp('^(?:(?:(?:so|apenas) )?(?:me )?(?:de|mostre|liste|passe) |a )?(?:lista d[eao]s? |os )?comandos? d[eo] '+NPM_SLOTS+NPM_SCOPE+NPM_TAIL+'$'),
+  new RegExp('^(?:(?:so|apenas) )?(?:me )?(?:diga|fale|informe|mostre) (?:qual e )?o comando (?:padrao )?d[eo] '+NPM_SLOTS+'(?: padrao)? (?:deste|desse|do) projeto'+NPM_TAIL+'$'),
+];
+function npmNatural(request) {
+  if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request))return;
+  const text=request.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+    .trim().replace(/[.?!]+$/,'').replace(/ *, */g,', ').replace(/ +/g,' ');
+  const question=text.replace(/^(?:sem (?:executar|rodar) nada, |nao quero (?:executar|rodar)(?: agora)?[,.] |acabei de clonar o (?:repo|repositorio)\. )/,'');
+  for(const re of NPM_NATURAL){
+    const m=re.exec(question);
+    if(!m)continue;
+    const names=m[1].split(' e ').map(s=>/^(?:testes?|suite)/.test(s)?'test':'build');
+    if(new Set(names).size===names.length)return names;
+  }
+}
+
 export function hybrid(root,request,env,client) {
-  const discovery=npmDiscovery(request);
+  const plain=npmDiscovery(request);
+  const natural=plain?undefined:npmNatural(request);
+  const discovery=plain||natural;
   const symptom=processSymptom(request);
   const error=typeof request==='string' && request.length<=180 &&
     /^(?:erro|error|falha|failure|bloqueado|blocked)[: ]+[\x60'"]?([a-z]\w{2,79})[\x60'"]?(?: (?:na|no|ao|em|during|in|on) [\p{L}\w -]+)?[.!?]?$/iu.exec(request);
@@ -543,7 +570,7 @@ export function hybrid(root,request,env,client) {
   if(typeof request!=='string'||request.length>180||/[\r\n]/.test(request)||
     !discovery && !syntax && !search && !error && !symptom &&
     !/^(?:validar?|valide|verifique|verificar|confira|conferir|checar|cheque|validate|verify|check) (?:a |o |os |as |the )?(?:integração|integracao|integration|testes|tests|build|fixture|executor|replay|preflight|pacote|offline|módulo|modulo|CLI)(?: [\p{L}\d_.→+-]+){0,10}[.?!]?$/iu.test(request)||
-    /\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
+    !natural&&/\b(?:sem|never|not|ignore|except|delete|apague|exceto|evite|proibido)\b|não|nao |do not /iu.test(request))return;
   try{
     const diagnostic=error||symptom?{code:error?.[1],symptom,lines:new Map()}:undefined;
     const result=preflight(root,diagnostic);

@@ -204,7 +204,7 @@ export async function buildMissionPlan(input, {
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 // complete: answer only when every line resolved locally; otherwise return null before saving or counting anything.
-export async function lightMissionPlan(home, input, { cwd, env, task, risk, verifyPlan, complete = false, deferCount }) {
+export async function lightMissionPlan(home, input, { cwd, env, task, risk, verifyPlan, complete = false, onPartial, deferCount }) {
   const { PROTOCOL: protocol } = await import("./n1nd-brief.mjs");
   let saved;
   if (verifyPlan !== undefined) {
@@ -233,7 +233,10 @@ export async function lightMissionPlan(home, input, { cwd, env, task, risk, veri
     result.ref = ref;
     return previous ? { item, ref } : { item, ref, answer };
   });
-  if (complete && (remaining.length || pending || results.length !== local || results.length < 2)) return null;
+  if (complete && (remaining.length || pending || results.length !== local || results.length < 2)) {
+    if (local && pending) onPartial?.(plan);
+    return null;
+  }
   const full = { ...plan, protocol, rootSha256 };
   if (saved) {
     const expected = sanitizedPlan(full);
@@ -265,6 +268,114 @@ export async function lightMissionPlan(home, input, { cwd, env, task, risk, veri
   return complete
     ? { protocol, id: plan.id, routing, resultSha256: digest(JSON.stringify(compact)) }
     : { protocol, id: plan.id, routing };
+}
+
+// Mixed L1GHT list: local reads stay local; only simple independent questions go to the model.
+// eslint-disable-next-line no-control-regex
+const BAD_TEXT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F�]/;
+const MIXED_LIMITS = { answerChars: 4096, outputChars: 65536 };
+
+// Returns null when the request is not an eligible mixed list; never sends refused local reads to the model.
+export async function prepareMixedLight(input, { cwd, env, partialPlan }) {
+  if (typeof input !== "string" || input.length > 4096) return null;
+  const lines = input.trim().split(/\r?\n/);
+  if (lines.length < 2 || lines.length > 12 || !lines.every(line => /^[-*] \S/.test(line))) return null;
+  let root, plan;
+  try {
+    root = realpathSync(cwd);
+    plan = partialPlan ?? await buildMissionPlan(input, { cwd: root, env, light: true });
+  } catch { return null; }
+  const { local, pending, results, remaining } = plan.routing ?? {};
+  if (!Array.isArray(results) || !Array.isArray(remaining) || !results.length || !remaining.length ||
+      local !== results.length || pending !== remaining.length || results.length + remaining.length !== lines.length) return null;
+  const { analysisRequest, janitorRequest, catalogRequest } = await import("./n1nd.mjs");
+  const { symbolRequest } = await import("./n1nd-symbol.mjs");
+  const { pendingRead } = await import("./n1nd-brief.mjs");
+  const simple = request => typeof request === "string" && pendingRead.test(request) && !BAD_TEXT.test(request) &&
+    !catalogRequest(request) && !janitorRequest(request) && !analysisRequest(request) && !symbolRequest(request);
+  if (!remaining.every(({ request }) => simple(request))) return null;
+  const questions = remaining.map(({ item, request }) => ({ id: item, question: request }));
+  const prompt = [
+    "L1GHT/1.0 mixed. Responda cada pergunta de forma independente, sem executar nem alterar nada.",
+    'Saída: somente JSON {"answers":[{"id":<número>,"answer":"<texto>"}]}, um objeto por id, sem texto fora do JSON.',
+    "Perguntas:", JSON.stringify(questions),
+  ].join("\n");
+  return { input, root, prompt, ids: questions.map(({ id }) => id), items: lines.length, snapshot: snapshotOf(plan) };
+}
+
+function snapshotOf({ routing }) {
+  return {
+    results: routing.results.map(({ item, receipt }) => ({ item, proofSha256: digest(JSON.stringify(receipt)) })),
+    remaining: routing.remaining.map(({ item, request }) => ({ item, request })),
+  };
+}
+
+function parseModelAnswers(output, ids) {
+  let raw = typeof output === "string" ? output.trim() : "";
+  const fence = /^```(?:json)?\s*\n([\s\S]*)\n```$/.exec(raw);
+  if (fence) raw = fence[1].trim();
+  if (!raw || raw.length > MIXED_LIMITS.outputChars) throw new Error("Saída do modelo vazia ou grande demais.");
+  let data;
+  try { data = JSON.parse(raw); } catch { throw new Error("Saída do modelo não é JSON válido."); }
+  if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).join() !== "answers" ||
+      !Array.isArray(data.answers)) throw new Error("Saída do modelo fora do formato esperado.");
+  const expected = new Set(ids), answers = new Map();
+  for (const entry of data.answers) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).sort().join() !== "answer,id")
+      throw new Error("Resposta do modelo com campos inesperados.");
+    const { id, answer } = entry;
+    if (!Number.isInteger(id) || !expected.has(id)) throw new Error(`ID inesperado na saída do modelo: ${String(id)}.`);
+    if (answers.has(id)) throw new Error(`ID duplicado na saída do modelo: ${id}.`);
+    if (typeof answer !== "string" || !answer.trim() || answer.length > MIXED_LIMITS.answerChars || BAD_TEXT.test(answer))
+      throw new Error(`Resposta inválida para o ID ${id}.`);
+    answers.set(id, answer.trim());
+  }
+  for (const id of ids) if (!answers.has(id)) throw new Error(`ID ausente na saída do modelo: ${id}.`);
+  return answers;
+}
+
+// Revalidates plan and local content, then merges model answers in original item order.
+// Saves the plan; returns the report text and a `count` to run only after delivery.
+export async function finalizeMixedLight(home, prepared, output, { env }) {
+  const { PROTOCOL: protocol } = await import("./n1nd-brief.mjs");
+  const answers = parseModelAnswers(output, prepared.ids);
+  const root = realpathSync(prepared.root);
+  const plan = await buildMissionPlan(prepared.input, { cwd: root, env, light: true });
+  if (!isDeepStrictEqual(snapshotOf(plan), prepared.snapshot)) throw new Error("Conteúdo local ou pedido mudou desde o plano.");
+  const { local, results, remaining } = plan.routing;
+  const refs = new Map(), merged = new Map();
+  for (const result of results) {
+    const { item, answer, receipt } = result;
+    const key = JSON.stringify(answer);
+    if (digest(key) !== receipt.answerSha256) throw new Error("Resposta local sem prova válida.");
+    const previous = refs.get(key);
+    const ref = previous ?? `@${refs.size + 1}`;
+    refs.set(key, ref);
+    result.ref = ref;
+    merged.set(item, previous ? { item, ref } : { item, ref, answer });
+  }
+  for (const { item } of remaining) merged.set(item, { item, source: "model", answer: answers.get(item) });
+  const ordered = [];
+  for (let item = 1; item <= prepared.items; item++) {
+    if (!merged.has(item)) throw new Error(`Item ${item} sem resposta.`);
+    ordered.push(merged.get(item));
+  }
+  const rootSha256 = digest(root);
+  saveMissionPlan(home, { ...plan, protocol, rootSha256 });
+  const packet = { protocol, id: plan.id, routing: { local, pending: 0, remote: remaining.length, results: ordered, remaining: [] },
+    resultSha256: digest(JSON.stringify(ordered)) };
+  const count = async () => {
+    if (env.PATHOS_N1ND_METRICS === "0") return;
+    const { metric } = await import("./n1nd.mjs");
+    const seen = new Set();
+    for (const { ref, receipt } of results) {
+      if (seen.has(ref)) continue;
+      seen.add(ref);
+      metric(root, env, "advice", { query: randomUUID().replaceAll("-", ""), channel: "light", elapsed: null,
+        status: "completed", detected: true, suggested: false, localOperation: receipt.operation });
+    }
+  };
+  return { text: JSON.stringify(packet) + "\n", resultSha256: packet.resultSha256, local, remote: remaining.length, count };
 }
 
 function sanitizedPlan(plan) {
