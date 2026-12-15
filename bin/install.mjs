@@ -103,6 +103,7 @@ function install() {
   ];
   for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs",
     "bin/janitor.mjs", "bin/janitor-engine.mjs", "bin/janitor-watch.mjs",
+    "bin/janitor-model.mjs", "bin/janitor-decision.mjs", "bin/janitor-cerebras.mjs", "bin/janitor-budget.mjs",
     "bin/janitor-prose.mjs", "bin/janitor-index.mjs", "bin/janitor-catalog.mjs"]) {
     if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);
   }

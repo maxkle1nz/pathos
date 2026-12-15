@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join, basename, isAbsolute, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
-import { applyProse, checkProseNew, checkProseOverlap, isProseKind, proseValue as proseValueImpl, validateProsePrefix, validateProseTarget } from "./janitor-prose.mjs";
+import { applyProse, checkProseNew, checkProseOverlap, isProseKind, proseValue as proseValueImpl, semanticText, validateProsePrefix, validateProseTarget } from "./janitor-prose.mjs";
 
 // Value governed by a prose rule inside a decoded .md text (no prefix, no suffix).
 export function proseValue(text, b) {
@@ -190,10 +190,18 @@ function validateConfig(config) {
   if (config.blocks.length > JANITOR_LIMITS.maxBlocks) fail("config: blocos demais");
   const seen = new Set();
   const sources = new Set();
+  let hasSemantic = false;
   const out = config.blocks.map((b, i) => {
     const label = `blocks[${i}]`;
-    plainKeys(b, ["target", "id", "source", "kind", "prefix", "extension"], label);
+    plainKeys(b, ["target", "id", "source", "kind", "prefix", "extension", "topic"], label);
     if (!KINDS.has(b.kind) && !isProseKind(b.kind)) fail(`${label}: kind invalido`);
+    if (b.kind === "semantic") {
+      if (hasSemantic) fail("config: no maximo uma regra semantic");
+      hasSemantic = true;
+      semanticText(b.topic, `${label}.topic`, 160);
+    } else if (Object.hasOwn(b, "topic")) {
+      fail(`${label}: topic so vale para semantic`);
+    }
     if (b.kind === "inline-count") {
       if (typeof b.extension !== "string" || !/^\.[a-z0-9]{1,12}$/i.test(b.extension)) {
         fail(`${label}: extension obrigatoria, use ponto e 1 a 12 letras ou digitos`);
@@ -216,9 +224,9 @@ function validateConfig(config) {
       validateProseTarget(b.target, label);
       validateProsePrefix(b.prefix, label);
       if (b.kind === "inline-version" && basename(lowSource) !== "package.json") fail(`${label}: fonte inline-version deve ser package.json`);
-      if (b.kind === "sentence" && ![".txt", ".md"].some((e) => lowSource.endsWith(e))) fail(`${label}: fonte sentence deve ser .txt ou .md`);
+      if (["sentence", "semantic"].includes(b.kind) && ![".txt", ".md"].some((e) => lowSource.endsWith(e))) fail(`${label}: fonte ${b.kind} deve ser .txt ou .md`);
     } else if (b.prefix !== undefined) {
-      fail(`${label}: prefix so vale para inline-version, inline-count e sentence`);
+      fail(`${label}: prefix so vale para regras de prosa`);
     }
     const key = `${b.target.toLowerCase()}\0${b.id}`;
     if (seen.has(key)) fail(`${label}: bloco duplicado (${b.target} ${b.id})`);
@@ -226,6 +234,7 @@ function validateConfig(config) {
     if (b.kind !== "files" && b.kind !== "inline-count") sources.add(lowSource);
     const block = { target: b.target, id: b.id, source: b.source, kind: b.kind };
     if (isProseKind(b.kind)) block.prefix = b.prefix;
+    if (b.kind === "semantic") block.topic = b.topic;
     if (b.kind === "inline-count") block.extension = b.extension.toLowerCase();
     return block;
   });
@@ -267,6 +276,26 @@ function countFiles(realRoot, b, label) {
   }
   if (!count) fail(`${label}: nenhum arquivo elegivel para inline-count`);
   return String(count);
+}
+
+function readSemantic(realRoot, block, targetText) {
+  const label = `${block.target}#${block.id}`;
+  const current = semanticText(proseValue(targetText, block), `${label} atual`);
+  const { text } = readTextFile(realRoot, block.source, `${label} fonte`);
+  const candidates = [];
+  const seen = new Set();
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (/^ *$/.test(line)) continue;
+    if (!line.startsWith("- ")) fail(`${label}: lista semantic exige linhas com "- "`);
+    const value = semanticText(line.slice(2), `${label} candidata`);
+    const key = value.normalize("NFKC").toLowerCase().replace(/ +/g, " ");
+    if (seen.has(key)) fail(`${label}: candidata semantic duplicada`);
+    seen.add(key);
+    candidates.push(value);
+    if (candidates.length > 8) fail(`${label}: semantic exige de 2 a 8 candidatas`);
+  }
+  if (candidates.length < 2) fail(`${label}: semantic exige de 2 a 8 candidatas`);
+  return Object.freeze({ topic: block.topic, current, candidates: Object.freeze(candidates) });
 }
 
 function generate(realRoot, b) {
@@ -423,9 +452,8 @@ function atomicWrite(abs, data, mode) {
 
 // ---------- public API ----------
 
-export function runJanitor(root, config, { apply = false, beforeWrite } = {}) {
+function rootDirectory(root) {
   if (typeof root !== "string" || root === "" || !isAbsolute(root)) fail("root deve ser caminho absoluto");
-  if (beforeWrite !== undefined && typeof beforeWrite !== "function") fail("beforeWrite deve ser funcao");
   let realRoot;
   try {
     realRoot = realpathSync.native(resolve(root));
@@ -434,8 +462,36 @@ export function runJanitor(root, config, { apply = false, beforeWrite } = {}) {
     if (err instanceof Error && err.message.startsWith("janitor:")) throw err;
     fail("root inacessivel");
   }
+  return realRoot;
+}
 
+export function semanticInput(root, config) {
+  const realRoot = rootDirectory(root);
+  const block = validateConfig(config).find(b => b.kind === "semantic");
+  if (!block) return null;
+  const file = readTextFile(realRoot, block.target, `${block.target} alvo`);
+  return readSemantic(realRoot, block, file.text);
+}
+
+export function runJanitor(root, config, { apply = false, beforeWrite, semantic } = {}) {
+  const realRoot = rootDirectory(root);
+  if (beforeWrite !== undefined && typeof beforeWrite !== "function") fail("beforeWrite deve ser funcao");
+  if (semantic !== undefined && typeof semantic !== "function") fail("semantic deve ser funcao");
   const blocks = validateConfig(config);
+  let snapshot;
+  function produce(b, targetText) {
+    if (b.kind !== "semantic") return generate(realRoot, b);
+    const text = targetText ?? readTextFile(realRoot, b.target, `${b.target} alvo`).text;
+    const input = readSemantic(realRoot, b, text);
+    const serialized = JSON.stringify(input);
+    if (snapshot !== undefined && serialized !== snapshot) fail(`${b.source}: source changed during generation`);
+    snapshot = serialized;
+    const choice = semantic ? semantic(input) : 0;
+    if (!Number.isInteger(choice) || choice < 0 || choice > input.candidates.length) {
+      fail("semantic exige um indice inteiro de 0 ao numero de candidatas");
+    }
+    return [choice === 0 ? input.current : input.candidates[choice - 1]];
+  }
 
   // Phase 1: validate and compute everything in memory.
   const generated = new Map(); // target.lower -> Map(id -> lines)
@@ -449,9 +505,9 @@ export function runJanitor(root, config, { apply = false, beforeWrite } = {}) {
   const blockReport = [];
   for (const [k, g] of groups) {
     const gen = new Map();
-    for (const b of g.blocks) gen.set(b.id, generate(realRoot, b));
-    generated.set(k, gen);
     const file = readTextFile(realRoot, g.target, `${g.target} alvo`);
+    for (const b of g.blocks) gen.set(b.id, produce(b, file.text));
+    generated.set(k, gen);
     const prose = g.blocks.filter((b) => isProseKind(b.kind));
     const marked = g.blocks.filter((b) => !isProseKind(b.kind));
     let work = file.text;
@@ -490,7 +546,7 @@ export function runJanitor(root, config, { apply = false, beforeWrite } = {}) {
   // A single source may feed several languages. Do not commit a mixed snapshot.
   for (const b of blocks) {
     const expected = generated.get(b.target.toLowerCase()).get(b.id);
-    if (JSON.stringify(generate(realRoot, b)) !== JSON.stringify(expected)) {
+    if (JSON.stringify(produce(b)) !== JSON.stringify(expected)) {
       fail(`${b.source}: source changed during generation`);
     }
   }
