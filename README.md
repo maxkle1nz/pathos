@@ -160,9 +160,11 @@ The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server
 
 ## Keep documentation current with JANITOR
 
-[JANITOR](docs/janitor.md) refreshes marked sections from local files. In this checkout, changing the package version updates both READMEs and the field manual. Changes to the CLI help update the [command reference](docs/janitor.md#command-reference).
+[JANITOR](docs/janitor.md) updates marked sections from local files. In Markdown, a [unique line prefix](docs/janitor.md#update-a-line-without-markers) also lets you refresh just a version (`inline-version`) or the rest of a line (`sentence`). This checkout uses the package version in both READMEs and the field manual, and CLI help in the [command reference](docs/janitor.md#command-reference).
 
-Review `.pathos/janitor.json` and preview the changes with `pathos janitor check`. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. The permission is local to that root and manifest. JANITOR keeps a backup and leaves text outside the markers alone.
+Review `.pathos/janitor.json` and preview the changes with `pathos janitor check`. Run `pathos janitor enable` at the project root to apply them and allow future updates during PATHOS use. The permission is local to that root and manifest. JANITOR keeps a backup. Run `pathos janitor watch` for continuous updates.
+
+To find documents without editing them, run `pathos janitor index`. It builds a private Markdown index outside the project from file metadata in the root and directly in `docs/`. For registered projects, [review the roots](docs/janitor.md#index-documents-without-editing-them) before running `pathos janitor catalog enable`. Use `pathos janitor catalog watch` to refresh authorized indexes every 60 seconds. Indexing grants no permission to edit documents.
 
 Package version in this checkout
 

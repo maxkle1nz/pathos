@@ -7,7 +7,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 
-const usage = "pathos janitor [check|enable|status|apply|auto|watch|restore|disable] [--json]";
+const usage = "pathos janitor [check|enable|status|apply|auto|watch|restore|disable|index|catalog <enable|status|refresh|watch|disable>] [--json]";
 const hash = data => createHash("sha256").update(data).digest("hex");
 const stat = path => lstatSync(path, { throwIfNoEntry: false });
 const manifest = ".pathos/janitor.json";
@@ -72,11 +72,12 @@ function save(dir, state) {
 }
 
 // Only fingerprint managed regions. Manual text around them is allowed to change.
-function fingerprints(root, config, makeFenceTracker, plans = []) {
+function fingerprints(root, config, { makeFenceTracker, proseValue }, plans = []) {
   const rendered = new Map(plans.map(p => [p.target, p.after]));
   const lines = new Map();
   const result = {};
-  for (const { target, id } of config.blocks) {
+  for (const block of config.blocks) {
+    const { target, id } = block;
     if (!lines.has(target)) {
       const bytes = rendered.get(target) ?? readFileSync(localFile(root, target));
       const rows = bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
@@ -87,9 +88,13 @@ function fingerprints(root, config, makeFenceTracker, plans = []) {
       for (const [i, row] of rows.entries()) {
         if (!fence.step(row) && row.startsWith("<!-- ")) markers.set(row, i);
       }
-      lines.set(target, { rows, markers });
+      lines.set(target, { rows, markers, text: bytes.toString("utf8").replace(/^\uFEFF/, "") });
     }
     const { rows, markers } = lines.get(target);
+    if (block.kind === "inline-version" || block.kind === "sentence") {
+      result[JSON.stringify([target, id])] = hash(proseValue(lines.get(target).text, block));
+      continue;
+    }
     const start = markers.get("<!-- janitor:" + id + " -->");
     const end = markers.get("<!-- /janitor:" + id + " -->");
     if (!(end > start)) throw Error("Missing markers: " + target + " / " + id);
@@ -144,7 +149,7 @@ function restore(root, dir, config, state) {
   return { enabled: false, restored: state.backup, changed: plans.map(p => p.target) };
 }
 
-function update(root, dir, action, { runJanitor, makeFenceTracker }) {
+function update(root, dir, action, engine) {
   const state = loadState(root, dir);
   if (action === "disable") {
     if (state?.enabled) save(dir, { ...state, enabled: false });
@@ -161,12 +166,12 @@ function update(root, dir, action, { runJanitor, makeFenceTracker }) {
   if (action === "restore") return restore(root, dir, config, state);
   let backup = null;
   let blocks;
-  const result = runJanitor(root, config, {
+  const result = engine.runJanitor(root, config, {
     apply: true,
     beforeWrite(plans) {
       assertAuthorized(root, digest);
-      verifyBase(state, fingerprints(root, config, makeFenceTracker));
-      blocks = fingerprints(root, config, makeFenceTracker, plans);
+      verifyBase(state, fingerprints(root, config, engine));
+      blocks = fingerprints(root, config, engine, plans);
       if (!plans.length) return;
       const files = plans.map(({ target, before, after }) => ({
         target, before: hash(before), after: hash(after), bytes: before.toString("base64"),
@@ -178,7 +183,7 @@ function update(root, dir, action, { runJanitor, makeFenceTracker }) {
     },
   });
   if (result.changed.length && !backup) throw Error("Engine failed to record a backup");
-  const current = fingerprints(root, config, makeFenceTracker);
+  const current = fingerprints(root, config, engine);
   if (!blocks) verifyBase(state, current);
   else if (JSON.stringify(current) !== JSON.stringify(blocks)) throw Error("Post-write verification failed");
   if (action === "enable" || backup) {
@@ -245,6 +250,15 @@ export async function handleJanitor(args = []) {
       console.log(JSON.stringify({ usage, manifest, check: "Exit 1 when stale",
         watch: "Foreground, checks enabled project every 5s", restore: "Restores last batch and pauses auto" }));
       return 0;
+    }
+    if (action === "index" && positional.length === 1) {
+      const { indexRoot } = await import("./janitor-index.mjs");
+      console.log(JSON.stringify(indexRoot(process.cwd(), { apply: true })));
+      return 0;
+    }
+    if (action === "catalog" && positional.length <= 2) {
+      const { catalogCommand } = await import("./janitor-catalog.mjs");
+      return await catalogCommand(positional[1] ?? "status");
     }
     if (positional.length > 1 || !["enable", "disable", "status", "check", "apply", "restore", "auto"].includes(action)) throw Error(usage);
     const result = await dispatch(action, process.cwd());

@@ -16,8 +16,15 @@ description: >-
 For documentation maintained by JANITOR, inspect `.pathos/janitor.json` and use
 `pathos janitor check` at the project root. Enable only a reviewed manifest with
 permission to update its targets. In enabled projects, stop hooks or
-`pathos janitor watch` refresh marked blocks. Keep handwritten text outside the
-markers and report conflicts. See PATHOS.md for recovery and CLI triggers.
+`pathos janitor watch` refresh marked blocks and selected Markdown lines.
+Check each unique literal prefix. `inline-version` manages just the version,
+while `sentence` manages the rest of the line. Keep handwritten text outside
+managed spans and report conflicts. See PATHOS.md for recovery and CLI triggers.
+
+Use `pathos janitor index` to refresh a private document index outside the
+project. Review registered roots before `pathos janitor catalog enable`.
+`pathos janitor catalog watch` refreshes authorized indexes every 60 seconds.
+Indexing grants no permission to edit the documents.
 
 <!-- janitor:usage -->
 ```sh

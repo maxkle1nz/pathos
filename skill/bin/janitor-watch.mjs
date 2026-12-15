@@ -15,7 +15,12 @@ export async function watchJanitor(root, args) {
     let started = false;
     while (!abort.signal.aborted) {
       if (!existsSync(join(root, ".pathos", "janitor.json"))) throw Error("Missing .pathos/janitor.json in this folder");
-      const result = await autoJanitor(root);
+      let result = await autoJanitor(root);
+      // A simultaneous hook can briefly hold the same lock. Never break it.
+      if (result.error?.startsWith("Janitor is locked.")) {
+        await pause(5000, undefined, { signal: abort.signal });
+        result = await autoJanitor(root);
+      }
       if (result.error) throw Error(result.error);
       if (!result.enabled) {
         if (!started) throw Error("Review the manifest and run pathos janitor enable first");

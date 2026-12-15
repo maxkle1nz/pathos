@@ -160,9 +160,11 @@ O motor incluído requer Python 3.10+ quando usado. A CLI e o servidor MCP por e
 
 ## Mantenha a documentação em dia com o JANITOR
 
-O [JANITOR](docs/janitor.md) atualiza trechos marcados a partir de arquivos locais. Neste repositório, mudar a versão do pacote atualiza os dois READMEs e o manual dos agentes. Mudanças na ajuda da CLI atualizam a [referência de comandos](docs/janitor.md#command-reference).
+O [JANITOR](docs/janitor.md) atualiza trechos marcados a partir de arquivos locais. Em Markdown, um [prefixo único no início da linha](docs/janitor.md#update-a-line-without-markers) também permite atualizar só a versão (`inline-version`) ou o restante da linha (`sentence`). Neste repositório, a versão do pacote alimenta os dois READMEs e o manual dos agentes, e a ajuda da CLI alimenta a [referência de comandos](docs/janitor.md#command-reference).
 
-Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check`. Execute `pathos janitor enable` na raiz do projeto para aplicar as mudanças e autorizar as próximas atualizações durante o uso do PATHOS. A permissão local vale para essa raiz e esse manifesto. O JANITOR guarda uma cópia de segurança e preserva o texto fora das marcações.
+Confira `.pathos/janitor.json` e veja a prévia com `pathos janitor check`. Execute `pathos janitor enable` na raiz do projeto para aplicar as mudanças e autorizar as próximas atualizações durante o uso do PATHOS. A permissão local vale para essa raiz e esse manifesto. O JANITOR guarda uma cópia de segurança. Use `pathos janitor watch` para acompanhar mudanças continuamente.
+
+Para localizar documentos sem editá-los, execute `pathos janitor index`. Ele cria um índice Markdown privado fora do projeto com os metadados dos arquivos da raiz e do primeiro nível de `docs/`. Para projetos cadastrados, [confira as raízes](docs/janitor.md#index-documents-without-editing-them) antes de executar `pathos janitor catalog enable`. Use `pathos janitor catalog watch` para atualizar os índices autorizados a cada 60 segundos. A indexação não dá permissão para editar documentos.
 
 Versão do pacote nesta cópia do repositório
 

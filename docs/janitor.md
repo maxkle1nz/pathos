@@ -1,6 +1,26 @@
 # JANITOR
 
-JANITOR keeps selected parts of project documents in sync with local sources. In this checkout, the [manifest](../.pathos/janitor.json) connects the package version to two READMEs and the field manual. It also refreshes the command and script lists below. When a script disappears from the source, its entry disappears on the next refresh.
+Current PATHOS version: 0.1.0
+
+Editing policy: Review each source and destination before enabling edits. Keep personal notes outside managed text.
+
+JANITOR can build a private index of project documents and keep selected text in sync with local sources. Each operation has its own authorization. In this checkout, the [manifest](../.pathos/janitor.json) connects the version above, both READMEs and the field manual to `package.json`. It also refreshes the command and script lists below.
+
+## Index documents without editing them
+
+Run `pathos janitor index` at the project root to update a private Markdown index outside the project. It lists names, sizes and dates for eligible `.md`, `.txt` and `.rst` documents directly in the root and directly in `docs/`. It skips deeper directories. By default the file lives at `~/.pathos/janitor/indexes/<root-hash>/INDEX.md`. Keep the index private because filenames can reveal project details.
+
+For several projects, review the roots in `pathos projects list` before enabling catalog indexing.
+
+| Command | Effect |
+| --- | --- |
+| `pathos janitor catalog enable` | Pin eligible roots from the current project registry. JANITOR skips overly broad and overlapping roots. |
+| `pathos janitor catalog status` | Check which roots have permission for indexing. |
+| `pathos janitor catalog refresh` | Update private indexes only for authorized roots that are still registered. |
+| `pathos janitor catalog watch` | Repeat the index refresh every 60 seconds while running. |
+| `pathos janitor catalog disable` | Revoke catalog indexing permission. |
+
+Review new or moved projects before running `pathos janitor catalog enable` again. Indexing leaves the original documents untouched. To edit a document, review and enable its project manifest separately.
 
 ## Set up a project
 
@@ -32,7 +52,7 @@ The command that triggered a refresh can succeed even when the document update w
 
 ## Choose a source
 
-Use project-relative paths and a unique marker ID per target. A document can contain several independent blocks. Keep each input separate from the documents it generates. Targets must be existing UTF-8 `.md`, `.txt` or `.rst` files. Use lowercase letters, digits and internal hyphens for IDs, up to 64 characters. Keep each file within 1 MiB, each generated block within 256 KiB and the manifest within 64 blocks.
+Use project-relative paths and a unique block ID per target. A document can contain several independent blocks. Keep each input separate from the documents it generates. Marked blocks require existing UTF-8 `.md`, `.txt` or `.rst` targets. The two kinds that use a prefix require Markdown. Use lowercase letters, digits and internal hyphens for IDs, up to 64 characters. Keep each file within 1 MiB, each generated block within 256 KiB and the manifest within 64 blocks.
 
 | Kind | Source | Content maintained |
 | --- | --- | --- |
@@ -41,8 +61,35 @@ Use project-relative paths and a unique marker ID per target. A document can con
 | `scripts` | `package.json` | Names of the npm scripts |
 | `commands` | `skill/bin/pathos.mjs` | PATHOS invocations in the CLI help text |
 | `files` | Local directory | Eligible filenames directly inside the directory, sorted and filtered for hidden, sensitive or unsupported names |
+| `inline-version` | `package.json` | Only the semantic version immediately after a literal prefix in Markdown |
+| `sentence` | Single line in a local `.md` or `.txt` file | Everything after a literal prefix through the end of a Markdown prose line |
 
-JANITOR reads files locally. It does not execute scripts or instructions in them, call an AI service, rewrite unmarked prose or delete project files. Always review which data the target will expose. For example, a public README must never include private configuration or a listing of a sensitive folder. If the project ignores `.pathos/`, share only the reviewed manifest and keep other local files private.
+### Update a line without markers
+
+Choose a literal `prefix` that starts exactly one line of Markdown prose outside code fences, comments, generated blocks and front matter. Use at least six characters after trimming and at most 200 overall. Start in the first column and include the space before the value. Prefixes in the same file cannot overlap. JANITOR accepts no custom regular expressions.
+
+The version line at the top of this guide uses the words before the version number, including the colon and space, as its prefix. For a project with two rules, consider a README with these lines.
+
+```text
+Current release: 0.1.0
+Release notes: See the migration guide.
+```
+
+Save `See the installation guide.` as the only line in `docs/summary.txt`. Keep this source to 1,000 characters or fewer, with no leading or trailing spaces. Use these entries in the project's `.pathos/janitor.json`.
+
+```json
+{
+  "version": 1,
+  "blocks": [
+    { "target": "README.md", "id": "release", "source": "package.json", "kind": "inline-version", "prefix": "Current release: " },
+    { "target": "README.md", "id": "notes", "source": "docs/summary.txt", "kind": "sentence", "prefix": "Release notes: " }
+  ]
+}
+```
+
+With package version `0.2.0`, the first line becomes `Current release: 0.2.0`. The second becomes `Release notes: See the installation guide.` Keep handwritten commentary on a separate line because `sentence` replaces the entire remainder of the line. Preview with `pathos janitor check` and review both sources before authorizing the change.
+
+JANITOR reads files locally. It does not execute scripts or instructions in them, call an AI service or delete project files. Always review which data the target will expose. For example, a public README must never include private configuration or a listing of a sensitive folder. If the project ignores `.pathos/`, share only the reviewed manifest and keep other local files private.
 
 ## Operate and recover
 
@@ -96,7 +143,7 @@ The following entries come from the help text in this checkout. For a particular
 - `pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]`
 - `pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar|resolvido [--ref <commit|PR>]`
 - `pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)`
-- `pathos janitor <check|enable|status|apply|auto|watch|restore|disable> [--json]`
+- `pathos janitor <check|enable|status|apply|auto|watch|restore|disable|index|catalog [enable|status|refresh|watch|disable]> [--json]`
 - `pathos custodian scan --dry-run [--json]`
 - `pathos custodian backup [--out .pathos/backups/name] [--json]`
 - `pathos custodian clean --dry-run [--json]`

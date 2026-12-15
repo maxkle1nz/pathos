@@ -17,6 +17,12 @@ import {
 } from "node:fs";
 import { dirname, join, basename, isAbsolute, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
+import { applyProse, checkProseNew, checkProseOverlap, isProseKind, proseValue as proseValueImpl, validateProsePrefix, validateProseTarget } from "./janitor-prose.mjs";
+
+// Value governed by a prose rule inside a decoded .md text (no prefix, no suffix).
+export function proseValue(text, b) {
+  return proseValueImpl(text, b);
+}
 
 export const JANITOR_LIMITS = Object.freeze({
   maxBlocks: 64,
@@ -26,7 +32,7 @@ export const JANITOR_LIMITS = Object.freeze({
   maxListEntries: 500,
 });
 
-const KINDS = new Set(["copy", "scripts", "version", "commands", "files"]);
+const KINDS = new Set(["copy", "scripts", "version", "commands", "files", "inline-version", "sentence"]);
 const DOC_EXT = [".md", ".txt", ".rst"];
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MARKER_ANY = /<!--\s*\/?\s*janitor\s*:/i;
@@ -184,7 +190,7 @@ function validateConfig(config) {
   const sources = new Set();
   const out = config.blocks.map((b, i) => {
     const label = `blocks[${i}]`;
-    plainKeys(b, ["target", "id", "source", "kind"], label);
+    plainKeys(b, ["target", "id", "source", "kind", "prefix"], label);
     if (!KINDS.has(b.kind)) fail(`${label}: kind invalido`);
     if (typeof b.id !== "string" || !ID_RE.test(b.id)) fail(`${label}: id invalido`);
     checkRelPath(b.target, `${label}.target`);
@@ -197,12 +203,23 @@ function validateConfig(config) {
     if (b.kind === "commands" && ![".mjs", ".js", ".cjs", ".md", ".txt"].some((e) => lowSource.endsWith(e))) {
       fail(`${label}: fonte commands deve ser .mjs, .js, .cjs, .md ou .txt`);
     }
+    if (isProseKind(b.kind)) {
+      validateProseTarget(b.target, label);
+      validateProsePrefix(b.prefix, label);
+      if (b.kind === "inline-version" && basename(lowSource) !== "package.json") fail(`${label}: fonte inline-version deve ser package.json`);
+      if (b.kind === "sentence" && ![".txt", ".md"].some((e) => lowSource.endsWith(e))) fail(`${label}: fonte sentence deve ser .txt ou .md`);
+    } else if (b.prefix !== undefined) {
+      fail(`${label}: prefix so vale para inline-version e sentence`);
+    }
     const key = `${b.target.toLowerCase()}\0${b.id}`;
     if (seen.has(key)) fail(`${label}: bloco duplicado (${b.target} ${b.id})`);
     seen.add(key);
     if (b.kind !== "files") sources.add(lowSource);
-    return { target: b.target, id: b.id, source: b.source, kind: b.kind };
+    return isProseKind(b.kind)
+      ? { target: b.target, id: b.id, source: b.source, kind: b.kind, prefix: b.prefix }
+      : { target: b.target, id: b.id, source: b.source, kind: b.kind };
   });
+  checkProseOverlap(out);
   for (const b of out) {
     if (sources.has(b.target.toLowerCase())) fail(`alvo tambem e fonte: ${b.target}`);
   }
@@ -244,6 +261,16 @@ function generate(realRoot, b) {
     const v = pkg && typeof pkg === "object" ? pkg.version : undefined;
     if (typeof v !== "string" || !/^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/.test(v)) fail(`${label}: campo version ausente ou invalido`);
     lines = [v];
+  } else if (b.kind === "inline-version") {
+    const { text } = readTextFile(realRoot, b.source, `${label} fonte`);
+    const pkg = parseJson(text, `${label} fonte`);
+    const v = pkg && typeof pkg === "object" ? pkg.version : undefined;
+    lines = [checkProseNew("inline-version", v, `${label} fonte`)];
+  } else if (b.kind === "sentence") {
+    const { text } = readTextFile(realRoot, b.source, `${label} fonte`);
+    const body = text.replace(/(\r\n|\n|\r)$/, "");
+    if (/[\r\n]/.test(body)) fail(`${label} fonte: a frase deve ter uma so linha`);
+    lines = [checkProseNew("sentence", body, `${label} fonte`)];
   } else if (b.kind === "commands") {
     const { text } = readTextFile(realRoot, b.source, `${label} fonte`);
     const seen = new Set();
@@ -390,7 +417,11 @@ export function runJanitor(root, config, { apply = false, beforeWrite } = {}) {
     for (const b of g.blocks) gen.set(b.id, generate(realRoot, b));
     generated.set(k, gen);
     const file = readTextFile(realRoot, g.target, `${g.target} alvo`);
-    const next = rewriteTarget(g.target, file.text, g.blocks, gen);
+    const prose = g.blocks.filter((b) => isProseKind(b.kind));
+    const marked = g.blocks.filter((b) => !isProseKind(b.kind));
+    let work = file.text;
+    if (prose.length) work = applyProse(work, prose.map((b) => ({ block: b, value: gen.get(b.id)[0] })), g.target);
+    const next = marked.length ? rewriteTarget(g.target, work, marked, gen) : work;
     const afterBuf = Buffer.concat([file.bom ? Buffer.from([0xef, 0xbb, 0xbf]) : Buffer.alloc(0), Buffer.from(next, "utf8")]);
     if (afterBuf.length > JANITOR_LIMITS.maxFileBytes) fail(`${g.target}: resultado maior que o limite`);
     const changed = !afterBuf.equals(file.buf);

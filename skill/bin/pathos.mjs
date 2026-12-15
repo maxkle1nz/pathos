@@ -595,7 +595,7 @@ Usage:
   pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]
   pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar|resolvido [--ref <commit|PR>]
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
-  pathos janitor <check|enable|status|apply|auto|watch|restore|disable> [--json]
+  pathos janitor <check|enable|status|apply|auto|watch|restore|disable|index|catalog [enable|status|refresh|watch|disable]> [--json]
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]
   pathos custodian clean --dry-run [--json]

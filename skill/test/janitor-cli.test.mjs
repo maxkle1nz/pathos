@@ -37,6 +37,31 @@ function fixture() {
   return { base, root, home, block, change, write, read, run, manifest };
 }
 
+test("prose and blocks share a backup and manual conflicts stop automatic updates", () => {
+  const { manifest, block, write, read, run, change } = fixture();
+  manifest([block, { ...block, id: "release", source: "package.json", kind: "inline-version", prefix: "Release: " },
+    { ...block, id: "policy", source: "policy.txt", kind: "sentence", prefix: "Policy: " }]);
+  write("README.md", "Release: 1.0.0 here.\r\nPolicy: old\r\n" + read());
+  write("package.json", JSON.stringify({ version: "2.0.0" }));
+  write("policy.txt", "Keep notes.");
+  run("enable");
+  const base = read();
+  assert.equal(base, "Release: 2.0.0 here.\r\nPolicy: Keep notes.\r\n" + doc("novo conteúdo"));
+  write("README.md", base.replace("here.", "in use."));
+  change("changed");
+  write("policy.txt", "Keep backups.");
+  assert.deepEqual(run("hook").changed, ["README.md"]);
+  assert.equal(read(), "Release: 2.0.0 in use.\r\nPolicy: Keep backups.\r\n" + doc("changed"));
+  assert.deepEqual(run("auto").changed, []);
+  run("restore");
+  assert.equal(read(), base.replace("here.", "in use."));
+  run("enable");
+  write("README.md", read().replace("Keep backups.", "Manual."));
+  change("blocked");
+  assert.match(run("hook").error, /Manual change/);
+  assert.equal(read(), "Release: 2.0.0 in use.\r\nPolicy: Manual.\r\n" + doc("changed"));
+});
+
 test("check is read-only and an unapproved manifest cannot write through a hook", () => {
   const { read, home, run } = fixture();
   assert.deepEqual(run("check", 1).changed, ["README.md"]);
