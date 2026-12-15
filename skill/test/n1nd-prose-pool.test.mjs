@@ -1,0 +1,170 @@
+// Pedido em prosa via runPool real: leituras locais ficam locais e só a pergunta simples vai ao modelo.
+// Ambiente isolado em diretório temporário; o executor é um script simulado que só grava o prompt
+// recebido e a resposta, sem rede, sem CLI real e sem contas reais.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runPool, savePoolConfig } from '../bin/pool.mjs';
+
+const MIXED = 'Conte as linhas de a.txt; Calcule o SHA256 de b.txt; Explique README.md';
+const LOCAL = 'Conte as linhas de a.txt; Calcule o SHA256 de b.txt; Conte os bytes de a.txt';
+
+// Lê o plano gravado ao lado do script, registra o prompt recebido e responde como o modelo.
+const EXECUTOR = `
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const plan = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'executor.json'), 'utf8'));
+const args = process.argv.slice(2);
+appendFileSync(plan.log, JSON.stringify({ prompt: args.at(-1) }) + '\\n');
+if (plan.mutate) writeFileSync(plan.mutate.path, plan.mutate.content);
+const at = args.indexOf('--output-last-message');
+if (at >= 0) writeFileSync(args[at + 1], plan.reply);
+process.stdout.write(plan.reply + '\\n');
+`;
+
+function fixture(extraEnv = {}, executor = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'n1nd-prose-pool-'));
+  const cwd = join(root, 'work');
+  const bin = join(root, 'bin');
+  const codexHome = join(root, 'acc-codex');
+  for (const dir of [cwd, bin, codexHome]) mkdirSync(dir);
+  writeFileSync(join(cwd, 'a.txt'), 'one\ntwo');
+  writeFileSync(join(cwd, 'b.txt'), 'other');
+  writeFileSync(join(cwd, 'README.md'), '# demo\n');
+  writeFileSync(join(codexHome, 'auth.json'), '{}');
+  const log = join(root, 'executor.log');
+  const reply = JSON.stringify({ answers: [{ id: 3, answer: 'Resumo do README.' }] });
+  writeFileSync(join(bin, 'executor.mjs'), EXECUTOR);
+  writeFileSync(join(bin, 'executor.json'), JSON.stringify({ log, reply, ...executor }));
+  const env = {
+    ...process.env, HOME: root, USERPROFILE: root, LOCALAPPDATA: root, APPDATA: root,
+    PATHOS_MEMORY_HOME: join(root, 'memory'), PATHOS_N1ND_ORIGIN: 'lab', PATHOS_N1ND_AUTO: '1',
+    PATHOS_N1ND_METRICS: '0', PATHOS_GUARD_INBOX: '0',
+    PATHOS_POOL_CONFIG: join(root, 'accounts.json'), PATHOS_POOL_STATE: join(root, 'state.json'),
+    PATHOS_AGY_SCRIPT: join(root, 'absent.py'), PATHOS_USAGE_RATES: join(root, 'rates.json'),
+    CODEX_HOME: join(root, 'codex'), CLAUDE_CONFIG_DIR: join(root, 'claude'),
+    PATHOS_POOL_CODEX_BIN: join(bin, 'executor.mjs'), ...extraEnv,
+  };
+  delete env.POOL_CONTA;
+  savePoolConfig({ codex: [{ name: 'a', home: codexHome }] }, env);
+  return { root, cwd, env, log, report: join(root, 'relatorio.json') };
+}
+
+async function pool(f, request, { readOnly = true, report = f.report } = {}) {
+  let out = '', err = '', code, error;
+  const sink = target => ({ write: chunk => { target.push(chunk); return true; } });
+  const o = [], e = [];
+  try {
+    code = await runPool('codex', ['exec', '-m', 'test-model', request], {
+      readOnly, report, cwd: f.cwd, env: f.env, allowWindowsUac: true,
+      stdout: sink(o), stderr: sink(e), guardInbox: null,
+    });
+  } catch (caught) { error = caught; }
+  out = o.join(''); err = e.join('');
+  return { code, error, out, err };
+}
+
+const prompts = f => existsSync(f.log)
+  ? readFileSync(f.log, 'utf8').trim().split('\n').map(line => JSON.parse(line).prompt) : [];
+
+test('prosa mista entrega relatório combinado e envia só o item 3', async () => {
+  const f = fixture();
+  const { code, error, err } = await pool(f, MIXED);
+  assert.equal(error, undefined);
+  assert.equal(code, 0, err);
+  const sent = prompts(f);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /README\.md/);
+  assert.doesNotMatch(sent[0], /a\.txt|b\.txt|Conte as linhas|Calcule o SHA256/);
+  const packet = JSON.parse(readFileSync(f.report, 'utf8'));
+  assert.equal(packet.protocol, 'L1GHT/1.0');
+  assert.equal(packet.routing.local, 2);
+  assert.equal(packet.routing.remote, 1);
+  assert.equal(packet.routing.pending, 0);
+  assert.deepEqual(packet.routing.results.map(r => r.item), [1, 2, 3]);
+  assert.deepEqual(packet.routing.results[0].answer, { 'a.txt': 2 });
+  assert.ok(packet.routing.results[1].answer !== undefined);
+  assert.deepEqual(packet.routing.results[2], { item: 3, source: 'model', answer: 'Resumo do README.' });
+});
+
+test('prosa mista recusa a entrega se o conteúdo local mudar durante a chamada', async () => {
+  const f = fixture({}, {});
+  writeFileSync(join(f.root, 'bin', 'executor.json'), JSON.stringify({
+    log: f.log, reply: JSON.stringify({ answers: [{ id: 3, answer: 'Resumo do README.' }] }),
+    mutate: { path: join(f.cwd, 'a.txt'), content: 'one\ntwo\nthree\nfour' },
+  }));
+  const { code, error, err } = await pool(f, MIXED);
+  assert.equal(prompts(f).length, 1);
+  assert.ok(error || code !== 0, 'entrega deveria falhar');
+  assert.equal(existsSync(f.report), false, 'relatório não pode ser gravado');
+  assert.match(err + (error?.message ?? ''), /mudou desde o plano/);
+});
+
+test('prosa toda local entrega sem acionar o executor', async () => {
+  const f = fixture();
+  const { code, error, err } = await pool(f, LOCAL);
+  assert.equal(error, undefined);
+  assert.equal(code, 0, err);
+  assert.equal(prompts(f).length, 0, 'nenhum prompt ao modelo');
+  const packet = JSON.parse(readFileSync(f.report, 'utf8'));
+  assert.equal(packet.routing.local, 3);
+  assert.equal(packet.routing.pending, 0);
+  assert.ok(!packet.routing.results.some(r => r.source === 'model'));
+});
+
+test('dependência, restrição, escrita e desativado mantêm o pedido inteiro', async () => {
+  const cases = [
+    { name: 'dependência', request: 'Conte as linhas de a.txt; depois explique README.md com base nesse número' },
+    { name: 'restrição', request: 'Conte as linhas de a.txt; Calcule o SHA256 de b.txt; Explique README.md sem citar nomes de arquivos' },
+    { name: 'escrita', request: MIXED, options: { readOnly: false } },
+    { name: 'desativado', request: MIXED, env: { PATHOS_N1ND_AUTO: '0' } },
+  ];
+  for (const c of cases) {
+    const f = fixture(c.env ?? {});
+    await pool(f, c.request, c.options);
+    const sent = prompts(f);
+    assert.equal(sent.length, 1, c.name);
+    assert.ok(sent[0].includes(c.request), `${c.name}: o pedido deve chegar inteiro`);
+    if (existsSync(f.report)) {
+      const text = readFileSync(f.report, 'utf8');
+      assert.doesNotMatch(text, /"protocol":"L1GHT\/1\.0"/, `${c.name}: não pode virar relatório misto`);
+    }
+  }
+});
+
+import {beforeAgent} from '../bin/n1nd.mjs';
+test('inline mixed delivery emits a single combined packet without raw executor output',async()=>{
+ const f=fixture();
+ const r=await pool(f,MIXED,{report:null});
+ assert.equal(r.code,0,r.err);
+ const packet=JSON.parse(r.out);
+ assert.equal(packet.routing.local,2);
+ assert.equal(packet.routing.remote,1);
+ assert.equal(packet.routing.results[2].answer,'Resumo do README.');
+ assert.equal(prompts(f).length,1);
+});
+test('prompt hook returns verified facts and only pending positions for a mixed request',()=>{
+ const f=fixture();
+ const hint=beforeAgent(f.cwd,f.env,MIXED);
+ const packet=JSON.parse(hint.slice(hint.indexOf('{')));
+ assert.deepEqual(packet.remaining,[3]);
+ assert.deepEqual(packet.results.map(x=>x.items),[[1],[2]]);
+ assert.equal(packet.results[0].answer['a.txt'],2);
+});
+
+import {runN1nd} from '../bin/n1nd.mjs';
+test('brief keeps the pending text and no phantom batch item in telemetry',async t=>{
+ const f=fixture({PATHOS_N1ND_METRICS:'1',PATHOS_N1ND_ORIGIN:'work',PATHOS_N1ND_CLIENT:'codex'});
+ const output=t.mock.method(console,'log',()=>{});
+ assert.equal(await runN1nd(['advise','--brief',MIXED],f.cwd,f.env),0);
+ const packet=JSON.parse(output.mock.calls[0].arguments[0]);
+ assert.deepEqual(packet.remaining,[{item:3,request:'Explique README.md'}]);
+ assert.equal(packet.results.length,2);
+ assert.equal(await runN1nd(['stats','--all'],f.cwd,f.env),0);
+ const stats=JSON.parse(output.mock.calls[1].arguments[0]);
+ assert.equal(stats.catalogReceipts,2);
+ assert.ok(stats.usageByClient.every(r=>r.incompleteBatches===0));
+});

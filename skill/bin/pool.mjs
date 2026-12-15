@@ -1770,7 +1770,9 @@ async function runPoolMeasured(tool, rawChildArgs, {
       : reason==="no-match" ? {reason,kind:directReason(readRequest,{choice:"direct"})}
       : {reason,local,remote};
   };
-  const list=canonicalRead && /^[-*] \S/.test(readRequest);
+  const prose=canonicalRead && readRequest.length<=4096 &&
+    (await import("./n1nd.mjs")).splitReadMission(readRequest);
+  const list=canonicalRead && (Boolean(prose) || /^[-*] \S/.test(readRequest));
   route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":
     allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
     list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
@@ -1790,6 +1792,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       return 0;
     }
   }
+  const optionsMission=mission;
   let partialPlan, mixed;
   // Formal list: 2-12 "- "/"* " lines, delivered locally only when every line resolves locally.
   if (list && readRequest.length<=4096) {
@@ -1808,7 +1811,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     }
   }
   // Mixed list: local reads stay local, only simple independent questions reach the model. Any ineligible request keeps the model flow untouched.
-  if (partialPlan && (mission || report)) {
+  if (partialPlan && (mission || report || prose)) {
     const { prepareMixedLight } = await import("./mission-plan.mjs");
     mixed = await prepareMixedLight(readRequest, { cwd, env, partialPlan });
     if (mixed) {
@@ -1958,7 +1961,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
 
   const reportPath = report ? resolve(cwd, report) : (mission ? missionReportPath(mission, env) : null);
   // Capture only when the report was asked for: an explicit --report, or a watched mission.
-  const captureReport = Boolean(reportPath && !expectWrites && (watch || report || mixed));
+  const inlineMixed=Boolean(mixed && prose && !report && !optionsMission);
+  const captureReport = inlineMixed || Boolean(reportPath && !expectWrites && (watch || report || mixed));
   const captureDir = captureReport && tool === "codex" ? mkdtempSync(join(tmpdir(), "pathos-report-")) : null;
   const captureFile = captureDir ? join(captureDir, "last-message.txt") : null;
   if (captureFile) {
@@ -2079,7 +2083,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       let res, mixedDone = null, mixedError = null;
       try {
         res = await spawnAttempt(resolvedBin, currentArgs, {
-          cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
+          cwd: currentCwd, env: childEnv, stdout: inlineMixed ? {write(){return true;}} : stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
         });
         // The model attempt only counts as delivered if its answers validate against the plan.
         if (mixed && res.exitCode === 0 && !res.watchStop) {
@@ -2088,7 +2092,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
             const {finalizeMixedLight}=await import("./mission-plan.mjs");
             mixedDone = await finalizeMixedLight(missionDataHome(env), mixed, message, { env });
             if (!captureReport) throw new Error("Relatório não capturável.");
-            writeLocalReport(reportPath, mixedDone.text);
+            if(!inlineMixed)writeLocalReport(reportPath, mixedDone.text);
           } catch (err) { mixedError = err; }
         }
       } finally {await n1ndMeter.finish(res?.exitCode===0&&!res.watchStop&&!mixedError);}
@@ -2138,7 +2142,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
             stderr.write(`[pool] relatório misto não gravado: ${mixedError ? mixedError.message : "relatório não capturável"}\n`);
             return finish(1);
           }
-          stderr.write(`[pool] relatório misto gravado em ${reportPath} (${mixedDone.local} locais, ${mixedDone.remote} do modelo, sha256:${mixedDone.resultSha256}).\n`);
+          if(inlineMixed)stdout.write(mixedDone.text);
+          else stderr.write(`[pool] relatório misto gravado em ${reportPath} (${mixedDone.local} locais, ${mixedDone.remote} do modelo, sha256:${mixedDone.resultSha256}).\n`);
           try { await mixedDone.count(); } catch { /* A metrics failure cannot revoke delivery. */ }
           return finish(0);
         }

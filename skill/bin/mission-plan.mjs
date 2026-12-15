@@ -118,11 +118,12 @@ export async function buildMissionPlan(input, {
   const { brief, text } = briefFingerprint(input, cwd);
   let checklist;
   if (brief.kind === "text" && env.PATHOS_N1ND_AUTO !== "0" && input.length <= 4096) {
-    const { analysisRequest, janitorRequest, catalogRequest, localCatalog } = await import("./n1nd.mjs");
+    const { splitReadMission, analysisRequest, janitorRequest, catalogRequest, localCatalog } = await import("./n1nd.mjs");
     const { symbolRequest } = await import("./n1nd-symbol.mjs");
     const { compileReadList } = await import("./n1nd-brief.mjs");
     const { npmCommandRequest } = await import("./n1nd-gold.mjs");
-    checklist = compileReadList(input, {
+    const clauses=splitReadMission(input);
+    checklist = compileReadList(clauses?clauses.map(q=>"- "+q).join("\n"):input, {
       specialized: request => janitorRequest(request) || analysisRequest(request) || symbolRequest(request) || npmCommandRequest(request),
       catalogRequest, resolveRead: request => localCatalog(cwd, env, request),
     });
@@ -279,7 +280,8 @@ const MIXED_LIMITS = { answerChars: 4096, outputChars: 65536 };
 // Returns null when the request is not an eligible mixed list; never sends refused local reads to the model.
 export async function prepareMixedLight(input, { cwd, env, partialPlan }) {
   if (typeof input !== "string" || input.length > 4096) return null;
-  const lines = input.trim().split(/\r?\n/);
+  const {splitReadMission}=await import("./n1nd.mjs");
+  const lines = splitReadMission(input)?.map(q=>"- "+q) ?? input.trim().split(/\r?\n/);
   if (lines.length < 2 || lines.length > 12 || !lines.every(line => /^[-*] \S/.test(line))) return null;
   let root, plan;
   try {
