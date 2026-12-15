@@ -1,0 +1,3 @@
+- Keep the manual edit and review the conflict before resuming updates.
+- Review the project folders before enabling private indexing.
+- Use the monitor to update approved documentation as sources change.

@@ -4,6 +4,8 @@ Current PATHOS version: 0.1.0
 
 Editing policy: Review each source and destination before enabling edits. Keep personal notes outside managed text.
 
+Recovery guidance: Keep the manual edit and review the conflict before resuming updates.
+
 JANITOR can build a private index of project documents and keep selected text in sync with local sources. Each operation has its own authorization. In this checkout, the [manifest](../.pathos/janitor.json) connects the version above, both READMEs and the field manual to `package.json`. It also refreshes the command and script lists below.
 
 ## Index documents without editing them
@@ -66,6 +68,7 @@ Use project-relative paths and a unique block ID per target. A document can cont
 | `inline-version` | `package.json` | Only the semantic version immediately after a literal prefix in Markdown |
 | `inline-count` | Local directory and required `extension` | Only the integer after a literal prefix in Markdown |
 | `sentence` | Single line in a local `.md` or `.txt` file | Everything after a literal prefix through the end of a Markdown prose line |
+| `semantic` | List of 2 to 8 reviewed sentences in a local `.md` or `.txt` file | One sentence copied verbatim after a literal Markdown prefix |
 
 ### Update a line without markers
 
@@ -111,16 +114,56 @@ If `assets/banners` contains 14 eligible SVG files, JANITOR changes only `13` to
 
 JANITOR counts regular files directly in the source directory. It skips dotfiles, links, sensitive names and subdirectories. The update stops if the directory contains more than 500 entries or has no eligible files. A count alone cannot establish whether a generator produced every expected file. Compare the filenames against the expected outputs separately.
 
+### Choose a reviewed sentence
+
+Use `sentence` when there is one correct replacement. Use `semantic` when a question determines which of several reviewed sentences belongs in a Markdown document. Each manifest can contain at most one `semantic` rule.
+
+For example, suppose a README contains the line `Recovery guidance: Contact the support team.` Add this rule to `blocks`.
+
+```json
+{
+  "target": "README.md",
+  "id": "recovery",
+  "kind": "semantic",
+  "prefix": "Recovery guidance: ",
+  "topic": "What should I do if someone manually changes a managed section?",
+  "source": "docs/options.txt"
+}
+```
+
+In `docs/options.txt`, put each approved option on its own line beginning with `- `.
+
+```text
+- Keep the manual edit and review the conflict before resuming updates.
+- Review the project folders before enabling private indexing.
+```
+
+Use plain text. Keep the `topic` question within 160 characters and the current sentence and each of the 2 to 8 distinct options within 240 characters. Leave out private data, commands, links and markup.
+
+JANITOR keeps the current sentence while it remains on the list, even if the order changes. Otherwise it checks for a cached decision. If a new decision is needed, the model selects an option by number or abstains. JANITOR copies only a listed sentence, preserving the prefix. If the choice remains uncertain or an error occurs, the original sentence stays in place.
+
+On Windows the local selector uses Qwen3 1.7B Q8 on the CPU. The expected files are `D:/Tools/llama.cpp/llama-completion.exe` and `D:/Models/PATHOS-JANITOR/Qwen3-1.7B-Q8_0.gguf`. This integration pins the Windows runtime and model digests in `janitor-model.mjs`. Other builds require a reviewed runtime update. Each root can make up to eight local attempts per UTC day. The separately authorized Cerebras limit is eight attempts per project per UTC day. A failed request still consumes a reservation.
+
+Registered roots share the budget for their project. For a worktree outside the registry, use `pathos janitor enable --allow-cerebras --project SLUG` to share the registered project's budget. Otherwise an unregistered root gets its own budget. Inspect `semantic.projectCalls` for shared usage. Enabling again without the flag removes remote authorization. Text filters catch known patterns only. Use public options and keep private information out of the list.
+
+Use `pathos janitor check` for a preview without inference. Exit code 1 can indicate a pending choice. Hooks can reuse cached choices. Only `pathos janitor enable`, `pathos janitor apply`, explicit `pathos janitor auto` and `pathos janitor watch` can start inference.
+
+In an enabled project, inspect `semantic` in `pathos janitor status` for the last recorded attempt and daily usage. After correcting a model availability issue, use `pathos janitor apply` to retry within the daily limit. Review the resulting line against the question before relying on it.
+
 ## Review source privacy
 
-JANITOR reads files locally. It does not execute scripts or instructions in them, call an AI service or delete project files. Always review which data the target will expose. For example, a public README must never include private configuration or a listing of a sensitive folder. If the project ignores `.pathos/`, share only the reviewed manifest and keep other local files private.
+Selection stays local by default. Only use `pathos janitor enable --allow-cerebras` with explicit permission for paid processing and after reviewing the question and every option for external sharing. If the local model abstains, JANITOR may then send the filtered question and options to Cerebras `qwen-3.8-27b`. The current sentence stays local. A missing local model or failed invocation does not authorize a remote call.
+
+This permission also covers future updates under the enabled manifest. To resume local-only selection, review the plan again and run `pathos janitor enable` without the flag. This command also applies the plan.
+
+JANITOR does not execute instructions in source documents or delete project files. Always review which data the target will expose. For example, a public README must never include private configuration or a listing of a sensitive folder. If the project ignores `.pathos/`, share only the reviewed manifest and keep other local files private.
 
 ## Operate and recover
 
 | Command at the project root | Effect |
 | --- | --- |
-| `pathos janitor status` | Inspect local authorization. |
-| `pathos janitor check` | Preview without changing documents. Exit 0 means current, 1 means stale and 2 indicates an error. |
+| `pathos janitor status` | Inspect local authorization, hook receipts, semantic decisions and usage. |
+| `pathos janitor check` | Preview without changing documents or invoking models. Exit 0 means current, 1 means stale or pending and 2 indicates an error. |
 | `pathos janitor enable` | Approve the current manifest locally and apply it. Review the plan again after changing the manifest or moving to another checkout. |
 | `pathos janitor apply` | Refresh an authorized project immediately. |
 | `pathos janitor auto` | Invoke the automatic refresh path on demand. No background daemon monitors the filesystem. |
@@ -167,7 +210,7 @@ The following entries come from the help text in this checkout. For a particular
 - `pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]`
 - `pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar|resolvido [--ref <commit|PR>]`
 - `pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)`
-- `pathos janitor <check|enable|status|apply|auto|watch|restore|disable|index|catalog [enable|status|refresh|watch|disable]> [--json]`
+- `pathos janitor <check|enable [--allow-cerebras [--project SLUG]]|status|apply|auto|watch|restore|disable|index|catalog [enable|status|refresh|watch|disable]> [--json]`
 - `pathos custodian scan --dry-run [--json]`
 - `pathos custodian backup [--out .pathos/backups/name] [--json]`
 - `pathos custodian clean --dry-run [--json]`

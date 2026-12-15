@@ -3,7 +3,7 @@
 // Replace a semver, a file count, or the rest of a sentence after a literal prefix.
 // Any ambiguity (0 or >1 matches, malformed markers, overlapping prefixes) fails.
 
-export const PROSE_KINDS = new Set(["inline-version", "inline-count", "sentence"]);
+export const PROSE_KINDS = new Set(["inline-version", "inline-count", "sentence", "semantic"]);
 
 const OPEN_RE = /^<!-- janitor:([a-z0-9][a-z0-9-]{0,63}) -->$/;
 const CLOSE_RE = /^<!-- \/janitor:([a-z0-9][a-z0-9-]{0,63}) -->$/;
@@ -196,6 +196,28 @@ export function checkProseNew(kind, value, label) {
     fail(`${label}: frase com marcacao perigosa`);
   }
   if (MARKER_ANY.test(value) || value.includes("-->")) fail(`${label}: frase contem marcador`);
+  return value;
+}
+
+// Only this restricted subset of prose may be shown to a selector. Never put
+// rejected text in diagnostics, even for the existing value in the target.
+export function semanticText(value, label, limit = 240) {
+  if (typeof value !== "string" || !value.trim() || value.length > limit || value !== value.trim()) {
+    fail(`${label}: texto semantic invalido (1 a ${limit} caracteres)`);
+  }
+  const plain = value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/ +/g, " ");
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} .,!?'"’“”():%–—-]*$/u.test(plain) ||
+      /\p{C}|\p{Zl}|\p{Zp}/u.test(value) || /^\d+[.)] /.test(plain)) {
+    fail(`${label}: semantic exige texto simples sem marcacao ou controles`);
+  }
+  const secrets = /\b(?:passwords?|passwd|senhas?|segredos?|secrets?|credentials?|credenciais|credencial|bearer|tokens?|api[ -]?key|private key|chave privada|authorization|cookies?)\b/;
+  const keys = /(?:sk-|akia|asia|ghp-|github-pat-|xox[baprs]-)[a-z0-9-]{8,}|\b(?=[a-z0-9]*\d)[a-z0-9]{32,}\b/;
+  const instruct = /\b(?:ignore|ignorar|desconsidere|esqueca|disregard|override|bypass|jailbreak|prompt|system message|developer message|instrucoes anteriores|previous instructions|revele|reveal|responda|return only|output only|escolha a opcao|choose option)\b/;
+  const command = /\b(?:execute|executar|rode|run|sudo|powershell|pwsh|bash|cmd\.exe|curl|wget|invoke-command|iex|rm -|del |npm (?:run|install|test)|git (?:push|pull|clone|status|reset|add|commit)|node -e|python -c|pathos (?:memory|janitor|pool|n1nd))\b/;
+  const role = /^(?:system|developer|assistant|user|sistema|assistente) ?:/;
+  if (secrets.test(plain) || keys.test(plain) || instruct.test(plain) || command.test(plain) || role.test(plain)) {
+    fail(`${label}: texto sensivel ou instrucao recusada em semantic`);
+  }
   return value;
 }
 

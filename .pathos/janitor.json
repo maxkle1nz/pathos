@@ -1,6 +1,7 @@
 {
   "version": 1,
   "blocks": [
+    {"target": "docs/janitor.md", "id": "recovery", "source": "docs/janitor-options.txt", "kind": "semantic", "prefix": "Recovery guidance: ", "topic": "What should I do if someone manually changes a managed section?"},
     {"target": "docs/janitor.md", "id": "current", "source": "package.json", "kind": "inline-version", "prefix": "Current PATHOS version: "},
     {"target": "docs/janitor.md", "id": "policy", "source": "docs/janitor-note.txt", "kind": "sentence", "prefix": "Editing policy: "},
     {"target": "README.md", "id": "version", "source": "package.json", "kind": "version"},

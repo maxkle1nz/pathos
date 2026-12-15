@@ -23,6 +23,14 @@ rest of the line. Verify generator coverage separately from file counts.
 Keep handwritten text outside managed spans and report conflicts.
 See PATHOS.md for recovery and CLI triggers.
 
+Use `semantic` only to choose among reviewed sentences. If the current one
+leaves the list, JANITOR can reuse a cached choice or ask the local model.
+Hooks use the cache. `pathos janitor check` skips inference and returns 1 for
+a pending choice. Inspect `semantic` in `pathos janitor status`. Only use
+`pathos janitor enable --allow-cerebras` with explicit approval for paid
+processing of the filtered question and options after local abstention.
+The current sentence stays local.
+
 Check `hooks` in `pathos janitor status` for the last successful check per
 client and event. A receipt alone cannot prove the application sent the event.
 
