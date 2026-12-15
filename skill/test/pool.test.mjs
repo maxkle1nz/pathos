@@ -979,6 +979,18 @@ test("agent-only accounts get the agent rules instead of the global instructions
   assert.match(box.runCli(["pool", "rules", "init"]).stdout, /já existe/);
   assert.match(box.runCli(["pool", "rules", "show"]).stdout, /Regras para agentes/);
 
+  const managed = "# Policy\n<!-- pathos-guidance -->\nOLD\n<!-- /pathos-guidance -->\n# Keep";
+  writeFileSync(rulesPath, managed);
+  assert.equal(box.runCli(["pool", "setup", "codex", "b"]).status, 0);
+  const delivered = readFileSync(join(sub, "AGENTS.md"), "utf8");
+  assert.match(delivered, /^# Policy\n<!-- pathos-guidance -->/);
+  assert.match(delivered, /janitorUsage/);
+  assert.match(delivered, /# Keep$/);
+  assert.doesNotMatch(delivered, /OLD|GLOBAL do dono/);
+  assert.equal(readFileSync(rulesPath, "utf8"), managed);
+  writeFileSync(rulesPath, managed + "\n<!-- pathos-guidance -->");
+  assert.notEqual(box.runCli(["pool", "setup", "codex", "b"]).status, 0);
+  assert.equal(readFileSync(join(sub, "AGENTS.md"), "utf8"), delivered);
   writeFileSync(rulesPath, "# regras teste\n", "utf8");
   const synced = box.runCli(["pool", "setup", "codex", "b"]);
   assert.doesNotMatch(synced.stderr, /ausentes/);

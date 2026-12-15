@@ -32,7 +32,7 @@ function fixture() {
     [cli, 'mission', 'plan', ...args],
     { cwd: dir, env, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
   const run = (dir, request, ...flags) => invoke(dir, request, '--light', ...flags);
-  return { cwd, other, plans, run, invoke };
+  return { cwd, other, plans, run, invoke, env };
 }
 
 function compact(result) {
@@ -153,4 +153,27 @@ test('light refuses missing routing, unknown plan IDs and changed receipts', () 
   writeFileSync(file, JSON.stringify(plan));
   refused(run(cwd, request, '--verify-plan', id));
   assert.deepEqual(readdirSync(plans), [id + '.json']);
+});
+
+test('L1GHT counts JANITOR once per delivered reference, never during verification', () => {
+  const { cwd, env, run } = fixture();
+  env.PATHOS_N1ND_CLIENT = 'claude';
+  env.PATHOS_N1ND_METRICS = '1';
+  env.PATHOS_JANITOR_HOME = join(cwd, 'receipts');
+  const call = (...args) => compact(spawnSync(process.execPath, [cli, ...args],
+    { cwd, env, encoding: 'utf8', windowsHide: true, timeout: 30000 }));
+  mkdirSync(join(cwd, '.pathos'));
+  writeFileSync(join(cwd, '.pathos/janitor.json'), JSON.stringify({
+    version: 1, documents: [{ target: 'guide.md', sources: ['facts.md'] }],
+  }));
+  for (const name of ['guide.md', 'facts.md']) writeFileSync(join(cwd, name), 'The limit is 7 items.');
+  call('janitor', 'enable');
+  const input = ['- Janitor status', '- Status do JANITOR', discuss].join('\n');
+  const packet = compact(run(cwd, input));
+  assert.equal(packet.routing.results[1].ref, '@1');
+  assert.ok(compact(run(cwd, input, '--verify-plan', packet.id)).verified);
+  refused(run(cwd, input.replace('reserved','other'), '--verify-plan', packet.id));
+  const stats = call('n1nd', 'stats');
+  assert.deepEqual(stats.janitorUsage, [{ client: 'claude', channel: 'light', n: 1 }]);
+  assert.equal(stats.advice.light.checks, 1);
 });

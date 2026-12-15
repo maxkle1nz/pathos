@@ -876,6 +876,20 @@ function mirrorFileNames(tool, mainHome) {
   return [...names];
 }
 
+// Only the managed block comes from the runtime. Never replace a custom
+// agent policy or copy the owner's global rules into an agent-only profile.
+function currentAgentRules(text) {
+  const open = "<!-- pathos-guidance -->", close = "<!-- /pathos-guidance -->";
+  const start = text.indexOf(open), end = text.indexOf(close);
+  if (start < 0 && end < 0) return text;
+  if (start < 0 || end < start || start !== text.lastIndexOf(open) || end !== text.lastIndexOf(close))
+    throw Error("Ambiguous managed PATHOS guidance in agent rules");
+  const block = readFileSync(new URL("../references/agent-sync.md", import.meta.url), "utf8").trim();
+  if (!block.startsWith(open) || !block.endsWith(close)) throw Error("Invalid PATHOS guidance");
+  const eol = text.slice(start, end).includes("\r\n") ? "\r\n" : "\n";
+  return text.slice(0, start) + block.replace(/\r?\n/g, eol) + text.slice(end + close.length);
+}
+
 export function syncToolConfigs(tool, config, { env = process.env, stderr = process.stderr } = {}) {
   const list = config[tool] ?? [];
   const mainHome = findMainHome(tool, config);
@@ -893,7 +907,7 @@ export function syncToolConfigs(tool, config, { env = process.env, stderr = proc
     let accFiles = files;
     if (acc.agentOnly) {
       if (rulesText === null) {
-        rulesText = existsSync(agentRulesPath(env)) ? readFileSync(agentRulesPath(env), "utf8") : false;
+        rulesText = existsSync(agentRulesPath(env)) ? currentAgentRules(readFileSync(agentRulesPath(env), "utf8")) : false;
       }
       if (rulesText === false) {
         if (!warned) {

@@ -240,6 +240,21 @@ export async function lightMissionPlan(home, input, { cwd, env, task, risk, veri
     return { verified: true, id: verifyPlan };
   }
   saveMissionPlan(home, full);
+  // Count answers actually delivered, once per compact reference. Verification
+  // returns above, and a failed save never reaches the telemetry path.
+  if (env.PATHOS_N1ND_METRICS !== "0" && results.length) {
+    const { metric } = await import("./n1nd.mjs");
+    const seen = new Set();
+    for (const { ref, receipt } of results) {
+      if (seen.has(ref)) continue;
+      seen.add(ref);
+      metric(root, env, "advice", {
+        query: randomUUID().replaceAll("-", ""), channel: "light", elapsed: null,
+        status: "completed", detected: true, suggested: false,
+        localOperation: receipt.operation,
+      });
+    }
+  }
   return { protocol, id: plan.id, routing: { local, pending, results: compact, remaining } };
 }
 

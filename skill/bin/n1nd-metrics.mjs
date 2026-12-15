@@ -62,7 +62,7 @@ export function linkDirect(dir,client,id,event,kind,relativeName,sha){
     }
   }finally{db.close();}
 }
-const channels = ["prompt", "brief", "inline", "manual"];
+const channels = ["prompt", "brief", "inline", "manual", "light"];
 const actions = ["route", "accept", "apply", "undo"];
 const inventoryActions = ["preflight", "find", "verify"];
 const inventoryOutcomes = ["matched", "empty", "mismatch"];
