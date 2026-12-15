@@ -1,3 +1,4 @@
+import { readPromptIndex } from "./n1nd-read-args.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -179,7 +180,7 @@ Mostra a variável de ambiente da conta escolhida.`,
 
 @assemble:<arquivo.jobs.json> autoriza criar novos arquivos locais e envia apenas exceções ao modelo.
 Com um único pedido @jobs:<arquivo.jobs.json>, PATHOS busca operações aceitas antes de chamar o modelo.
-Para @jobs, @brief e @assemble use exec -m <modelo> ou -p --model <modelo> sem --mission e --report. Leituras simples em --leitura aceitam --report novo ou --mission aberta. Consulte pathos n1nd --help.
+Para @jobs, @brief e @assemble use exec -m <modelo> ou -p --model <modelo> sem --mission e --report. Em --leitura use -s read-only no Codex ou --permission-mode plan no Claude. Lotes locais aceitam saída direta. Para lotes mistos use --report novo ou --mission aberta. Consulte pathos n1nd --help.
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
 Por padrão, registra uma missão e arquiva o uso na saída. --mission <id> vincula uma missão existente para fechamento manual. --no-mission dispensa o registro.
 
@@ -1754,44 +1755,47 @@ async function runPoolMeasured(tool, rawChildArgs, {
 } = {}) {
   assertTool(tool);
   // A mission or report obligation joins the local path only with plain options; anything else keeps the model flow.
-  const plainOptions = !mission && !report || (readOnly && !allowPaid && watchSilenceSec === null && (profile === null || normalizeProfile(profile)) &&
+  const plainOptions = (readOnly && !allowPaid && watchSilenceSec === null && (profile === null || normalizeProfile(profile)) &&
     (account === null || loadPoolConfig(env)[tool]?.some(a=>a.name===account && !a.paid)));
-  const canonicalRead = readOnly && !allowPaid && plainOptions && env.PATHOS_N1ND_AUTO !== "0" &&
-      rawChildArgs.length===4 && rawChildArgs[0]===(tool==="codex"?"exec":"-p") &&
-      (rawChildArgs[1]==="--model" || (tool==="codex" && rawChildArgs[1]==="-m")) &&
-      /^[a-z0-9][a-z0-9._:-]*$/i.test(rawChildArgs[2]);
+  const promptIndex = readOnly && !allowPaid && plainOptions && env.PATHOS_N1ND_AUTO !== "0"
+    ? readPromptIndex(tool,rawChildArgs) : -1;
+  const canonicalRead = promptIndex >= 0;
+  const readRequest = canonicalRead ? rawChildArgs[promptIndex] : "";
   // Record one routing decision per run, even if an account fails and the pool retries.
   const route=(reason,local=0,remote=0)=>{
     if(env.n1ndRun)env.n1ndRun.route={reason,local,remote};
   };
-  const list=canonicalRead && /^[-*] \S/.test(rawChildArgs[3]);
+  const list=canonicalRead && /^[-*] \S/.test(readRequest);
   route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":
     allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
     list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
-  if (canonicalRead &&
-      /^(?:quantas linhas |[\w./-]+ e [\w./-]+ são idênticos byte a byte|identify npm |identifique o executor |qual o executor |check npm |verifique npm |count |conte |list |liste |compute |calcule |compare (?:bytes of|byte a byte))/i.test(rawChildArgs[3])) {
-    const {localCatalog}=await import("./n1nd.mjs");
-    const result=localCatalog(cwd,env,rawChildArgs[3]);
+  if (canonicalRead && !list && readRequest.length <= 600 && !/[\r\n]/.test(readRequest)) {
+    // Use the same anchored operations as advise, without an extra prefix filter.
+    const { localCatalog } = await import("./n1nd.mjs");
+    const result = localCatalog(cwd,env,readRequest);
     if(result){
+      const text=JSON.stringify(result.answer);
+      const {receipt}=result;
+      if(receipt?.route!=="local" || !text || receipt.answerSha256!==createHash("sha256").update(text).digest("hex"))
+        throw new Error("Resposta local sem prova válida.");
       route("local",1);
-      await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:rawChildArgs[3],
-        text:JSON.stringify(result.answer)+"\n",operation:result.receipt.operation,
-        receiptHash:result.receipt.promptSha256,label:result.receipt.operation+(result.receipt.transferred?" transferred":"")});
+      await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+        text:text+"\n",operation:receipt.operation,
+        receiptHash:receipt.promptSha256??receipt.answerSha256,label:receipt.operation+(receipt.transferred?" transferred":"")});
       return 0;
     }
   }
   let partialPlan, mixed;
   // Formal list: 2-12 "- "/"* " lines, delivered locally only when every line resolves locally.
-  if (canonicalRead && (mission || report) &&
-      /^[-*] \S/.test(rawChildArgs[3]) && rawChildArgs[3].length<=4096) {
+  if (list && readRequest.length<=4096) {
     let packet=null, countDelivery;
     try{
       const {lightMissionPlan}=await import("./mission-plan.mjs");
-      packet=await lightMissionPlan(missionDataHome(env),rawChildArgs[3],{cwd,env,complete:true,onPartial:plan=>{partialPlan=plan;},deferCount:fn=>{countDelivery=fn;}});
+      packet=await lightMissionPlan(missionDataHome(env),readRequest,{cwd,env,complete:true,onPartial:plan=>{partialPlan=plan;},deferCount:fn=>{countDelivery=fn;}});
     }catch{packet=null;}
     if(packet){
       route("local",packet.routing.local);
-      await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:rawChildArgs[3],
+      await deliverLocalText({tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
         text:JSON.stringify(packet)+"\n",operation:"light/v1",receiptHash:packet.resultSha256,
         label:`light ${packet.routing.local} results ${packet.resultSha256}`});
       try { await countDelivery?.(); } catch { /* A metrics failure cannot revoke delivery. */ }
@@ -1799,13 +1803,13 @@ async function runPoolMeasured(tool, rawChildArgs, {
     }
   }
   // Mixed list: local reads stay local, only simple independent questions reach the model. Any ineligible request keeps the model flow untouched.
-  if (partialPlan) {
+  if (partialPlan && (mission || report)) {
     const { prepareMixedLight } = await import("./mission-plan.mjs");
-    mixed = await prepareMixedLight(rawChildArgs[3], { cwd, env, partialPlan });
+    mixed = await prepareMixedLight(readRequest, { cwd, env, partialPlan });
     if (mixed) {
       route("mixed",mixed.items-mixed.ids.length,mixed.ids.length);
       planLocalDelivery({ tool, mission, noMission, report, cwd, env });
-      rawChildArgs = [...rawChildArgs.slice(0, 3), mixed.prompt];
+      rawChildArgs = rawChildArgs.map((arg,index)=>index===promptIndex?mixed.prompt:arg);
     }
   }
   if (!mission && !report && env.PATHOS_N1ND_AUTO !== "0" &&

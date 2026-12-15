@@ -178,3 +178,22 @@ test("zero executor requires a fresh local receipt, and coordinator cost counts 
   assert.equal(a.tokens.n1ndCoordination,40);
   assert.equal(a.usd.net,800/1e9);
 });
+
+test("common read-only flags and stdout-only lists use the same local proof",async t=>{
+  const w=setup(t);
+  const original=Object.freeze(["exec","-s","read-only","--model","offline","wc -l a.txt"]);
+  assert.equal(await w.run({report:"lf.json"},original),0);
+  assert.deepEqual(JSON.parse(w.io.out),{"a.txt":2});
+  w.io.out="";
+  assert.equal(await w.run({},["exec","-m","offline","- Conte as linhas de a.txt\n- Calcule o SHA256 de a.txt"]),0);
+  assert.equal(JSON.parse(w.io.out).routing.local,2);
+  assert.equal(w.archived().length,1);
+  w.io.out="";
+  const ordered=Object.freeze(["-p","Por favor, conte as linhas e SHA256 de a.txt","--model","offline","--permission-mode","plan"]);
+  const out={write:value=>{w.io.out+=value;}};
+  assert.equal(await runPool("claude",ordered,{cwd:w.cwd,env:w.env,readOnly:true,report:"both.json",
+    platform:"win32",stdout:out,stderr:{write(){}},guardInbox:null}),0);
+  assert.equal(JSON.parse(w.io.out).operations.length,2);
+  assert.equal(w.archived().length,2);
+  await assert.rejects(w.run({},["exec","-m","offline","- Conte as linhas de a.txt\n- Explique a.txt"]),/Windows/);
+});
