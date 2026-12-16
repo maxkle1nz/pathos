@@ -94,6 +94,17 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      # macOS aliases /var to /private/var. Use the physical runner directory
+      # so fixtures and child working directories have the same identity.
+      - name: Use canonical temporary paths and the selected Python runtime
+        run: |
+          python - <<'PY'
+          import os, pathlib, sys
+          temp = pathlib.Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              print(f'TMPDIR={temp}', file=env)
+              print(f'PATHOS_PYTHON={sys.executable}', file=env)
+          PY
       - run: npm ci
       - run: npm run lint:docs
       - run: npm run test:cli
