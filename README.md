@@ -2,23 +2,17 @@
 
 # PATHOS
 
-![PATHOS · Agents change. Your project carries on.](docs/images/hero-en.svg)
+![One account, two chats. Today the interruption test passed. Tomorrow the agent picks up the pending restart check.](docs/images/hero-en.svg)
 
-**Run a team of AI agents without becoming the messenger between them.**
+**Decide once. Start the next chat with what’s left to do.**
 
-Claude is changing the code. Codex needs to know when it can review the change. Your last session ended with a decision about what counts as done. Who tells everyone?
+Just one Claude account? You can stop searching yesterday’s conversation to remember whether that test passed. PATHOS keeps the decisions, results and next steps you or your agent record for the project on your computer.
 
-PATHOS gives your agents a shared, local record of the work. You set the goal and the limits. A lead agent divides the work, checks the evidence and brings you the decisions that still need your judgment. You can open the same record and see what changed, who is waiting and how much work it took.
+**“Where were we?”** In the Lighthouse demo, the team decided to keep the last good copy if a save fails. The [simulated interruption report](docs/examples/checkpoint-proof.txt) confirms that the previous copy opened. From the [saved checkpoint](docs/examples/lighthouse-checkpoint.json), the next agent knows to **test restarting the app from the desktop shortcut**.
 
-[Try it offline](#quickstart) · [Install](#install) · [See the numbers](#pilot) · [Operations guide](docs/guide.md) · [Agent manual](skill/PATHOS.md) · [MIT](LICENSE)
+[**Try the handoff without an AI account**](#quickstart) · [Install](#install) · [See the pilot](#pilot) · [Guide](docs/guide.md) · [Agent manual](skill/PATHOS.md) · [MIT](LICENSE)
 
-**Try it now, without an AI account.** With Node.js 24 and Git, open the extracted PATHOS folder and ask for two things at once.
-
-```sh
-node bin/pathos.mjs mission plan --light --line "Compute SHA256 of package.json" --line "Explain README.md"
-```
-
-Look for `"local":1` and `"pending":1`. Your computer calculated the file checksum. Only the README explanation needs an agent. The plan stops here without calling a model.
+With more agents, that same record saves you from relaying messages between chats. Claude can implement a change and leave evidence for Codex to review. You can see what’s ready and decide whether to ship.
 
 ## Start with one Claude account
 
@@ -26,12 +20,14 @@ Look for `"local":1` and `"pending":1`. Your computer calculated the file checks
 
 | Your setup | How you can run it |
 | --- | --- |
-| **One Claude Code subscription, signed in with OAuth** | One account is enough. Recover decisions, check files with N1ND and keep a Specialist on a project area. Guard can flag risky commands. With a supported file-backed profile, the status line can show plan quota before the first reply. |
+| **One Claude Code subscription** | Close the chat today. Tomorrow the next agent can pick up the decision you recorded, see which test passed and continue where you left off. Your computer counts lines and checks files without calling a model. |
 | **Two Claude accounts** | Keep your own profile under manual control. Give a background agent a separate login, rules and working directory. Check its report from your chat. |
 | **Three Claude accounts** | Keep one for yourself, one for routine jobs and one in reserve. The **pool** considers available quota and uses reserve accounts after regular subscriptions. |
 | **Add Codex** | Either Codex or Claude Code can lead. For example, let Codex own the release, send a scoped job to Claude and have Codex check the patch. Both clients support isolated profiles in the pool. |
 | **Add Antigravity** | The `agy` bridge lets the lead check quota, start an approved task and follow its conversation and report through `pathos agent`. |
 | **Use Hermes** | Hermes is another agent client. Its separately configured hook can suggest where to resume. Hermes and Antigravity each have their own integration outside pool rotation. |
+
+Before rotating accounts, check that your provider allows multiple accounts under its terms. With OAuth and a supported file-backed profile, the status line can show your quota before the first reply.
 
 **What if a quota runs out?** For background jobs, the pool can try another eligible account of the same client and resume from the session file. With a tracked mission it can fall back to a handoff when the file is missing. For an interactive chat, open a new session with `pathos mission handoff`. Paid API use requires separate approval.
 
@@ -68,7 +64,7 @@ For exact answers, PATHOS also offers a local check. When you have an independen
 
 ![N1ND resolves exact reads locally. L1GHT shows which requests remain.](docs/images/reuse-en.svg)
 
-Ask for the checksum of `package.json` and an explanation of the README. **N1ND** can compute the checksum locally and attach a receipt. **L1GHT** puts the remaining question in a short plan. Check the receipts and send the explanation to an agent if you choose.
+**N1ND** runs calculations locally and returns a receipt. **L1GHT** separates the results you can check now from the questions that still need analysis.
 
 This works for writing, too. Assemble approved passages by reference, ask an agent for the missing paragraph and review the result against the sources. When the source changes, revalidate the plan before using it again.
 
@@ -78,7 +74,7 @@ This works for writing, too. Assemble approved passages by reference, ask an age
 src.py   →   lines 1 through 2   →   novo.py
 ~~~
 
-N1ND created the file from the reference. We compared the bytes and SHA-256 of both files, then ran the copied function and confirmed that `soma(2, 3)` returned `5`. Those checks answer different questions. Did the code arrive intact? Does it work in its new home?
+The copy matched the source byte for byte and had the same SHA-256. To check behavior in the new file, we ran the copied function and confirmed that `soma(2, 3)` returned `5`.
 
 [Try a mixed plan](#reuse-work-with-n1nd) · [Explore N1ND](docs/n1nd/README.en.md)
 
@@ -86,7 +82,7 @@ N1ND created the file from the reference. We compared the bytes and SHA-256 of b
 
 ![One approved source updates selected passages in both languages](docs/images/janitor-en.svg)
 
-Once you have hundreds of documents, which ones still teach an old command or point to the wrong release? **JANITOR** lets you name the source once and choose exactly which passages should follow it. In this repository, [one manifest](.pathos/janitor.json) connects the package version to both READMEs and the agent manual. The same three files share a [single set of commands](docs/janitor-usage.md).
+**JANITOR** lets you name the source once and choose exactly which passages should follow it. In this repository, [one manifest](.pathos/janitor.json) connects the package version to both READMEs and the agent manual. The same three files share a [single set of commands](docs/janitor-usage.md).
 
 **We tested this rule in an isolated copy with a manifest limited to those three files.** The full manifest also updates the version in `docs/janitor.md` and the commands in `skill/SKILL.md`. Changing `package.json` from `0.2.0` to `0.2.1` updated exactly three version blocks. Everything else stayed intact. A second check found zero pending changes. We used `0.2.1` only as a test value.
 
@@ -100,13 +96,13 @@ Start with an inventory. Preview the changes, then enable only the rules you rev
 
 We ran five sets of four questions per strategy on the PATHOS router with Claude Sonnet 5.5. All three reached **20 correct final answers out of 20**. Each set had its own review call.
 
-| Strategy | Execution calls | Tokens incl. review | API equivalent (USD) | Summed time | Cleared by strict review |
+| Strategy | Execution calls | Tokens incl. review | API equivalent (USD) | Summed time | Automated reviewer rejections among 20 correct answers |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| A · New session per question | 20 | 148,653 | $0.474502 | 207.14 s | 15/20 |
-| B · Resume with full source | 21 | 228,897 | $0.351212 | 192.69 s | 17/20 |
-| C · Specialist, references and local counts | 15 | 119,572 | $0.177480 | 250.17 s | 11/20 |
+| A · New session per question | 20 | 148,653 | $0.474502 | 207.14 s | 5 |
+| B · Resume with full source | 21 | 228,897 | $0.351212 | 192.69 s | 3 |
+| C · Specialist, references and local counts | 15 | 119,572 | $0.177480 | 250.17 s | 9 |
 
-Local counts saved five model calls in C. Compared with B, C had a **49.47% lower API-equivalent cost** and took **29.83% longer** in summed time. B needed one correction. Across the three strategies, line breaks explained 12 of the 17 false rejections. The reviewer made five more mistakes.
+Local counts saved five model calls in C. Compared with B, C had about half the API-equivalent cost and took 29.83% longer in summed time. B needed one correction. Across all three strategies, line breaks accounted for 12 of the 17 false rejections and reviewer errors accounted for five.
 
 This was a controlled experiment on one task with shared cache. The totals include batch review and exclude outside supervision. They measure estimated API value under a subscription. Actual bills, quota savings and performance on your project remain open questions. [Read the method and limitations](docs/benchmarks.md).
 
@@ -271,7 +267,7 @@ Follow the [Specialist manual](skill/PATHOS.md#pathos-specialist) for credential
 
 ## Reuse work with N1ND
 
-Imagine preparing a release. You need a line count, a checksum and a short explanation of the product. Ask N1ND first. From the PATHOS source root, try a single read and a mixed plan.
+From the PATHOS source root, try a single read and a plan with two independent requests.
 
 ```sh
 pathos n1nd advise "Count lines in package.json"
@@ -284,7 +280,7 @@ pathos mission plan --light --line "Compute SHA256 of package.json" --line "Expl
 | Calculate SHA-256 | Check the local result in `routing.results`. Repeat the same plan with `--verify-plan ID` in the same folder before reusing it. |
 | Explain the README | Look in `routing.remaining`. Planning leaves the decision to call a model with you. |
 
-L1GHT plans handle 2–12 independent reads. Keep dependent requests together. For a writing task, N1ND can assemble approved excerpts by reference so the agent writes only the missing passage. Review the source hashes and the assembled result.
+L1GHT plans handle 2–12 independent reads. Keep dependent requests together.
 
 For `pathos n1nd recipe syntax --files script.py`, set `PATHOS_PYTHON` to the absolute path of a trusted Python 3.10+ interpreter outside the project if needed. On Windows use `python.exe` with a matching versioned Python DLL. This checks syntax without running the program or tests.
 
@@ -319,7 +315,7 @@ The N1ND query above recalls the last recorded review. Run `pathos janitor check
 
 ## Known Limits
 
-- Use accounts in accordance with provider terms. On Windows, the pool declines `pathos pool run codex` by default. The `--allow-windows-uac` option can open a permission dialog. This background execution restriction does not prevent CLI installation.
+- On Windows, the pool declines `pathos pool run codex` by default. The `--allow-windows-uac` option can open a permission dialog. This background execution restriction does not prevent CLI installation.
 - A matching hash confirms that the recorded bytes still match. Recheck the build, environment and test coverage before relying on an old result.
 - Client integration varies by version and OS. Live hook coverage on macOS and the full Antigravity usage cycle still need verification. Hermes requires separate hook setup. Once it delivers a hint, it skips repeated discovery for that folder, session and mission. Without a session ID the fallback lasts 15 minutes. See [integration coverage](docs/guide.md#known-limits).
 

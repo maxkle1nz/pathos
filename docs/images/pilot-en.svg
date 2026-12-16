@@ -11,7 +11,7 @@
 <rect x="291" y="86" width="588" height="42" rx="7" fill="#203d51" stroke="none"/>
 <rect x="291" y="86" width="382" height="42" rx="7" fill="#99cafa" stroke="none"/>
 <text x="907" y="117" font-family="Arial, sans-serif" font-size="29" font-weight="600" fill="#99cafa" text-anchor="start" letter-spacing="0">148,653</text>
-<text x="38" y="190" font-family="Arial, sans-serif" font-size="25" font-weight="500" fill="#ffefd0" text-anchor="start" letter-spacing="0">Full context</text>
+<text x="38" y="190" font-family="Arial, sans-serif" font-size="25" font-weight="500" fill="#ffefd0" text-anchor="start" letter-spacing="0">Full source</text>
 <rect x="291" y="160" width="588" height="42" rx="7" fill="#203d51" stroke="none"/>
 <rect x="291" y="160" width="588" height="42" rx="7" fill="#ffb45f" stroke="none"/>
 <text x="907" y="191" font-family="Arial, sans-serif" font-size="29" font-weight="600" fill="#ffb45f" text-anchor="start" letter-spacing="0">228,897</text>

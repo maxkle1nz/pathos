@@ -2,23 +2,17 @@
 
 # PATHOS
 
-![PATHOS · Seus agentes mudam. O projeto continua.](docs/images/hero-pt.svg)
+![Uma conta, dois chats. Hoje, o teste de interrupção passou. Amanhã, o agente retoma pelo teste de reinício que ainda falta.](docs/images/hero-pt.svg)
 
-**Coordene uma equipe de agentes de IA sem passar o dia levando recados de um chat para outro.**
+**Decida uma vez. No próximo chat, retome pelo que falta.**
 
-O Claude está mexendo no código. O Codex precisa saber quando já pode revisar a mudança. Foi num terceiro chat que vocês decidiram o que a entrega precisa cumprir. Quem vai juntar tudo isso?
+Você só usa uma conta do Claude? Já pode deixar de procurar a conversa de ontem para lembrar se aquele teste passou. O PATHOS guarda no seu computador as decisões, os resultados e a próxima ação que você ou seu agente registraram para o projeto.
 
-O PATHOS dá aos agentes um catálogo local compartilhado. Você define o objetivo e os limites. Um agente coordenador divide o trabalho, confere as provas e traz para você as decisões que ainda dependem do seu julgamento. Consulte o que mudou, quem está esperando e quanto trabalho a entrega consumiu, conforme as medições disponíveis.
+**“Onde paramos?”** No exemplo Lighthouse, a equipe decidiu preservar a última cópia se uma gravação falhar. O [relatório da interrupção simulada](docs/examples/checkpoint-proof.txt) confirma que a cópia abriu. Ao [retomar a tarefa](docs/examples/lighthouse-checkpoint.json), o próximo agente sabe que **ainda falta testar o reinício pelo atalho**.
 
-[Experimentar sem instalar](#primeiros-passos) · [Instalar](#instalação) · [Ver os números](#piloto) · [Guia de operações](docs/guide.pt-BR.md) · [Manual dos agentes](skill/PATHOS.md) · [MIT](LICENSE)
+[**Reproduzir a retomada sem conta de IA**](#primeiros-passos) · [Instalar](#instalação) · [Ver o piloto](#piloto) · [Guia](docs/guide.pt-BR.md) · [Manual dos agentes](skill/PATHOS.md) · [MIT](LICENSE)
 
-**Experimente agora, sem conta de IA.** Com Node.js 24 e Git, abra a pasta extraída do PATHOS e peça duas coisas de uma vez.
-
-```sh
-node bin/pathos.mjs mission plan --light --line "Compute SHA256 of package.json" --line "Explain README.md"
-```
-
-Procure `"local":1` e `"pending":1`. O computador calculou o hash do arquivo. Só a explicação do README ficou para um agente. O plano termina aqui, sem chamar um modelo.
+Com mais agentes, o mesmo registro evita que você vire o mensageiro da equipe. O Claude pode implementar uma mudança e deixar a prova para o Codex revisar. Você acompanha o que está pronto e decide se pode publicar.
 
 ## Comece com uma conta do Claude
 
@@ -26,12 +20,14 @@ Procure `"local":1` e `"pending":1`. O computador calculou o hash do arquivo. S�
 
 | O que você tem | Como dá para trabalhar |
 | --- | --- |
-| **Uma assinatura do Claude Code com login OAuth** | Uma conta basta. Retome decisões, use o N1ND para conferir arquivos e mantenha uma área com o Specialist. O Guard pode avisar sobre comandos arriscados. Em perfis compatíveis com credenciais em arquivo, a barra de status pode mostrar a cota do plano antes da primeira resposta. |
+| **Uma assinatura do Claude Code** | Feche o chat hoje. Amanhã, o próximo agente pode retomar a decisão registrada, ver qual teste passou e continuar pelo que falta. Seu computador conta linhas e confere arquivos sem chamar o modelo. |
 | **Duas contas do Claude** | Mantenha seu perfil sob controle manual. Dê ao agente que trabalha em segundo plano um login separado, regras próprias e uma pasta de trabalho. Confira o relatório dele no seu chat. |
 | **Três contas do Claude** | Deixe uma para você, uma para as tarefas do dia a dia e uma de reserva. O **pool** considera a cota disponível e dá preferência às assinaturas regulares antes de recorrer à reserva. |
 | **Também usa o Codex?** | Tanto o Codex quanto o Claude Code podem coordenar. Por exemplo, o Codex assume a preparação da versão, passa uma tarefa delimitada ao Claude e confere a alteração na volta. Os dois aceitam perfis isolados no pool. |
 | **Usa o Antigravity?** | Pela ponte `agy`, o coordenador consulta a cota, inicia uma tarefa autorizada e acompanha a conversa e o relatório com `pathos agent`. |
 | **Trabalha com o Hermes?** | O Hermes é outro cliente de agentes. Seu hook tem configuração própria e pode sugerir de onde retomar. Hermes e Antigravity têm integrações separadas da rotação de contas do pool. |
+
+Antes de alternar contas, confirme que os termos do provedor permitem usar mais de uma. Com login OAuth e credenciais em arquivo em um perfil compatível, a barra de status pode mostrar a cota antes da primeira resposta.
 
 **E se a cota acabar?** Em tarefas de segundo plano, o pool pode tentar outra conta elegível do mesmo cliente e retomar pelo arquivo da sessão. Se esse arquivo faltar e a missão estiver registrada, pode recorrer ao resumo de passagem. Em um chat interativo, abra uma nova sessão com `pathos mission handoff`. O uso de API paga exige autorização à parte.
 
@@ -68,7 +64,7 @@ Para respostas exatas, o PATHOS também oferece uma verificação local. Se houv
 
 ![O N1ND resolve o cálculo local e o L1GHT mostra o que falta responder](docs/images/reuse-pt.svg)
 
-Peça o hash de `package.json` e uma explicação do README. O **N1ND** pode calcular o hash localmente e anexar o recibo. O **L1GHT** mostra no plano qual pergunta sobrou. Confira a prova e, se quiser, passe a explicação ao agente.
+O **N1ND** faz cálculos locais e entrega um recibo. O **L1GHT** separa os resultados que você já pode conferir das perguntas que ainda precisam de análise.
 
 O mesmo vale na hora de escrever. Monte trechos aprovados por referência, peça ao agente o parágrafo que falta e confira o resultado com as fontes. Se uma fonte mudar, valide o plano novamente antes de usá-lo.
 
@@ -78,7 +74,7 @@ O mesmo vale na hora de escrever. Monte trechos aprovados por referência, peça
 src.py   →   linhas 1 a 2   →   novo.py
 ~~~
 
-O N1ND criou o arquivo a partir da referência. Conferimos os bytes e o SHA-256 dos dois arquivos. Depois, executamos a função copiada e confirmamos que `soma(2, 3)` devolveu `5`. São duas perguntas diferentes. O trecho chegou intacto? Ele funciona no destino?
+A cópia tinha os mesmos bytes e o mesmo SHA-256 da fonte. Para conferir o comportamento no destino, executamos a função copiada e confirmamos que `soma(2, 3)` devolveu `5`.
 
 [Experimentar um plano misto](#reaproveite-trabalho-com-o-n1nd) · [Conhecer o N1ND](docs/n1nd/README.md)
 
@@ -86,7 +82,7 @@ O N1ND criou o arquivo a partir da referência. Conferimos os bytes e o SHA-256 
 
 ![Uma fonte aprovada atualiza trechos escolhidos nos dois idiomas](docs/images/janitor-pt.svg)
 
-Quando o projeto acumula centenas de documentos, como descobrir quais ainda ensinam o comando antigo ou apontam para a versão errada? Com o **JANITOR**, você indica a fonte uma vez e escolhe os trechos que devem acompanhá-la. Neste repositório, [um manifesto](.pathos/janitor.json) liga a versão do pacote aos dois READMEs e ao manual dos agentes. Os três arquivos também compartilham [uma única lista de comandos](docs/janitor-usage.md).
+Com o **JANITOR**, você indica a fonte uma vez e escolhe os trechos que devem acompanhá-la. Neste repositório, [um manifesto](.pathos/janitor.json) liga a versão do pacote aos dois READMEs e ao manual dos agentes. Os três arquivos também compartilham [uma única lista de comandos](docs/janitor-usage.md).
 
 **Testamos a regra em uma cópia isolada com um manifesto reduzido aos três arquivos acima.** O manifesto completo também atualiza a versão em `docs/janitor.md` e a lista de comandos em `skill/SKILL.md`. Ao mudar a versão de `0.2.0` para `0.2.1` em `package.json`, só os três blocos de versão mudaram. O restante ficou intacto. Na segunda conferência, havia zero alterações pendentes. A versão `0.2.1` foi apenas um valor de teste.
 
@@ -100,13 +96,13 @@ Comece pelo inventário. Confira a prévia e habilite só as regras que revisou.
 
 Com o Claude Sonnet 5.5, rodamos cinco sequências de quatro perguntas sobre o roteador do PATHOS por estratégia. Todas chegaram a **20 respostas finais corretas em 20**. Cada sequência teve uma chamada própria de revisão.
 
-| Estratégia | Chamadas de execução | Tokens com revisão | Equivalente de API (US$) | Tempo somado | Liberadas na revisão estrita |
+| Estratégia | Chamadas de execução | Tokens com revisão | Equivalente de API (US$) | Tempo somado | Recusas do revisor automático entre as 20 corretas |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| A · Sessão nova por pergunta | 20 | 148.653 | 0,474502 | 207,14 s | 15/20 |
-| B · Retomada com a fonte completa | 21 | 228.897 | 0,351212 | 192,69 s | 17/20 |
-| C · Specialist, referências e contagens locais | 15 | 119.572 | 0,177480 | 250,17 s | 11/20 |
+| A · Sessão nova por pergunta | 20 | 148.653 | 0,474502 | 207,14 s | 5 |
+| B · Retomada com a fonte completa | 21 | 228.897 | 0,351212 | 192,69 s | 3 |
+| C · Specialist, referências e contagens locais | 15 | 119.572 | 0,177480 | 250,17 s | 9 |
 
-As contagens locais evitaram cinco chamadas ao modelo em C. Na comparação com B, C teve **49,47% menos custo equivalente de API** e levou **29,83% mais tempo somado**. B precisou de uma correção. Nas três estratégias, quebras de linha explicaram 12 das 17 recusas indevidas. O revisor errou nas outras cinco.
+As contagens locais pouparam cinco chamadas ao modelo em C. Em comparação com B, C teve cerca de metade do custo equivalente de API e levou 29,83% mais tempo somado. B precisou de uma correção. Das 17 recusas indevidas nas três estratégias, 12 se deveram a quebras de linha e cinco a erros do revisor.
 
 Foi um ensaio controlado em uma tarefa com cache compartilhado. Os totais incluem a revisão dos lotes e excluem a supervisão externa. Os valores em dólar estimam o equivalente de API de um trabalho feito por assinatura. O ensaio não mede a fatura, a economia de cota ou o desempenho no seu projeto. [Veja o método e os limites](docs/benchmarks.md).
 
@@ -145,7 +141,7 @@ O `pathos usage sample` lê a telemetria disponível no cliente. O contexto se r
 | Distribuir trabalho e coordenar agentes | `pathos pool` · `pathos role` · `pathos agent` · `pathos tell` · `pathos found` |
 | Conferir proteções e artefatos | `pathos guard` · `pathos credentials` · `pathos custodian` |
 
-Use `pathos <grupo> --help` ou o [guia de operações](docs/guide.md).
+Use `pathos <grupo> --help` ou o [guia de operações](docs/guide.pt-BR.md).
 
 </details>
 
@@ -271,7 +267,7 @@ Consulte o [manual do Specialist](skill/PATHOS.md#pathos-specialist) para creden
 
 ## Reaproveite trabalho com o N1ND
 
-Imagine que você prepara uma versão. Precisa contar as linhas de um arquivo, conferir seu hash e explicar o produto aos usuários. Consulte primeiro o N1ND. Na raiz do código-fonte do PATHOS, experimente uma leitura e um plano com duas tarefas.
+Na raiz do código-fonte do PATHOS, experimente uma leitura simples e um plano com dois pedidos independentes.
 
 ```sh
 pathos n1nd advise "Count lines in package.json"
@@ -284,7 +280,7 @@ pathos mission plan --light --line "Compute SHA256 of package.json" --line "Expl
 | Calcular SHA-256 | Confira o resultado local em `routing.results`. Antes de reutilizá-lo, repita o plano na mesma pasta com `--verify-plan ID`. |
 | Explicar o README | Procure em `routing.remaining`. O plano deixa a decisão de chamar um modelo com você. |
 
-Os planos L1GHT aceitam de 2 a 12 leituras independentes. Mantenha pedidos dependentes juntos. Em tarefas de escrita, o N1ND pode montar trechos aprovados por referência para o agente escrever só o que falta. Confira os hashes das fontes e o resultado montado.
+Os planos L1GHT aceitam de 2 a 12 leituras independentes. Mantenha pedidos dependentes juntos.
 
 Para `pathos n1nd recipe syntax --files script.py`, se necessário, defina `PATHOS_PYTHON` com o caminho absoluto de um interpretador Python 3.10+ confiável fora do projeto. No Windows, use `python.exe` com a DLL da versão correspondente. A verificação de sintaxe não executa o programa nem os testes.
 
@@ -319,7 +315,7 @@ A consulta ao N1ND acima recupera a última revisão registrada. Use `pathos jan
 
 ## Limites conhecidos
 
-- Use apenas contas autorizadas pelos provedores. No Windows, o pool recusa `pathos pool run codex` por padrão. A opção `--allow-windows-uac` pode abrir uma janela de permissão. Esse limite de execução em segundo plano não impede instalar a CLI.
+- No Windows, o pool recusa `pathos pool run codex` por padrão. A opção `--allow-windows-uac` pode abrir uma janela de permissão. Esse limite de execução em segundo plano não impede instalar a CLI.
 - Um hash igual confirma que os bytes conferem com a referência. Confira versão, ambiente e cobertura do teste antes de usar um resultado antigo.
 - A integração varia por versão e sistema operacional. Ainda falta validar os hooks ao vivo no macOS e o ciclo completo de telemetria no Antigravity. Os hooks do Hermes exigem configuração própria. Após o primeiro aviso, o Hermes dispensa a consulta repetida na mesma pasta, sessão e missão. Sem identificador de sessão, esse intervalo dura 15 minutos. Veja a [cobertura das integrações](docs/guide.pt-BR.md#limites-conhecidos).
 
