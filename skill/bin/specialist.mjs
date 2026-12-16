@@ -10,6 +10,7 @@ import {transaction,configure,reserve,cancel,finishLocal,ledger,reconcile,outsta
 import {teamUsage,teamCommands,runTeam,teamSummary} from "./specialist-team.mjs";
 const usage = [
   teamUsage,
+  "pathos specialist dashboard --mission ID [--json]",
   "pathos specialist propose AREA --mission ID --node NAME --attempt UUID --question TEXT --share-proof --fence N --expected SHA256",
   "pathos specialist read AREA --mission ID --node NAME --attempt UUID --question TEXT [--prefer-local] [--share-proof] [--resume-from NODE]",
   "pathos specialist budget project|root|account --tokens N --calls N --if-version N [--mission ID | --client CLIENT --account NAME]",
@@ -33,7 +34,7 @@ function requireThat(ok,reason=usage) { if(!ok) throw new Error(reason); }
 const states = {activate:["inactive","sleeping"],sleep:["active"],disable:["active","sleeping"],retire:["inactive"]};
 const target = {activate:"active",sleep:"sleeping",disable:"inactive",retire:"retired"};
 const opts = {
-  propose:["mission","node","attempt","question","share-proof","fence","expected"],
+  dashboard:["mission"],propose:["mission","node","attempt","question","share-proof","fence","expected"],
   read:["mission","node","attempt","question","share-proof","prefer-local","resume-from"],
   budget:["mission","client","account","tokens","calls","if-version"],ledger:["mission"],
   reserve:["mission","node","kind","parent","tokens","client","account","model","if-version"],
@@ -53,7 +54,7 @@ function parse(argv) {
   const [group,cmd,...rest]=argv;
   const args=rest.flatMap(a=>/^--[^=]+=/.test(a)?[a.slice(0,a.indexOf("=")),a.slice(a.indexOf("=")+1)]:[a]);
   requireThat(Object.hasOwn(opts,cmd)||Object.hasOwn(states,cmd));
-  const catalogWrite=!["finish-local","propose","read","plan","status","budget","ledger","reserve","cancel","reconcile","recover","quarantine"].includes(cmd);
+  const catalogWrite=!["dashboard","finish-local","propose","read","plan","status","budget","ledger","reserve","cancel","reconcile","recover","quarantine"].includes(cmd);
   const allow=new Set(["project","json",...(opts[cmd]??[])]);
   if(catalogWrite && cmd!=="create")allow.add("if-version");
   if(group==="mission")allow.add("area");
@@ -67,10 +68,10 @@ function parse(argv) {
     else {i++;requireThat(args[i] && !args[i].startsWith("--"));flags[name]=args[i];}
   }
   const area=group==="mission"?flags.area:pos[0];
-  requireThat(cmd==="ledger"?!pos.length:(cmd==="status" && !pos.length) || (pos.length===1 && slug(area)));
+  requireThat(["dashboard","ledger"].includes(cmd)?!pos.length:(cmd==="status" && !pos.length) || (pos.length===1 && slug(area)));
   if(group==="mission")requireThat(cmd==="plan" && pos[0].trim());
   if(cmd==="plan")requireThat(flags["dry-run"]);
-  if(cmd==="plan"||cmd==="checkpoint"||cmd==="close")requireThat(missionId(flags.mission));
+  if(cmd==="dashboard"||cmd==="plan"||cmd==="checkpoint"||cmd==="close")requireThat(missionId(flags.mission));
   if(catalogWrite && cmd!=="create")requireThat(/^[1-9]\d*$/.test(flags["if-version"]));
   return {cmd,area,catalogWrite,flags};
 }
@@ -170,13 +171,17 @@ function coordination(cmd,area,f,view) {
   const owner=inspect(view,area,root);
   requireThat(owner.state==="active" && owner.version===positive(f["if-version"]) &&
     owner.checkpoints.length===1 && owner.checkpoints[0].valid,"Active identity and valid checkpoint required.");
+  const origin=["lab","proof","work"].includes(process.env.PATHOS_N1ND_ORIGIN)?process.env.PATHOS_N1ND_ORIGIN:"unclassified";
   const intent={...base,parent:f.parent??null,kind:f.kind,client:f.client,account:f.account,
     model:f.model,owner:owner.id,generation:owner.version,checkpoint:owner.checkpoints[0].revision,reserved:positive(f.tokens)};
   return transaction(home,db=>{
     const current=inspect(specialistCatalog(view.root,project),area,root);
     requireThat(current.revision===owner.revision && current.checkpoints[0]?.revision===intent.checkpoint &&
       current.checkpoints[0].valid,"Stale identity or proof.");
-    return reserve(db,intent);
+    const result=reserve(db,intent);
+    if(!result.reused)db.prepare("INSERT INTO audit(project,node,action,at) VALUES(?,?,?,?)")
+      .run(project,"source:"+result.attemptId,origin,Date.now());
+    return result;
   });
 }
 
@@ -189,14 +194,24 @@ export function runSpecialist(argv,cwd) {
   const key="sp-"+area, scope=scopeFor(area);
   if(!catalogWrite) {
     const view=specialistCatalog(cwd,f.project);
-    if(cmd!=="plan" && cmd!=="status")return coordination(cmd,area,f,view);
+    if(cmd!=="plan" && cmd!=="status" && cmd!=="dashboard")return coordination(cmd,area,f,view);
     const areas=area?[area]:[...new Set(view.groups.filter(([e])=>e.scope.startsWith("specialist/area/")&&e.kind==="reference").map(([e])=>e.scope.split("/")[2]))];
     const specialists=areas.map(a=>{
-      try {return inspect(view,a,f.mission);}
+      try {
+        if(cmd==="dashboard"){
+          const assigned=identity(view,a)?.mission;
+          if(assigned && assigned!==f.mission)return null;
+        }
+        return inspect(view,a,f.mission);
+      }
       catch(error) {
         if(area)throw error;
         return {area:a,blocked:true,reasons:["catalog-review"],checkpoints:[]};
       }
+    }).filter(Boolean);
+    if(cmd==="dashboard")return import("./specialist-overview.mjs").then(async({overview})=>{
+      const data=overview(missionDataHome(),view,f.mission,specialists);
+      return f.json?data:(await import("./specialist-dashboard.mjs")).renderDashboard(data);
     });
     if(cmd==="status") {
       const pending=specialists.flatMap(s=>s.blocked?[{area:s.area,reasons:s.reasons}]:

@@ -135,6 +135,8 @@ With pathos specialist read and --prefer-local, a worker can use N1ND for exact 
 
 The delegator can use stage-draft to save both base and accepted text in a private catalog directory. show-draft checks the active version. undo-draft switches back to the base and preserves the candidate. These operations never write to the project.
 
+Inspect pathos specialist dashboard --mission m1 --json or view private HTML on stdout with pathos specialist dashboard --mission m1. This offline snapshot shows evidence status, model usage, reservations, limits and local reads. Earlier records may lack origin. Viewing a mission does not call a model.
+
 To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
 
 ## Reuse work with N1ND

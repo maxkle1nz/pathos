@@ -135,6 +135,8 @@ Com pathos specialist read e --prefer-local, um worker pode resolver localmente 
 
 O delegador pode usar stage-draft para materializar a base e a versão aceita em uma pasta privada do catálogo. show-draft verifica a versão ativa. undo-draft volta à base sem apagar a candidata. Nenhuma dessas ações escreve no projeto.
 
+Veja a missão com pathos specialist dashboard --mission m1 --json ou gere o HTML na saída padrão com pathos specialist dashboard --mission m1. O instantâneo mostra provas, consumo medido, reservas, limites e leituras locais. Registros antigos podem não ter origem identificada. Cada leitura consulta o catálogo local sem chamar um modelo.
+
 Para fechar a pendência use pathos specialist close bots --mission m1 --parent REV --if-version 2. Confira pending no status JSON. Limite de 600 caracteres nos metadados combinados. A missão identifica trabalho local e não implica registro no pool.
 
 ## Reaproveite trabalho com o N1ND

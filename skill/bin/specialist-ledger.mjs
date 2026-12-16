@@ -117,11 +117,14 @@ export function configure(db,x){
   log(db,project,id,"policy");
   return {scope:id,tokens,calls,version:version+1};
 }
+export function booked(db,where,...args){
+  return db.prepare("SELECT coalesce(sum(coalesce(tokens,reserved)),0) AS tokens,count(*) AS calls FROM nodes WHERE state!='cancelled' AND (finalState IS NULL OR finalState NOT IN ('LOCAL_ONLY','LOCAL_READ')) AND "+where).get(...args);
+}
 function capacity(db,x,additional){
   const filters=[["project=?",x.project],["project=? AND root=?",x.project,x.root],["client=? AND account=?",x.client,x.account]];
   return limits(db,x).map((cap,i)=>{
     const [where,...args]=filters[i];
-    const used=db.prepare("SELECT coalesce(sum(coalesce(tokens,reserved)),0) AS tokens,count(*) AS calls FROM nodes WHERE state!='cancelled' AND (finalState IS NULL OR finalState NOT IN ('LOCAL_ONLY','LOCAL_READ')) AND "+where).get(...args);
+    const used=booked(db,where,...args);
     need(used.tokens+additional<=cap.tokens && used.calls+(additional?1:0)<=cap.calls,"Budget exhausted: "+cap.scope);
     return cap;
   });

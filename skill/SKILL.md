@@ -140,7 +140,7 @@ the shared truth surface that keeps them coherent:
 
 ## Repeated agent work
 
-At an enrolled root, use pathos specialist status and pathos specialist plan AREA --mission ID --dry-run to inspect continuity. See PATHOS.md for versioned checkpoints. A preview never authorizes dispatch or writing.
+At an enrolled root, use pathos specialist status and pathos specialist plan AREA --mission ID --dry-run to inspect continuity. See PATHOS.md for versioned checkpoints. A preview never authorizes dispatch or writing. Inspect pathos specialist dashboard --mission ID --json. Prefer --prefer-local on a reserved worker for exact proof reads. Without --share-proof no model is called. Protect team credentials from transcripts.
 
 **Last JANITOR review.** At the enabled root, use `pathos n1nd advise "Janitor status"` or include the request in L1GHT. The receipt summarizes the last recorded run without rereading documents. Use `pathos janitor check` for a fresh check. Within a review, N1ND reuses local decisions on identical sentence pairs across eligible documents. `stats.janitorUsage` counts answers by client and channel. L1GHT counts each delivered reference once and excludes plan verification. Work totals exclude lab and proof catalogs. A lookup alone does not demonstrate savings.
 

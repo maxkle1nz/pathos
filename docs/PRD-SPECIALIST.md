@@ -61,7 +61,7 @@ Cada troca de agente pode cobrar novamente a descoberta dos arquivos, dos testes
 | Executor temporário | Receber só a tarefa e seus limites | Entrega alteração isolada, prova e pendência sem assumir a área |
 | Revisor | Conferir o resultado independentemente | Pode reproduzir a prova sem confiar na narrativa do executor |
 
-Fora da primeira versão ficam treinamento de pesos, operação distribuída entre máquinas, bloqueio de editores externos, troca automática de dados entre projetos, painel novo, agentes recursivos e processos permanentes de inferência. O histórico existente não vira automaticamente memória aprovada.
+Fora da primeira versão (V1, anterior à fase 6) ficam treinamento de pesos, operação distribuída entre máquinas, bloqueio de editores externos, troca automática de dados entre projetos, painel novo, agentes recursivos e processos permanentes de inferência. O histórico existente não vira automaticamente memória aprovada.
 
 ## 2. Experiência e limites de autoridade
 
@@ -341,6 +341,8 @@ No braço B registrar a cada tentativa o ID nativo explícito e conferi-lo com o
 | Projeto sem adesão | Comportamento anterior e nenhuma inferência extra |
 
 Testes locais em loopback, isolados da área visível, sem áudio, jogo ou dados privados. Medir custo do plano em repouso e sob contenção. Validar os adaptadores em pasta neutra, com backups antes de distribuir. Não confundir CLI local com sessão real de cada aplicativo.
+
+**Fase 6 em avaliação.** O painel por missão lê o registro e o catálogo locais. O cliente alvo de um nó identifica o executor previsto, não quem pediu o trabalho. A origem registrada pelo ambiente separa laboratório e prova. Adoção espontânea precisa de evidência independente. A paridade local do CLI e o adaptador nativo de cada provedor são verificações distintas.
 
 ## 11. Sequência de entrega e reversão
 

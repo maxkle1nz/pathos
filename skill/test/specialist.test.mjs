@@ -94,3 +94,11 @@ test("mission paths, closed work and reserved namespace",()=>{
   assert.deepEqual(call("specialist status").pending,[]);
   call("specialist retire bots --if-version 3");
 });
+
+test("mission-only specialists never leak as blocked into another mission dashboard",()=>{
+  const {call}=setup();
+  call("specialist create own --scope mission --mission m1");
+  call("specialist create other --scope mission --mission m2");
+  assert.deepEqual(call("specialist dashboard --mission m1 --json").areas.map(s=>s.area),["own"]);
+  assert.deepEqual(call("specialist dashboard --mission m2 --json").areas.map(s=>s.area),["other"]);
+});
