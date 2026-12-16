@@ -68,7 +68,7 @@ test("readArgReason returns only a fixed category", () => {
 });
 
 test("readArgReason never leaks values, paths or text", () => {
-  const secret = "C:/Users/secreto/segredo.txt";
+  const secret = "X:/fixture/secreto/segredo.txt";
   const samples = [
     ["-p", "--model", secret, "x"],
     ["-p", "--model", "m", "--add-dir", secret, "x"],

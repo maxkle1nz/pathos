@@ -44,13 +44,13 @@ At an enrolled root, use pathos specialist assign docs --mission m1 --proof pack
 ~~~sh
 pathos specialist create bots
 pathos specialist activate bots --if-version 1
-pathos specialist checkpoint bots --if-version 2 --mission m1 --next review --accept tests --proof README.md
+pathos specialist checkpoint bots --if-version 2 --mission m1 --next review --accept tests --proof package.json
 pathos specialist plan bots --mission m1 --dry-run
 pathos mission plan review --area bots --mission m1 --dry-run
 pathos specialist status bots --json
 ~~~
 
-Add --scope mission --mission m1 at creation to limit the area to one mission. Check the version before edits and supply --parent with the latest checkpoint revision on updates. Recheck changed evidence, role or north star. Routing stays blocked without a confirmed target and budget. Identity grants no write access.
+To pause an active area after settling outstanding reservations, use pathos specialist sleep bots --if-version 2. Check status for the new version before using pathos specialist activate. Add --scope mission --mission m1 at creation to limit the area to one mission. Check the version before edits and supply --parent with the latest checkpoint revision on updates. Recheck changed evidence, role or north star. Routing stays blocked without a confirmed target and budget. Identity grants no write access.
 
 The Specialist ledger separates reserved capacity from measured spend. Set project, account and root limits in calls and tokens with pathos specialist budget. Use pathos specialist reserve for intent, pathos specialist ledger --mission m1 to inspect and pathos specialist cancel to release before sending. Reservations do not call a model. See pathos specialist --help.
 

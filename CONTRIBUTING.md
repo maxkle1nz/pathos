@@ -16,6 +16,9 @@ npm run lint:docs
 npm run test:cli
 node --test skill/test/*.test.mjs
 python -m unittest skill/agy/tests/test_offline.py
+cd skill/bin
+python -B -m unittest discover -s ../test/n1nd
+cd ../..
 npm run build
 ```
 
