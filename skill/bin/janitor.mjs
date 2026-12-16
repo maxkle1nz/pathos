@@ -273,7 +273,7 @@ async function diffPlan(root, dir, config, digest, previous, action, enabled, bu
   });
 }
 
-async function update(root, dir, action, engine, { allowCerebras, allowDiffs, infer, project, refreshMap }) {
+async function update(root, dir, action, engine, { allowCerebras, allowDiffs, infer, project, refreshMap, hook }) {
   const explicit = ["enable", "disable", "restore"].includes(action);
   const state = explicit ? loadState(root, dir) : effectiveState(root, dir);
   if (action === "disable") {
@@ -379,13 +379,18 @@ async function update(root, dir, action, engine, { allowCerebras, allowDiffs, in
   if (state?.initial || action === "enable" || backup || diff || result.systemMap || JSON.stringify(review.next) !== JSON.stringify(state?.review)) {
     authorize();
     const previous = state?.digest === digest ? state.backup : null;
+    // Publish map and successful hook receipt together under the same grant and lock.
+    const hooks=action==="enable"?[]:hookReceipts(state.hooks);
+    if(action==="auto" && result.systemMap && hook && hookPairs.some(([c,e])=>c===hook.client && e===hook.event))
+      hooks.push({client:hook.client,event:hook.event,at:new Date().toISOString(),
+        changed:result.changed.length,lab:process.env.PATHOS_N1ND_ORIGIN==="lab"});
     save(dir, { version: 1, root, enabled: true, digest, blocks: current,
       inheritedFrom: explicit ? undefined : state.inheritedFrom,
       review: review.next,
       diffReview: diff?.state ?? (diffs ? state?.diffReview : undefined),
       systemMap: result.systemMap ?? (config.systemMap ? state?.systemMap : undefined),
       semantic: Boolean(input), allowCerebras: Boolean(input && remote), quotaKey,
-      hooks: action === "enable" ? [] : hookReceipts(state.hooks),
+      hooks: hookReceipts(hooks),
       backup: backup || previous || null, at: new Date().toISOString() });
   }
   return { enabled: true, inheritedFrom: explicit ? undefined : state.inheritedFrom, changed: result.changed, checked: result.checked, backup,
@@ -485,8 +490,8 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     throw error;
   }
   try {
-    const result = await update(root, dir, action, engine, { allowCerebras, allowDiffs, infer, project, refreshMap });
-    if (hook && action === "auto" && result.enabled) {
+    const result = await update(root, dir, action, engine, { allowCerebras, allowDiffs, infer, project, refreshMap, hook });
+    if (hook && action === "auto" && result.enabled && !result.systemMap) {
       // Still under the per-root lock. A failed receipt must not fail a client hook.
       try { recordHook(root, dir, hook, result.changed.length); } catch { /* best effort */ }
     }

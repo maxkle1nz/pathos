@@ -1357,6 +1357,41 @@ function findPromptIndex(tool, out) {
   return promptIdx;
 }
 
+// Only disclose the already requested, new workspace report to its writer.
+// Do not change tool permissions, routing, read-only output or the retry policy.
+export function earlyReportIndex(tool,args){
+  if(tool!=="claude")return writePromptIndex(tool,args);
+  const kept=[],indices=[],seen=new Set();
+  for(let i=0;i<args.length;i++){
+    const a=args[i];
+    if(["--verbose","--output-format","--tools"].includes(a)){
+      if(seen.has(a))return -1;
+      seen.add(a);
+      if(a==="--output-format" && args[++i]!=="stream-json")return -1;
+      if(a==="--tools"){
+        const names=args[++i]?.split(",")??[];
+        if(!names.includes("Write") || new Set(names).size!==names.length ||
+           names.some(n=>!["Read","Write","Edit","Glob","Grep","Bash"].includes(n)) ||
+           (args[i+1]!==undefined && !args[i+1].startsWith("-")))return -1;
+      }
+      continue;
+    }
+    kept.push(a);indices.push(i);
+  }
+  if(seen.has("--verbose")!==seen.has("--output-format"))return -1;
+  const idx=indices[writePromptIndex(tool,kept)];
+  return idx!==undefined && idx===findPromptIndex(tool,args)?idx:-1;
+}
+export function reportHint(root,target){
+  if(!target)return "";
+  const rel=relative(root,target).replaceAll("\\","/");
+  if(rel.length>200 || !/^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.(json|md|txt)$/i.test(rel) ||
+     rel.includes("..") || rel.split("/").some(p=>/[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(p)))return "";
+  try{checkNewReport(target);}catch{return "";}
+  const format=/\.json$/i.test(rel)?" em JSON válido":"";
+  return "\n\nPATHOS --report: grave também "+rel+format+" antes de encerrar, com entrega, números e pendências. Preserve o formato e os limites do briefing. Se houver conflito ou o arquivo já existir, não sobrescreva e avise.";
+}
+
 // Phase 1 of the destructive guard: every mission prompt carries the delete/kill rules. Stdin prompts ("-") are left alone.
 export function injectGuardBlock(tool, args) {
   const out = [...args];
@@ -2058,6 +2093,20 @@ async function runPoolMeasured(tool, rawChildArgs, {
       }
     }catch{ /* Optional metadata cannot block the original review. */ }
   }
+  let earlyJson=false;
+  if(!readOnly && !allowPaid && !order[0].paid && watch && !collectWriteReport && !batch &&
+     env.PATHOS_N1ND_AUTO!=="0" && (report || mission)){
+    const i=earlyReportIndex(tool,selectedArgs);
+    if(i>=0){
+      const target=report?resolve(cwd,report):missionReportPath(mission,env);
+      const hint=reportHint(cwd,target);
+      if(hint){
+        selectedArgs[i]+=hint;
+        earlyJson=/\.json$/i.test(target);
+        stderr.write("[N1ND] report-at-start\n");
+      }
+    }
+  }
   const guarded = injectGuardBlock(tool, applyProfileArgs(tool, selectedArgs, activeProfile));
   const childArgs = guarded.args;
   if (!guarded.injected) stderr.write("[pool] guarda: prompt via stdin ou ausente; bloco de apagar/matar não injetado.\n");
@@ -2335,6 +2384,18 @@ async function runPoolMeasured(tool, rawChildArgs, {
         if (batch && res.exitCode===0 && (res.watchStop || !lstatSync(reportPath,{throwIfNoEntry:false}))) {
           stderr.write("[N1ND] Relatório do lote incompleto. Revise a entrega antes de repetir.\n");
           return finish(1);
+        }
+        if(earlyJson && res.exitCode===0 && !res.watchStop && lstatSync(reportPath,{throwIfNoEntry:false})){
+          try{
+            const {compareLocal}=await import("./n1nd.mjs");
+            const chunks=[];
+            compareLocal(cwd,[relative(cwd,reportPath)],1,chunks,1048576n);
+            const doc=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)));
+            if(!doc || typeof doc!=="object" || !Object.keys(doc).length)throw Error();
+          }catch{
+            stderr.write("[N1ND] Relatório JSON vazio, inválido ou não verificável. Preservado para revisão.\n");
+            return finish(1);
+          }
         }
         if (watch && res.exitCode === 0 && reportPath && !captureReport && !reportRetried) {
           const after = fileFingerprint(reportPath);

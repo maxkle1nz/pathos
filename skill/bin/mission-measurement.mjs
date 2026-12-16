@@ -105,6 +105,25 @@ export function createMissionStream(model, env = process.env) {
     out.costUsd = (out.costUsd ?? 0) + usd;
     out.pricedResults += 1;
   };
+  // Claude emits per-attempt usage but can repeat the whole session cost.
+  // Only subtract a prior amount when all four model counters prove accumulation.
+  const previous=new Map();
+  function claudeCost(event,sid){
+    const usd=event.total_cost_usd;
+    if(!Number.isFinite(usd)||usd<0)return;
+    if(typeof sid!=="string"||!SESSION_ID.test(sid))return addCost(usd);
+    const models=Object.values(event.modelUsage??{});
+    const delta=["input_tokens","output_tokens","cache_read_input_tokens","cache_creation_input_tokens"].map(k=>event.usage[k]);
+    const counters=["inputTokens","outputTokens","cacheReadInputTokens","cacheCreationInputTokens"].map(k=>
+      models.reduce((sum,m)=>sum+(Number.isSafeInteger(m?.[k]) && m[k]>=0?m[k]:NaN),0));
+    if(!models.length || !counters.every(Number.isSafeInteger))return addCost(usd);
+    const last=previous.get(sid);
+    previous.set(sid,{counters,usd});
+    if(!delta.every(n=>Number.isSafeInteger(n)&&n>=0))return;
+    if(last && counters.every((n,i)=>n===last.counters[i]+delta[i])){
+      if(usd>=last.usd)addCost(usd-last.usd);
+    }else if(counters.every((n,i)=>n===delta[i]))addCost(usd);
+  }
   const line = (raw) => {
     raw = raw.trimStart();
     if (!raw.startsWith("{")) return;
@@ -123,7 +142,7 @@ export function createMissionStream(model, env = process.env) {
         inputTokens: event.usage.input_tokens, cacheReadTokens: event.usage.cache_read_input_tokens,
         cacheCreationTokens: event.usage.cache_creation_input_tokens, outputTokens: event.usage.output_tokens,
       });
-      addCost(event.total_cost_usd);
+      claudeCost(event,sid);
       for (const name of Object.keys(event.modelUsage ?? {})) addModel(name);
     } else if (event.type === "turn.completed" && event.usage && typeof event.usage === "object") {
       out.format = "codex-json";
