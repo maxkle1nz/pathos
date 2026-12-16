@@ -25,7 +25,7 @@ function clean(r, s, a, b) {
     r.r.missing === 0 && isInt(r.r.attempts) && isInt(r.r.tokens);
 }
 
-export function nativeIntervals(runs, samples) {
+export function nativeIntervals(runs, samples, destinationAllowed = null) {
   const R = Array.isArray(runs) ? runs.map(runShape) : [];
   const S = Array.isArray(samples) ? samples : [];
   if (R.some((x) => x === null)) return [];
@@ -54,16 +54,21 @@ export function nativeIntervals(runs, samples) {
 
     const rel = R.filter((x) => x.r.parent === b.parent && x.started <= b.at && (x.ended === null || x.ended >= a.at));
     if (rel.length === 0) continue;
+    // Never split mixed intervals or charge a coordinator to the outside project.
+    const destination = rel[0].r.project;
+    const external = destination !== b.project;
+    if (external && !destinationAllowed?.(destination,b.project)) continue;
+    const target = external ? {...b,project:destination} : b;
     const ids = new Set();
     let ok = true;
     for (const x of rel) {
-      if (!clean(x, b, a, b) || ids.has(x.r.id)) { ok = false; break; }
+      if (!clean(x, target, a, b) || ids.has(x.r.id)) { ok = false; break; }
       ids.add(x.r.id);
     }
     if (!ok) continue;
 
-    const key = `${b.project}\u0000${b.client}`;
-    const g = groups.get(key) ?? { project: b.project, client: b.client, windows: 0, runs: 0, attempts: 0, observedTokens: 0, streamTokens: 0 };
+    const key = JSON.stringify([destination,b.client,external]);
+    const g = groups.get(key) ?? { ...(external?{external:true}:{}), project: destination, client: b.client, windows: 0, runs: 0, attempts: 0, observedTokens: 0, streamTokens: 0 };
     g.windows++;
     g.runs += rel.length;
     for (const x of rel) { g.attempts += x.r.attempts; g.streamTokens += x.r.tokens; }

@@ -90,5 +90,30 @@ test('joins native samples only on demand and preserves unknown savings and scop
     assert.equal(netAggregate(netReport(root,undefined,new Set([id]),null,nativeIntervals)).pool.nativeIntervals.windows,0);
     db.prepare("INSERT INTO runs VALUES('x',?,?,'claude',111,120,'exit-ok',1,8,0,'pending',NULL)").run(P,Q);
     assert.equal(inspect().pool.nativeIntervals.windows,0);
+    assert.equal(inspect().pool.externalIntervals.windows,0);
+    db.exec("DELETE FROM runs WHERE id='x'");
+    usage.exec("UPDATE usage SET project='other'");
+    assert.equal(inspect().pool.externalIntervals.observedTokens,300);
+    assert.equal(inspect().pool.nativeIntervals.windows,0);
+    assert.equal(inspect().tokens.net,null);
+    assert.equal(inspect().pool.coordination.observedTokens,null);
+    markOrigin(root,createHash('sha256').update('project:other').digest('hex'),'lab');
+    assert.equal(inspect().pool.externalIntervals.windows,0);
   } finally {db.close();usage.close();}
+});
+
+test("external observations stay apart and never split across destinations",()=>{
+  const rows=[run("a",101,114,{project:Q}),run("b",120,190,{project:Q})];
+  const readings=[smp(100,10),smp(200,150)];
+  const allow=(target,source)=>target===Q && source===J;
+  assert.deepEqual(nativeIntervals(rows,readings),[]);
+  const [g]=nativeIntervals(rows,readings,allow);
+  assert.equal(g.external,true);
+  assert.equal(g.runs,2);
+  assert.equal(g.observedTokens,140);
+  assert.equal(g.project,Q);
+  assert.deepEqual(nativeIntervals(rows,[readings[0],smp(200,150,{project:P})],allow),[]);
+  for(const change of [{missing:1},{state:"failed"},{ended:220},{project:J},{coverage:"team-window"}]){
+    assert.deepEqual(nativeIntervals([rows[0],{...rows[1],...change}],readings,allow),[]);
+  }
 });

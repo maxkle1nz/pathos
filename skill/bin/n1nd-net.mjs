@@ -269,9 +269,11 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
           const at=typeof row.measured==="string"?Date.parse(row.measured):NaN;
           samples.push({...row,at,project:hash("project:"+row.project)});
         }
-        for(const {project:id,...interval} of intervals(runs.filter(r=>parents.has(r.parent)),samples)){
+        const allowExternal=(dest,source)=>origins.get(dest)==="work" && !nonWork.has(dest) &&
+          !nonWork.has(source) && (!origins.has(source) || origins.get(source)==="work") && (!only || only===dest);
+        for(const {project:id,external,...interval} of intervals(runs.filter(r=>parents.has(r.parent)),samples,allowExternal)){
           if(origins.get(id)==="work" && !nonWork.has(id) && inScope(id))
-            (project(id).nativeIntervals??=[]).push(interval);
+            (project(id)[external?"externalIntervals":"nativeIntervals"]??=[]).push(interval);
         }
       });
     }
@@ -365,7 +367,7 @@ export function netAggregate(report){
       baseline:null,netTokens:null,savingsUsd:null,
       // Observed delegation windows between two manual usage marks: separate evidence, never summed with
       // net tokens, savings or explicit coordination, and never split per run.
-      ...(report.intervalsRequested?{nativeIntervals:{windows:0,runs:0,attempts:0,streamTokens:0,observedTokens:null}}:{}),
+      ...(report.intervalsRequested?{externalIntervals:{windows:0,runs:0,attempts:0,streamTokens:0,observedTokens:null},nativeIntervals:{windows:0,runs:0,attempts:0,streamTokens:0,observedTokens:null}}:{}),
       delegationWindows:{windows:0,runs:0,attempts:0,streamTokens:0,missing:0,observedTokens:null}},
     limits:["only valid verified direct/script vs plan/route/dispatch pairs with equal request, model and answer",
       "unpaired attempts and their tokens are reported, never netted","overlapping counter windows are not summed",
@@ -458,8 +460,9 @@ export function netAggregate(report){
     for(const k of ["turns","runs","streamTokens","parentTokens"]) if(valid(w[k])) team[k]+=w[k];
   }
   if(team.turns) team.totalTokens=team.streamTokens+team.parentTokens;
-  for(const p of report.projects) for(const w of p.nativeIntervals||[]){
-    const d=agg.pool.nativeIntervals;
+  for(const kind of ["nativeIntervals","externalIntervals"])
+    for(const p of report.projects) for(const w of p[kind]||[]){
+    const d=agg.pool[kind];
     if(!d)continue;
     for(const k of Object.keys(d))if(valid(w[k]))d[k]=(d[k]??0)+w[k];
   }
@@ -481,6 +484,7 @@ export function netAggregate(report){
     runsWithoutTurnWindow:results.withoutTurnWindow,
     pendingStop:Object.values(coordinators).reduce((n,r)=>n+r.pendingWithoutStop,0),
     missingModelUsage:model.missing,
+    externalWindowsAdditive:false,
     manualWindowsAdditive:false
   };
   return agg;

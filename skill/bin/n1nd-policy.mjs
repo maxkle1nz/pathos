@@ -39,6 +39,9 @@ function classify(request) {
   if (literalPlan(request)) return ["literal", "Plan explicit line ranges before generating code."];
   if (/\b(nao|nunca|never|not|don['’]t|corrij\w*|corrigir|conserte|fix|debug|implemente|implement|invente|invent)\b/.test(t))
     return ["other", "The request may prohibit reuse or require new logic."];
+  if (/\b(?:restaur\w*|recuper\w*|restore|restoring|recover)\b/.test(t) &&
+      /\b(?:copias? de seguranca|backups?)\b/.test(t))
+    return ["other", "Restoring a backup needs a separate review."];
   const existing = /\b(script|programa|comando|automacao)\b.{0,32}\b(pronto|existente|ready|existing)\b|\b(existing|ready|run|execute|rode|use)\b.{0,20}\bscript\b/.test(t);
   const namedScript = /\b(reusar|reuse|reutilizar|reutilize|usar|use|using|with|com|usando|via|rode|run)\s+(?:(?:o|the|script)\s+){0,2}[\w/-]+\.(?:py|mjs|js|cjs|sh|ps1|cmd)(?=$|[\s,;!]|[.](?:\s|$))/.test(t);
   const routine = /\b(?:usando|com|reusar|reutilizar|use)\s+(?:a\s+)?(?:rotina|receita)\s+(?:existente|pronta|d[ao]\s+[\w-]+)\b/.test(t);

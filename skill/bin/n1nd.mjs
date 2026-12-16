@@ -1977,9 +1977,9 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       const data=netReport(missionDataHome(env),rest.length?undefined:projectKey(cwd,env),excludedCatalogs(env),coordinatorIdentity(env),nativeIntervals);
       const aggregate=netAggregate(data);
       emit(JSON.stringify({scope:rest.length?"all-work":"current-work",unavailable:data.unavailable,
-        ...aggregate.pool.nativeIntervals,netTokens:null,savingsUsd:null,
+        ...aggregate.pool.nativeIntervals,externalIntervals:aggregate.pool.externalIntervals,netTokens:null,savingsUsd:null,
         note:"Coordinator activity between native readings may include unrelated work. Never add to other windows or claim as savings.",
-        projects:data.projects.filter(p=>p.nativeIntervals).map(p=>({project:p.project,intervals:p.nativeIntervals}))}));
+        projects:data.projects.filter(p=>p.nativeIntervals||p.externalIntervals).map(p=>({project:p.project,intervals:p.nativeIntervals||[],externalIntervals:p.externalIntervals}))}));
       return 0;
     }
     if (args.length && (args.length!==1 || args[0]!=="--all")) throw Error(help);
@@ -1997,7 +1997,8 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
   if (action === "stats") {
     if (args.length === 1 && args[0] === "--all") {
       const home=missionDataHome(env);
-      const netAccounting=netAggregate(netReport(home,undefined,excludedCatalogs(env),coordinatorIdentity(env)));
+      const {nativeIntervals}=await import("./n1nd-intervals.mjs");
+      const netAccounting=netAggregate(netReport(home,undefined,excludedCatalogs(env),coordinatorIdentity(env),nativeIntervals));
       const metrics=allMetrics(join(home, "n1nd-metrics"),excludedCatalogs(env));
       // savingsUsd is the audited net of valid work pairs, null unless every matched pair group is fully priced.
       console.log(JSON.stringify({...metrics,savingsUsd:netAccounting.usd.net,netAccounting,...readStats(home)}));

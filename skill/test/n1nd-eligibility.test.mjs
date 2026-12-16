@@ -79,3 +79,13 @@ test("explicit syntax checks ordinary scripts without running them",async()=>{
   for(const f of ["../run.py","arquivo",".secret.py"])
     await assert.rejects(capture([...args,f],cwd,env));
 });
+
+test("restore language does not plan a literal copy, explicit ranges still plan",async()=>{
+  const {cwd,env}=fixture();
+  for(const q of ["Testar editor light e restaurar arquivos da cópia de segurança","Restore files from a backup copy","testar editor light e restaurar"]){
+    const a=await capture(["advise",q],cwd,env);
+    assert.equal(a.choice,"direct");
+    assert.ok(!a.opportunities?.includes("plan"));
+  }
+  assert.equal((await capture(["advise","Copie as linhas 1 a 2 de a.py para b.py"],cwd,env)).choice,"plan");
+});

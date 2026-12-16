@@ -55,7 +55,7 @@ unidades:
   skill/bin: { papel: codigo do CLI e dos hooks }
   skill/bin/n1nd-metrics.mjs: { papel: Contar detecções e sugestões por canal, chamadas, arquivos recompilados e reutilizados e recibos locais por projeto sem guardar textos }
   skill/test/n1nd-metrics.test.mjs: { papel: Verificar privacidade e contagem de recibos do N1ND }
-  skill/bin/n1nd-policy.mjs: { papel: Sugerir intervalos em manifestos e briefs de texto antes de gerar código, comparar custos e detectar cópia verificada }
+  skill/bin/n1nd-policy.mjs: { papel: Sugerir intervalos em manifestos e briefs de texto antes de gerar código, comparar custos e detectar cópia verificada e distinguir restauração de backup }
   skill/test/n1nd-policy.test.mjs: { papel: Conferir sinais e limites da recomendação }
   skill/bin/n1nd-meter.mjs: { papel: "Confere os recibos pareados do N1ND e calcula custo e tempo de coordenação com e sem Jev." }
   skill/bin/mission-measurement.mjs: { papel: "mission done mede recibos .usage da API Codex paga sem sessão e separa consumo de preço." }
@@ -150,7 +150,7 @@ unidades:
   skill/bin/n1nd-economy.mjs: { papel: "Calcula a economia entre entregas aceitas em pares, incluindo execução, coordenação, retrabalho e validação." }
   skill/bin/n1nd-find-many.mjs: { papel: "Reconhece pedidos de busca literal, SHA-256 e contagem de linhas ou bytes em até 12 arquivos." }
   skill/bin/n1nd-git.mjs: { papel: "Compara um commit ancestral com o HEAD local e lista arquivos a ler ou descartar, sem incluir mudanças pendentes." }
-  skill/bin/n1nd-intervals.mjs: { papel: "Agrupa por projeto e cliente os tokens observados entre medições nativas e os tokens das execuções completas no intervalo." }
+  skill/bin/n1nd-intervals.mjs: { papel: "Agrupa por projeto e cliente os tokens observados entre medições nativas e os tokens das execuções completas no intervalo. externalIntervals separa coordenação externa sem atribuir economia." }
   skill/bin/n1nd-light-batch.mjs: { papel: "Substitui respostas repetidas no lote por referências sameAs e as expande preservando o queryId de cada consulta." }
   skill/bin/n1nd-manifest.mjs: { papel: "Valida caminhos e hashes SHA-256 de dois manifestos e identifica arquivos novos, removidos, alterados ou inalterados." }
   skill/bin/n1nd-npm-target.mjs: { papel: "Extrai o nome exato do script npm de uma pergunta sobre como executá-lo e preserva maiúsculas e minúsculas." }
