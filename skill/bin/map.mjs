@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, realpathSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { listFindings } from "./found.mjs";
 import { activeDecisions, assertKnownFlags, detectMemoryProject, openMemoryDb, validateMemoryKey } from "./memory.mjs";
@@ -9,6 +10,7 @@ import { mapContext, mapImpact, mapView, showMap } from "./map-view.mjs";
 import { loadCompletedMissions } from "./mission.mjs";
 
 const USAGE = {
+  overlook: "pathos map overlook --project <slug> [--json]",
   build: "pathos map build [--root <dir>] [--manifest <yml>] [--project <slug>] [--json]",
   show: "pathos map show [--project <slug>]",
   impact: "pathos map impact --files a,b [--budget 800] [--project <slug>] [--json]",
@@ -16,6 +18,7 @@ const USAGE = {
   since: "pathos map since <ref|AAAA-MM-DD> [--project <slug>] [--until <ref|data>] [--budget <tokens>] [--json]",
 };
 const FLAGS = {
+  overlook: ["project","json"],
   build: ["root", "manifest", "project", "json"],
   show: ["project"],
   impact: ["files", "budget", "project", "json"],
@@ -168,6 +171,55 @@ export function prepareDeliveryMap(root, projectId, manifest) {
   };
 }
 // JANITOR-END
+// Local handoff metadata only. Never read the external manual or follow a link.
+export function overlookIndex(root, project) {
+  if (!/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(project)) return;
+  const base = realpathSync(root);
+  function local(name, directory = false) {
+    let path = base;
+    for (const part of name.split("/")) {
+      path = join(path, part);
+      let st;
+      try { st = lstatSync(path); } catch (e) { if (e.code === "ENOENT") return false; throw e; }
+      if (st.isSymbolicLink() || realpathSync(path) !== path) throw Error("unsafe");
+      if (path === join(base, name) && !directory) {
+        if (!st.isFile() || st.nlink !== 1 || st.size > 1048576) throw Error("unsupported");
+      } else if (!st.isDirectory()) throw Error("unsupported");
+    }
+    return path;
+  }
+  try {
+    const choices = ["docs/DELTA-OVERLOOK.md", "build/qa-dev1/DELTA-OVERLOOK-" + project + "-v1.md"].filter(f => local(f));
+    if (!choices.length) return;
+    if (choices.length !== 1) return { status:"review", reason:"multiple-deltas" };
+    const delta = choices[0], dir = delta.slice(0,delta.lastIndexOf("/"));
+    const data = readFileSync(local(delta));
+    const lines = new TextDecoder("utf8",{fatal:true}).decode(data).split(/\r?\n/);
+    const rounds = new Map(), duplicates = new Set();
+    let fence;
+    for (const [i,line] of lines.entries()) {
+      if (fence) { if (fence.test(line)) fence = null; continue; }
+      const open = /^ {0,3}(\x60{3,}|~{3,})/.exec(line);
+      if (open) { fence = new RegExp("^ {0,3}"+open[1][0]+"{"+open[1].length+",}\\s*$"); continue; }
+      const match = /^##\s+.*?\b(?:bancada|rodada|round)\s+([1-9]\d{0,6})\b/i.exec(line);
+      if (!match) continue;
+      const n = Number(match[1]);
+      if (rounds.has(n)) duplicates.add(n);
+      rounds.set(n,i+1);
+    }
+    const latest = Math.max(0,...rounds.keys());
+    const deliveries = readdirSync(local(dir,true)).filter(f=>/^ENTREGA-V[1-9]\d{0,6}\.md$/.test(f))
+      .map(f=>Number(f.slice(9,-3))).sort((a,b)=>b-a);
+    const last = deliveries[0], delivery = last && dir+"/ENTREGA-V"+last+".md";
+    const aligned = latest && latest===last && local(delivery) && !duplicates.size && !fence;
+    const guide = "docs/"+project.toUpperCase()+"-CAPACIDADES.md";
+    return {status:aligned?"aligned":"review",scope:"latest-local-round-only",delta,
+      sha256:createHash("sha256").update(data).digest("hex"),round:latest||null,line:rounds.get(latest),
+      duplicateRounds:[...duplicates],delivery,deliveryRound:last||null,
+      capabilities:local(guide)?guide:undefined,playtestVerified:false};
+  } catch { return {status:"review",reason:"unsafe-or-unreadable"}; }
+}
+
 export function runMapCli(args, cwd, out = console.log) {
   const subcommand = args._[1];
   if (args.help || !subcommand) {
@@ -202,6 +254,12 @@ export function runMapCli(args, cwd, out = console.log) {
   }
   const snapshot = loadMap(project);
   if (!snapshot) throw new Error("Sem mapa no catálogo local. Rode pathos map build.");
+  if (subcommand === "overlook") {
+    if (!project || snapshot.id!==project || realpathSync(cwd)!==realpathSync(snapshot.root)) throw Error("Execute na raiz do projeto mapeado. "+usage);
+    const index = overlookIndex(cwd,project) ?? {status:"missing"};
+    out(args.json ? JSON.stringify(index) : [index.status,index.delta,index.line && "L"+index.line,index.delivery,index.capabilities,index.reason].filter(Boolean).join(" · "));
+    return index.status==="aligned" ? 0 : 1;
+  }
   if (subcommand === "impact") {
     if (files.length > 32) throw new Error("Consulte até 32 arquivos por vez.");
     out(mapImpact(snapshot, project, files, budget, args.json));

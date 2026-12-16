@@ -659,9 +659,9 @@ for s in json.load(sys.stdin):
 print(json.dumps(ok))`;
 const sha=data=>createHash('sha256').update(data).digest('hex');
 
-export function syntaxProof(root,env,client,mode='normal',inventory=preflight(root)){
+export function syntaxProof(root,env,client,mode='normal',inventory=preflight(root),recheck=preflight){
   const {answer,receipt}=inventory;
-  const recipes=answer.recipes.filter(r=>['python-test','python-build'].includes(r.kind));
+  const recipes=answer.recipes.filter(r=>['python-test','python-build'].includes(r.kind) || (recheck!==preflight && r.kind==='python-file'));
   if(!recipes.length || answer.skipped.length)throw Error('No complete Python recipe inventory');
   const win=process.platform==='win32';
   const exe=win?path.join(process.env.LOCALAPPDATA,'Programs','Python','Python310','python.exe'):'/usr/bin/python3';
@@ -678,7 +678,7 @@ export function syntaxProof(root,env,client,mode='normal',inventory=preflight(ro
   const label=x=>['codex','claude','hermes'].includes(x)?x:'unknown';
   const result={receipt,operation:'syntax/v1',key,client:label(client),filesChecked:recipes.length,testsExecuted:false};
   const verify=()=>{
-    if(context()!==scope || preflight(root).receipt.answerSha256!==receipt.answerSha256)
+    if(context()!==scope || recheck(root).receipt.answerSha256!==receipt.answerSha256)
       throw Error('Changed during syntax check');
   };
   let db,hits=[];

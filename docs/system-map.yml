@@ -14,7 +14,7 @@ unidades:
   docs/janitor-usage.md: { papel: exemplo canônico do JANITOR nos dois idiomas e nos guias dos agentes }
   docs/janitor.md: { papel: configuração do JANITOR e referência de comandos e scripts }
   docs/janitor-facts.md: { papel: limites operacionais de referência do guia do JANITOR }
-  skill/bin/janitor.mjs: { papel: autorização local do JANITOR por raiz e manifesto, execução e recuperação }
+  skill/bin/janitor.mjs: { papel: autorização local do JANITOR por raiz e manifesto, execução e recuperação e leitura de OVERLOOK }
   skill/bin/janitor-engine.mjs: { papel: validação e atualização dos blocos de documentação a partir das fontes locais }
   skill/bin/janitor-prose.mjs: { papel: "atualização de versões, frases e contagens de arquivos (inline-count) em Markdown por prefixo literal único" }
   skill/bin/janitor-decision.mjs: { papel: "decisão da regra semantic, cache e controle de uso" }
@@ -59,7 +59,7 @@ unidades:
   skill/test/n1nd-policy.test.mjs: { papel: Conferir sinais e limites da recomendação }
   skill/bin/n1nd-meter.mjs: { papel: "Confere os recibos pareados do N1ND e calcula custo e tempo de coordenação com e sem Jev." }
   skill/bin/mission-measurement.mjs: { papel: "mission done mede recibos .usage da API Codex paga sem sessão e separa consumo de preço." }
-  skill/bin/n1nd-gold.mjs: { papel: "busca de testes Python por nome, answerEvidence por recibo, processShadow e review-process por consulta em stats.processReviews, sintomas de processos ou código de erro e analyze manifest/context/regression/economy/routing e preflight de pacotes, submódulos e imports indiretos Python e agrupamento automático de sintaxe com resumo e recipe syntax --batch e stats.syntaxRecipes e stats.syntaxAdoption local e global (--all). git-context/v1 compara commits locais. syntaxLinks vincula recipe syntax --query ao inventário. directReasons e learnedAnswers em stats. preflight avisa sobre imports Python. bind-root isola receitas por origem. stats separa respostas e apply. PostToolUse aprende hash validado. mission plan resolve listas explícitas. syntax/v1 reaproveita provas de sintaxe Python por arquivo e dependências detectadas. preflight/v1 e recipe verificam inventário local. hybrid/v1 deixa interpretação ao agente. compound/v1 combina duas leituras validadas. pathos n1nd mine inventaria verificadores. pathos n1nd cost estima custos. Evidência local por projeto, sem shell." }
+  skill/bin/n1nd-gold.mjs: { papel: "busca de testes Python por nome, answerEvidence por recibo, processShadow e review-process por consulta em stats.processReviews, sintomas de processos ou código de erro e analyze manifest/context/regression/economy/routing e preflight de pacotes, submódulos e imports indiretos Python e agrupamento automático de sintaxe com resumo e recipe syntax --batch e stats.syntaxRecipes e stats.syntaxAdoption local e global (--all). git-context/v1 compara commits locais. syntaxLinks vincula recipe syntax --query ao inventário. directReasons e learnedAnswers em stats. preflight avisa sobre imports Python. bind-root isola receitas por origem. stats separa respostas e apply. PostToolUse aprende hash validado. mission plan resolve listas explícitas. recipe syntax --files verifica scripts avulsos. syntax/v1 reaproveita provas de sintaxe Python por arquivo e dependências detectadas. preflight/v1 e recipe verificam inventário local. hybrid/v1 deixa interpretação ao agente. compound/v1 combina duas leituras validadas. pathos n1nd mine inventaria verificadores. pathos n1nd cost estima custos. Evidência local por projeto, sem shell." }
   skill/test/n1nd-gold.test.mjs: { papel: "Transferência, recusa e preço de cache." }
   skill/bin/n1nd-brief.mjs: { papel: "Monta o briefing L1GHT por referência, verifica hashes e reúne trechos sobrepostos. O catálogo pathos n1nd capabilities lista inventário Python, SHA-256, comparação e contagem de bytes, contagem de linhas, chaves JSON e busca literal. O pool conclui operações locais sem modelo." }
   skill/bin/n1nd-hermes.mjs: { papel: Consulta local opcional pre_llm_call do Hermes com autorização individual e apenas o pedido atual }
@@ -143,7 +143,7 @@ unidades:
   skill/bin/map-since-notice.mjs: { papel: "Compara o mapa salvo com o repositório para avisar o agente sobre mudanças desde a referência." }
   skill/bin/map-since.mjs: { papel: "Compara revisões ou datas e resume mudanças, decisões e entregas no intervalo." }
   skill/bin/map-view.mjs: { papel: "Exibe o mapa, o contexto por arquivo e as rotas de impacto com limites de texto e privacidade." }
-  skill/bin/map.mjs: { papel: "Constrói e salva o System Map e atende consultas de contexto, impacto e histórico." }
+  skill/bin/map.mjs: { papel: "Constrói e salva o System Map e atende consultas de contexto, impacto e histórico. map overlook compara rodadas locais." }
   skill/bin/mission.mjs: { papel: "Registra e encerra missões, confere evidências e aciona o JANITOR em entregas válidas." }
   skill/bin/n1nd-adoption.mjs: { papel: "Conta consultas de sintaxe por resultado e identifica quando um agente reutiliza o cache de outro." }
   skill/bin/n1nd-context.mjs: { papel: "Indica quais arquivos ler ou descartar a partir das mudanças e conta os arquivos que podem ser reutilizados." }

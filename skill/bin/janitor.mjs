@@ -434,6 +434,8 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
     }
     return { root, inheritedFrom: state?.inheritedFrom, enabled: Boolean(state?.enabled && matches), authorized: Boolean(state?.enabled), semantic, diffReview,
       documents: !state?.initial && state?.enabled && matches && state.review ? Object.values(state.review).map(v => v.report) : undefined,
+      overlook: !state?.initial && state?.enabled && matches && state.systemMap?.project
+        ? (await import("./map.mjs")).overlookIndex(root,state.systemMap.project) : undefined,
       systemMap: !state?.initial && state?.enabled && matches ? state.systemMap : undefined,
       hooks: state?.enabled && matches ? hookReceipts(state.hooks) : [],
       manifestMatches: matches, backup: state?.backup || null, at: state?.at || null };
@@ -471,7 +473,8 @@ async function dispatch(action, cwd, hook, allowCerebras = false, infer = true, 
       review: { previous: active ? state.review : undefined } });
     const prior = active ? state.diffReview : null;
     const diff = config.diffReview && await diffPlan(root, dir, config, digest, prior, "check", Boolean(prior?.enabled));
-    return { changed, checked: checked + Number(Boolean(diff)), documents, systemMap, semantic: decision?.summary, diffReview: diff?.report };
+    const overlook = active && config.systemMap?.project ? (await import("./map.mjs")).overlookIndex(root,config.systemMap.project) : undefined;
+    return { changed, checked: checked + Number(Boolean(diff)), documents, systemMap, overlook, semantic: decision?.summary, diffReview: diff?.report };
   }
   if (action === "disable" && !activeState && !stat(join(root, ".git"))?.isFile()) return { enabled: false, changed: [] };
   safeDir(dir, action === "enable" || action === "disable" || Boolean(activeState?.inheritedFrom));

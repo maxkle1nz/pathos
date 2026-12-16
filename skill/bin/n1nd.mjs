@@ -192,7 +192,7 @@ const help = [
   "  pathos n1nd mine | cost '<JSON>'",
   "  pathos n1nd bind-root <registered-project> <work|lab|proof> (recipe sharing only)",
   "  pathos n1nd capabilities  (operation catalog, JSON)",
-  "  pathos n1nd preflight [test|build] | recipe find <terms> | recipe verify <answerSha256> | recipe syntax [--fresh | --query <queryId> | --batch <dir1> <dir2> ... (2-8 child directories)]",
+  "  pathos n1nd preflight [test|build] | recipe find <terms> | recipe verify <answerSha256> | recipe syntax [--files script.py ... | --fresh | --query <queryId> | --batch <dir1> <dir2> ... (2-8 child directories)]",
   "  pathos n1nd brief <mission.brief.json>  (local prompt and receipt; pool --leitura with @brief:mission.brief.json)",
   "  pathos n1nd [--client codex|claude|hermes] read-stream",
   "  pathos n1nd net [--all] [--intervals]",
@@ -630,6 +630,16 @@ function readPattern(cwd,env,request,hit){
   }catch{return;}finally{db?.close();}
 }
 import { GUARD_PROMPT_BLOCK } from "./guard.mjs";
+const syntaxReasonHints={
+  'folder-unavailable':'Use a direct child folder that is a real directory.',
+  'inventory-unavailable':'The recipe inventory could not be read. Retry after checking the folder.',
+  'no-python-recipe':'No Python test or build recipe was found. Try recipe syntax --files script.py.',
+  'inventory-incomplete':'The recipe inventory is incomplete. For syntax alone use recipe syntax --files script.py.',
+  'verifier-failed':'The Python syntax verifier did not complete. Retry once it is available.'
+};
+function unavailableSyntax(folder,reason){
+  return {folder,error:'unavailable',reason,suggestion:syntaxReasonHints[reason]};
+}
 function syntaxBatch(cwd,env,names){
     if(names.length<2 || names.length>8 || new Set(names.map(n=>n.toLowerCase())).size!==names.length ||
        names.some(n=>!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(n) || n.endsWith('.')))
@@ -639,14 +649,19 @@ function syntaxBatch(cwd,env,names){
       try{
         const st=lstatSync(root);
         if(!st.isDirectory() || st.isSymbolicLink())throw Error();
-      }catch{return {folder,error:'unavailable'};}
+      }catch{return unavailableSyntax(folder,'folder-unavailable');}
+      let reason='verifier-failed';
       try{
-        const proof=syntaxProof(root,proofEnv(root,env),metricClient(env));
+        let inventory;
+        try{inventory=preflight(root);}catch{reason='inventory-unavailable';throw Error();}
+        if(inventory.answer.skipped.length){reason='inventory-incomplete';throw Error();}
+        if(!inventory.answer.recipes.some(r=>['python-test','python-build'].includes(r.kind))){reason='no-python-recipe';throw Error();}
+        const proof=syntaxProof(root,proofEnv(root,env),metricClient(env),'normal',inventory);
         metric(root,env,'syntaxRecipe',{mode:'batch',proof});
         return {folder,proof};
       }catch{
         metric(root,env,'syntaxRecipe',{mode:'batch'});
-        return {folder,error:'unavailable'};}
+        return unavailableSyntax(folder,reason);}
     });
     const ok=results.every(r=>r.proof?.syntaxOk===true);
     return {ok,results};
@@ -664,9 +679,9 @@ function groupedSyntax(cwd,env,query,channel){
   trackAdvice(cwd,env,channel,{family:'literal',partial:!answer.ok,localOperation:'syntax-batch/v1'},!answer.ok);
   const remaining=answer.results.filter(r=>!r.proof?.syntaxOk).map(r=>r.folder);
   if(channel==='prompt'||channel==='brief'){
-    answer.results=answer.results.map(({folder,proof,error})=>proof?
+    answer.results=answer.results.map(({folder,proof,error,reason,suggestion})=>proof?
       {folder,syntaxOk:proof.syntaxOk,filesChecked:proof.filesChecked,inventory:proof.receipt?.answerSha256,
-       reused:proof.reused}:{folder,error});
+       reused:proof.reused}:{folder,error,reason,suggestion});
   }
   return {choice:answer.ok?'local':'hybrid',queryId:env[trace]?.id,answer,testsExecuted:false,
     remaining};
@@ -1764,6 +1779,21 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     emit('pathos n1nd dispatch <manifest.json>\nRelative manifest, max 512 KiB, 1-32 agents. Interleaves local batches, no model call.\n{"schema":"pathos-dispatch-v1","agents":[{"agent":"a","files":["a.jobs.json"]}]}');
     return 0;
   }
+  if(action==="recipe" && args[0]==="syntax" && args[1]==="--files"){
+    const files=args.slice(2);
+    if(!files.length || files.length>32 || files.some(f=>!/^([a-zA-Z0-9_-]+[.a-zA-Z0-9_-]*[\\/])*[a-zA-Z0-9_-]+[.a-zA-Z0-9_-]*\.py$/.test(f)))
+      throw Error("Expected 1-32 relative Python file names");
+    function inventory(root){
+      const {sha256}=compareLocal(root,files,1,undefined,262144n);
+      const recipes=files.map((source,i)=>({kind:"python-file",source,sha256:sha256[i]}));
+      return {answer:{recipes,skipped:[]},receipt:{operation:"explicit-files/v1",route:"local",answerSha256:scopeHash(JSON.stringify(recipes))}};
+    }
+    let proof;
+    try{proof=syntaxProof(cwd,proofEnv(cwd,env),metricClient(env),"normal",inventory(cwd),inventory);}
+    finally{metric(cwd,env,"syntaxRecipe",{mode:"single",proof});}
+    emit(JSON.stringify({...proof,dependenciesChecked:false}));
+    return proof.syntaxOk?0:1;
+  }
   if(action==="recipe" && args[0]==="syntax" && args[1]==="--batch"){
     const names=args.slice(2);
     const {ok,results}=syntaxBatch(cwd,env,names);
@@ -1809,11 +1839,11 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
       return 0;
     }
     if(action==="recipe" && args[0]==="find" && args.length>1){
-      const words=args.slice(1).join(" ").toLowerCase().match(/[a-z0-9]+/g)?.map(w=>({compilar:"build",testes:"test",teste:"test"})[w]||w);
+      const words=args.slice(1).join(" ").toLowerCase().match(/[a-z0-9]+/g)?.map(w=>({sintaxe:"python",syntax:"python",compilar:"build",testes:"test",teste:"test"})[w]||w);
       if(!words)throw Error(help);
       const matches=result.answer.recipes.filter(r=>words.every(w=>[r.source,r.kind,r.name].join(" ").toLowerCase().includes(w)));
       metric(cwd,env,"inventory",{action:"find",outcome:matches.length?"matched":"empty"});
-      emit(JSON.stringify({matches,inventoryReceipt:result.receipt,executed:false,skipped:result.answer.skipped}));
+      emit(JSON.stringify({matches,reason:matches.length?undefined:result.answer.skipped.length?"inventory-incomplete":"no-matching-recipe",inventoryReceipt:result.receipt,executed:false,skipped:result.answer.skipped}));
       return 0;
     }
     throw Error(help);

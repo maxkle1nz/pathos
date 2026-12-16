@@ -474,6 +474,15 @@ export function netAggregate(report){
   childArgs.unclassified=Math.max(0,byReason["child-args"]-Object.values(childArgs).reduce((a,b)=>a+b,0));
   const c=agg.pool.coordination;
   c.coverage=!c.intervals?"none":c.intervals<c.calls?"partial":"complete";
+  const {model,results,coordinators}=agg.pool;
+  agg.pool.measurement={
+    netTokensAvailable:agg.pairs>0,
+    pairing:agg.pairs?"verified-pairs":agg.coverage.attempts?"no-valid-pairs":"no-paired-experiment",
+    runsWithoutTurnWindow:results.withoutTurnWindow,
+    pendingStop:Object.values(coordinators).reduce((n,r)=>n+r.pendingWithoutStop,0),
+    missingModelUsage:model.missing,
+    manualWindowsAdditive:false
+  };
   return agg;
 }
 
