@@ -1,6 +1,6 @@
 # PATHOS Specialist
 
-**PRD 0.3 • revisão de arquitetura • 16 de dezembro de 2026 • base 71164c2**
+**PRD 0.4 • decisão após os pilotos • 16 de dezembro de 2026 • base 71164c2**
 
 > Voltar ao trabalho com alguém que conhece a área, sabe o que mudou e consegue provar o que fez.
 
@@ -8,9 +8,34 @@ O delegador atribui uma área a um especialista e acompanha o resultado. Quando 
 
 Este documento propõe um produto. Comandos, tabelas, estados e metas abaixo ainda são especificação. A aprovação do PRD não autoriza implementação, acesso a novos dados, gastos, publicação ou alteração do jogo.
 
-## 0. Decisão de produto após o confronto
+## Decisão de 16/12/2026 após medir continuidade
 
-**Primeira aposta.** Antes de criar qualquer comando, comparar um agente novo, uma sessão retomada e um checkpoint curto por área. Se o ganho vier só da retomada, melhorar a política do pool. Se o checkpoint vencer, começar por uma modalidade de continuidade em leitura. Todas as seções que descrevem comunicação, execução, negociação, reservas e aprendizado são arquitetura alvo, sujeita às portas da seção 11.
+**Não avançar à V1 de registro próprio.** Em uma sequência relacionada e autorizada, avaliar primeiro a retomada nativa identificada. Para tarefas isoladas ou após mudança de confiança, preferir sessão limpa quando o histórico não pagar o custo. Usar checkpoint curto para recuperar ou transferir o trabalho. Essa orientação é experimental. Não há mudança automática de rota. As seções seguintes preservam a visão de produto e o protocolo original para auditoria.
+
+| Evidência | Agente novo | Retomada | Sessão nova com checkpoint |
+|---|---:|---:|---:|
+| Fase zero, aceites finais | 19/20 | 20/20 | 19/20 |
+| Custo equivalente por aceite | US$ 0,111681 | US$ 0,032267 | US$ 0,114748 |
+| Leituras do código | 22 | 7 | 25 |
+| Edições encadeadas, comparação principal | 5/5 | 5/5 | Fora da comparação |
+| Custo equivalente das cinco edições | US$ 0,342318 | US$ 0,215361 | — |
+| Tokens das cinco edições | 260.920 | 433.100 | — |
+
+A fase zero usou Sonnet 5.5 em 60 entregas de leitura com 64 tentativas válidas. Um oráculo determinístico conferiu quatro casos por entrega. O checkpoint C-lite continha o último conjunto de casos e respostas confirmadas, não uma síntese da arquitetura. Nas dependentes, B poupou 76,22% por aceite frente a A. Nas isoladas, B usou 28,66% mais tokens e 8,15% mais tempo. O requisito de C-lite superar B falhou. A conclusão vale para essas tarefas. Não demonstra que o produto completo seja inviável ou que memória de recuperação seja dispensável.
+
+**Teste complementar em código mutável.** Cópias independentes de tell-state.mjs da base ebccbe3. Mesmo esforço medium e mesma assinatura Claude B nos dois braços, com releitura da versão atual. Uma alteração externa antes da terceira tarefa introduziu o bloqueio de mensagens arquivadas. Antes da quarta tarefa, B teve uma interrupção controlada por limite de turnos após uma leitura, sem escrita parcial. O registro de falha foi cobrado e o mesmo ID retomou. A e B passaram em 111 verificações cumulativas cada nas cinco primeiras entregas. A redução equivalente foi de 37,09% para B com 65,99% mais tokens e tempo acumulado semelhante. Isso não comprova recuperação de uma queda durante escrita. A primeira medição de tempo usa duração nativa e validação recuperada após falso positivo do verificador local.
+
+**Sondas adicionais fora da comparação principal.** Ambos passaram na sexta tarefa e na sétima, com troca de Sonnet 5.5 para Haiku 5.5 dentro do mesmo fornecedor. Nessa troca isolada, B custou US$ 0,009243 contra US$ 0,004110 em A. O comando manual de compactação retornou sucesso de processo com uma mensagem de indisponibilidade. Não conta como compactação. Na mesma sessão B, uma carga sintética de registros e uma verificação separada, de volta ao Sonnet, produziram duas fronteiras nativas de compactação. Os três códigos finais dos registros foram recuperados. O modelo identificou as duas obrigações, conferiu a fonte e preservou ambas na oitava edição. Cada braço passou nas 39 verificações finais, 222 verificações cumulativas por braço nas oito edições. A medição cobre as funções isoladas. A projeção SQL do leitor de recados não carrega todos os campos da simulação. Nenhuma edição experimental do mecanismo de mensagens foi integrada ao produto.
+
+**Cobertura econômica.** Na sessão B completa, o leitor de streams precificou 10 de 12 resultados. O total nativo acumulado ficou em US$ 0,753700 equivalentes, conferido com cost-state e valores por modelo. As duas chamadas de carga e recuperação somaram US$ 0,481439, incluindo inferência de leitura e compactação, sem decomposição exclusiva. A soma dos contadores nativos excedeu o uso por chamada em 125.978 tokens. Manter o saldo incompleto quando faltar reconciliação. Não comparar o total B com o de A nesta extensão assimétrica. Todos os custos são equivalentes de tabela, incluindo correções e exceções observadas. Coordenação local sem outro modelo dedicado. A conversa de supervisão, o custo humano indireto, energia e o custo marginal da assinatura não têm atribuição por braço. Zero solicitações de intervenção ao dono durante os ensaios. Economia financeira integral permanece desconhecida.
+
+**Política para o próximo estudo.** Validar sessão, conta, área, permissões e revisão a cada retomada. Revalidar no disco toda referência alterada. Medir custo de escrita e leitura de cache, custo restante até o aceite, tempo e espaço de contexto separadamente. Não tratar cache barato como contexto livre. Considerar a perda de cache ao trocar de modelo. Após interrupção, reconciliar os efeitos antes de repetir. Após compactação, confirmar restrições e evidências antes da escrita. Sem prova nativa ou havendo divergência, parar a escrita e reconstruir a partir de checkpoint verificado. Testar em sequências mais longas, com alterações concorrentes, pressão de contexto simétrica e projetos distintos antes de propor automatização.
+
+Registros de recuperação no PATHOS, missão specialist/20261216, etapas piloto60 e continuidade61. Problema de valor de esforço no pool rastreado em fnd-172. Cobertura parcial na compactação rastreada em inb-356.
+
+## 0. Proposta original após o confronto
+
+**Primeira aposta, já testada.** Antes de criar qualquer comando, comparar um agente novo, uma sessão retomada e um checkpoint curto por área. Se o ganho vier só da retomada, melhorar a política do pool. Se o checkpoint vencer, começar por uma modalidade de continuidade em leitura. Todas as seções que descrevem comunicação, execução, negociação, reservas e aprendizado são arquitetura alvo, sujeita às portas da seção 11.
 
 **V1 reduzida.** Um responsável lógico por área dentro de um projeto. Identidade e escopo mínimo mantidos pelo delegador no catálogo existente, checkpoint L0–L2, prévia de plano e estado. Sem nova autoridade transacional, sem retomada automática concorrente, sem escrita no projeto por especialistas, sem mensageria lateral, workers, L3/L4 ou promoção de receitas. O operador só precisa escolher uma área. As três superfícies propostas são a opção `--area` na missão, `pathos specialist plan --dry-run` e `pathos specialist status`. Padrões conservadores, sem editar JSON. Os nomes são exemplos, não comandos disponíveis.
 
