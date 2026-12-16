@@ -61,6 +61,8 @@ unidades:
   skill/bin/specialist-ledger.mjs: { papel: "Registrar limites, reservas e tentativas em transação local" }
   skill/bin/specialist-tree.mjs: { papel: "Somar custos da árvore sem duplicar sessões" }
   skill/bin/specialist-receipt.mjs: { papel: "Vincular consumo à missão automática e ao registro nativo" }
+  skill/bin/specialist-delta.mjs: { papel: "Conferir o consumo incremental por intervalo Claude" }
+  skill/bin/specialist-read.mjs: { papel: "Despachar leitura sem ferramentas e retomar uma sessão exclusiva" }
   skill/bin/specialist.mjs: { papel: "Identidade de área e retomada por checkpoint sem despacho" }
   skill/bin/specialist-route.mjs: { papel: "Comparar rotas na prévia de uma missão" }
   skill/bin/specialist-proof.mjs: { papel: "Validar referência local por escopo e integridade" }

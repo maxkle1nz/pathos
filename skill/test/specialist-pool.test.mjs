@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdirSync,mkdtempSync,realpathSync,writeFileSync,readFileSync,readdirSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
-import {runPool} from "../bin/pool.mjs";
+import {runPool,injectGuardBlock} from "../bin/pool.mjs";
 import {transaction,configure,reserve,beginSend,reconcile,ledger} from "../bin/specialist-ledger.mjs";
 
 test("real pool binds its own automatic id to the committed permit before an offline child",async()=>{
@@ -43,4 +43,10 @@ test("real pool binds its own automatic id to the committed permit before an off
   assert.equal(readdirSync(join(home,"missions","archive")).length,1);
   writeFileSync(path,"{}");
   assert.throws(()=>reconcile(home,x),/changed/);
+});
+
+test("setting sources is a value, never a guard injection destination",()=>{
+  const {args}=injectGuardBlock("claude",["-p","brief","--setting-sources","user","--max-turns","1"]);
+  assert.equal(args[3],"user");
+  assert.ok(args[1].startsWith("brief\n\n---"));
 });

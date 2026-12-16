@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync,realpathSync,readFileSync,writeFileSync,mkdirSync} from "node:fs";
+import {readdirSync,mkdtempSync,realpathSync,readFileSync,writeFileSync,mkdirSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {DatabaseSync} from "node:sqlite";
-import {recoverAbsent,transaction,configure,reserve,beginSend,cancel,ledger,reconcile} from "../bin/specialist-ledger.mjs";
+import {quarantine,beginRead,recoverAbsent,transaction,configure,reserve,beginSend,cancel,ledger,reconcile} from "../bin/specialist-ledger.mjs";
 const prep=x=>({automaticPool:true,id:"pool-claude-abc-0123456789ab",agent:{client:x.client},model:x.model,
   workspace:x.workspace,account:{name:x.account,paid:false},registrationId:"12345678-1234-1234-1234-123456789abc"});
 const fixture=()=>{
@@ -60,7 +60,7 @@ test("offline schema backup restore, fail closed on future version",()=>{
   writeFileSync(join(copy,name),readFileSync(join(home,name)));
   assert.deepEqual(transaction(copy,db=>ledger(db,x.project,x.root),true),tree());
   const db=new DatabaseSync(join(copy,name));
-  db.exec("PRAGMA user_version=2");db.close();
+  db.exec("PRAGMA user_version=3");db.close();
   assert.throws(()=>transaction(copy,()=>{}),/migration/);
 });
 
@@ -80,4 +80,44 @@ test("rollback on first mutation leaves readable empty ledger",()=>{
   const home=realpathSync.native(mkdtempSync(join(tmpdir(),"rollback64-")));
   assert.throws(()=>transaction(home,()=>{throw Error("fail");}),/fail/);
   assert.equal(transaction(home,()=>true,true),null);
+});
+
+test("upgrade preserves v1 records and makes a restorable offline backup",()=>{
+  const {home,tree,tx}=fixture();
+  const file=join(home,"specialist.sqlite");
+  const before=tree();
+  const db=new DatabaseSync(file);
+  db.exec("DROP TABLE intervals;PRAGMA user_version=1");db.close();
+  assert.throws(()=>tx(()=>{throw Error("rollback");}),/rollback/);
+  tx(db=>assert.equal(db.prepare("PRAGMA user_version").get().user_version,2));
+  assert.deepEqual(tree(),before);
+  const names=readdirSync(home).filter(n=>n.endsWith(".bak"));
+  assert.equal(names.length,1);
+  const copy=join(home,"old");
+  mkdirSync(copy);
+  writeFileSync(join(copy,"specialist.sqlite"),readFileSync(join(home,names[0])));
+  assert.deepEqual(transaction(copy,db=>ledger(db,"test","scope/now"),true),before);
+});
+test("late and duplicate session acquisition cannot commit a second dispatch",()=>{
+  const {x,tx,child,tree}=fixture();
+  const session={sid:"sid",prior:null,ordinal:1,scope:"ctx"};
+  const q=tx(db=>reserve(db,child));
+  tx(db=>beginRead(db,{...child,attemptId:q.attemptId},prep(child),session));
+  const another={...prep(x),registrationId:"12345678-1234-1234-1234-123456789abd",id:"pool-claude-def-0123456789ab"};
+  assert.throws(()=>tx(db=>beginRead(db,x,another,session)),/Session exists/);
+  assert.throws(()=>tx(db=>beginRead(db,x,another,{...session,ordinal:2})),/busy/);
+  assert.equal(tree().nodes.find(n=>n.id==="main").state,"reserved");
+});
+
+test("quarantine frees the holder but retains the debit and refuses reuse",()=>{
+  const {tx,x,tree,home}=fixture();
+  const p=prep(x);
+  tx(db=>beginRead(db,x,p,{sid:"session",ordinal:1,prior:null,scope:"test"}));
+  reconcile(home,x);
+  assert.throws(()=>tx(db=>quarantine(db,x)),/debit/);
+  tx(db=>quarantine(db,{...x,registrationId:p.registrationId,confirm:"hold-full-debit"}));
+  assert.equal(tree().summary.reserved,100);
+  assert.equal(tree().summary.tokens,null);
+  assert.equal(tree().nodes[0].finalState,"UNVERIFIED");
+  assert.throws(()=>tx(db=>beginSend(db,x,p)),/permit/);
 });

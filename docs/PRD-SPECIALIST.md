@@ -1,6 +1,6 @@
 # PATHOS Specialist
 
-**PRD 0.6 • decisão após os pilotos • 16 de dezembro de 2026 • base 71164c2**
+**PRD 0.7 • decisão após os pilotos • 16 de dezembro de 2026 • base 71164c2**
 
 > Voltar ao trabalho com alguém que conhece a área, sabe o que mudou e consegue provar o que fez.
 
@@ -8,11 +8,11 @@ O delegador atribui uma área a um especialista e acompanha o resultado. Quando 
 
 **Atualização de 16/12/2026.** As decisões specialist-produto-1612 e specialist-fable-1612 autorizam desenvolvimento por fases com revisão externa Fable ao término de cada uma. A V1 experimental implementa o catálogo, as provas e as prévias descritas no manual. Sem autorização de execução pela prévia. As decisões de parada e os exemplos a seguir são o histórico anterior à autorização.
 
-Este documento propõe um produto. Comandos, tabelas, estados e metas abaixo ainda são especificação. A aprovação do PRD não autoriza implementação, acesso a novos dados, gastos, publicação ou alteração do jogo.
+**Estado do produto experimental.** A fase 1 introduz reservas transacionais. A fase 2 permite leitura explícita pela assinatura Claude sem ferramentas e retomada por intervalo. O manual descreve os comandos disponíveis. Nenhuma prévia autoriza acesso a novos dados, gastos, publicação ou alteração do jogo.
 
-## Decisão de 16/12/2026 após medir continuidade
+## Histórico da decisão inicial de 16/12/2026
 
-**Não avançar à V1 de registro próprio.** Em uma sequência relacionada e autorizada, avaliar primeiro a retomada nativa identificada. Para tarefas isoladas ou após mudança de confiança, preferir sessão limpa quando o histórico não pagar o custo. Usar checkpoint curto para recuperar ou transferir o trabalho. Essa orientação é experimental. Não há mudança automática de rota. As seções seguintes preservam a visão de produto e o protocolo original para auditoria.
+O piloto inicial recomendou adiar um registro próprio. O dono autorizou depois a construção por fases. Em uma sequência relacionada e autorizada, avaliar primeiro a retomada nativa identificada. Para tarefas isoladas ou após mudança de confiança, preferir sessão limpa quando o histórico não pagar o custo. Usar checkpoint curto para recuperar ou transferir o trabalho. Essa orientação é experimental. Não há mudança automática de rota. As seções seguintes preservam a visão de produto e o protocolo original para auditoria.
 
 | Evidência | Agente novo | Retomada | Sessão nova com checkpoint |
 |---|---:|---:|---:|

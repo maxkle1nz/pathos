@@ -103,7 +103,7 @@ function snapshot(models, usd) {
 }
 
 // Explicit resume only. Read the final record before spawn. Never search by recency.
-function resumeState(home, cwd, args) {
+export function resumeState(home, cwd, args) {
   const id = args[args.indexOf("--resume") + 1];
   if (!home || !cwd || args.indexOf("--resume") < 0 || args.lastIndexOf("--resume") !== args.indexOf("--resume")
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;

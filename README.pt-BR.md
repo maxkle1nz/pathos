@@ -125,6 +125,8 @@ Passe --scope mission --mission m1 ao criar para limitar a uma missão. Confira 
 
 O registro local do Specialist separa saldo reservado de custo medido. Configure limites de chamadas e tokens com pathos specialist budget para projeto, conta e missão. Use pathos specialist reserve para registrar uma intenção, pathos specialist ledger --mission m1 para consultar e pathos specialist cancel para devolver uma reserva antes do envio. A reserva não chama o modelo. Consulte pathos specialist --help.
 
+Com uma reserva Claude de assinatura, pathos specialist read exige --share-proof para enviar uma prova textual autorizada, norte, papel, decisão e pergunta. Use --resume-from NODE em outra reserva da mesma missão para reutilizar a sessão sem reenviar a fonte. A leitura não oferece ferramentas ao modelo. O resultado exige revisão.
+
 Para fechar a pendência use pathos specialist close bots --mission m1 --parent REV --if-version 2. Confira pending no status JSON. Limite de 600 caracteres nos metadados combinados. A missão identifica trabalho local e não implica registro no pool.
 
 ## Reaproveite trabalho com o N1ND

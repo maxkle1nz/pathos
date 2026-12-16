@@ -125,6 +125,8 @@ Add --scope mission --mission m1 at creation to limit the area to one mission. C
 
 The Specialist ledger separates reserved capacity from measured spend. Set project, account and root limits in calls and tokens with pathos specialist budget. Use pathos specialist reserve for intent, pathos specialist ledger --mission m1 to inspect and pathos specialist cancel to release before sending. Reservations do not call a model. See pathos specialist --help.
 
+With a Claude subscription reservation, pathos specialist read requires --share-proof to send approved evidence text, north star, role, decision and question. Add --resume-from NODE on a second reservation in the same mission to reuse the session without retransmitting the source. No tools are offered to the model. Review the answer.
+
 To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
 
 ## Reuse work with N1ND

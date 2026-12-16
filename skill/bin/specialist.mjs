@@ -5,13 +5,15 @@ import {snapshotProof,verifyProof} from "./specialist-proof.mjs";
 import {planRoute} from "./specialist-route.mjs";
 
 import {missionDataHome} from "./mission.mjs";
-import {transaction,configure,reserve,cancel,ledger,reconcile,outstanding,recoverAbsent} from "./specialist-ledger.mjs";
+import {transaction,configure,reserve,cancel,ledger,reconcile,outstanding,recoverAbsent,quarantine} from "./specialist-ledger.mjs";
 
 const usage = [
+  "pathos specialist read AREA --mission ID --node NAME --attempt UUID --question TEXT --share-proof [--resume-from NODE]",
   "pathos specialist budget project|root|account --tokens N --calls N --if-version N [--mission ID | --client CLIENT --account NAME]",
   "pathos specialist reserve AREA --mission ID --node NAME --kind coordinator|worker|review|compact|retry|index [--parent NAME] --tokens N --client CLIENT --account NAME --model MODEL --if-version N",
   "pathos specialist cancel AREA --mission ID --node NAME --attempt UUID",
   "pathos specialist recover AREA --mission ID --node NAME --attempt UUID --registration UUID --confirm verified-no-effect",
+  "pathos specialist quarantine AREA --mission ID --node NAME --attempt UUID --registration UUID --confirm hold-full-debit",
   "pathos specialist reconcile AREA --mission ID --node NAME --attempt UUID [--session UUID --registration UUID]",
   "pathos specialist ledger --mission ID",
   "pathos specialist create AREA [--role TEXT] [--scope project|mission --mission ID]",
@@ -27,9 +29,10 @@ function requireThat(ok,reason=usage) { if(!ok) throw new Error(reason); }
 const states = {activate:["inactive","sleeping"],sleep:["active"],disable:["active","sleeping"],retire:["inactive"]};
 const target = {activate:"active",sleep:"sleeping",disable:"inactive",retire:"retired"};
 const opts = {
+  read:["mission","node","attempt","question","share-proof","resume-from"],
   budget:["mission","client","account","tokens","calls","if-version"],ledger:["mission"],
   reserve:["mission","node","kind","parent","tokens","client","account","model","if-version"],
-  recover:["mission","node","attempt","registration","confirm"],cancel:["mission","node","attempt"],reconcile:["mission","node","attempt","session","registration"],
+  quarantine:["mission","node","attempt","registration","confirm"],recover:["mission","node","attempt","registration","confirm"],cancel:["mission","node","attempt"],reconcile:["mission","node","attempt","session","registration"],
   close:["mission","parent"],create:["role","mission","scope"],edit:["role"],status:[],plan:["mission","dry-run"],
   checkpoint:["mission","next","accept","proof","decision","parent"],
 };
@@ -45,7 +48,7 @@ function parse(argv) {
   const [group,cmd,...rest]=argv;
   const args=rest.flatMap(a=>/^--[^=]+=/.test(a)?[a.slice(0,a.indexOf("=")),a.slice(a.indexOf("=")+1)]:[a]);
   requireThat(Object.hasOwn(opts,cmd)||Object.hasOwn(states,cmd));
-  const catalogWrite=!["plan","status","budget","ledger","reserve","cancel","reconcile","recover"].includes(cmd);
+  const catalogWrite=!["read","plan","status","budget","ledger","reserve","cancel","reconcile","recover","quarantine"].includes(cmd);
   const allow=new Set(["project","json",...(opts[cmd]??[])]);
   if(catalogWrite && cmd!=="create")allow.add("if-version");
   if(group==="mission")allow.add("area");
@@ -55,7 +58,7 @@ function parse(argv) {
     if(!k.startsWith("--")) {pos.push(k);continue;}
     const name=k.slice(2);
     requireThat(allow.has(name)&&!(name in flags));
-    if(["json","dry-run"].includes(name)) flags[name]=true;
+    if(["json","dry-run","share-proof"].includes(name)) flags[name]=true;
     else {i++;requireThat(args[i] && !args[i].startsWith("--"));flags[name]=args[i];}
   }
   const area=group==="mission"?flags.area:pos[0];
@@ -109,15 +112,16 @@ function inspect(view,area,mission) {
     const why=[];
     if(ownerId!==owner.id||roleHash!==hash(owner.role))why.push("identity-changed");
     if(northRev!==north.revision)why.push("north-changed");
+    let decisionText;
     if(decisionId) {
       let valid=false;
-      try {valid=decision(view,decisionId).revision===decisionRev;} catch { /* now a pending review */ }
+      try {const d=decision(view,decisionId);valid=d.revision===decisionRev;decisionText=d.title;} catch { /* now a pending review */ }
       if(!valid)why.push("decision-changed");
     }
     if(!verifyProof(view.root,proof))why.push("proof-changed");
     checkpoints.push({revision:e.revision,mission:task,valid:!why.length,stale:!!why.length,reasons:why,accept:clean(accept,80),next:clean(e.checkpoint.next),
       ...(why.length ? {recovery:"Review source and checkpoint again."} :
-        {proof,decisionId,decisionRev})});
+        {proof,decisionId,decisionRev,decision:decisionText})});
   }
   return {...owner,north:north.quote||north.title,northRevision:north.revision,checkpoints};
 }
@@ -136,7 +140,14 @@ function coordination(cmd,area,f,view) {
   requireThat(missionId(root));
   if(cmd==="ledger")return transaction(home,db=>ledger(db,project,root),true)??{project,mission:root,nodes:[],summary:null};
   requireThat(f.node);
+  if(cmd==="quarantine")return transaction(home,db=>quarantine(db,{...base,confirm:f.confirm,registrationId:f.registration}));
   if(cmd==="recover")return transaction(home,db=>recoverAbsent(db,home,{...base,confirm:f.confirm,registrationId:f.registration}));
+  if(cmd==="read"){
+    requireThat(f["share-proof"]===true && f.attempt && (!f["resume-from"]||slug(f["resume-from"])));
+    const question=clean(f.question,600);
+    return import("./specialist-read.mjs").then(({readSpecialist})=>readSpecialist({home,base,question,resume:f["resume-from"],
+      refresh:()=>inspect(specialistCatalog(view.root,project),area,root)}));
+  }
   if(cmd==="cancel")return transaction(home,db=>cancel(db,base));
   if(cmd==="reconcile")return reconcile(home,{...base,registrationId:f.registration,sessionId:f.session});
   const owner=inspect(view,area,root);

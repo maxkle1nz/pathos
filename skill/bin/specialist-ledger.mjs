@@ -1,14 +1,22 @@
 import {DatabaseSync} from "node:sqlite";
-import {lstatSync,realpathSync,readdirSync} from "node:fs";
+import {readFileSync,lstatSync,realpathSync,readdirSync,copyFileSync,chmodSync,constants} from "node:fs";
 import {join,resolve} from "node:path";
 import {createHash,randomUUID} from "node:crypto";
 import {summarizeTree} from "./specialist-tree.mjs";
+import {missionAccount,resumeState} from "./mission-measurement.mjs";
+import {claudePoint,verifyInterval} from "./specialist-delta.mjs";
 import {readReceipt} from "./specialist-receipt.mjs";
 
 function need(ok,reason){if(!ok)throw new Error(reason);}
 function count(n){need(Number.isSafeInteger(n)&&n>0&&n<=1e9,"Invalid positive budget.");return n;}
 const key=s=>typeof s==="string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(s);
 const stable=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
+const continuity = [
+  "CREATE TABLE intervals (attempt TEXT PRIMARY KEY REFERENCES nodes(attemptId),sid TEXT NOT NULL,ordinal INTEGER NOT NULL,"+
+    "scope TEXT NOT NULL,prior TEXT,point TEXT,context INTEGER,compacted INTEGER NOT NULL DEFAULT 0,UNIQUE(sid,ordinal))",
+  "CREATE UNIQUE INDEX sessionLease ON intervals(sid) WHERE point IS NULL",
+  "PRAGMA user_version=2",
+].join(";\n");
 const schema = [
   "CREATE TABLE caps (scope TEXT PRIMARY KEY, tokens INTEGER NOT NULL, calls INTEGER NOT NULL, version INTEGER NOT NULL)",
   "CREATE TABLE nodes (project TEXT NOT NULL,root TEXT NOT NULL,id TEXT NOT NULL,parent TEXT,kind TEXT NOT NULL,"+
@@ -20,7 +28,7 @@ const schema = [
   "CREATE INDEX roots ON nodes(project,root)",
   "CREATE UNIQUE INDEX holder ON nodes(project,owner) WHERE state IN ('reserved','sending','unknown') AND kind='coordinator'",
   "CREATE TABLE audit (seq INTEGER PRIMARY KEY,project TEXT NOT NULL,node TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL)",
-  "PRAGMA user_version=1",
+  continuity,
 ].join(";\n");
 
 // Separate from Memory. The caller closes the transaction before invoking any external adapter.
@@ -41,7 +49,23 @@ export function transaction(home,fn,readOnly=false){
       if(readOnly)return null;
       db.exec(schema);
     }
-    else need(version===1,"Specialist schema requires an explicit migration.");
+    else if(version===1 && !readOnly){
+      need(db.prepare("PRAGMA journal_mode").get().journal_mode==="delete","Offline migration required.");
+      const digest=file=>createHash("sha256").update(readFileSync(file)).digest("hex");
+      const sourceHash=digest(path),backup=path+".v1-"+sourceHash+".bak";
+      if(!lstatSync(backup,{throwIfNoEntry:false})){
+        copyFileSync(path,backup,constants.COPYFILE_EXCL);
+        chmodSync(backup,0o600);
+      }
+      const bs=lstatSync(backup);
+      need(bs.isFile() && bs.nlink===1 && digest(backup)===sourceHash,"Unsafe migration backup.");
+      const old=new DatabaseSync(backup,{readOnly:true});
+      try{
+        need(old.prepare("PRAGMA integrity_check").get().integrity_check==="ok" &&
+          old.prepare("PRAGMA user_version").get().user_version===1,"Unverified backup.");
+      }finally{old.close();}
+      db.exec(continuity);
+    }else need(version===2 || (version===1 && readOnly),"Specialist schema requires an explicit migration.");
     const result=fn(db);
     need(!result?.then,"Async work is forbidden inside the coordinator transaction.");
     db.exec("COMMIT");
@@ -132,6 +156,12 @@ function publicNode(row){
 export function ledger(db,project,root){
   const rows=db.prepare("SELECT * FROM nodes WHERE project=? AND root=? ORDER BY rowid").all(project,root);
   if(!rows.length)return null;
+  if(db.prepare("PRAGMA user_version").get().user_version===2){
+    for(const node of rows){
+      const interval=db.prepare("SELECT sid,ordinal,context,compacted FROM intervals WHERE attempt=?").get(node.attemptId);
+      if(interval)Object.assign(node,{sessionId:interval.sid,interval:interval.ordinal,context:interval.context,compacted:!!interval.compacted});
+    }
+  }
   const roots=rows.filter(r=>r.parent===null);
   const id=(roots.find(r=>r.state!=="cancelled")??roots.at(-1)).id;
   const byId=new Map(rows.map(r=>[r.id,r]));
@@ -183,12 +213,26 @@ export function reconcile(home,x){
   need(row && row.root===x.root && row.area===x.area && row.workspace===x.workspace && row.attemptId===x.attemptId &&
     ["sending","unknown","observed","done"].includes(row.state),"No matching dispatch.");
   const {externalId:id,workspace,client,account,model}=row;
-  const sessionId=row.sessionId??x.sessionId,registrationId=row.registrationId??x.registrationId;
+  const interval=transaction(home,db=>db.prepare("PRAGMA user_version").get().user_version===1?undefined:
+    db.prepare("SELECT * FROM intervals WHERE attempt=?").get(row.attemptId),true);
+  const sessionId=interval?.sid??row.sessionId??x.sessionId,registrationId=row.registrationId??x.registrationId;
+  need(!x.sessionId || x.sessionId===sessionId,"Wrong session.");
   need(!x.registrationId || registrationId===x.registrationId,"Wrong registration.");
   const receipt=readReceipt(home,{id,workspace,client,account,model,registrationId,sessionId});
+  let point=x.point;
+  if(receipt && interval && !point && !row.receipt){
+    try{
+      const auth=missionAccount(client,account,process.env);
+      const native=resumeState(auth.home,workspace,["--resume",sessionId]);
+      if(native?.state.verified)point=claudePoint({type:"result",session_id:sessionId,
+        modelUsage:native.state.models,total_cost_usd:native.state.usd},model);
+    }catch{/* an unavailable point never authorizes continuation */}
+  }
+  const exact=!interval || (point?.model===model && verifyInterval(JSON.parse(interval.prior),point,receipt));
   return transaction(home,db=>{
     const current=get(db,x.project,x.id);
     need(current?.attemptId===row.attemptId && current.state===row.state,"Concurrent reconciliation.");
+    if(row.state==="done" && !row.receipt)return publicNode(row);
     if(row.receipt){
       need(receipt?.sha256===row.receipt,"Receipt changed. Review required.");
       return publicNode(row);
@@ -199,9 +243,16 @@ export function reconcile(home,x){
         log(db,x.project,x.id,"unknown");
       }
     }else{
-      db.prepare("UPDATE nodes SET state='observed',registrationId=?,sessionId=?,tokens=?,costUsd=?,receipt=?,finalState=? WHERE attemptId=?")
-        .run(registrationId,sessionId,receipt.tokens,receipt.costUsd,receipt.sha256,receipt.finalState,row.attemptId);
-      log(db,x.project,x.id,"observed");
+      // A verified receipt with no matching cumulative point is terminal. Never reuse the session.
+      db.prepare("UPDATE nodes SET state=?,registrationId=?,sessionId=?,tokens=?,costUsd=?,receipt=?,finalState=? WHERE attemptId=?")
+        .run(exact?"observed":"done",registrationId,interval && interval.ordinal>1?null:sessionId,
+          receipt.tokens,receipt.costUsd,receipt.sha256,receipt.finalState,row.attemptId);
+      if(interval){
+        const resumable=exact && x.point && !x.compacted && !x.quarantine;
+        need(db.prepare("UPDATE intervals SET point=?,context=?,compacted=? WHERE attempt=? AND point IS NULL")
+          .run(JSON.stringify(exact?point:null),resumable?x.context??null:null,x.compacted?1:0,row.attemptId).changes===1,"Lost interval.");
+      }
+      log(db,x.project,x.id,exact?"observed":"closed-unverified-interval");
       if(receipt.tokens>row.reserved)log(db,x.project,x.id,"over-budget");
     }
     return publicNode(get(db,x.project,x.id));
@@ -226,6 +277,42 @@ export function recoverAbsent(db,home,x){
   }
   need(!db.prepare("SELECT 1 FROM nodes WHERE project=? AND parent=? AND state!='cancelled'").get(row.project,row.id),"Resolve children first.");
   db.prepare("UPDATE nodes SET state='cancelled' WHERE attemptId=?").run(row.attemptId);
+  db.prepare("DELETE FROM intervals WHERE attempt=? AND point IS NULL").run(row.attemptId);
   log(db,x.project,x.id,"operator-verified-no-effect");
+  return publicNode(get(db,x.project,x.id));
+}
+
+// A new node per invocation. The previous completed interval remains immutable.
+// Concurrent resumes of one predecessor cannot both acquire the following ordinal.
+export function beginRead(db,x,prepared,session) {
+  const id=beginSend(db,x,prepared);
+  const {sid,prior,ordinal,scope}=session;
+  const last=db.prepare("SELECT i.*,n.state,n.finalState FROM intervals i JOIN nodes n ON n.attemptId=i.attempt WHERE sid=? ORDER BY ordinal DESC LIMIT 1").get(sid);
+  if(ordinal===1)need(!last && !db.prepare("SELECT 1 FROM nodes WHERE sessionId=?").get(sid) && prior===null,"Session exists.");
+  else need(last?.state==="observed" && last.finalState==="DONE" && !last.compacted && last.scope===scope &&
+    last.ordinal+1===ordinal && last.point && last.point===JSON.stringify(prior),"Stale or busy session.");
+  db.prepare("INSERT INTO intervals(attempt,sid,ordinal,scope,prior) VALUES(?,?,?,?,?)")
+    .run(x.attemptId,sid,ordinal,scope,JSON.stringify(prior));
+  return id;
+}
+export function previousRead(db,row,source,scope) {
+  const old=get(db,row.project,source);
+  need(old && old.root===row.root && old.owner===row.owner && old.state==="observed" && old.finalState==="DONE","Unknown predecessor.");
+  const interval=db.prepare("SELECT * FROM intervals WHERE attempt=?").get(old.attemptId);
+  need(interval && interval.scope===scope && interval.point && !interval.compacted &&
+    interval.context>0 && interval.context<90000,"Session needs a fresh start.");
+  return {sid:interval.sid,prior:JSON.parse(interval.point),ordinal:interval.ordinal+1,context:interval.context,scope};
+}
+
+// The operator can quarantine an unresolved execution without claiming it was free.
+// The original debit still counts against all three limits. No session may resume it.
+export function quarantine(db,x) {
+  const row=get(db,x.project,x.id);
+  need(x.confirm==="hold-full-debit" && row?.state==="unknown" && row.workspace===x.workspace &&
+    row.root===x.root && row.area===x.area && row.attemptId===x.attemptId &&
+    row.registrationId===x.registrationId,"Expected an unresolved attempt and explicit full debit.");
+  db.prepare("UPDATE nodes SET state='done',finalState='UNVERIFIED' WHERE attemptId=?").run(row.attemptId);
+  db.prepare("UPDATE intervals SET point='null',context=NULL WHERE attempt=? AND point IS NULL").run(row.attemptId);
+  log(db,x.project,x.id,"operator-quarantine-hold-debit");
   return publicNode(get(db,x.project,x.id));
 }

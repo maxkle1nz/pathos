@@ -32,7 +32,7 @@ function same(a, b) {
 }
 
 // Hash the original bytes. Validation never turns the evidence into instructions.
-function capture(root, path) {
+function capture(root, path, expected) {
   requireSafe(typeof root === "string" && isAbsolute(root) && !/^[\\/]{2}/.test(root));
   requireSafe(typeof path === "string" && path.length > 0 && path.length <= 240);
   const parts = path.split("/");
@@ -53,10 +53,20 @@ function capture(root, path) {
     requireSafe(same(stat, fstatSync(fd, { bigint: true })) && same(stat, locate(root, parts).stat));
     const text = new TextDecoder("utf-8", { fatal: true }).decode(data);
     if (text.trim()) checkText(text, "proof", { maxBytes: LIMIT });
-    return { path, sha256: createHash("sha256").update(data).digest("hex"), bytes: data.length };
+    const sha256=createHash("sha256").update(data).digest("hex");
+    if(expected){
+      requireSafe(expected.sha256===sha256 && expected.bytes===data.length && data.length<=8192 && text.trim());
+      return text;
+    }
+    return {path,sha256,bytes:data.length};
   } finally {
     closeSync(fd);
   }
+}
+
+export function readProofText(root,proof) {
+  try{return capture(root,proof.path,proof);}
+  catch{throw new Error("Specialist requires current nonempty UTF-8 evidence up to 8192 bytes.");}
 }
 
 export function snapshotProof(root, relative) {

@@ -10,7 +10,7 @@ function validate(nodes) {
   requireTree(Array.isArray(nodes) && nodes.length && nodes[0], "missing root");
   const {project, root} = nodes[0];
   requireTree(identifier(project) && identifier(root), "scope");
-  const parents = new Map(), attempts = new Set(), sessions = new Set();
+  const parents = new Map(), attempts = new Set(), sessions = new Map();
   for (const n of nodes) {
     requireTree(n && n.project === project && n.root === root, "mixed scope");
     requireTree(identifier(n.id) && !parents.has(n.id), "node id");
@@ -20,8 +20,11 @@ function validate(nodes) {
     requireTree(count(n.reserved) && (n.tokens === null || count(n.tokens)), "token count");
     requireTree(n.costUsd === null || (Number.isFinite(n.costUsd) && n.costUsd >= 0), "cost");
     if (n.sessionId != null) {
-      requireTree(identifier(n.sessionId) && !sessions.has(n.sessionId), "session id");
-      sessions.add(n.sessionId);
+      const seen=sessions.get(n.sessionId)??new Set();
+      requireTree(identifier(n.sessionId) && (!seen.size || (n.interval && !seen.has(null))) &&
+        (n.interval===undefined || (count(n.interval)&&n.interval>0)) && !seen.has(n.interval??null),"session id");
+      seen.add(n.interval??null);
+      sessions.set(n.sessionId,seen);
     }
     if (n.state === "cancelled") {
       requireTree(n.sessionId == null && !n.tokens && !n.costUsd, "cancelled after dispatch");
@@ -29,6 +32,8 @@ function validate(nodes) {
     parents.set(n.id, n.parent);
     attempts.add(n.attemptId);
   }
+  for(const ordinals of sessions.values())if(!ordinals.has(null))
+    for(let i=1;i<=ordinals.size;i++)requireTree(ordinals.has(i),"missing interval");
   requireTree(parents.has(root), "missing root");
   // Mark paths reaching the root once, without recursion for deep chains.
   const rooted = new Set([root]);
