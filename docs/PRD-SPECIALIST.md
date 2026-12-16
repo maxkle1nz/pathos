@@ -264,6 +264,8 @@ Headlight sugere fatos com fonte. O verificador confirma o que for objetivo. Dec
 
 ## 7. Critérios de aceite, privacidade e orçamento
 
+Em leituras com gabarito independente, o delegador pode fixar os hashes antes da execução com pathos specialist expect e revalidar a resposta com pathos specialist verify-read. Só a leitura é conferida. A missão continua sob revisão. A credencial é uma capacidade local. Quem controla o perfil e o catálogo local também pode substituir credenciais. Use somente com workers isolados das credenciais e sem acesso administrativo ao catálogo. Um gabarito incorreto pode reprovar uma resposta verdadeira. O critério é a igualdade textual, sem garantia semântica.
+
 A camada de aceite existente admite contratos delimitados para cálculos e relatórios com prova prévia. Conferir um hash não autentica o produtor. Um resumo de testes não comprova execução nova. Para aceitar builds ou testes novos, vincular o produtor autorizado, revisão, ambiente, parâmetros, arquivos e resultado ao recibo antes de dispensar o revisor. Conteúdo fornecido pelo executor não vira prova independente. Mudança posterior invalida o aceite no momento de consumo. Zero aprovações automáticas de trabalho subjetivo. A regra de aprovação de main, publicação e decisões humanas continua separada.
 
 - Aplicar a interseção de permissões do dono, projeto, missão, especialista, worker e ferramenta. Negar por padrão. Revalidar no despacho, acesso e integração. Nenhum prompt, arquivo ou recado concede autoridade.

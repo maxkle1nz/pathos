@@ -21,6 +21,15 @@ From the source root, run `node bin/install.mjs codex` or `node bin/install.mjs 
 
 At an enrolled project root with a north star, keep an area identity and recover the next action in a fresh session. Use a non-sensitive local text file as evidence. Preview checks the current version without calling models.
 
+For reads with an independent reference answer, the delegator can pin the hashes before execution with pathos specialist expect and revalidate with pathos specialist verify-read. Only the read is checked. Mission approval remains separate.
+
+After reserving a worker and before the first read, pipe only the private delegator credential to each of these commands through stdin. Never expose it to a worker or store it in arguments or logs.
+
+    pathos specialist expect NODE --mission ID --attempt UUID --question-sha256 HEX --answer-sha256 HEX [--route local|remote|either] [--fresh-session]
+    pathos specialist verify-read NODE --mission ID --attempt UUID
+
+Run the normal specialist read between them. Derive lowercase SHA256 from the exact UTF-8 question and expected answer after JavaScript trim, ignoring outer whitespace only. For remote answers use the adapter text with CRLF or CR normalized to LF. Use --route local with --prefer-local to keep the read on this computer. Use --route remote --fresh-session to refuse a resume. By default either route is allowed. Check route and interval on the result. After rotating a delegator, cancel unused attempts and reserve again. For local reads use the JSON representation, including quotes around string values. Hashes of short predictable answers can be guessed. Use only independent, nonsensitive expectations. A different question fails before sending. Contract registration is optional and immutable. A mismatch consumes the attempt. Review any mismatch, missing verdict, changed policy, lost receipt or rotated seat. Use verify-read immediately before relying on the answer and match answerSha256 to the actual output. A historical exact-match event alone is insufficient. The read returns acceptance.status accepted or rejected only when contracted. The top-level accepted stays false. No approval of drafts, edits, the whole mission, or publication. A trusted local operator can rotate seats. This protocol does not isolate an untrusted process with local administrator access.
+
 At an enrolled root, use pathos specialist assign docs --mission m1 --proof package.json to create an active area with its first checkpoint. Use nonblank UTF-8 evidence up to 8192 bytes. Scope defaults to this mission. Choose --scope project for a durable area. This local operation never authorizes model calls or project edits. Repeating an identical initial assignment reuses its revisions while the proof and decisions remain valid. For an existing area use status, then checkpoint with the current version and parent when applicable. Add --next, --accept, --decision and --role to specify intent. Defaults require a separate review and never establish automatic acceptance.
 
 ~~~sh

@@ -1,3 +1,4 @@
+import {checkExact,settleExact} from "./specialist-exact.mjs";
 import {createHash} from "node:crypto";
 import {catalogRequest} from "./n1nd.mjs";
 import {composeBrief} from "./n1nd-brief.mjs";
@@ -21,6 +22,7 @@ export function localRead({home,base,question,refresh,env=process.env}){
     need(row && row.root===base.root && row.workspace===base.workspace && row.area===base.area &&
       row.attemptId===base.attemptId && row.kind==="worker");
     const proof=validate(row);
+    const contract=checkExact(db,row,question,refresh);
     const {answer,receipt}=composeBrief(row.workspace,spec);
     need(receipt.route==="local" && receipt.refs.length===1 && receipt.refs[0].path===file &&
       receipt.refs[0].sha256===proof.sha256 && receipt.answerSha256===hash(answer) && Object.hasOwn(answer,file));
@@ -37,7 +39,8 @@ export function localRead({home,base,question,refresh,env=process.env}){
         .run(digest,row.attemptId).changes===1);
       db.prepare("INSERT INTO audit(project,node,action,at) VALUES(?,?,?,?)").run(row.project,row.id,"n1nd-"+receipt.operation,Date.now());
     }
-    return {project:row.project,mission:row.root,node:row.id,local:true,reused,answer:JSON.stringify(answer[file]),
+    const acceptance=settleExact(db,home,row,contract,refresh,JSON.stringify(answer[file]));
+    return {...(acceptance?{acceptance}:{}),project:row.project,mission:row.root,node:row.id,local:true,reused,answer:JSON.stringify(answer[file]),
       tokens:0,costUsd:0,receipt:digest,verification:receipt,accepted:false};
   });
 }

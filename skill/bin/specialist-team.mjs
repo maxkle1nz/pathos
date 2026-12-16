@@ -1,3 +1,4 @@
+import {exactCommand} from "./specialist-exact.mjs";
 import {artifact} from "./specialist-artifact.mjs";
 import {reviewDraft} from "./specialist-draft.mjs";
 import {randomBytes} from "node:crypto";
@@ -11,6 +12,8 @@ export const teamUsage = [
   "pathos specialist seats --mission ID --local-operator",
   "pathos specialist bind AREA|delegator --mission ID --if-version EPOCH --local-operator [--revoke]",
   "All other team commands require a private credential via stdin and --mission ID.",
+  "pathos specialist expect NODE --attempt UUID --question-sha256 HEX --answer-sha256 HEX [--route local|remote|either] [--fresh-session]",
+  "pathos specialist verify-read NODE --attempt UUID",
   "pathos specialist send TARGET --kind question|answer|info|blocked|delivery|dependency|invalidation|file.released --op KEY --text TEXT [--reply SEQ]",
   "pathos specialist inbox|team",
   "pathos specialist draft|accept-draft|stage-draft|show-draft|undo-draft FENCE --digest SHA256",
@@ -21,6 +24,7 @@ export const teamUsage = [
   "pathos specialist resolve-claim FENCE --confirm reviewed",
 ].join("\n");
 const options={
+  expect:["attempt","question-sha256","answer-sha256","route","fresh-session"],"verify-read":["attempt"],
   "show-draft":["digest"],"stage-draft":["digest"],draft:["digest"],"accept-draft":["digest"],"undo-draft":["digest"],seats:["local-operator"],bind:["if-version","local-operator","revoke"],send:["kind","op","text","reply"],inbox:[],team:[],
   ack:["state"],dismiss:[],prioritize:[],claim:["files"],renew:[],release:[],"resolve-claim":["confirm"],
 };
@@ -45,12 +49,13 @@ function parse([cmd,...args],{missionId,slug}){
   const f=Object.create(null);
   const name=["seats","team","inbox","claim"].includes(cmd)?null:args.shift();
   if(["bind","send"].includes(cmd))need(slug(name));
+  else if(["expect","verify-read"].includes(cmd))need(/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name??""));
   else if(name!==null)need(integer(name)>0);
   while(args.length){
     const flag=args.shift();
     const k=flag.slice(2);
     need(flag.startsWith("--") && (k==="mission"||options[cmd].includes(k)) && !(k in f));
-    f[k]=["local-operator","revoke"].includes(k)?true:args.shift();
+    f[k]=["local-operator","revoke","fresh-session"].includes(k)?true:args.shift();
     need(f[k] && !String(f[k]).startsWith("--"));
   }
   need(missionId(f.mission));
@@ -224,6 +229,7 @@ export function runTeam(argv,ctx){
     }
     const actor=[...seats.values()].find(s=>s.credential===credential);
     need(actor && valid(actor.area,actor.epoch,false),"Invalid or stale team credential.");
+    if(["expect","verify-read"].includes(cmd))return exactCommand({db,home,view,inspect:ctx.inspect,actor,cmd,name,f});
     if(cmd.endsWith("draft")){
       need(actor.area===lead && /^[a-f0-9]{64}$/.test(f.digest));
       const request={cmd,home,db,view,team,fence:integer(name),mission:f.mission,digest:f.digest,inspect:ctx.inspect};
