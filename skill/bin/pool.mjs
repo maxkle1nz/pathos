@@ -1788,6 +1788,7 @@ export async function runPool(tool, rawChildArgs, options = {}) {
 // JANITOR-POOL-END
 
 async function runPoolMeasured(tool, rawChildArgs, {
+  specialistPermit = null,
   delivery,
   account = null,
   allowPaid = false,
@@ -2308,6 +2309,11 @@ async function runPoolMeasured(tool, rawChildArgs, {
       }) : null;
       let res, mixedDone = null, mixedError = null;
       try {
+        if(specialistPermit){
+          if(!autoRecord || !readOnly || allowPaid || acc.paid || autoRecord.account.name!==acc.name || autoRegistered)
+            throw new Error("Specialist requires an exclusive automatic subscription run.");
+          if(specialistPermit(autoRecord)!==autoRecord.id)throw new Error("Specialist dispatch denied.");
+        }
         res = await spawnAttempt(resolvedBin, currentArgs, {
           cwd: currentCwd, env: childEnv, stdout: inlineMixed ? {write(){return true;}} : stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
         });

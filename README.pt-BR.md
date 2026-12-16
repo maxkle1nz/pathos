@@ -123,6 +123,8 @@ pathos specialist status bots --json
 
 Passe --scope mission --mission m1 ao criar para limitar a uma missão. Confira a versão antes de editar e informe --parent com a última revisão para substituir um checkpoint. Se mudar a prova, a função ou o norte, revise a fonte. A rota permanece bloqueada sem confirmação de alvo e orçamento. A identidade não autoriza escrita.
 
+O registro local do Specialist separa saldo reservado de custo medido. Configure limites de chamadas e tokens com pathos specialist budget para projeto, conta e missão. Use pathos specialist reserve para registrar uma intenção, pathos specialist ledger --mission m1 para consultar e pathos specialist cancel para devolver uma reserva antes do envio. A reserva não chama o modelo. Consulte pathos specialist --help.
+
 Para fechar a pendência use pathos specialist close bots --mission m1 --parent REV --if-version 2. Confira pending no status JSON. Limite de 600 caracteres nos metadados combinados. A missão identifica trabalho local e não implica registro no pool.
 
 ## Reaproveite trabalho com o N1ND

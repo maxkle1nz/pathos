@@ -32,6 +32,18 @@ pathos specialist status bots --json
 
 Add --scope mission --mission m1 at creation to limit the area to one mission. Check the version before edits and supply --parent with the latest checkpoint revision on updates. Recheck changed evidence, role or north star. Routing stays blocked without a confirmed target and budget. Identity grants no write access.
 
+The Specialist ledger separates reserved capacity from measured spend. Set project, account and root limits in calls and tokens with pathos specialist budget. Use pathos specialist reserve for intent, pathos specialist ledger --mission m1 to inspect and pathos specialist cancel to release before sending. Reservations do not call a model. See pathos specialist --help.
+
+~~~sh
+pathos specialist budget project --tokens 200000 --calls 4 --if-version 0
+pathos specialist budget account --client claude --account b --tokens 200000 --calls 4 --if-version 0
+pathos specialist budget root --mission m1 --tokens 100000 --calls 2 --if-version 0
+pathos specialist reserve bots --mission m1 --node lead --kind coordinator --tokens 50000 --client claude --account b --model claude-sonnet-5-5 --if-version 2
+pathos specialist ledger --mission m1
+~~~
+
+Use a new node ID per project. Children require --parent with the coordinator or worker node. Version zero creates a limit. Updates require its current version. Account limits are shared across projects in this local catalog. No automatic renewal. Reserve only in an isolated trial with an active checkpoint. To cancel, pass AREA --mission ID --node NAME --attempt UUID. After a send, only pathos specialist reconcile with the same arguments plus --registration UUID --session ID can check the exact pool receipt. A missing receipt holds the debit. No public send operation in this phase. Only after independent confirmation that a lost attempt had no effect, the operator may use pathos specialist recover with the same area, mission, node, attempt and registration plus --confirm verified-no-effect. A live or archived mission blocks this operation. Never infer absence from a timeout. Cancelled roots may be replaced using a new node ID. An observed receipt proves usage only. Local operator controls are not permissions for shared writes or paid APIs.
+
 To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
 
 ## N1ND in the agent workflow

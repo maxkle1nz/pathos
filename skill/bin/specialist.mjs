@@ -4,7 +4,16 @@ import {checkText} from "./n1nd-brief.mjs";
 import {snapshotProof,verifyProof} from "./specialist-proof.mjs";
 import {planRoute} from "./specialist-route.mjs";
 
+import {missionDataHome} from "./mission.mjs";
+import {transaction,configure,reserve,cancel,ledger,reconcile,outstanding,recoverAbsent} from "./specialist-ledger.mjs";
+
 const usage = [
+  "pathos specialist budget project|root|account --tokens N --calls N --if-version N [--mission ID | --client CLIENT --account NAME]",
+  "pathos specialist reserve AREA --mission ID --node NAME --kind coordinator|worker|review|compact|retry|index [--parent NAME] --tokens N --client CLIENT --account NAME --model MODEL --if-version N",
+  "pathos specialist cancel AREA --mission ID --node NAME --attempt UUID",
+  "pathos specialist recover AREA --mission ID --node NAME --attempt UUID --registration UUID --confirm verified-no-effect",
+  "pathos specialist reconcile AREA --mission ID --node NAME --attempt UUID [--session UUID --registration UUID]",
+  "pathos specialist ledger --mission ID",
   "pathos specialist create AREA [--role TEXT] [--scope project|mission --mission ID]",
   "pathos specialist status [AREA] [--project SLUG] [--json]",
   "pathos specialist edit AREA --role TEXT --if-version N",
@@ -18,6 +27,9 @@ function requireThat(ok,reason=usage) { if(!ok) throw new Error(reason); }
 const states = {activate:["inactive","sleeping"],sleep:["active"],disable:["active","sleeping"],retire:["inactive"]};
 const target = {activate:"active",sleep:"sleeping",disable:"inactive",retire:"retired"};
 const opts = {
+  budget:["mission","client","account","tokens","calls","if-version"],ledger:["mission"],
+  reserve:["mission","node","kind","parent","tokens","client","account","model","if-version"],
+  recover:["mission","node","attempt","registration","confirm"],cancel:["mission","node","attempt"],reconcile:["mission","node","attempt","session","registration"],
   close:["mission","parent"],create:["role","mission","scope"],edit:["role"],status:[],plan:["mission","dry-run"],
   checkpoint:["mission","next","accept","proof","decision","parent"],
 };
@@ -33,9 +45,9 @@ function parse(argv) {
   const [group,cmd,...rest]=argv;
   const args=rest.flatMap(a=>/^--[^=]+=/.test(a)?[a.slice(0,a.indexOf("=")),a.slice(a.indexOf("=")+1)]:[a]);
   requireThat(Object.hasOwn(opts,cmd)||Object.hasOwn(states,cmd));
-  const write=!["plan","status"].includes(cmd);
+  const catalogWrite=!["plan","status","budget","ledger","reserve","cancel","reconcile","recover"].includes(cmd);
   const allow=new Set(["project","json",...(opts[cmd]??[])]);
-  if(write && cmd!=="create")allow.add("if-version");
+  if(catalogWrite && cmd!=="create")allow.add("if-version");
   if(group==="mission")allow.add("area");
   const flags=Object.create(null), pos=[];
   for(let i=0;i<args.length;i++){
@@ -47,12 +59,12 @@ function parse(argv) {
     else {i++;requireThat(args[i] && !args[i].startsWith("--"));flags[name]=args[i];}
   }
   const area=group==="mission"?flags.area:pos[0];
-  requireThat((cmd==="status" && !pos.length) || (pos.length===1 && slug(area)));
+  requireThat(cmd==="ledger"?!pos.length:(cmd==="status" && !pos.length) || (pos.length===1 && slug(area)));
   if(group==="mission")requireThat(cmd==="plan" && pos[0].trim());
   if(cmd==="plan")requireThat(flags["dry-run"]);
   if(cmd==="plan"||cmd==="checkpoint"||cmd==="close")requireThat(missionId(flags.mission));
-  if(write && cmd!=="create")requireThat(/^[1-9]\d*$/.test(flags["if-version"]));
-  return {cmd,area,write,flags};
+  if(catalogWrite && cmd!=="create")requireThat(/^[1-9]\d*$/.test(flags["if-version"]));
+  return {cmd,area,catalogWrite,flags};
 }
 
 function single(groups,id,scope) {
@@ -110,12 +122,43 @@ function inspect(view,area,mission) {
   return {...owner,north:north.quote||north.title,northRevision:north.revision,checkpoints};
 }
 
+function coordination(cmd,area,f,view) {
+  const home=missionDataHome(), project=view.project, root=f.mission;
+  const positive=s=>{requireThat(/^[1-9][0-9]{0,9}$/.test(s),"Expected a positive integer.");return Number(s);};
+  const base={project,root,area,workspace:view.root,id:f.node,attemptId:f.attempt};
+  if(cmd==="budget"){
+    requireThat(["project","account","root"].includes(area));
+    requireThat(area==="root"?missionId(root):root===undefined);
+    requireThat(area==="account"?f.client && f.account:!f.client && !f.account);
+    return transaction(home,db=>configure(db,{project,root,scope:area,client:f.client,account:f.account,
+      tokens:positive(f.tokens),calls:positive(f.calls),version:f["if-version"]==="0"?0:positive(f["if-version"])}));
+  }
+  requireThat(missionId(root));
+  if(cmd==="ledger")return transaction(home,db=>ledger(db,project,root),true)??{project,mission:root,nodes:[],summary:null};
+  requireThat(f.node);
+  if(cmd==="recover")return transaction(home,db=>recoverAbsent(db,home,{...base,confirm:f.confirm,registrationId:f.registration}));
+  if(cmd==="cancel")return transaction(home,db=>cancel(db,base));
+  if(cmd==="reconcile")return reconcile(home,{...base,registrationId:f.registration,sessionId:f.session});
+  const owner=inspect(view,area,root);
+  requireThat(owner.state==="active" && owner.version===positive(f["if-version"]) &&
+    owner.checkpoints.length===1 && owner.checkpoints[0].valid,"Active identity and valid checkpoint required.");
+  const intent={...base,parent:f.parent??null,kind:f.kind,client:f.client,account:f.account,
+    model:f.model,owner:owner.id,generation:owner.version,checkpoint:owner.checkpoints[0].revision,reserved:positive(f.tokens)};
+  return transaction(home,db=>{
+    const current=inspect(specialistCatalog(view.root,project),area,root);
+    requireThat(current.revision===owner.revision && current.checkpoints[0]?.revision===intent.checkpoint &&
+      current.checkpoints[0].valid,"Stale identity or proof.");
+    return reserve(db,intent);
+  });
+}
+
 export function runSpecialist(argv,cwd) {
   if(argv.length===1||argv.includes("--help")||argv.includes("-h"))return usage;
-  const {cmd,area,flags:f,write}=parse(argv);
+  const {cmd,area,flags:f,catalogWrite}=parse(argv);
   const key="sp-"+area, scope=scopeFor(area);
-  if(!write) {
+  if(!catalogWrite) {
     const view=specialistCatalog(cwd,f.project);
+    if(cmd!=="plan" && cmd!=="status")return coordination(cmd,area,f,view);
     const areas=area?[area]:[...new Set(view.groups.filter(([e])=>e.scope.startsWith("specialist/area/")&&e.kind==="reference").map(([e])=>e.scope.split("/")[2]))];
     const specialists=areas.map(a=>{
       try {return inspect(view,a,f.mission);}
@@ -137,7 +180,7 @@ export function runSpecialist(argv,cwd) {
   const initial=specialistCatalog(cwd,f.project);
   const proof=cmd==="checkpoint"?snapshotProof(initial.root,f.proof):null;
   if(proof)requireThat(proof.bytes>0,"Empty proof.");
-  const saved=specialistCatalog(cwd,initial.project,view=>{
+  const save=db=>specialistCatalog(cwd,initial.project,view=>{
     const north=decision(view,"norte");
     const old=identity(view,area);
     let data;
@@ -149,6 +192,8 @@ export function runSpecialist(argv,cwd) {
     } else {
       requireThat(old && String(old.version)===f["if-version"],"Stale version. Refresh status.");
       requireThat(old.state!=="retired","Retired specialist.");
+      if(["edit","sleep","close","disable","retire","checkpoint"].includes(cmd))
+        requireThat(!outstanding(db,view.project,old.id),"Resolve outstanding reservations first.");
       data={v:1,id:old.id,role:old.role,state:old.state,version:old.version+1,mission:old.mission};
       if(cmd==="edit")data.role=clean(f.role);
       else if(cmd==="close"){
@@ -182,5 +227,7 @@ export function runSpecialist(argv,cwd) {
     return {id:key,scope,kind:"reference",state:"unverified",origin:"specialist",
       title:"Specialist "+area,detail:JSON.stringify(data),parents:old?[old.revision]:[]};
   });
+  // Keep the same lock order as reserve for any change that can revoke a permit.
+  const saved=["activate","create"].includes(cmd)?save(null):transaction(missionDataHome(),save);
   return {project:initial.project,area,revision:saved.revision,...(proof?{proof,mission:f.mission,stage:saved.id}:decode(saved))};
 }

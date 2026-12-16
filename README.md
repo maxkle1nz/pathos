@@ -123,6 +123,8 @@ pathos specialist status bots --json
 
 Add --scope mission --mission m1 at creation to limit the area to one mission. Check the version before edits and supply --parent with the latest checkpoint revision on updates. Recheck changed evidence, role or north star. Routing stays blocked without a confirmed target and budget. Identity grants no write access.
 
+The Specialist ledger separates reserved capacity from measured spend. Set project, account and root limits in calls and tokens with pathos specialist budget. Use pathos specialist reserve for intent, pathos specialist ledger --mission m1 to inspect and pathos specialist cancel to release before sending. Reservations do not call a model. See pathos specialist --help.
+
 To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
 
 ## Reuse work with N1ND
