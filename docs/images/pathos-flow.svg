@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 300" width="1120" height="300" role="img" aria-labelledby="title">
+<title id="title">PATHOS · N1ND · Specialist · JANITOR</title>
+<defs>
+ <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#466379" opacity=".42"/></pattern>
+ <linearGradient id="bg" x2="1" y2=".3"><stop stop-color="#091723"/><stop offset="1" stop-color="#122e3c"/></linearGradient>
+ <linearGradient id="beam"><stop stop-color="#ffce80" stop-opacity=".48"/><stop offset="1" stop-color="#ffce80" stop-opacity="0"/></linearGradient>
+</defs>
+<rect width="1120" height="300" rx="18" fill="url(#bg)"/>
+<rect width="1120" height="300" rx="18" fill="url(#dots)"/>
+<path fill="url(#beam)" d="M140 108L480 0H180L140 96ZM140 108L560 72V125Z"/>
+<g fill="none" stroke="#56798a" stroke-width="1.4">
+<circle cx="135" cy="149" r="107" stroke-dasharray="2 7"/><circle cx="135" cy="149" r="88" stroke-dasharray="90 9 4 8"/>
+<path d="M135 24v30m0 190v30M10 149h30m190 0h30"/>
+</g>
+<g fill="#f5efe1"><path d="M111 119h48v7h-48zm7-30 17-18 17 18zm5 43h24l13 74h-50z"/><path fill="#ffbd61" d="M120 95h30v18h-30z"/><path fill="#1a5660" d="m118 160 31-16 3 15-37 19z"/></g>
+<path stroke="#70d9c8" fill="none" stroke-width="4" stroke-linecap="round" d="M68 211q16-10 32 0t32 0 32 0 32 0M94 226q13-8 26 0t26 0 26 0"/>
+<text x="282" y="181" fill="#fff4de" font-family="Georgia,serif" font-size="86" letter-spacing="5">PATHOS</text>
+<g fill="none" stroke="#84c1c3" stroke-width="2.5">
+<path d="M684 150h104m-74 0q22 0 22-22V84q0-17 18-17h34m-74 83q22 0 22 22v44q0 17 18 17h34"/>
+<circle cx="684" cy="150" r="6" fill="#fff4de"/>
+</g>
+<g font-family="Verdana, sans-serif" font-size="27" fill="#ecf7ef">
+<g transform="translate(816 67)"><circle r="27" fill="#102735" stroke="#71e1c6" stroke-width="2"/><path fill="none" stroke="#71e1c6" stroke-width="3" stroke-linecap="round" d="M-11-10h22M-11 0h13m-13 10h22"/><text x="50" y="9">N1ND</text></g>
+<g transform="translate(816 150)"><circle r="27" fill="#102735" stroke="#ffca76" stroke-width="2"/><path fill="none" stroke="#ffca76" stroke-width="3" stroke-linecap="round" d="M-12 10Q0-3 12 10M-6-6a6 6 0 1 0 12 0a6 6 0 1 0-12 0"/><text x="50" y="9">Specialist</text></g>
+<g transform="translate(816 233)"><circle r="27" fill="#102735" stroke="#9dcaff" stroke-width="2"/><path fill="none" stroke="#9dcaff" stroke-width="3" stroke-linecap="round" d="M-12 0l8 8L12-9"/><text x="50" y="9">JANITOR</text></g>
+</g></svg>
