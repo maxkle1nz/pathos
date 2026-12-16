@@ -14,6 +14,7 @@ function database(home){
     id TEXT PRIMARY KEY,project TEXT,client TEXT,parent TEXT,started INTEGER,ended INTEGER,
     state TEXT,attempts INTEGER,tokens INTEGER,missing INTEGER,receipt TEXT,coord INTEGER,coverage TEXT);
     CREATE INDEX IF NOT EXISTS pending ON runs(parent,coverage);
+    CREATE TABLE IF NOT EXISTS artifact_acceptance(run TEXT PRIMARY KEY,status TEXT,operation TEXT,reason TEXT,proof TEXT);
     CREATE TABLE IF NOT EXISTS mission_links(run TEXT PRIMARY KEY,mission TEXT,registration TEXT);
     CREATE INDEX IF NOT EXISTS mission_runs ON mission_links(mission);
     CREATE TABLE IF NOT EXISTS mission_attempts(run TEXT,idx INTEGER,mission TEXT,reason TEXT,source TEXT,tokens INTEGER,ok INTEGER,PRIMARY KEY(run,idx));
@@ -85,12 +86,15 @@ export function missionAttempts(home,project,id){
     if(!rows.length)return null;
     const registrations=new Set(rows.map(r=>r.registration));
     if(registrations.size!==1 || registrations.has(null))return null;
+    const artifacts=db.prepare("SELECT 1 FROM sqlite_master WHERE name='artifact_acceptance'").get()
+      ?db.prepare("SELECT status,operation,reason,proof FROM artifact_acceptance WHERE run=?"):null;
     const runs=[];
     let previous;
     for(const r of rows){
       if(previous!==r.run){
         previous=r.run;
-        runs.push({client:r.client,state:r.state,expected:r.attempts,coverage:r.coverage,
+        const artifactAcceptance=artifacts?.get(r.run);
+        runs.push({artifactAcceptance,client:r.client,state:r.state,expected:r.attempts,coverage:r.coverage,
           attempts:[]});
       }
       if(r.idx===null)continue;
@@ -152,6 +156,11 @@ export async function runResult(tool,cwd,env,execute){
             }
             end.exec("RELEASE metering");
           }catch{end.exec("ROLLBACK TO metering; RELEASE metering");}
+        }
+        if(updated.changes===1 && code===0 && run.artifact){
+          const {status,operation,reason,proof}=run.artifact;
+          end.prepare("INSERT INTO artifact_acceptance SELECT run,?,?,?,? FROM mission_links WHERE run=?")
+            .run(status,operation,reason,proof,run.id);
         }
         if(updated.changes===1 && code===0 && run.group){
           const {key,total,index,digest}=run.group;

@@ -319,6 +319,11 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
           (project(id).attemptReasons??=[]).push(row);
       }
     }
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='artifact_acceptance'").get())
+      for(const {project:id,...row} of db.prepare("SELECT r.project,sum(a.status='accepted') accepted,sum(a.status='review') review FROM artifact_acceptance a JOIN runs r ON r.id=a.run GROUP BY r.project").all()){
+        if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
+          project(id).artifactAcceptance=row;
+      }
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_deltas'").get())
       for(const {project:id,...row} of db.prepare("SELECT r.project,count(*) deliveries,sum(d.changed) changed,sum(d.same) same,sum(d.fresh) fresh FROM review_deltas d JOIN runs r ON r.id=d.run GROUP BY r.project").all()){
         if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
@@ -457,6 +462,9 @@ export function netAggregate(report){
     const bucket=agg.pool.attemptReasons[r.reason];
     for(const key of Object.keys(bucket))if(valid(r[key]))bucket[key]+=r[key];
   }
+  agg.pool.artifactAcceptance={accepted:0,review:0};
+  for(const p of report.projects) for(const k of Object.keys(agg.pool.artifactAcceptance))
+    if(valid(p.artifactAcceptance?.[k])) agg.pool.artifactAcceptance[k]+=p.artifactAcceptance[k];
   agg.pool.reviewDelta={deliveries:0,changed:0,same:0,fresh:0};
   for(const p of report.projects) for(const k of Object.keys(agg.pool.reviewDelta))
     if(valid(p.reviewDelta?.[k])) agg.pool.reviewDelta[k]+=p.reviewDelta[k];

@@ -2093,7 +2093,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       }
     }catch{ /* Optional metadata cannot block the original review. */ }
   }
-  let earlyJson=false;
+  let earlyJson=false,checkArtifact;
   if(!readOnly && !allowPaid && !order[0].paid && watch && !collectWriteReport && !batch &&
      env.PATHOS_N1ND_AUTO!=="0" && (report || mission)){
     const i=earlyReportIndex(tool,selectedArgs);
@@ -2101,6 +2101,10 @@ async function runPoolMeasured(tool, rawChildArgs, {
       const target=report?resolve(cwd,report):missionReportPath(mission,env);
       const hint=reportHint(cwd,target);
       if(hint){
+        if(env.n1ndRun && /\.json$/i.test(target)){
+          const {prepareAcceptance}=await import("./n1nd-brief-file.mjs");
+          checkArtifact=await prepareAcceptance(cwd,selectedArgs[i],relative(cwd,target));
+        }
         selectedArgs[i]+=hint;
         earlyJson=/\.json$/i.test(target);
         stderr.write("[N1ND] report-at-start\n");
@@ -2188,6 +2192,10 @@ async function runPoolMeasured(tool, rawChildArgs, {
         if (!finalReport(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)))) throw Error();
         env.n1ndRun.group={key:teamKey(cwd,teamSlot.group,env.PATHOS_N1ND_ORIGIN),index:teamSlot.index,total:teamSlot.total,digest};
       } catch { if(batch) code=1; stderr.write("[N1ND] Entrega fora do grupo. Confira formato e origem.\n"); }
+    }
+    if(code===0 && checkArtifact && env.n1ndRun?.mission){
+      env.n1ndRun.artifact=checkArtifact();
+      stderr.write("[N1ND] artifact-"+env.n1ndRun.artifact.status+"\n");
     }
     if (autoRegistered) {
       delivery.registered = true;

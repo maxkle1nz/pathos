@@ -509,3 +509,22 @@ console.log(JSON.stringify({type:"result",session_id:"fake-session",usage:{input
     assert.equal(reportHint(box.workDir,join(box.workDir,name)),"");
   }
 });
+
+test("pool records exact artifact acceptance without a second model",t=>{
+  const box=createSandbox(t);
+  box.addAccount("claude","a");
+  writeFileSync(join(box.workDir,"brief.md"),"Crie resumo.txt com o resultado pedido.\nLeia dados.json e some os valores de tentativas. Grave apenas o inteiro decimal.");
+  writeFileSync(join(box.workDir,"dados.json"),'{"tentativas":[7,4]}');
+  const bin=box.fakeCli("claude",`
+import {writeFileSync} from "node:fs";
+writeFileSync("resumo.txt","11",{flag:"wx"});
+writeFileSync("result.json",'{"valor":11,"arquivo":"resumo.txt","pendencias":"nenhuma"}',{flag:"wx"});
+console.log(JSON.stringify({type:"result",session_id:"fake-session",usage:{input_tokens:2,output_tokens:1}}));
+`);
+  const r=box.runCli(["pool","run","claude","--report","result.json","--","-p","Leia e execute brief.md","--model","test","--permission-mode","acceptEdits","--tools","Read,Write"],bin);
+  assert.match(r.stderr,/artifact-accepted/);
+  const id=r.stderr.match(/\[missao\] (pool-claude-[a-z0-9-]+) registrada/)[1];
+  const row=JSON.parse(box.runCli(["n1nd","net","--mission",id],bin).stdout).runs[0];
+  assert.equal(row.artifactAcceptance.status,"accepted");
+  assert.equal(row.attempts.length,1);
+});

@@ -63,7 +63,7 @@ unidades:
   skill/test/n1nd-gold.test.mjs: { papel: "Transferência, recusa e preço de cache." }
   skill/bin/n1nd-brief.mjs: { papel: "Monta o briefing L1GHT por referência, verifica hashes e reúne trechos sobrepostos. O catálogo pathos n1nd capabilities lista inventário Python, SHA-256, comparação e contagem de bytes, contagem de linhas, chaves JSON e busca literal. O pool conclui operações locais sem modelo." }
   skill/bin/n1nd-hermes.mjs: { papel: Consulta local opcional pre_llm_call do Hermes com autorização individual e apenas o pedido atual }
-  skill/bin/n1nd-results.mjs: { papel: N1ND → vínculo entre resultado do pool e turno do coordenador e net --mission por tentativa }
+  skill/bin/n1nd-results.mjs: { papel: N1ND → vínculo entre resultado do pool e turno do coordenador e net --mission por tentativa com aceite de artefato }
   skill/test/n1nd-first.test.mjs: { papel: N1ND → localização e SHA antes do agente e isolamento de métricas }
   # For compound prompts, hooks and `advise` preflight up to three leading explicit literal searches or SHA-256 checks. They stop at unknown or editing steps. With `partial`, finish the task and recheck after edits. See `mixedPrompt` and `mixedManual` in `net`.
   # During Codex and Claude execution, `review function sum` triggers literal lookup in up to three distinct files read by the agent. `compare SHA256 of the two files you read` checks the first two eligible distinct files. Read only. Hermes can use `inspect` explicitly. See `consultations` and `recentQueries` in `net`. Keep the proposal key for receipt attribution. Local completion alone cannot establish savings including coordination.
@@ -71,7 +71,7 @@ unidades:
   skill/bin/n1nd-worker.mjs: { papel: N1ND → leitor local com expiração e origem explícita }
   skill/bin/n1nd-loop.mjs: { papel: N1ND → leitor persistente autenticado em loopback }
   skill/bin/n1nd-pool.mjs: { papel: N1ND → custos observados por tentativa do pool e motivo de retomada }
-  skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados com coordenação, exclusão de sobreposições, janelas do delegador, intervalos nativos, rotas, temas sem correspondência, origem, resultados, tentativas e cobertura do pool }
+  skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados com coordenação, exclusão de sobreposições, janelas do delegador, intervalos nativos, rotas, temas sem correspondência, origem, resultados, tentativas, aceites de artefatos e cobertura do pool }
   skill/bin/n1nd-read.mjs: { papel: N1ND → índice local compartilhado por origem e conteúdo e verificação de projeto externo }
   skill/bin/n1nd-symbol.mjs: { papel: N1ND → localiza função Python única e entrega trecho numerado com recibo }
   skill/bin/n1nd-hermes-stats.mjs: { papel: N1ND → audita próxima rodada Hermes sob demanda em agregados locais }
@@ -132,7 +132,7 @@ unidades:
   skill/bin/n1nd-split.mjs: { papel: Separa leituras independentes em prosa para hooks, advise, planos L1GHT e pool. Preserva o pedido inteiro em caso de dúvida. }
   skill/bin/n1nd-integration.mjs: { papel: Reconhece pedidos de revisão de integração entre dois arquivos em português e inglês. }
   skill/bin/n1nd-write-split.mjs: { papel: Identifica leituras prévias explícitas em missões de escrita do pool. }
-  skill/bin/n1nd-brief-file.mjs: { papel: Interpreta listas e prosa de escrita, compara fontes entre revisões, verifica sintaxe JSON e reúne relatórios locais por fonte e hash. }
+  skill/bin/n1nd-brief-file.mjs: { papel: Interpreta listas e prosa de escrita, compara fontes entre revisões, recalcula entregas determinísticas, verifica sintaxe JSON e reúne relatórios locais por fonte e hash. }
   skill/bin/janitor-worktree.mjs: { papel: "Verifica o registro Git recíproco antes de permitir herança entre worktrees locais." }
   skill/bin/map-extract.mjs: { papel: "Extrai símbolos C, títulos Markdown e importações JavaScript dos arquivos rastreados." }
   skill/bin/map-git.mjs: { papel: "Identifica repositórios, worktrees, revisões e arquivos rastreados pelo Git." }

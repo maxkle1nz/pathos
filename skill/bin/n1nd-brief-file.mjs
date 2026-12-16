@@ -277,3 +277,72 @@ export async function reviewSnapshot(cwd,hint){
   if(brief.sha256!==hint.briefHash)throw Error("Briefing alterado.");
   return hint.names.map((file,i)=>({file,digest:hashes[i]}));
 }
+
+// Snapshot the exact artifact contract before handing control to the writer.
+// A receipt covers these files at delivery, never the rest of the mission.
+export async function prepareAcceptance(root,prompt,report){
+  const brief=briefFileRequest(prompt);
+  if(!brief || !/^[\w-][\w.-]*\.json$/i.test(report) || SECRET.test(report))return;
+  try{
+    const {compareLocal}=await import("./n1nd.mjs");
+    const {createHash}=await import("node:crypto");
+    const {lstatSync}=await import("node:fs");
+    const {join}=await import("node:path");
+    const read=name=>{
+      const chunks=[];
+      const digest=compareLocal(root,[name],1,chunks,65536n,true).sha256[0];
+      const raw=Buffer.concat(chunks);
+      return {digest,raw,text:new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw)};
+    };
+    const spec=read(brief);
+    const lines=spec.text.trim().split(/\r?\n/);
+    const declared=lines.filter(s=>/^Aceite local:/i.test(s.trim()));
+    let op,source,field,target;
+    if(declared.length){
+      if(declared.length!==1 || declared[0]!==lines.at(-1))return;
+      const parts=/^Aceite local: (soma|amplitude|min|max|contagem|sha256|bytes) ([\w-][\w.-]*\.(?:json|txt|md|csv))(?: (\w+))? -> ([\w-][\w.-]*\.txt)$/.exec(declared[0]);
+      if(!parts)return;
+      [,op,source,field,target]=parts;
+    }else{
+      const parts=/^Leia ([\w-][\w.-]*\.json) e (some os valores de|calcule a diferença entre maior e menor em) (\w+)\. Grave apenas o inteiro decimal\.$/.exec(lines.at(-1));
+      const outputs=[...spec.text.matchAll(/\bCrie ([\w-][\w.-]*\.txt) com o resultado pedido\./g)];
+      if(!parts || outputs.length!==1 || lines.filter(s=>/^Leia /.test(s)).length!==1)return;
+      op=parts[2].startsWith("some")?"soma":"amplitude";
+      source=parts[1];field=parts[3];target=outputs[0][1];
+    }
+    const files=[brief,source,target,report];
+    if(new Set(files.map(f=>f.toLowerCase())).size!==4 || files.slice(1).some(f=>SECRET.test(f)||f.includes("..")) ||
+       [target,report].some(f=>lstatSync(join(root,f),{throwIfNoEntry:false})))return;
+    const input=read(source);
+    let value;
+    if(op==="sha256" || op==="bytes"){
+      if(field)return;
+      value=op==="sha256"?input.digest:input.raw.length;
+    }else{
+      if(!source.endsWith(".json") || !field || !/^\s*\{\s*"\w+"\s*:\s*\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\]\s*\}\s*$/.test(input.text))return;
+      const data=JSON.parse(input.text);
+      if(!Object.hasOwn(data,field))return;
+      const nums=data[field];
+      if(!nums.every(Number.isSafeInteger))return;
+      const min=Math.min(...nums),max=Math.max(...nums);
+      value={min,max,amplitude:max-min,contagem:nums.length,soma:Number(nums.reduce((n,x)=>n+BigInt(x),0n))}[op];
+      if(!Number.isSafeInteger(value))return;
+    }
+    const review=reason=>({status:"review",operation:op,reason,proof:null});
+    return ()=>{
+      try{
+        const output=read(target),receipt=read(report);
+        const hashes=compareLocal(root,files,4,undefined,65536n,true).sha256;
+        if([spec,input,output,receipt].some((x,i)=>x.digest!==hashes[i]))return review("changed");
+        if(output.text.replace(/\r?\n$/,"")!==String(value))return review("value");
+        const obj=JSON.parse(receipt.text);
+        if(receipt.text.split(":").length!==4 || /\\/.test(receipt.text) ||
+           obj?.valor!==value || obj.arquivo!==target || obj.pendencias!=="nenhuma" ||
+           !receipt.text.includes('"valor"') ||
+           !new RegExp('"valor"\\s*:\\s*'+JSON.stringify(value)+'\\s*[,}]').test(receipt.text))return review("report");
+        const proof=createHash("sha256").update(JSON.stringify(["artifact-v1",op,files,hashes])).digest("hex");
+        return {status:"accepted",operation:op,reason:"exact",proof};
+      }catch{return review("unreadable");}
+    };
+  }catch{return;}
+}
