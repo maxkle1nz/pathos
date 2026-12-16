@@ -329,7 +329,7 @@ To find documents without editing them, run `pathos janitor index`. It builds a 
 Package version in this checkout
 
 <!-- janitor:version -->
-0.1.0
+0.2.0
 <!-- /janitor:version -->
 
 <!-- janitor:usage -->

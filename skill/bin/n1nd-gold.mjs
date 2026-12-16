@@ -659,16 +659,61 @@ for s in json.load(sys.stdin):
 print(json.dumps(ok))`;
 const sha=data=>createHash('sha256').update(data).digest('hex');
 
+// Only an operator-selected interpreter or a known installation directory.
+// Looking up a receipt must never spawn a probe or search the project's PATH.
+function syntaxCompiler(root,env){
+  const win=process.platform==='win32';
+  const project=fs.realpathSync.native(root);
+  const unavailable=()=>{throw Error('Python compiler unavailable. Set absolute PATHOS_PYTHON outside the project.');};
+  const absolute=p=>typeof p==='string' && path.isAbsolute(p) && (!win || /^[a-z]:[\\/]/i.test(p));
+  function external(file){
+    if(!absolute(file))unavailable();
+    const real=fs.realpathSync.native(file);
+    const outside=p=>{
+      const rel=path.relative(project,p);
+      return path.isAbsolute(rel)||rel==='..'||rel.startsWith('..'+path.sep);
+    };
+    if(!outside(path.resolve(file)) || !outside(real) || !fs.statSync(real).isFile())unavailable();
+    return real;
+  }
+  const explicit=env.PATHOS_PYTHON??process.env.PATHOS_PYTHON;
+  let target=explicit;
+  if(explicit===undefined){
+    if(!win)target='/usr/bin/python3';
+    else if(absolute(process.env.pythonLocation))target=path.join(process.env.pythonLocation,'python.exe');
+    else{
+      if(!absolute(process.env.LOCALAPPDATA))unavailable();
+      const dir=path.join(process.env.LOCALAPPDATA,'Programs','Python');
+      const versions=fs.readdirSync(dir,{withFileTypes:true})
+        .filter(e=>e.isDirectory() && /^Python3[1-9]\d$/i.test(e.name))
+        .map(e=>e.name).sort().reverse();
+      target=versions.map(name=>path.join(dir,name,'python.exe')).find(file=>fs.existsSync(file));
+    }
+  }
+  const exe=external(target);
+  if(win && path.basename(exe).toLowerCase()!=='python.exe')unavailable();
+  function stamp(){
+    const files=[exe];
+    if(win){
+      const folder=path.dirname(exe);
+      const runtime=fs.readdirSync(folder).filter(name=>/^python3[1-9]\d(?:t)?\.dll$/i.test(name));
+      if(runtime.length!==1)unavailable();
+      files.push(path.join(folder,runtime[0]));
+    }
+    return files.map(file=>{
+      if(external(file)!==file)unavailable();
+      const s=fs.statSync(file,{bigint:true});
+      return [file,String(s.dev),String(s.ino),String(s.size),String(s.mtimeNs),String(s.ctimeNs)];
+    });
+  }
+  return {exe,stamp};
+}
+
 export function syntaxProof(root,env,client,mode='normal',inventory=preflight(root),recheck=preflight){
   const {answer,receipt}=inventory;
   const recipes=answer.recipes.filter(r=>['python-test','python-build'].includes(r.kind) || (recheck!==preflight && r.kind==='python-file'));
   if(!recipes.length || answer.skipped.length)throw Error('No complete Python recipe inventory');
-  const win=process.platform==='win32';
-  const exe=win?path.join(process.env.LOCALAPPDATA,'Programs','Python','Python310','python.exe'):'/usr/bin/python3';
-  const stamp=()=>[exe,...(win?[path.join(path.dirname(exe),'python310.dll')]:[])].map(file=>{
-    const s=fs.statSync(file,{bigint:true});
-    return [file,String(s.ino),String(s.size),String(s.mtimeNs),String(s.ctimeNs)];
-  });
+  const {exe,stamp}=syntaxCompiler(root,env);
   // Compile-only receipts. No test execution, imports or project code evaluation.
   const context=()=>sha(JSON.stringify(['syntax-file/v1',env.PATHOS_N1ND_ORIGIN||'work',
     fs.realpathSync(root),process.platform,process.arch,checker,stamp()]));

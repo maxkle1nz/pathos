@@ -1,6 +1,6 @@
 # JANITOR
 
-Current PATHOS version: 0.1.0
+Current PATHOS version: 0.2.0
 
 Editing policy: Review each source and destination before enabling edits. Keep personal notes outside managed text.
 

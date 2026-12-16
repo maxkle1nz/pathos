@@ -56,7 +56,7 @@ test("invalid routes are unclassified and never stored",async()=>{
  assert.equal(r.byReason.local,1);
  assert.deepEqual(r.deliveredLocalItems,{claude:12});
  assert.equal(routeOf({reason:"options",local:9,remote:9}).local,0);
- assert.equal(ROUTE_REASONS.length,10);
+ assert.deepEqual([...ROUTE_REASONS].sort(),["disabled","write","brief-preflight","write-preflight","write-or-unspecified","options","child-args","no-match","list-no-report","list-unresolved","local","consolidated","mixed","other-local"].sort());
 });
 
 test("a throwing route getter does not lose the closing update",async()=>{

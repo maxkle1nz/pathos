@@ -1,6 +1,6 @@
 {
   "name": "pathos",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "type": "module",
   "description": "A Codex skill and public protocol for transferring human/agent session continuity without losing judgment, proof discipline, or working cadence.",

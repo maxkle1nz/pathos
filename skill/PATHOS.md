@@ -288,6 +288,8 @@ Choose direct, script, plan, route or dispatch. Only submit trusted measurements
 
 The detector reports `missed` for verified direct output with at least 128 bytes and half its bytes in pairs of successive nonblank source lines, including exact intervening whitespace, excluding script and judgment requests. This flags potential reuse, without proving savings. The database stores counters, categories and hashed ids. It never stores the texts. Prompt hints alone neither execute work nor record feedback.
 
+For recipe syntax, use a trusted absolute PATHOS_PYTHON outside the project. On Windows use python.exe with exactly one matching versioned Python 3.10+ DLL alongside it. Defaults use pythonLocation or the per-user Programs/Python installation on Windows and /usr/bin/python3 on Unix. Syntax checks do not run tests.
+
 Use Python 3.10+ or set `PATHOS_PYTHON` to its executable. The engine ships under `bin/n1nd`. No separate checkout or package installation is needed.
 
 1. Write a UTF-8 file named `work.jobs.json` with e.g. `{"schema":"pathos-jobs-v1","jobs":[{"id":"one","request":"export const key as string val","fields":{"key":"STATE","val":"ready"}}]}`. Keep each request stable, including whitespace. Separate changing values. Never put secrets into a batch.
@@ -451,7 +453,7 @@ Inspect `documents` in `pathos janitor check` and `pathos janitor status`. Check
 Package version recorded in the PATHOS source tree
 
 <!-- janitor:version -->
-0.1.0
+0.2.0
 <!-- /janitor:version -->
 
 <!-- janitor:usage -->

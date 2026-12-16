@@ -329,7 +329,7 @@ Para localizar documentos sem editá-los, execute `pathos janitor index`. Ele cr
 Versão do pacote nesta cópia do repositório
 
 <!-- janitor:version -->
-0.1.0
+0.2.0
 <!-- /janitor:version -->
 
 <!-- janitor:usage -->

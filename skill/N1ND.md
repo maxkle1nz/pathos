@@ -154,3 +154,5 @@ For reads with an independent reference answer, the delegator can pin the hashes
 
 Create an authorized new area with pathos specialist assign AREA --mission ID --proof FILE. Use nonblank UTF-8 evidence up to 8192 bytes. This only registers local continuity.
 Use pathos specialist dashboard --mission ID --json to inspect an existing assignment. On a reserved worker, pathos specialist read AREA --mission ID --node NODE --attempt UUID --prefer-local --question "Count lines in proof.md" uses the matching checkpoint only. Check verification and receipt. No model fallback without --share-proof. See PATHOS.md before dispatch. Keep credentials private.
+
+Para recipe syntax, use PATHOS_PYTHON absoluto de confiança fora do projeto. No Windows use python.exe com uma única DLL de versão Python 3.10+ ao lado. Sem configuração, consulta pythonLocation ou a instalação por usuário em Programs/Python. No Unix usa /usr/bin/python3. Sintaxe não comprova execução.
