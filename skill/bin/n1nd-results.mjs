@@ -19,6 +19,9 @@ function database(home){
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
       attempts INTEGER,streamTokens INTEGER,missing INTEGER,tokens INTEGER,at INTEGER);
     CREATE TABLE IF NOT EXISTS batch_claims(groupKey TEXT,slot INTEGER,total INTEGER,run TEXT UNIQUE,PRIMARY KEY(groupKey,slot));
+    CREATE TABLE IF NOT EXISTS review_sources(run TEXT,ref TEXT,digest TEXT,report TEXT,PRIMARY KEY(run,ref));
+    CREATE INDEX IF NOT EXISTS review_ref ON review_sources(ref);
+    CREATE TABLE IF NOT EXISTS review_deltas(run TEXT PRIMARY KEY,changed INTEGER,same INTEGER,fresh INTEGER);
     CREATE TABLE IF NOT EXISTS review_hints(run TEXT PRIMARY KEY,refs INTEGER);
     CREATE TABLE IF NOT EXISTS team_candidates(run TEXT PRIMARY KEY,mode TEXT);
     CREATE TABLE IF NOT EXISTS batch_requests(run TEXT PRIMARY KEY,fingerprint TEXT,replacesRun TEXT UNIQUE);
@@ -93,6 +96,12 @@ export async function runResult(tool,cwd,env,execute){
         }catch{}
         if(updated.changes===1 && count(run.reviewRefs) && run.reviewRefs>0 && run.attempts>0)
           end.prepare("INSERT INTO review_hints VALUES(?,?)").run(run.id,run.reviewRefs);
+        if(updated.changes===1 && code===0 && run.reviewProof && run.attempts>0){
+          const {rows,report,counts}=run.reviewProof;
+          const save=end.prepare("INSERT INTO review_sources VALUES(?,?,?,?)");
+          for(const row of rows)save.run(run.id,row.ref,row.digest,report);
+          end.prepare("INSERT INTO review_deltas VALUES(?,?,?,?)").run(run.id,...counts);
+        }
         end.exec("COMMIT");
         recorded=true;
       }catch(e){try{end.exec("ROLLBACK");}catch{}throw e;}
@@ -251,4 +260,35 @@ export function reserveBatch(home,key,batch,run,nextSlot,check,fingerprint,verif
     db.exec("COMMIT");
     return batch.files[index-1];
   }finally{db.close();}
+}
+
+
+// Compare against the most recent stable delivery of each file, never a prior verdict.
+export async function prepareReview(home,cwd,origin,run,hint){
+  const {reviewSnapshot,reviewDelta}=await import("./n1nd-brief-file.mjs");
+  const current=await reviewSnapshot(cwd,hint);
+  const db=database(home);
+  const prior=[],rows=[];
+  try{
+    const find=db.prepare(`SELECT s.digest FROM review_sources s JOIN runs r ON r.id=s.run
+      JOIN runs me ON me.id=? AND me.project=r.project
+      WHERE s.ref=? AND r.ended<=me.started AND r.state IN ('receipt','exit-ok')
+      ORDER BY r.ended DESC,r.rowid DESC LIMIT 1`);
+    for(const {file,digest} of current){
+      const ref=hash(JSON.stringify([cwd,origin||"unmarked",file]));
+      rows.push({ref,digest});
+      const old=find.get(run.id,ref);
+      if(old)prior.push({file,digest:old.digest});
+    }
+  }finally{db.close();}
+  const {changed,same,added}=reviewDelta(prior,current);
+  const counts=[changed.length,same.length,added.length];
+  const note=prior.length ? "\n[N1ND] Desde a última entrega registrada de cada arquivo: "+
+    (changed.length?"mudaram "+changed.join(", ")+". ":"")+same.length+" idênticos, "+added.length+
+    " sem histórico. A comparação é de bytes. Revise todo o escopo e as dependências autorizadas." : "";
+  return {note,async finish(message){
+    const after=await reviewSnapshot(cwd,hint);
+    if(reviewDelta(current,after).same.length===current.length)
+      run.reviewProof={rows,counts,report:hash(message)};
+  }};
 }

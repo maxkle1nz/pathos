@@ -310,6 +310,11 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
         if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
           (project(id).autoBatches??={}).retries=retries;
       }
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_deltas'").get())
+      for(const {project:id,...row} of db.prepare("SELECT r.project,count(*) deliveries,sum(d.changed) changed,sum(d.same) same,sum(d.fresh) fresh FROM review_deltas d JOIN runs r ON r.id=d.run GROUP BY r.project").all()){
+        if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
+          project(id).reviewDelta=row;
+      }
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_hints'").get())
       for(const {project:id,...row} of db.prepare("SELECT r.project,count(*) hints,sum(h.refs) refs FROM review_hints h JOIN runs r ON r.id=h.run GROUP BY r.project").all()){
         if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
@@ -436,6 +441,9 @@ export function netAggregate(report){
     }
     ro.unclassified+=Math.max(0,total-classified);
   }
+  agg.pool.reviewDelta={deliveries:0,changed:0,same:0,fresh:0};
+  for(const p of report.projects) for(const k of Object.keys(agg.pool.reviewDelta))
+    if(valid(p.reviewDelta?.[k])) agg.pool.reviewDelta[k]+=p.reviewDelta[k];
   agg.pool.reviewHints={hints:0,refs:0};
   for(const p of report.projects) for(const k of ["hints","refs"])
     if(valid(p.reviewHints?.[k])) agg.pool.reviewHints[k]+=p.reviewHints[k];

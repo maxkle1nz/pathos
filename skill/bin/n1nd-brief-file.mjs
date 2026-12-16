@@ -177,7 +177,15 @@ export async function combineReports(cwd, request, expected) {
 export function reviewPaths(body){
   if(typeof body!=="string" || body.length>65536 || body.includes("\0")) return [];
   const names=new Set();
-  const plain=body.replace(/`[^`\r\n]*`|"[^"\r\n]*"/g,s=>/\s/.test(s)?" ":s.slice(1,-1));
+  // Expand explicit sibling names only. No globbing or search outside the list.
+  const expanded=body.replace(/(^|[\s(])([a-z0-9_][a-z0-9_.\/-]{0,160}\/)\{([^{}\r\n]{1,512})\}/gi,
+    (_,sep,dir,list)=>{
+      const parts=list.split(",").map(s=>s.trim());
+      if(parts.length>12 || !parts.every(s=>/^[a-z0-9_][a-z0-9_.-]*$/i.test(s)))return sep;
+      return sep+parts.map(s=>dir+s).join(" ");
+    });
+  if(/[{}]/.test(expanded))return [];
+  const plain=expanded.replace(/`[^`\r\n]*`|"[^"\r\n]*"/g,s=>/\s/.test(s)?" ":s.slice(1,-1));
   for(const word of plain.split(/[\s,;()]+/)){
     const name=word.replace(/\.$/,"");
     if(name.length>200 || !/^[a-z0-9_][a-z0-9_.\/-]*\.(?:py|c|h|js|mjs|ts|rs|go)$/i.test(name) ||
@@ -222,7 +230,7 @@ export async function reviewIndex(cwd,request){
 export async function reviewHint(cwd,prompt){
   const brief=briefFileRequest(prompt);
   if(!brief)return null;
-  const {raw}=await localText(cwd,brief);
+  const {raw,sha256:briefHash}=await localText(cwd,brief);
   if(!/\b(?:revisão|revisao|review)\b/iu.test(raw) || /[a-z]:[\/\\]|(?:^|\s)(?:\/|\.\.\/)/im.test(raw))return null;
   const names=reviewPaths(raw);
   if(!names.length)return null;
@@ -239,5 +247,33 @@ export async function reviewHint(cwd,prompt){
     const st=lstatSync(path);
     if(!st.isFile() || st.nlink!==1 || realpathSync(path)!==path)return null;
   }
-  return {count:names.length,note:"\n[N1ND] Base local para referências relativas já autorizadas no briefing: "+root.replaceAll("\\","/")+"/ . Use a base com o caminho indicado. Preserve os limites do pedido. Nenhum código foi revisado pelo N1ND."};
+  return {names,brief,briefHash,count:names.length,note:"\n[N1ND] Base local para referências relativas já autorizadas no briefing: "+root.replaceAll("\\","/")+"/ . Use a base com o caminho indicado. Preserve os limites do pedido. Nenhum código foi revisado pelo N1ND."};
+}
+
+export function reviewDelta(previous,current){
+  const index=rows=>{
+    if(!Array.isArray(rows) || rows.length>12)throw Error("Lista de revisão inválida.");
+    const map=new Map();
+    for(const {file,digest} of rows){
+      if(typeof file!=="string" || !file.trim() || map.has(file) ||
+         typeof digest!=="string" || !/^[a-f0-9]{64}$/.test(digest))throw Error("Referência de revisão inválida.");
+      map.set(file,digest);
+    }
+    return map;
+  };
+  const before=index(previous),after=index(current);
+  const delta={added:[],changed:[],same:[],removed:[]};
+  for(const [file,digest] of after)
+    delta[!before.has(file)?"added":before.get(file)===digest?"same":"changed"].push(file);
+  for(const file of before.keys())if(!after.has(file))delta.removed.push(file);
+  return delta;
+}
+
+// Only fingerprints persist. Recheck the explicit inputs after the model finishes.
+export async function reviewSnapshot(cwd,hint){
+  const {compareLocal}=await import("./n1nd.mjs");
+  const hashes=compareLocal(cwd,hint.names,1,undefined,1048576n).sha256;
+  const brief=await localText(cwd,hint.brief);
+  if(brief.sha256!==hint.briefHash)throw Error("Briefing alterado.");
+  return hint.names.map((file,i)=>({file,digest:hashes[i]}));
 }

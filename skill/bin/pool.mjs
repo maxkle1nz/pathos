@@ -2036,6 +2036,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual). ${formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid)}`);
   }
 
+  let reviewMemory;
   // Preserve tool/output restrictions. The hint only supplies the base for an explicit review brief.
   if(readOnly && !allowPaid && env.PATHOS_N1ND_AUTO!=="0" && !order[0].paid &&
      typeof report==="string" && /-review\.json$/i.test(report) &&
@@ -2047,7 +2048,12 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if(hint){
         selectedArgs[i]+=hint.note;
         stderr.write("[N1ND] review-base "+hint.count+"\n");
-        if(env.n1ndRun)env.n1ndRun.reviewRefs=hint.count;
+        if(env.n1ndRun){
+          env.n1ndRun.reviewRefs=hint.count;
+          const {prepareReview}=await import("./n1nd-results.mjs");
+          reviewMemory=await prepareReview(missionDataHome(env),cwd,env.PATHOS_N1ND_ORIGIN,env.n1ndRun,hint);
+          selectedArgs[i]+=reviewMemory.note;
+        }
       }
     }catch{ /* Optional metadata cannot block the original review. */ }
   }
@@ -2300,6 +2306,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
           if (!message.trim()) { stderr.write("[pool] relatório não gravado: última mensagem vazia ou ausente.\n"); return finish(1); }
           try { mkdirSync(dirname(reportPath), { recursive: true }); writeFileSync(reportPath, message, "utf8"); }
           catch (err) { stderr.write(`[pool] não foi possível gravar relatório ${reportPath}: ${err.message}\n`); return finish(1); }
+          if(reviewMemory && !res.watchStop)try{await reviewMemory.finish(message);}catch{ /* Unstable inputs never seed history. */ }
           stderr.write(`[pool] relatório de leitura gravado em ${reportPath}.\n`);
         }
         if (collectWriteReport && res.exitCode === 0 && !res.watchStop && !reportRetried &&
