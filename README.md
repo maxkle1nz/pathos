@@ -131,6 +131,10 @@ In a trusted local team, pathos specialist bind associates an area or delegator 
 
 Use pathos specialist propose for a tool-free Claude worker suggesting a single literal change. The delegator checks a virtual result against the expected SHA256 with draft, accept-draft and undo-draft. The original file remains intact. Use finish-local to close a coordinator without a model call after its children finish.
 
+With pathos specialist read and --prefer-local, a worker can use N1ND for exact reads of the checkpoint proof. Without --share-proof an unresolved request leaves the reservation intact. Inspect local, verification, receipt and the ledger. A local result records zero model tokens for that operation.
+
+The delegator can use stage-draft to save both base and accepted text in a private catalog directory. show-draft checks the active version. undo-draft switches back to the base and preserves the candidate. These operations never write to the project.
+
 To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
 
 ## Reuse work with N1ND

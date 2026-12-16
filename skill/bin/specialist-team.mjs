@@ -1,3 +1,4 @@
+import {artifact} from "./specialist-artifact.mjs";
 import {reviewDraft} from "./specialist-draft.mjs";
 import {randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
@@ -12,7 +13,7 @@ export const teamUsage = [
   "All other team commands require a private credential via stdin and --mission ID.",
   "pathos specialist send TARGET --kind question|answer|info|blocked|delivery|dependency|invalidation|file.released --op KEY --text TEXT [--reply SEQ]",
   "pathos specialist inbox|team",
-  "pathos specialist draft|accept-draft|undo-draft FENCE --digest SHA256",
+  "pathos specialist draft|accept-draft|stage-draft|show-draft|undo-draft FENCE --digest SHA256",
   "pathos specialist ack SEQ --state read|claimed|resolved",
   "pathos specialist dismiss|prioritize SEQ",
   "pathos specialist claim --files path1,path2",
@@ -20,7 +21,7 @@ export const teamUsage = [
   "pathos specialist resolve-claim FENCE --confirm reviewed",
 ].join("\n");
 const options={
-  draft:["digest"],"accept-draft":["digest"],"undo-draft":["digest"],seats:["local-operator"],bind:["if-version","local-operator","revoke"],send:["kind","op","text","reply"],inbox:[],team:[],
+  "show-draft":["digest"],"stage-draft":["digest"],draft:["digest"],"accept-draft":["digest"],"undo-draft":["digest"],seats:["local-operator"],bind:["if-version","local-operator","revoke"],send:["kind","op","text","reply"],inbox:[],team:[],
   ack:["state"],dismiss:[],prioritize:[],claim:["files"],renew:[],release:[],"resolve-claim":["confirm"],
 };
 export const teamCommands=new Set(Object.keys(options));
@@ -225,7 +226,10 @@ export function runTeam(argv,ctx){
     need(actor && valid(actor.area,actor.epoch,false),"Invalid or stale team credential.");
     if(cmd.endsWith("draft")){
       need(actor.area===lead && /^[a-f0-9]{64}$/.test(f.digest));
-      return reviewDraft({cmd,db,view,team,fence:integer(name),mission:f.mission,digest:f.digest,inspect:ctx.inspect});
+      const request={cmd,home,db,view,team,fence:integer(name),mission:f.mission,digest:f.digest,inspect:ctx.inspect};
+      if(["stage-draft","show-draft"].includes(cmd) || (cmd==="undo-draft" &&
+          one(db,"SELECT 1 FROM artifacts WHERE fence=?",request.fence)))return artifact(request);
+      return reviewDraft(request);
     }
     const claims=["team","claim","renew","release","resolve-claim"].includes(cmd)?inspectLeases(db,project,team,valid,now):[];
     const context={...ctx,roster,cmd,name,f,db,actor,team,project,root,valid,seats,claims,now};

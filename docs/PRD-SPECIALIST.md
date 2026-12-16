@@ -290,6 +290,8 @@ O log correlaciona missão, especialista, sessão, tentativa, referência, revis
 
 ## 9. Como provar que vale a pena
 
+**Complemento da fase 4 e piloto da fase 5.** O operador pode materializar a prova e a candidata em um laboratório privado dentro do catálogo e fora da árvore de trabalho. A única referência ativa é o registro transacional, revalidado a cada consulta. Arquivos parciais sem registro permanecem inertes. A reversão altera a referência sem apagar nenhum dado. O modo de leitura com --prefer-local permite ao N1ND resolver pedidos exatos sobre a prova do checkpoint. O piloto controlado de quatro braços mede essa escolha em duas famílias de funções e mantém o custo da supervisão externa separado. A alimentação do contexto, a rotação e a escolha da rota no piloto pertencem à bancada. Adoção espontânea e escrita geral continuam sem comprovação.
+
 A referência auto40 de cinco pares sintéticos mediu 41,75% menos custo equivalente no ensaio de aceite de relatórios. Não é resultado de Specialist. Não somar percentuais entre experimentos. Não extrapolar para uso espontâneo.
 
 | Braço | Política |

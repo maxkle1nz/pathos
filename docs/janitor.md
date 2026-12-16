@@ -295,7 +295,7 @@ The following entries come from the help text in this checkout. For a particular
 - `pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]`
 - `pathos n1nd <assemble|stats|advise|observe|route|queue|dispatch|accept|retire> | --root <dir> <action> [json]`
 - `pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor|route>`
-- `pathos specialist <create|edit|activate|sleep|disable|retire|checkpoint|close|plan|status|budget|reserve|cancel|ledger|reconcile|recover|read|quarantine|finish-local|propose|draft|accept-draft|undo-draft|seats|bind|send|inbox|ack|team|dismiss|prioritize|claim|renew|release|resolve-claim> [--help]`
+- `pathos specialist <create|edit|activate|sleep|disable|retire|checkpoint|close|plan|status|budget|reserve|cancel|ledger|reconcile|recover|read|quarantine|finish-local|propose|draft|accept-draft|stage-draft|show-draft|undo-draft|seats|bind|send|inbox|ack|team|dismiss|prioritize|claim|renew|release|resolve-claim> [--help]`
 - `pathos mission <start|status|wait|done|verify|handoff>`
 - `pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--json]`
 - `pathos pool <status|add|import|setup|login|env|run|doctor>`

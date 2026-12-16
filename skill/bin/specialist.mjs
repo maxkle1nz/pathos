@@ -11,7 +11,7 @@ import {teamUsage,teamCommands,runTeam,teamSummary} from "./specialist-team.mjs"
 const usage = [
   teamUsage,
   "pathos specialist propose AREA --mission ID --node NAME --attempt UUID --question TEXT --share-proof --fence N --expected SHA256",
-  "pathos specialist read AREA --mission ID --node NAME --attempt UUID --question TEXT --share-proof [--resume-from NODE]",
+  "pathos specialist read AREA --mission ID --node NAME --attempt UUID --question TEXT [--prefer-local] [--share-proof] [--resume-from NODE]",
   "pathos specialist budget project|root|account --tokens N --calls N --if-version N [--mission ID | --client CLIENT --account NAME]",
   "pathos specialist reserve AREA --mission ID --node NAME --kind coordinator|worker|review|compact|retry|index [--parent NAME] --tokens N --client CLIENT --account NAME --model MODEL --if-version N",
   "pathos specialist finish-local AREA --mission ID --node NAME --attempt UUID",
@@ -34,7 +34,7 @@ const states = {activate:["inactive","sleeping"],sleep:["active"],disable:["acti
 const target = {activate:"active",sleep:"sleeping",disable:"inactive",retire:"retired"};
 const opts = {
   propose:["mission","node","attempt","question","share-proof","fence","expected"],
-  read:["mission","node","attempt","question","share-proof","resume-from"],
+  read:["mission","node","attempt","question","share-proof","prefer-local","resume-from"],
   budget:["mission","client","account","tokens","calls","if-version"],ledger:["mission"],
   reserve:["mission","node","kind","parent","tokens","client","account","model","if-version"],
   "finish-local":["mission","node","attempt"],quarantine:["mission","node","attempt","registration","confirm"],recover:["mission","node","attempt","registration","confirm"],cancel:["mission","node","attempt"],reconcile:["mission","node","attempt","session","registration"],
@@ -63,7 +63,7 @@ function parse(argv) {
     if(!k.startsWith("--")) {pos.push(k);continue;}
     const name=k.slice(2);
     requireThat(allow.has(name)&&!(name in flags));
-    if(["json","dry-run","share-proof"].includes(name)) flags[name]=true;
+    if(["json","dry-run","share-proof","prefer-local"].includes(name)) flags[name]=true;
     else {i++;requireThat(args[i] && !args[i].startsWith("--"));flags[name]=args[i];}
   }
   const area=group==="mission"?flags.area:pos[0];
@@ -148,12 +148,21 @@ function coordination(cmd,area,f,view) {
   if(cmd==="quarantine")return transaction(home,db=>quarantine(db,{...base,confirm:f.confirm,registrationId:f.registration}));
   if(cmd==="recover")return transaction(home,db=>recoverAbsent(db,home,{...base,confirm:f.confirm,registrationId:f.registration}));
   if(cmd==="read"||cmd==="propose"){
-    requireThat(f["share-proof"]===true && f.attempt && (!f["resume-from"]||slug(f["resume-from"])));
+    requireThat((f["share-proof"]===true||f["prefer-local"]===true) && f.attempt && (!f["resume-from"]||slug(f["resume-from"])));
     const question=clean(f.question,600);
     const proposal=cmd==="propose"?{fence:positive(f.fence),expected:f.expected}:undefined;
     if(proposal)requireThat(/^[a-f0-9]{64}$/.test(proposal.expected));
-    return import("./specialist-read.mjs").then(({readSpecialist})=>readSpecialist({home,base,question,proposal,resume:f["resume-from"],
-      refresh:()=>inspect(specialistCatalog(view.root,project),area,root)}));
+    const refresh=()=>inspect(specialistCatalog(view.root,project),area,root);
+    const run=async()=>{
+      if(f["prefer-local"]){
+        const {localRead}=await import("./specialist-local.mjs");
+        const result=localRead({home,base,question,refresh});
+        if(result)return result;
+        requireThat(f["share-proof"]===true,"No verified local answer. No model called. Reservation unchanged.");
+      }
+      return (await import("./specialist-read.mjs")).readSpecialist({home,base,question,proposal,resume:f["resume-from"],refresh});
+    };
+    return run();
   }
   if(cmd==="finish-local")return transaction(home,db=>finishLocal(db,base));
   if(cmd==="cancel")return transaction(home,db=>cancel(db,base));

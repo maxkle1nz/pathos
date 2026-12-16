@@ -131,6 +131,10 @@ Em uma equipe local confiável, pathos specialist bind associa uma área ou dele
 
 O comando pathos specialist propose usa um worker Claude sem ferramentas para sugerir uma troca literal. O delegador confere o resultado virtual pelo SHA256 esperado, com draft, accept-draft e undo-draft. O arquivo original permanece intacto. Use finish-local para encerrar um coordenador sem chamada ao modelo depois dos filhos.
 
+Com pathos specialist read e --prefer-local, um worker pode resolver localmente leituras exatas da prova pelo N1ND. Sem --share-proof, uma pergunta sem resposta local deixa a reserva intacta. Confira local, verification, receipt e o ledger. Uma resposta local mede zero tokens de modelo nessa operação.
+
+O delegador pode usar stage-draft para materializar a base e a versão aceita em uma pasta privada do catálogo. show-draft verifica a versão ativa. undo-draft volta à base sem apagar a candidata. Nenhuma dessas ações escreve no projeto.
+
 Para fechar a pendência use pathos specialist close bots --mission m1 --parent REV --if-version 2. Confira pending no status JSON. Limite de 600 caracteres nos metadados combinados. A missão identifica trabalho local e não implica registro no pool.
 
 ## Reaproveite trabalho com o N1ND

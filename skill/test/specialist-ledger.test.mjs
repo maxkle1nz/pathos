@@ -61,7 +61,7 @@ test("offline schema backup restore, fail closed on future version",()=>{
   writeFileSync(join(copy,name),readFileSync(join(home,name)));
   assert.deepEqual(transaction(copy,db=>ledger(db,x.project,x.root),true),tree());
   const db=new DatabaseSync(join(copy,name));
-  db.exec("PRAGMA user_version=5");db.close();
+  db.exec("PRAGMA user_version=6");db.close();
   assert.throws(()=>transaction(copy,()=>{}),/migration/);
 });
 
@@ -88,9 +88,9 @@ test("upgrade preserves v1 records and makes a restorable offline backup",()=>{
   const file=join(home,"specialist.sqlite");
   const before=tree();
   const db=new DatabaseSync(file);
-  db.exec("DROP TABLE proposed; DROP TABLE drafts; DROP TABLE events; DROP TABLE leases; DROP TABLE seats; DROP TABLE intervals;PRAGMA user_version=1");db.close();
+  db.exec("DROP TABLE artifacts; DROP TABLE proposed; DROP TABLE drafts; DROP TABLE events; DROP TABLE leases; DROP TABLE seats; DROP TABLE intervals;PRAGMA user_version=1");db.close();
   assert.throws(()=>tx(()=>{throw Error("rollback");}),/rollback/);
-  tx(db=>assert.equal(db.prepare("PRAGMA user_version").get().user_version,4));
+  tx(db=>assert.equal(db.prepare("PRAGMA user_version").get().user_version,5));
   assert.deepEqual(tree(),before);
   const names=readdirSync(home).filter(n=>n.endsWith(".bak"));
   assert.equal(names.length,1);
@@ -127,7 +127,7 @@ test("v2 migration keeps measured interval data and recoverable backup",()=>{
   tx(db=>db.prepare("INSERT INTO intervals(attempt,sid,ordinal,scope,context) VALUES(?,?,?,?,?)").run(top.attemptId,"demo",1,"area",41));
   const before=tree();
   const db=new DatabaseSync(join(home,"specialist.sqlite"));
-  db.exec("DROP TABLE proposed; DROP TABLE drafts; DROP TABLE events; DROP TABLE leases; DROP TABLE seats; PRAGMA user_version=2");
+  db.exec("DROP TABLE artifacts; DROP TABLE proposed; DROP TABLE drafts; DROP TABLE events; DROP TABLE leases; DROP TABLE seats; PRAGMA user_version=2");
   db.close();
   assert.deepEqual(transaction(home,db=>ledger(db,"test","scope/now"),true),before);
   assert.deepEqual(tree(),before);

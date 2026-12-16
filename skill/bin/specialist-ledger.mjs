@@ -32,6 +32,7 @@ const draftSchema = [
     "base TEXT NOT NULL,digest TEXT NOT NULL,delta TEXT NOT NULL,expected TEXT NOT NULL,state TEXT NOT NULL,stamp INTEGER NOT NULL)",
   "PRAGMA user_version=4",
 ].join(";\n");
+const artifactSchema = "CREATE TABLE artifacts (fence INTEGER PRIMARY KEY REFERENCES leases(fence),key TEXT NOT NULL UNIQUE,identity TEXT NOT NULL,origin TEXT NOT NULL,catalog TEXT NOT NULL,stamp INTEGER NOT NULL); PRAGMA user_version=5";
 const schema = [
   "CREATE TABLE caps (scope TEXT PRIMARY KEY, tokens INTEGER NOT NULL, calls INTEGER NOT NULL, version INTEGER NOT NULL)",
   "CREATE TABLE nodes (project TEXT NOT NULL,root TEXT NOT NULL,id TEXT NOT NULL,parent TEXT,kind TEXT NOT NULL,"+
@@ -43,7 +44,7 @@ const schema = [
   "CREATE INDEX roots ON nodes(project,root)",
   "CREATE UNIQUE INDEX holder ON nodes(project,owner) WHERE state IN ('reserved','sending','unknown') AND kind='coordinator'",
   "CREATE TABLE audit (seq INTEGER PRIMARY KEY,project TEXT NOT NULL,node TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL)",
-  continuity,teamSchema,draftSchema,
+  continuity,teamSchema,draftSchema,artifactSchema,
 ].join(";\n");
 
 // Separate from Memory. The caller closes the transaction before invoking any external adapter.
@@ -64,7 +65,7 @@ export function transaction(home,fn,readOnly=false){
       if(readOnly)return null;
       db.exec(schema);
     }
-    else if([1,2,3].includes(version) && !readOnly){
+    else if([1,2,3,4].includes(version) && !readOnly){
       need(db.prepare("PRAGMA journal_mode").get().journal_mode==="delete","Offline migration required.");
       const digest=file=>createHash("sha256").update(readFileSync(file)).digest("hex");
       const sourceHash=digest(path),backup=path+".v"+version+"-"+sourceHash+".bak";
@@ -81,8 +82,9 @@ export function transaction(home,fn,readOnly=false){
       }finally{old.close();}
       if(version===1)db.exec(continuity);
       if(version<3)db.exec(teamSchema);
-      db.exec(draftSchema);
-    }else need(version===4 || ([1,2,3].includes(version) && readOnly),"Specialist schema requires an explicit migration.");
+      if(version<4)db.exec(draftSchema);
+      db.exec(artifactSchema);
+    }else need(version===5 || ([1,2,3,4].includes(version) && readOnly),"Specialist schema requires an explicit migration.");
     const result=fn(db);
     need(!result?.then,"Async work is forbidden inside the coordinator transaction.");
     db.exec("COMMIT");
@@ -119,12 +121,12 @@ function capacity(db,x,additional){
   const filters=[["project=?",x.project],["project=? AND root=?",x.project,x.root],["client=? AND account=?",x.client,x.account]];
   return limits(db,x).map((cap,i)=>{
     const [where,...args]=filters[i];
-    const used=db.prepare("SELECT coalesce(sum(coalesce(tokens,reserved)),0) AS tokens,count(*) AS calls FROM nodes WHERE state!='cancelled' AND "+where).get(...args);
+    const used=db.prepare("SELECT coalesce(sum(coalesce(tokens,reserved)),0) AS tokens,count(*) AS calls FROM nodes WHERE state!='cancelled' AND (finalState IS NULL OR finalState NOT IN ('LOCAL_ONLY','LOCAL_READ')) AND "+where).get(...args);
     need(used.tokens+additional<=cap.tokens && used.calls+(additional?1:0)<=cap.calls,"Budget exhausted: "+cap.scope);
     return cap;
   });
 }
-function checkAncestors(db,x){
+export function checkAncestors(db,x){
   let node=x;
   const seen=new Set([x.id]);
   while(node.parent!==null){
@@ -236,6 +238,12 @@ export function reconcile(home,x){
   const row=transaction(home,db=>get(db,x.project,x.id),true);
   need(row && row.root===x.root && row.area===x.area && row.workspace===x.workspace && row.attemptId===x.attemptId &&
     ["sending","unknown","observed","done"].includes(row.state),"No matching dispatch.");
+  if(row.state==="done" && ["LOCAL_READ","LOCAL_ONLY"].includes(row.finalState)){
+    need(!row.registrationId && !row.sessionId && !x.registrationId && !x.sessionId &&
+      row.tokens===0 && row.costUsd===0 && (row.finalState==="LOCAL_ONLY"||/^[a-f0-9]{64}$/.test(row.receipt)),
+      "Invalid local settlement.");
+    return publicNode(row);
+  }
   const {externalId:id,workspace,client,account,model}=row;
   const interval=transaction(home,db=>db.prepare("PRAGMA user_version").get().user_version===1?undefined:
     db.prepare("SELECT * FROM intervals WHERE attempt=?").get(row.attemptId),true);
