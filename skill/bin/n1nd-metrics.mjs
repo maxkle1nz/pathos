@@ -187,6 +187,7 @@ export function recordMetric(directory, kind, result, env = {}) {
         db.exec('CREATE TABLE IF NOT EXISTS syntax_recipes(executor TEXT,mode TEXT,outcome TEXT,producer TEXT,n INTEGER, PRIMARY KEY(executor,mode,outcome,producer))');
         db.prepare('INSERT INTO syntax_recipes VALUES(?,?,?,?,1) ON CONFLICT DO UPDATE SET n=n+1')
           .run(client,mode,outcome,producer);
+        recordSyntaxFiles(db,client,proof);
         db.exec('COMMIT');
         return true;
       }
@@ -227,8 +228,9 @@ export function recordMetric(directory, kind, result, env = {}) {
           if(result.syntaxLink && /^[a-f0-9]{64}$/.test(result.syntaxLink)){
             db.exec('CREATE TABLE IF NOT EXISTS syntax_links(id TEXT PRIMARY KEY, binding TEXT, executor TEXT, outcome TEXT, producer TEXT)');
             const proof=result.syntaxProof;
-            db.prepare('INSERT OR IGNORE INTO syntax_links VALUES(?,?,?,?,?)').run(result.query,result.syntaxLink,
+            const linked=db.prepare('INSERT OR IGNORE INTO syntax_links VALUES(?,?,?,?,?)').run(result.query,result.syntaxLink,
               proof?client:null,proof?(proof.reused?'cached':proof.syntaxOk?'compiled':'failed'):null,proof?.producer??null);
+            if(linked.changes)recordSyntaxFiles(db,client,proof);
           }
           if(result.adviceBatch){
             const {id,index,size}=result.adviceBatch;
@@ -360,6 +362,15 @@ export function classifyPlan(directory, cwd, plan, reason) {
 // A batch can be routed again after learning. Count proposals per call and
 // distinguish repeated calls from distinct batches and distinct receipts.
 // No project names, paths, prompts or receipt identifiers in the cross-project view.
+function recordSyntaxFiles(db,client,proof){
+  if(!proof)return;
+  const {filesReused:a,filesCompiled:b,crossAgentFiles:c}=proof??{};
+  if([a,b,c].every(n=>Number.isInteger(n)&&n>=0&&n<=48) && c<=a && a+b===proof.filesChecked){
+    db.exec('CREATE TABLE IF NOT EXISTS syntax_file_counts(client TEXT PRIMARY KEY, reused INTEGER, compiled INTEGER, crossAgent INTEGER)');
+    db.prepare('INSERT INTO syntax_file_counts VALUES(?,?,?,?) ON CONFLICT(client) DO UPDATE SET reused=reused+excluded.reused,compiled=compiled+excluded.compiled,crossAgent=crossAgent+excluded.crossAgent').run(client,a,b,c);
+  }
+}
+
 function recipeTotals(rows=[]){
   const {queries,...counts}=adoption(rows);
   return {items:queries,batchItems:rows.reduce((n,r)=>n+(r.mode==='batch'?r.n:0),0),...counts};
@@ -374,7 +385,7 @@ function inventoryTotals(rows) {
 }
 
 export function allMetrics(root,excluded=new Set()) {
-  const totals = { afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, batchEvidence:{linked:0,repeats:0,crossClientGroups:0}, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
+  const totals = { afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), processReviews:{hit:0,wrong:0,missed:0,declined:0}, processShadow:{child:0,timeout:0,other:0}, syntaxFiles:{reused:0,compiled:0,crossAgent:0}, syntaxRecipes: recipeTotals(), syntaxAdoption: adoption([]), completedLocal:0, catalogReceipts:0, batchEvidence:{linked:0,repeats:0,crossClientGroups:0}, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, catalogs: 0, unavailable: 0, checks: 0, suggestions: 0, receipts: 0, undos: 0,
     routeCalls: 0, localProposals: 0, learned: 0, linkedPlans: 0, ready: 0, uniqueReady: 0, readyMatched: 0, savingsUsd: null, dailyUTC: [] };
   const days = new Map();
   const inventoryClients = new Map();
@@ -420,6 +431,7 @@ export function allMetrics(root,excluded=new Set()) {
       for(const {label,n} of r.processShadow)if(Object.hasOwn(totals.processShadow,label))totals.processShadow[label]+=n;
       const syntax = adoption(r.syntaxLinks);
       for (const key of Object.keys(syntax)) totals.syntaxAdoption[key] += syntax[key];
+      for(const key of Object.keys(totals.syntaxFiles))totals.syntaxFiles[key]+=r.syntaxFiles[key];
       for(const [key,value] of Object.entries(r.syntaxRecipes))totals.syntaxRecipes[key]+=value;
       totals.catalogs++;
       totals.completedLocal+=r.completedLocal;
@@ -477,7 +489,7 @@ function readCatalog(directory, aggregate) {
     genericSkips: { format: 0, scope: 0, safety: 0 },
     inventory: inventoryTotals([]), inventoryByClient: [], usageByClient: [], janitorUsage: [],
     schema: "pathos-n1nd-metrics-v1",
-    afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), completedLocal:0, catalogReceipts:0, batchEvidence:{linked:0,repeats:0,crossClientGroups:0}, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
+    afterDirect:{read:0,sha256:0}, sequenceEvidence:sequenceTotals(), completedLocal:0, catalogReceipts:0, batchEvidence:{linked:0,repeats:0,crossClientGroups:0}, requestEvidence:{linked:0,repeats:0,crossClientGroups:0}, answerEvidence:{linked:0,repeats:0,crossClientGroups:0}, syntaxLinks:[], syntaxFiles:{reused:0,compiled:0,crossAgent:0}, syntaxRecipes:recipeTotals(), syntaxRecipesByClient:[], learnedAnswers:[], processReviews:[], processShadow:[], directReasons:[], recipeEvidence:[], localByClient:[], localByOperation:[], observedHashes:[],
     clients: [], literalLinks: [],
     unmatched: { format: 0, scope: 0, safety: 0, script: 0, possibleRepeat: 0, unknown: 0 },
     literalPlans: { suggested: 0, assembledWithin30m: 0 },
@@ -498,6 +510,11 @@ function readCatalog(directory, aggregate) {
         "SELECT client, action, outcome, n FROM inventory_counts ORDER BY client, action, outcome",
       ).all().map(row => ({ ...row }));
       report.inventory = inventoryTotals(report.inventoryByClient);
+    }
+    if(has('syntax_file_counts')){
+      report.syntaxFilesByClient=db.prepare('SELECT client,reused,compiled,crossAgent FROM syntax_file_counts').all();
+      for(const row of report.syntaxFilesByClient)for(const key of Object.keys(report.syntaxFiles))
+        if(Number.isSafeInteger(row[key]) && row[key]>=0)report.syntaxFiles[key]+=row[key];
     }
     if(has('syntax_recipes')){
       report.syntaxRecipesByClient=db.prepare('SELECT executor,mode,outcome,producer,n FROM syntax_recipes').all();
@@ -682,7 +699,9 @@ export function syntaxLink(directory,id,binding,executor,proof){
     db=new DatabaseSync(file,{timeout:300});
     if(!proof)return db.prepare("UPDATE syntax_links SET outcome='running' WHERE id=? AND binding=? AND outcome IS NULL").run(id,binding).changes===1;
     const outcome=proof.unavailable?'unavailable':proof.reused?'cached':proof.syntaxOk?'compiled':'failed';
-    return db.prepare("UPDATE syntax_links SET executor=?,outcome=?,producer=? WHERE id=? AND binding=? AND outcome='running'")
+    const updated=db.prepare("UPDATE syntax_links SET executor=?,outcome=?,producer=? WHERE id=? AND binding=? AND outcome='running'")
       .run(executor,outcome,proof.producer??null,id,binding).changes===1;
+    if(updated)try{recordSyntaxFiles(db,executor,proof);}catch{}
+    return updated;
   }catch{return false;}finally{db?.close();}
 }

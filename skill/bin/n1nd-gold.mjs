@@ -647,7 +647,16 @@ export function hybrid(root,request,env,client,batch) {
 
 import {spawnSync} from 'node:child_process';
 
-const checker='import json,base64,sys\nfor s in json.load(sys.stdin): compile(base64.b64decode(s),"<input>","exec",dont_inherit=True)';
+const checker=`import json,base64,sys
+ok=[]
+for s in json.load(sys.stdin):
+    try:
+        compile(base64.b64decode(s),"<input>","exec",dont_inherit=True)
+    except (SyntaxError,ValueError,OverflowError):
+        ok.append(False)
+    else:
+        ok.append(True)
+print(json.dumps(ok))`;
 const sha=data=>createHash('sha256').update(data).digest('hex');
 
 export function syntaxProof(root,env,client,mode='normal',inventory=preflight(root)){
@@ -660,11 +669,19 @@ export function syntaxProof(root,env,client,mode='normal',inventory=preflight(ro
     const s=fs.statSync(file,{bigint:true});
     return [file,String(s.ino),String(s.size),String(s.mtimeNs),String(s.ctimeNs)];
   });
-  const identity=()=>sha(JSON.stringify(['syntax/v1',env.PATHOS_N1ND_ORIGIN||'work',fs.realpathSync(root),receipt.answerSha256,checker,stamp()]));
-  const key=identity();
+  // Compile-only receipts. No test execution, imports or project code evaluation.
+  const context=()=>sha(JSON.stringify(['syntax-file/v1',env.PATHOS_N1ND_ORIGIN||'work',
+    fs.realpathSync(root),process.platform,process.arch,checker,stamp()]));
+  const scope=context();
+  const key=sha(JSON.stringify([scope,receipt.answerSha256]));
+  const ids=recipes.map(r=>sha(JSON.stringify([scope,r])));
   const label=x=>['codex','claude','hermes'].includes(x)?x:'unknown';
   const result={receipt,operation:'syntax/v1',key,client:label(client),filesChecked:recipes.length,testsExecuted:false};
-  let db;
+  const verify=()=>{
+    if(context()!==scope || preflight(root).receipt.answerSha256!==receipt.answerSha256)
+      throw Error('Changed during syntax check');
+  };
+  let db,hits=[];
   try{
     if(env.PATHOS_N1ND_METRICS!=='0' && mode!=='fresh'){
       try{
@@ -672,19 +689,26 @@ export function syntaxProof(root,env,client,mode='normal',inventory=preflight(ro
         if(mode==='lookup' && !fs.existsSync(file))return;
         if(mode!=='lookup')fs.mkdirSync(dir,{recursive:true});
         db=new DatabaseSync(file,{timeout:250,readOnly:mode==='lookup'});
-        if(mode!=='lookup')db.exec('CREATE TABLE IF NOT EXISTS proofs(id TEXT PRIMARY KEY, producer TEXT)');
-        const row=db.prepare('SELECT producer FROM proofs WHERE id=?').get(key);
-        if(row){
-          if(identity()!==key || preflight(root).receipt.answerSha256!==receipt.answerSha256)
-            throw Error('Changed during proof lookup');
-          return {...result,syntaxOk:true,reused:true,producer:label(row.producer),compilerRuns:0};
-        }
-      }catch{db?.close();db=undefined;}
+        db.exec("PRAGMA trusted_schema=OFF");
+        if(mode!=='lookup')db.exec('CREATE TABLE IF NOT EXISTS syntax_files(id TEXT PRIMARY KEY, producer TEXT NOT NULL)');
+        const get=db.prepare('SELECT producer FROM syntax_files WHERE id=?');
+        hits=ids.map(id=>get.get(id));
+      }catch{db?.close();db=undefined;hits=[];}
+    }
+    const pending=recipes.map((_,i)=>i).filter(i=>!hits[i]);
+    const reused=recipes.length-pending.length;
+    const producers=hits.filter(Boolean).map(row=>label(row.producer));
+    const counts={filesReused:reused,filesCompiled:pending.length,
+      crossAgentFiles:producers.filter(c=>c!=='unknown' && c!==result.client && result.client!=='unknown').length};
+    if(!pending.length){
+      verify();
+      return {...result,...counts,syntaxOk:true,reused:true,
+        producer:new Set(producers).size===1?producers[0]:'unknown',compilerRuns:0};
     }
     if(mode==='lookup')return;
     let size=0;
-    const inputs=recipes.map(r=>{
-      const data=readSafe(root,r.source);
+    const inputs=pending.map(i=>{
+      const r=recipes[i],data=readSafe(root,r.source);
       if(data===null || sha(data)!==r.sha256 || (size+=Buffer.byteLength(data))>2097152)
         throw Error('Changed, oversized or unsupported source');
       return Buffer.from(data).toString('base64');
@@ -692,13 +716,17 @@ export function syntaxProof(root,env,client,mode='normal',inventory=preflight(ro
     const run=spawnSync(exe,['-I','-S','-B','-c',checker],{
       input:JSON.stringify(inputs),timeout:5000,windowsHide:true,shell:false,cwd:path.dirname(exe)
     });
-    if(run.error || run.status===null)throw Error('Python compiler unavailable');
-    if(identity()!==key || preflight(root).receipt.answerSha256!==receipt.answerSha256)
-      throw Error('Changed during compilation');
-    const syntaxOk=run.status===0;
-    if(syntaxOk && db){
-      try{db.prepare('INSERT OR IGNORE INTO proofs VALUES(?,?)').run(key,result.client);}catch{}
-    }
-    return {...result,syntaxOk,reused:false,compilerRuns:1};
+    if(run.error || run.status!==0)throw Error('Python compiler unavailable');
+    const ok=JSON.parse(run.stdout.toString('utf8'));
+    if(!Array.isArray(ok)||ok.length!==pending.length||ok.some(v=>typeof v!=='boolean'))
+      throw Error('Invalid syntax receipt');
+    verify();
+    if(db)try{
+      db.exec('BEGIN IMMEDIATE');
+      const put=db.prepare('INSERT OR IGNORE INTO syntax_files VALUES(?,?)');
+      pending.forEach((index,i)=>{if(ok[i])put.run(ids[index],result.client);});
+      db.exec('COMMIT');
+    }catch{try{db.exec('ROLLBACK');}catch{}}
+    return {...result,...counts,syntaxOk:ok.every(Boolean),reused:false,compilerRuns:1};
   }finally{db?.close();}
 }
