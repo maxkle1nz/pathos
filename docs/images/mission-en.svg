@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 285" width="1080" height="285" role="img"><title>A mission in motion</title>
+<defs>
+<linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#081526"/><stop offset=".57" stop-color="#0e3046"/><stop offset="1" stop-color="#1d605f"/></linearGradient>
+<linearGradient id="light"><stop stop-color="#ffb452" stop-opacity="0"/><stop offset="1" stop-color="#ffdd85" stop-opacity=".73"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#ffd786" stop-opacity=".64"/><stop offset="1" stop-color="#ffaf35" stop-opacity="0"/></radialGradient>
+<pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.1" fill="#244354"/></pattern></defs>
+<rect x="0" y="0" width="1080" height="285" rx="20" fill="#0b1e30" stroke="none"/>
+<rect x="0" y="0" width="1080" height="285" rx="20" fill="url(#grid)" stroke="none"/>
+<circle cx="115" cy="90" r="48" fill="#102b3e" stroke="#99cafa"/>
+<g transform="translate(115 90)">
+<path d="M-19-15h9Q0-15 0-5V6Q0 15 10 15H19M0 0Q0-15 13-15H19" fill="none" stroke="#99cafa" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<circle cx="-19" cy="-15" r="6" fill="#99cafa" stroke="none"/>
+<circle cx="19" cy="15" r="6" fill="#99cafa" stroke="none"/>
+<circle cx="19" cy="-15" r="6" fill="#99cafa" stroke="none"/>
+</g>
+<path d="M174 90H266" fill="none" stroke="#c1d7df" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M256 82l10 8-10 8" fill="none" stroke="#c1d7df" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="115" y="182" font-family="Arial, sans-serif" font-size="27" font-weight="600" fill="#99cafa" text-anchor="middle" letter-spacing="0">System Map</text>
+<text x="115" y="216" font-family="Arial, sans-serif" font-size="20" font-weight="400" fill="#c1d7df" text-anchor="middle" letter-spacing="0">What changes?</text>
+<circle cx="327" cy="90" r="48" fill="#102b3e" stroke="#7de5cb"/>
+<g transform="translate(327 90)">
+<path d="M-19-25h25l13 13v37h-38z M5-25v14h14M-10 0h18M-10 10H3" fill="none" stroke="#7de5cb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+</g>
+<path d="M386 90H478" fill="none" stroke="#c1d7df" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M468 82l10 8-10 8" fill="none" stroke="#c1d7df" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="327" y="182" font-family="Arial, sans-serif" font-size="27" font-weight="600" fill="#7de5cb" text-anchor="middle" letter-spacing="0">N1ND</text>
+<text x="327" y="216" font-family="Arial, sans-serif" font-size="20" font-weight="400" fill="#c1d7df" text-anchor="middle" letter-spacing="0">What is known?</text>
+<circle cx="539" cy="90" r="48" fill="#102b3e" stroke="#ffb45f"/>
+<g transform="translate(539 90)">
+<path d="M-24 23Q-23 3 0 3T24 23M0-4a11 11 0 1 1 .01 0" fill="none" stroke="#ffb45f" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+</g>
+<path d="M598 90H690" fill="none" stroke="#c1d7df" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M680 82l10 8-10 8" fill="none" stroke="#c1d7df" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="539" y="182" font-family="Arial, sans-serif" font-size="27" font-weight="600" fill="#ffb45f" text-anchor="middle" letter-spacing="0">Specialist</text>
+<text x="539" y="216" font-family="Arial, sans-serif" font-size="20" font-weight="400" fill="#c1d7df" text-anchor="middle" letter-spacing="0">Who owns it?</text>
+<circle cx="751" cy="90" r="48" fill="#102b3e" stroke="#7de5cb"/>
+<g transform="translate(751 90)">
+<circle cx="0" cy="0" r="26" fill="#0b1e30" stroke="#7de5cb"/>
+<path d="M-13 0l9 9L14-10" fill="none" stroke="#7de5cb" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+</g>
+<path d="M810 90H902" fill="none" stroke="#c1d7df" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M892 82l10 8-10 8" fill="none" stroke="#c1d7df" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="751" y="182" font-family="Arial, sans-serif" font-size="27" font-weight="600" fill="#7de5cb" text-anchor="middle" letter-spacing="0">Verification</text>
+<text x="751" y="216" font-family="Arial, sans-serif" font-size="20" font-weight="400" fill="#c1d7df" text-anchor="middle" letter-spacing="0">What passed?</text>
+<circle cx="963" cy="90" r="48" fill="#102b3e" stroke="#ffefd0"/>
+<g transform="translate(963 90)">
+<path d="M0-15Q-13-23-25-17V19Q-12 13 0 21Q12 13 25 19V-17Q13-23 0-15V21" fill="none" stroke="#ffefd0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+</g>
+<text x="963" y="182" font-family="Arial, sans-serif" font-size="27" font-weight="600" fill="#ffefd0" text-anchor="middle" letter-spacing="0">JANITOR</text>
+<text x="963" y="216" font-family="Arial, sans-serif" font-size="20" font-weight="400" fill="#c1d7df" text-anchor="middle" letter-spacing="0">What needs edits?</text>
+<path d="M115 238v15H963V238" fill="none" stroke="#c1d7df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<rect x="330" y="236" width="420" height="38" rx="0" fill="#0b1e30" stroke="none"/>
+<text x="540" y="262" font-family="Arial, sans-serif" font-size="21" font-weight="600" fill="#ffefd0" text-anchor="middle" letter-spacing="0">Shared project memory</text></svg>

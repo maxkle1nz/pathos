@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 330" width="1080" height="330" role="img"><title>JANITOR</title>
+<defs>
+<linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#081526"/><stop offset=".57" stop-color="#0e3046"/><stop offset="1" stop-color="#1d605f"/></linearGradient>
+<linearGradient id="light"><stop stop-color="#ffb452" stop-opacity="0"/><stop offset="1" stop-color="#ffdd85" stop-opacity=".73"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#ffd786" stop-opacity=".64"/><stop offset="1" stop-color="#ffaf35" stop-opacity="0"/></radialGradient>
+<pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.1" fill="#244354"/></pattern></defs>
+<rect x="0" y="0" width="1080" height="330" rx="20" fill="#0b1e30" stroke="none"/>
+<rect x="0" y="0" width="1080" height="330" rx="20" fill="url(#grid)" stroke="none"/>
+<rect x="37" y="66" width="287" height="199" rx="16" fill="#102b3e" stroke="none"/>
+<g transform="translate(181 120)">
+<path d="M-19-25h25l13 13v37h-38z M5-25v14h14M-10 0h18M-10 10H3" fill="none" stroke="#ffb45f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+</g>
+<text x="181" y="190" font-family="Arial, sans-serif" font-size="30" font-weight="600" fill="#ffefd0" text-anchor="middle" letter-spacing="0">package.json</text>
+<text x="181" y="230" font-family="Arial, sans-serif" font-size="30" font-weight="600" fill="#ffb45f" text-anchor="middle" letter-spacing="0">0.2.0</text>
+<path d="M331 166H395" fill="none" stroke="#7de5cb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M385 158l10 8-10 8" fill="none" stroke="#7de5cb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="501" y="157" font-family="Arial, sans-serif" font-size="31" font-weight="600" fill="#7de5cb" text-anchor="middle" letter-spacing="0">JANITOR</text>
+<text x="501" y="193" font-family="Arial, sans-serif" font-size="21" font-weight="600" fill="#c1d7df" text-anchor="middle" letter-spacing="0">Approved rule</text>
+<path d="M606 166h34V65h38M640 166v100h38" fill="none" stroke="#7de5cb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<rect x="678" y="28" width="367" height="74" rx="12" fill="#102b3e" stroke="none"/>
+<text x="699" y="73" font-family="Arial, sans-serif" font-size="23" font-weight="600" fill="#ffefd0" text-anchor="start" letter-spacing="0">README.md</text>
+<text x="947" y="73" font-family="Arial, sans-serif" font-size="24" font-weight="600" fill="#7de5cb" text-anchor="start" letter-spacing="0">0.2.0</text>
+<rect x="678" y="129" width="367" height="74" rx="12" fill="#102b3e" stroke="none"/>
+<text x="699" y="174" font-family="Arial, sans-serif" font-size="23" font-weight="600" fill="#ffefd0" text-anchor="start" letter-spacing="0">README.pt-BR.md</text>
+<text x="947" y="174" font-family="Arial, sans-serif" font-size="24" font-weight="600" fill="#7de5cb" text-anchor="start" letter-spacing="0">0.2.0</text>
+<rect x="678" y="230" width="367" height="74" rx="12" fill="#102b3e" stroke="none"/>
+<text x="699" y="275" font-family="Arial, sans-serif" font-size="23" font-weight="600" fill="#ffefd0" text-anchor="start" letter-spacing="0">PATHOS.md</text>
+<text x="947" y="275" font-family="Arial, sans-serif" font-size="24" font-weight="600" fill="#7de5cb" text-anchor="start" letter-spacing="0">0.2.0</text></svg>

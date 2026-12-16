@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 344" width="1080" height="344" role="img"><title>Tokens including batch review</title>
+<defs>
+<linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#081526"/><stop offset=".57" stop-color="#0e3046"/><stop offset="1" stop-color="#1d605f"/></linearGradient>
+<linearGradient id="light"><stop stop-color="#ffb452" stop-opacity="0"/><stop offset="1" stop-color="#ffdd85" stop-opacity=".73"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#ffd786" stop-opacity=".64"/><stop offset="1" stop-color="#ffaf35" stop-opacity="0"/></radialGradient>
+<pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.1" fill="#244354"/></pattern></defs>
+<rect x="0" y="0" width="1080" height="344" rx="20" fill="#0b1e30" stroke="none"/>
+<rect x="0" y="0" width="1080" height="344" rx="20" fill="url(#grid)" stroke="none"/>
+<text x="38" y="52" font-family="Arial, sans-serif" font-size="32" font-weight="600" fill="#ffefd0" text-anchor="start" letter-spacing="0">Tokens for 20 answers per strategy</text>
+<text x="38" y="116" font-family="Arial, sans-serif" font-size="25" font-weight="500" fill="#ffefd0" text-anchor="start" letter-spacing="0">Fresh sessions</text>
+<rect x="291" y="86" width="588" height="42" rx="7" fill="#203d51" stroke="none"/>
+<rect x="291" y="86" width="382" height="42" rx="7" fill="#99cafa" stroke="none"/>
+<text x="907" y="117" font-family="Arial, sans-serif" font-size="29" font-weight="600" fill="#99cafa" text-anchor="start" letter-spacing="0">148,653</text>
+<text x="38" y="190" font-family="Arial, sans-serif" font-size="25" font-weight="500" fill="#ffefd0" text-anchor="start" letter-spacing="0">Full context</text>
+<rect x="291" y="160" width="588" height="42" rx="7" fill="#203d51" stroke="none"/>
+<rect x="291" y="160" width="588" height="42" rx="7" fill="#ffb45f" stroke="none"/>
+<text x="907" y="191" font-family="Arial, sans-serif" font-size="29" font-weight="600" fill="#ffb45f" text-anchor="start" letter-spacing="0">228,897</text>
+<text x="38" y="264" font-family="Arial, sans-serif" font-size="25" font-weight="500" fill="#ffefd0" text-anchor="start" letter-spacing="0">Specialist + reuse</text>
+<rect x="291" y="234" width="588" height="42" rx="7" fill="#203d51" stroke="none"/>
+<rect x="291" y="234" width="307" height="42" rx="7" fill="#7de5cb" stroke="none"/>
+<text x="907" y="265" font-family="Arial, sans-serif" font-size="29" font-weight="600" fill="#7de5cb" text-anchor="start" letter-spacing="0">119,572</text>
+<text x="38" y="318" font-family="Arial, sans-serif" font-size="22" font-weight="400" fill="#c1d7df" text-anchor="start" letter-spacing="0">Includes batch review. The Specialist strategy took longer.</text></svg>
