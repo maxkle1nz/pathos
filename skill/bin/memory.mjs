@@ -496,7 +496,8 @@ function portable(event) {
   };
 }
 
-function add(db, slug, event, existing, imported = false) {
+function add(db, slug, event, existing, imported = false, specialist = false) {
+  if (!specialist && event.scope.startsWith("specialist/area/")) fail("Reserved Specialist namespace. Use pathos specialist.");
   const sameId = existing.find((old) => old.revision === event.revision);
   if (sameId) {
     if (JSON.stringify(portable(sameId)) !== JSON.stringify(portable(event))) fail("Revision UUID already has different data.");
@@ -838,6 +839,35 @@ function heads(all) {
     groups.set(name, group);
   }
   return [...groups.values()];
+}
+
+// Specialist uses ordinary project events. Conditional writes share the catalog transaction.
+export function specialistCatalog(cwd, expected, update) {
+  const db = open(false);
+  if (!db) fail("Run pathos memory init first.");
+  try {
+    const slug = project(db,cwd);
+    const { root } = location(cwd);
+    if (!slug || (expected !== undefined && slug !== expected) || canonicalLocator(root) !== canonicalLocator(cwd))
+      fail("Specialist requires the enrolled project root.");
+    function read() {
+      const all = events(db,slug);
+      const groups = heads(all).filter(([e]) => e.scope.startsWith("specialist/area/") ||
+        (e.kind === "decision" && e.scope === "project"));
+      return { project:slug, root:resolve(root), groups, all };
+    }
+    if (!update) {
+      const {all,...view} = read();
+      return view;
+    }
+    return atomic(db,()=>{
+      const {all,...view} = read();
+      const record = normalize(update(view));
+      if (!record.scope.startsWith("specialist/area/") || !["reference","next"].includes(record.kind))
+        fail("Invalid specialist record.");
+      return add(db,slug,record,all,false,true);
+    });
+  } finally { db.close(); }
 }
 
 function resolveEvidencePath(path, cwd) {

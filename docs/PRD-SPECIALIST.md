@@ -1,10 +1,12 @@
 # PATHOS Specialist
 
-**PRD 0.5 • decisão após os pilotos • 16 de dezembro de 2026 • base 71164c2**
+**PRD 0.6 • decisão após os pilotos • 16 de dezembro de 2026 • base 71164c2**
 
 > Voltar ao trabalho com alguém que conhece a área, sabe o que mudou e consegue provar o que fez.
 
 O delegador atribui uma área a um especialista e acompanha o resultado. Quando volta amanhã, pode continuar com outro modelo sem perder decisões, tentativas ou pendências. Quando duas áreas se cruzam, elas combinam quem faz o quê. O dono só recebe decisões que exigem sua autoridade.
+
+**Atualização de 16/12/2026.** As decisões specialist-produto-1612 e specialist-fable-1612 autorizam desenvolvimento por fases com revisão externa Fable ao término de cada uma. A V1 experimental implementa o catálogo, as provas e as prévias descritas no manual. Sem autorização de execução pela prévia. As decisões de parada e os exemplos a seguir são o histórico anterior à autorização.
 
 Este documento propõe um produto. Comandos, tabelas, estados e metas abaixo ainda são especificação. A aprovação do PRD não autoriza implementação, acesso a novos dados, gastos, publicação ou alteração do jogo.
 

@@ -108,6 +108,23 @@ Review the client's trust prompt and confirm the next session receives the expec
 
 In your working repository, run `pathos memory init my-project` once. Record a decision with `pathos memory decide "Use SQLite for the catalog" --id catalog-store`. Start another shell there and run `pathos memory resume`. Give each project its own stable ID.
 
+## PATHOS Specialist (experimental)
+
+At an enrolled project root with a north star, keep an area identity and recover the next action in a fresh session. Use a non-sensitive local text file as evidence. Preview checks the current version without calling models.
+
+~~~sh
+pathos specialist create bots
+pathos specialist activate bots --if-version 1
+pathos specialist checkpoint bots --if-version 2 --mission m1 --next review --accept tests --proof README.md
+pathos specialist plan bots --mission m1 --dry-run
+pathos mission plan review --area bots --mission m1 --dry-run
+pathos specialist status bots --json
+~~~
+
+Add --scope mission --mission m1 at creation to limit the area to one mission. Check the version before edits and supply --parent with the latest checkpoint revision on updates. Recheck changed evidence, role or north star. Routing stays blocked without a confirmed target and budget. Identity grants no write access.
+
+To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
+
 ## Reuse work with N1ND
 
 **Last JANITOR review.** At the enabled root, use `pathos n1nd advise "Janitor status"` or include the request in L1GHT. The receipt summarizes the last recorded run without rereading documents. Use `pathos janitor check` for a fresh check. Within a review, N1ND reuses local decisions on identical sentence pairs across eligible documents. `stats.janitorUsage` counts answers by client and channel. L1GHT counts each delivered reference once and excludes plan verification. The pool refreshes the managed guidance block for agent-only accounts and preserves local instructions. Work totals exclude lab and proof catalogs. A lookup alone does not demonstrate savings.

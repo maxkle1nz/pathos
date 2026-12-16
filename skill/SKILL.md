@@ -140,6 +140,8 @@ the shared truth surface that keeps them coherent:
 
 ## Repeated agent work
 
+At an enrolled root, use pathos specialist status and pathos specialist plan AREA --mission ID --dry-run to inspect continuity. See PATHOS.md for versioned checkpoints. A preview never authorizes dispatch or writing.
+
 **Last JANITOR review.** At the enabled root, use `pathos n1nd advise "Janitor status"` or include the request in L1GHT. The receipt summarizes the last recorded run without rereading documents. Use `pathos janitor check` for a fresh check. Within a review, N1ND reuses local decisions on identical sentence pairs across eligible documents. `stats.janitorUsage` counts answers by client and channel. L1GHT counts each delivered reference once and excludes plan verification. Work totals exclude lab and proof catalogs. A lookup alone does not demonstrate savings.
 
 Use `advise --brief --batch` for paired reads and declared npm test runners. Tests never run. `stats.batchEvidence` counts direct items and repeats across batches in the same folder using local HMACs. It stores no request text and does not attribute a later read to an individual item.

@@ -108,6 +108,23 @@ Confira a solicitação de confiança do cliente e verifique se a próxima sess�
 
 No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Registre uma decisão com `pathos memory decide "Usar SQLite no catálogo" --id catalog-store`. Abra outro terminal na mesma pasta e rode `pathos memory resume`. Use um identificador estável por projeto.
 
+## PATHOS Specialist (experimental)
+
+Na raiz cadastrada com norte, mantenha a identidade de uma área e confira a próxima ação em uma sessão nova. Use um texto local não sensível como prova. A prévia exige leitura da versão atual e não chama modelos.
+
+~~~sh
+pathos specialist create bots
+pathos specialist activate bots --if-version 1
+pathos specialist checkpoint bots --if-version 2 --mission m1 --next review --accept tests --proof README.md
+pathos specialist plan bots --mission m1 --dry-run
+pathos mission plan review --area bots --mission m1 --dry-run
+pathos specialist status bots --json
+~~~
+
+Passe --scope mission --mission m1 ao criar para limitar a uma missão. Confira a versão antes de editar e informe --parent com a última revisão para substituir um checkpoint. Se mudar a prova, a função ou o norte, revise a fonte. A rota permanece bloqueada sem confirmação de alvo e orçamento. A identidade não autoriza escrita.
+
+Para fechar a pendência use pathos specialist close bots --mission m1 --parent REV --if-version 2. Confira pending no status JSON. Limite de 600 caracteres nos metadados combinados. A missão identifica trabalho local e não implica registro no pool.
+
 ## Reaproveite trabalho com o N1ND
 
 **Última revisão do JANITOR.** Na raiz habilitada, use `pathos n1nd advise "Status do JANITOR"` ou inclua o pedido no L1GHT. O recibo resume a última execução registrada sem reler os documentos. Para conferir o conteúdo atual, use `pathos janitor check`. Em uma mesma revisão, o N1ND reaproveita decisões locais sobre pares de frases idênticos entre documentos elegíveis. `stats.janitorUsage` conta respostas por cliente e canal. No L1GHT, cada referência entregue conta uma vez. Reverificar o plano não soma uso. O pool atualiza o bloco gerenciado nas instruções dos executores e preserva as regras locais. O agregado de trabalho exclui laboratório e provas. Uma consulta não comprova economia.

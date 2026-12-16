@@ -1,0 +1,186 @@
+import {createHash,randomUUID} from "node:crypto";
+import {specialistCatalog} from "./memory.mjs";
+import {checkText} from "./n1nd-brief.mjs";
+import {snapshotProof,verifyProof} from "./specialist-proof.mjs";
+import {planRoute} from "./specialist-route.mjs";
+
+const usage = [
+  "pathos specialist create AREA [--role TEXT] [--scope project|mission --mission ID]",
+  "pathos specialist status [AREA] [--project SLUG] [--json]",
+  "pathos specialist edit AREA --role TEXT --if-version N",
+  "pathos specialist activate|sleep|disable|retire AREA --if-version N",
+  "pathos specialist checkpoint AREA --if-version N --mission ID --next TEXT --accept TEXT --proof FILE [--decision ID] [--parent REVISION]",
+  "pathos specialist close AREA --mission ID --if-version N --parent REVISION",
+  "pathos specialist plan AREA --mission ID --dry-run",
+  "pathos mission plan BRIEF --area AREA --mission ID --dry-run",
+].join("\n");
+function requireThat(ok,reason=usage) { if(!ok) throw new Error(reason); }
+const states = {activate:["inactive","sleeping"],sleep:["active"],disable:["active","sleeping"],retire:["inactive"]};
+const target = {activate:"active",sleep:"sleeping",disable:"inactive",retire:"retired"};
+const opts = {
+  close:["mission","parent"],create:["role","mission","scope"],edit:["role"],status:[],plan:["mission","dry-run"],
+  checkpoint:["mission","next","accept","proof","decision","parent"],
+};
+const slug = s => typeof s==="string" && /^[a-z][a-z0-9_-]{0,39}$/.test(s);
+const missionId = s => typeof s==="string" && s.length<=80 && s.split("/").every(x=>/^[a-z0-9][a-z0-9._-]*$/.test(x));
+const workId = s => "work-"+hash(s);
+const hash = s=>createHash("sha256").update(s).digest("hex");
+function clean(s,max=120) {
+  requireThat(typeof s==="string" && s.length<=max && !/[\r\n]|(?:^|\s)(?:[a-z]:[\\/]|\/|~\/|\\\\)/i.test(s),"Expected short text without private paths, max "+max+" characters.");
+  return checkText(s,"specialist");
+}
+function parse(argv) {
+  const [group,cmd,...rest]=argv;
+  const args=rest.flatMap(a=>/^--[^=]+=/.test(a)?[a.slice(0,a.indexOf("=")),a.slice(a.indexOf("=")+1)]:[a]);
+  requireThat(Object.hasOwn(opts,cmd)||Object.hasOwn(states,cmd));
+  const write=!["plan","status"].includes(cmd);
+  const allow=new Set(["project","json",...(opts[cmd]??[])]);
+  if(write && cmd!=="create")allow.add("if-version");
+  if(group==="mission")allow.add("area");
+  const flags=Object.create(null), pos=[];
+  for(let i=0;i<args.length;i++){
+    const k=args[i];
+    if(!k.startsWith("--")) {pos.push(k);continue;}
+    const name=k.slice(2);
+    requireThat(allow.has(name)&&!(name in flags));
+    if(["json","dry-run"].includes(name)) flags[name]=true;
+    else {i++;requireThat(args[i] && !args[i].startsWith("--"));flags[name]=args[i];}
+  }
+  const area=group==="mission"?flags.area:pos[0];
+  requireThat((cmd==="status" && !pos.length) || (pos.length===1 && slug(area)));
+  if(group==="mission")requireThat(cmd==="plan" && pos[0].trim());
+  if(cmd==="plan")requireThat(flags["dry-run"]);
+  if(cmd==="plan"||cmd==="checkpoint"||cmd==="close")requireThat(missionId(flags.mission));
+  if(write && cmd!=="create")requireThat(/^[1-9]\d*$/.test(flags["if-version"]));
+  return {cmd,area,write,flags};
+}
+
+function single(groups,id,scope) {
+  const found=groups.filter(([e])=>e.id===id && e.scope===scope);
+  if(!found.length)return null;
+  requireThat(found.length===1 && found[0].length===1,"Conflicting revisions. Review pathos memory status.");
+  return found[0][0];
+}
+function decision(view,id) {
+  const d=single(view.groups,id,"project");
+  requireThat(d?.kind==="decision" && d.state==="approved","Missing or superseded decision.");
+  return d;
+}
+function decode(e) {
+  let data;
+  try { data=JSON.parse(e.detail); } catch { throw new Error("Invalid specialist record."); }
+  requireThat(data?.v===1 && e.origin==="specialist","Unknown specialist format.");
+  return data;
+}
+const scopeFor = area=>"specialist/area/"+area;
+function identity(view,area) {
+  const e=single(view.groups,"sp-"+area,scopeFor(area));
+  if(!e)return null;
+  const {id,state,version,mission,role}=decode(e);
+  requireThat(e.kind==="reference" && typeof id==="string" && /^[0-9a-f-]{36}$/.test(id) &&
+    Object.values(target).includes(state) && Number.isSafeInteger(version) && version>0 &&
+    (mission===null||missionId(mission)),"Invalid specialist identity.");
+  return {id,area,role:clean(role),state,version,mission,revision:e.revision};
+}
+function inspect(view,area,mission) {
+  const owner=identity(view,area);
+  requireThat(owner,"Unknown specialist.");
+  requireThat(!owner.mission || !mission || owner.mission===mission,"Outside mission scope.");
+  const north=decision(view,"norte");
+  const checkpoints=[];
+  for(const [head] of view.groups) {
+    if(head.scope!==scopeFor(area)||!head.checkpoint|| (mission && head.id!==workId(mission)))continue;
+    const e=single(view.groups,head.id,head.scope);
+    const {ownerId,decisionId,decisionRev,northRev,proof,accept,roleHash,mission:task,closed}=decode(e);
+    requireThat(missionId(task)&&e.id===workId(task)&&(!owner.mission||task===owner.mission));
+    if(closed===true)continue;
+    const why=[];
+    if(ownerId!==owner.id||roleHash!==hash(owner.role))why.push("identity-changed");
+    if(northRev!==north.revision)why.push("north-changed");
+    if(decisionId) {
+      let valid=false;
+      try {valid=decision(view,decisionId).revision===decisionRev;} catch { /* now a pending review */ }
+      if(!valid)why.push("decision-changed");
+    }
+    if(!verifyProof(view.root,proof))why.push("proof-changed");
+    checkpoints.push({revision:e.revision,mission:task,valid:!why.length,stale:!!why.length,reasons:why,accept:clean(accept,80),next:clean(e.checkpoint.next),
+      ...(why.length ? {recovery:"Review source and checkpoint again."} :
+        {proof,decisionId,decisionRev})});
+  }
+  return {...owner,north:north.quote||north.title,northRevision:north.revision,checkpoints};
+}
+
+export function runSpecialist(argv,cwd) {
+  if(argv.length===1||argv.includes("--help")||argv.includes("-h"))return usage;
+  const {cmd,area,flags:f,write}=parse(argv);
+  const key="sp-"+area, scope=scopeFor(area);
+  if(!write) {
+    const view=specialistCatalog(cwd,f.project);
+    const areas=area?[area]:[...new Set(view.groups.filter(([e])=>e.scope.startsWith("specialist/area/")&&e.kind==="reference").map(([e])=>e.scope.split("/")[2]))];
+    const specialists=areas.map(a=>{
+      try {return inspect(view,a,f.mission);}
+      catch(error) {
+        if(area)throw error;
+        return {area:a,blocked:true,reasons:["catalog-review"],checkpoints:[]};
+      }
+    });
+    if(cmd==="status") {
+      const pending=specialists.flatMap(s=>s.blocked?[{area:s.area,reasons:s.reasons}]:
+        s.checkpoints.map(c=>({area:s.area,mission:c.mission,next:c.next,stale:c.stale})));
+      return {project:view.project,specialists,pending,reservations:"unavailable",dispatch:false};
+    }
+    const [s]=specialists;
+    const ready=s.state==="active" && s.checkpoints.length===1 && s.checkpoints[0].valid;
+    return {project:view.project,mission:f.mission,specialist:s,ready,dispatch:false,
+      ...planRoute({ready:s.state==="active",checkpointValid:ready})};
+  }
+  const initial=specialistCatalog(cwd,f.project);
+  const proof=cmd==="checkpoint"?snapshotProof(initial.root,f.proof):null;
+  if(proof)requireThat(proof.bytes>0,"Empty proof.");
+  const saved=specialistCatalog(cwd,initial.project,view=>{
+    const north=decision(view,"norte");
+    const old=identity(view,area);
+    let data;
+    if(cmd==="create"){
+      requireThat(!old,"Area already exists.");
+      const type=f.scope??"project";
+      requireThat(type==="project"?f.mission===undefined:type==="mission"&&missionId(f.mission));
+      data={v:1,id:randomUUID(),role:clean(f.role??area),state:"inactive",version:1,mission:f.mission??null};
+    } else {
+      requireThat(old && String(old.version)===f["if-version"],"Stale version. Refresh status.");
+      requireThat(old.state!=="retired","Retired specialist.");
+      data={v:1,id:old.id,role:old.role,state:old.state,version:old.version+1,mission:old.mission};
+      if(cmd==="edit")data.role=clean(f.role);
+      else if(cmd==="close"){
+        const previous=single(view.groups,workId(f.mission),scope);
+        requireThat(previous && previous.revision===f.parent && decode(previous).ownerId===old.id &&
+          decode(previous).mission===f.mission && !decode(previous).closed,"Missing or stale open checkpoint.");
+        return {id:previous.id,scope,kind:"next",state:"open",origin:"specialist",title:"Specialist closed "+area,
+          parents:[previous.revision],checkpoint:{version:1,run:previous.id,next:"Closed by operator. No dispatch."},
+          detail:JSON.stringify({v:1,ownerId:old.id,mission:f.mission,closed:true})};
+      } else if(cmd==="checkpoint"){
+        requireThat(old.state==="active" && (!old.mission||old.mission===f.mission),"Inactive or out of scope.");
+        const id=workId(f.mission);
+        const previous=single(view.groups,id,scope);
+        requireThat(previous?.revision===f.parent,"Checkpoint changed. Supply --parent with the latest revision.");
+        const decisionId=f.decision;
+        if(decisionId)requireThat(slug(decisionId));
+        const decisionRev=decisionId?decision(view,decisionId).revision:undefined;
+        const detail=JSON.stringify({v:1,ownerId:old.id,mission:f.mission,roleHash:hash(old.role),northRev:north.revision,proof,
+          accept:clean(f.accept,80),decisionId,decisionRev});
+        requireThat(detail.length<=600,"Checkpoint metadata exceeds 600 characters. Use a shorter proof path or acceptance criterion.");
+        return {id,scope,kind:"next",state:"open",origin:"specialist",title:"Specialist "+area,
+          parents:previous?[previous.revision]:[],checkpoint:{version:1,run:id,next:clean(f.next)},
+          detail};
+      } else {
+        requireThat(states[cmd].includes(old.state),"Invalid transition.");
+        if(cmd==="retire")requireThat(!view.groups.some(g=>g[0].scope===scope && g[0].checkpoint &&
+          (g.length!==1 || decode(g[0]).closed!==true)),"Close outstanding checkpoints first.");
+        data.state=target[cmd];
+      }
+    }
+    return {id:key,scope,kind:"reference",state:"unverified",origin:"specialist",
+      title:"Specialist "+area,detail:JSON.stringify(data),parents:old?[old.revision]:[]};
+  });
+  return {project:initial.project,area,revision:saved.revision,...(proof?{proof,mission:f.mission,stage:saved.id}:decode(saved))};
+}
