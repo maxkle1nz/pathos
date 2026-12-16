@@ -2104,6 +2104,10 @@ async function runPoolMeasured(tool, rawChildArgs, {
         if(env.n1ndRun && /\.json$/i.test(target)){
           const {prepareAcceptance}=await import("./n1nd-brief-file.mjs");
           checkArtifact=await prepareAcceptance(cwd,selectedArgs[i],relative(cwd,target));
+          if(checkArtifact){
+            stderr.write("[N1ND] acceptance-plan "+checkArtifact.operation+" "+(checkArtifact.ready?"ready":"review")+"\n");
+            if(checkArtifact.ready)selectedArgs[i]+="\n\nPATHOS: verificação local de "+checkArtifact.operation+" preparada. Preserve as fontes e o formato pedido. Sinalize divergências.";
+          }
         }
         selectedArgs[i]+=hint;
         earlyJson=/\.json$/i.test(target);

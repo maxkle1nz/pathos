@@ -522,7 +522,7 @@ writeFileSync("result.json",'{"valor":11,"arquivo":"resumo.txt","pendencias":"ne
 console.log(JSON.stringify({type:"result",session_id:"fake-session",usage:{input_tokens:2,output_tokens:1}}));
 `);
   const r=box.runCli(["pool","run","claude","--report","result.json","--","-p","Leia e execute brief.md","--model","test","--permission-mode","acceptEdits","--tools","Read,Write"],bin);
-  assert.match(r.stderr,/artifact-accepted/);
+  assert.match(r.stderr,/acceptance-plan soma ready[\s\S]*artifact-accepted/);
   const id=r.stderr.match(/\[missao\] (pool-claude-[a-z0-9-]+) registrada/)[1];
   const row=JSON.parse(box.runCli(["n1nd","net","--mission",id],bin).stdout).runs[0];
   assert.equal(row.artifactAcceptance.status,"accepted");

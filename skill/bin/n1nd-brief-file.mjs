@@ -278,6 +278,47 @@ export async function reviewSnapshot(cwd,hint){
   return hint.names.map((file,i)=>({file,digest:hashes[i]}));
 }
 
+// Only evaluate pre-existing evidence. No commands or file discovery from a report.
+// Flat ASCII keys and literal integers keep duplicates and lossy numbers detectable.
+function qualityEvidence(op,text,pin){
+  const data=JSON.parse(text);
+  if(!data || Array.isArray(data) || typeof data!=="object" ||
+     /[\\[\]]/.test(text) || (text.match(/{/g)||[]).length!==1 ||
+     text.split(":").length!==Object.keys(data).length+1)return;
+  for(const [k,v] of Object.entries(data)){
+    if(!/^[\w.-]+$/.test(k))return;
+    if(typeof v==="string" && /^[\w.-]{1,128}$/.test(v))continue;
+    if(!Number.isSafeInteger(v) || v<0 || !new RegExp('"'+k.replaceAll(".","\\.")+'"\\s*:\\s*'+v+'\\s*[,}]').test(text))return;
+  }
+  const keys=names=>Object.keys(data).sort().join(" ")===names.split(" ").sort().join(" ");
+  const artifact=(name,digest)=>{
+    if(!/^[\w-][\w.-]{0,127}$/.test(name) || name.includes("..") || SECRET.test(name) ||
+       !/^[a-f0-9]{64}$/.test(digest))return;
+    const f=pin(name);
+    if(f.digest===digest && f.size>0)return f.size;
+  };
+  if(op==="manifesto"){
+    const list=Object.entries(data);
+    if(list.length>=1 && list.length<=12 && list.every(([name,digest])=>artifact(name,digest)))return list.length;
+    return;
+  }
+  if(typeof data.revision!=="string" || !/^[a-f0-9]{7,64}$/.test(data.revision) ||
+     typeof data.env!=="string" || !/^\w[\w.-]*$/.test(data.env))return;
+  if(op==="build" && keys("revision env exitCode file sha256") && data.exitCode===0 && typeof data.file==="string")
+    return artifact(data.file,data.sha256);
+  if(op==="testes" && keys("revision env exitCode expected passed failed skipped cancelled todo") &&
+     data.exitCode===0 && Number.isSafeInteger(data.expected) && data.expected>0 && data.expected===data.passed &&
+     [data.failed,data.skipped,data.cancelled,data.todo].every(n=>n===0))return data.passed;
+  if(op==="regressão" && keys("revision env baselineRevision baselineEnv metric unit direction before after tolerance") &&
+     typeof data.baselineRevision==="string" && /^[a-f0-9]{7,64}$/.test(data.baselineRevision) &&
+     data.baselineEnv===data.env && typeof data.metric==="string" && typeof data.unit==="string" &&
+     [data.before,data.after,data.tolerance].every(Number.isSafeInteger) &&
+     ["lower","higher"].includes(data.direction)){
+    const delta=data.after-data.before;
+    if((data.direction==="lower"?delta:-delta)<=data.tolerance)return delta;
+  }
+}
+
 // Snapshot the exact artifact contract before handing control to the writer.
 // A receipt covers these files at delivery, never the rest of the mission.
 export async function prepareAcceptance(root,prompt,report){
@@ -298,7 +339,13 @@ export async function prepareAcceptance(root,prompt,report){
     const lines=spec.text.trim().split(/\r?\n/);
     const declared=lines.filter(s=>/^Aceite local:/i.test(s.trim()));
     let op,source,field,target;
-    if(declared.length){
+    const requests=lines.filter(s=>/^Confira (?:a |o |os )?(?:build|manifesto|testes|regressão)\b/i.test(s.trim()));
+    if(requests.length){
+      if(requests.length!==1 || declared.length || requests[0]!==lines.at(-1))return;
+      const match=/^Confira (?:a |o |os )?(build|manifesto|testes|regressão) em ([\w-][\w.-]*\.json) e grave (os bytes|a quantidade de arquivos|o total aprovado|a diferença) em ([\w-][\w.-]*\.txt)\.$/.exec(requests[0]);
+      if(!match || match[3]!==({build:"os bytes",manifesto:"a quantidade de arquivos",testes:"o total aprovado","regressão":"a diferença"})[match[1]])return;
+      [,op,source,,target]=match;
+    }else if(declared.length){
       if(declared.length!==1 || declared[0]!==lines.at(-1))return;
       const parts=/^Aceite local: (soma|amplitude|min|max|contagem|sha256|bytes) ([\w-][\w.-]*\.(?:json|txt|md|csv))(?: (\w+))? -> ([\w-][\w.-]*\.txt)$/.exec(declared[0]);
       if(!parts)return;
@@ -315,7 +362,17 @@ export async function prepareAcceptance(root,prompt,report){
        [target,report].some(f=>lstatSync(join(root,f),{throwIfNoEntry:false})))return;
     const input=read(source);
     let value;
-    if(op==="sha256" || op==="bytes"){
+    const pinned=[];
+    if(requests.length){
+      value=qualityEvidence(op,input.text,name=>{
+        if(files.some(f=>f.toLowerCase()===name.toLowerCase()))throw Error();
+        const chunks=[];
+        const digest=compareLocal(root,[name],1,chunks,4194304n).sha256[0];
+        files.push(name);
+        pinned.push({digest});
+        return {digest,size:chunks.reduce((n,b)=>n+b.length,0)};
+      });
+    }else if(op==="sha256" || op==="bytes"){
       if(field)return;
       value=op==="sha256"?input.digest:input.raw.length;
     }else{
@@ -329,11 +386,12 @@ export async function prepareAcceptance(root,prompt,report){
       if(!Number.isSafeInteger(value))return;
     }
     const review=reason=>({status:"review",operation:op,reason,proof:null});
-    return ()=>{
+    const verify=()=>{
+      if(value===undefined)return review("evidence");
       try{
         const output=read(target),receipt=read(report);
-        const hashes=compareLocal(root,files,4,undefined,65536n,true).sha256;
-        if([spec,input,output,receipt].some((x,i)=>x.digest!==hashes[i]))return review("changed");
+        const hashes=compareLocal(root,files,4,undefined,4194304n,true).sha256;
+        if([spec,input,output,receipt,...pinned].some((x,i)=>x.digest!==hashes[i]))return review("changed");
         if(output.text.replace(/\r?\n$/,"")!==String(value))return review("value");
         const obj=JSON.parse(receipt.text);
         if(receipt.text.split(":").length!==4 || /\\/.test(receipt.text) ||
@@ -344,5 +402,6 @@ export async function prepareAcceptance(root,prompt,report){
         return {status:"accepted",operation:op,reason:"exact",proof};
       }catch{return review("unreadable");}
     };
+    return Object.assign(verify,{operation:op,ready:value!==undefined});
   }catch{return;}
 }
