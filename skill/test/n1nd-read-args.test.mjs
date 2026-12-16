@@ -143,3 +143,18 @@ test("guard targets the actual request and resume retains the autocompact value"
   assert.ok(!resumed.args.includes(prompt));
  }
 });
+
+test("Claude effort stays separate from prompt, guard and handoff (fnd-172)",async()=>{
+ const {injectMissionRestartArgs}=await import("../bin/pool.mjs");
+ for(const flags of [["--effort","medium"],["--effort=medium"]]){
+  for(const args of [["-p","review","--model","test",...flags],["-p",...flags,"review"]]){
+   const i=args.indexOf("review");
+   for(const out of [injectGuardBlock("claude",args).args,injectMissionRestartArgs("claude",args,"notes")]){
+    assert.ok(out[i].startsWith("review\n\n---"));
+    assert.deepEqual(out.filter((_,j)=>j!==i),args.filter((_,j)=>j!==i));
+   }
+   const resumed=buildResumeArgs("claude",args,"sid","continue").args;
+   assert.deepEqual(resumed.slice(resumed.indexOf(flags[0]),resumed.indexOf(flags[0])+flags.length),flags);
+  }
+ }
+});

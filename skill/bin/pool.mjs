@@ -105,6 +105,7 @@ const CODEX_EXEC_ONLY_BOOLEAN_FLAGS = new Set([
 ]);
 
 const CLAUDE_VALUE_FLAGS = new Set([
+  "--effort",
   "--model", "--output-format", "--input-format", "--system-prompt",
   "--append-system-prompt", "--permission-mode", "--permission-prompt-tool",
   "--autocompact", "--max-turns", "--max-budget-usd", "--json-schema", "--fallback-model",
