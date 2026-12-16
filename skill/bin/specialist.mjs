@@ -7,7 +7,9 @@ import {planRoute} from "./specialist-route.mjs";
 import {missionDataHome} from "./mission.mjs";
 import {transaction,configure,reserve,cancel,ledger,reconcile,outstanding,recoverAbsent,quarantine} from "./specialist-ledger.mjs";
 
+import {teamUsage,teamCommands,runTeam,teamSummary} from "./specialist-team.mjs";
 const usage = [
+  teamUsage,
   "pathos specialist read AREA --mission ID --node NAME --attempt UUID --question TEXT --share-proof [--resume-from NODE]",
   "pathos specialist budget project|root|account --tokens N --calls N --if-version N [--mission ID | --client CLIENT --account NAME]",
   "pathos specialist reserve AREA --mission ID --node NAME --kind coordinator|worker|review|compact|retry|index [--parent NAME] --tokens N --client CLIENT --account NAME --model MODEL --if-version N",
@@ -95,7 +97,7 @@ function identity(view,area) {
   requireThat(e.kind==="reference" && typeof id==="string" && /^[0-9a-f-]{36}$/.test(id) &&
     Object.values(target).includes(state) && Number.isSafeInteger(version) && version>0 &&
     (mission===null||missionId(mission)),"Invalid specialist identity.");
-  return {id,area,role:clean(role),state,version,mission,revision:e.revision};
+  return {id,area,role:clean(role),state,version,teamVersion:decode(e).teamVersion??version,mission,revision:e.revision};
 }
 function inspect(view,area,mission) {
   const owner=identity(view,area);
@@ -165,6 +167,9 @@ function coordination(cmd,area,f,view) {
 
 export function runSpecialist(argv,cwd) {
   if(argv.length===1||argv.includes("--help")||argv.includes("-h"))return usage;
+  if(argv[0]==="specialist" && teamCommands.has(argv[1])){
+    return runTeam(argv.slice(1),{cwd,identity,slug,missionId,clean,hash,home:missionDataHome()});
+  }
   const {cmd,area,flags:f,catalogWrite}=parse(argv);
   const key="sp-"+area, scope=scopeFor(area);
   if(!catalogWrite) {
@@ -181,7 +186,10 @@ export function runSpecialist(argv,cwd) {
     if(cmd==="status") {
       const pending=specialists.flatMap(s=>s.blocked?[{area:s.area,reasons:s.reasons}]:
         s.checkpoints.map(c=>({area:s.area,mission:c.mission,next:c.next,stale:c.stale})));
-      return {project:view.project,specialists,pending,reservations:"unavailable",dispatch:false};
+      let coordination;
+      try{coordination=transaction(missionDataHome(),db=>teamSummary(db,view.project),true);}
+      catch{coordination={blocked:true,reason:"ledger-review"};}
+      return {project:view.project,specialists,pending,coordination,reservations:"advisory",dispatch:false};
     }
     const [s]=specialists;
     const ready=s.state==="active" && s.checkpoints.length===1 && s.checkpoints[0].valid;
@@ -196,7 +204,7 @@ export function runSpecialist(argv,cwd) {
     const old=identity(view,area);
     let data;
     if(cmd==="create"){
-      requireThat(!old,"Area already exists.");
+      requireThat(!old && area!=="delegator","Area reserved or already exists.");
       const type=f.scope??"project";
       requireThat(type==="project"?f.mission===undefined:type==="mission"&&missionId(f.mission));
       data={v:1,id:randomUUID(),role:clean(f.role??area),state:"inactive",version:1,mission:f.mission??null};
@@ -232,6 +240,7 @@ export function runSpecialist(argv,cwd) {
         requireThat(states[cmd].includes(old.state),"Invalid transition.");
         if(cmd==="retire")requireThat(!view.groups.some(g=>g[0].scope===scope && g[0].checkpoint &&
           (g.length!==1 || decode(g[0]).closed!==true)),"Close outstanding checkpoints first.");
+        if(cmd==="sleep" || (cmd==="activate" && old.state==="sleeping"))data.teamVersion=old.teamVersion;
         data.state=target[cmd];
       }
     }
@@ -239,6 +248,6 @@ export function runSpecialist(argv,cwd) {
       title:"Specialist "+area,detail:JSON.stringify(data),parents:old?[old.revision]:[]};
   });
   // Keep the same lock order as reserve for any change that can revoke a permit.
-  const saved=["activate","create"].includes(cmd)?save(null):transaction(missionDataHome(),save);
+  const saved=cmd==="create"?save(null):transaction(missionDataHome(),save);
   return {project:initial.project,area,revision:saved.revision,...(proof?{proof,mission:f.mission,stage:saved.id}:decode(saved))};
 }

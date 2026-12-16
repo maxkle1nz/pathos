@@ -196,6 +196,8 @@ Dormir libera recursos e mantém a caixa. Desativar interrompe novos despachos, 
 
 ## 5. Comunicação e proteção contra colisões
 
+**Marco experimental da fase 3.** CLI local entre operadores confiáveis. Cada caixa pertence a uma missão e raiz física. Reservas consultivas conflitam em todo o projeto no mesmo catálogo. O operador gera credenciais por vínculo e protege o canal privado. Sem acesso direto de workers. O delegador inspeciona alertas na consulta seguinte. Uma fila não desperta modelos. Ainda sem garantia contra outro processo do mesmo usuário, sem ponte automática entre clientes e sem autorização de escrita. As regras abaixo descrevem também os requisitos para as etapas seguintes.
+
 Mensagens entre pares e entre especialista e delegador em ambas as direções. O delegador pode inspecionar, cancelar, priorizar e desempatar. Um especialista pode pedir ajuda, responder, informar bloqueio ou propor alteração de interface. Receber uma mensagem nunca aumenta a autoridade do destinatário.
 
 ~~~json

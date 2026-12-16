@@ -17,6 +17,15 @@ const continuity = [
   "CREATE UNIQUE INDEX sessionLease ON intervals(sid) WHERE point IS NULL",
   "PRAGMA user_version=2",
 ].join(";\n");
+const teamSchema = [
+  "CREATE TABLE seats (team TEXT,area TEXT,uid TEXT,version INTEGER,epoch INTEGER,credential TEXT UNIQUE, PRIMARY KEY(team,area))",
+  "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT,team TEXT,sender TEXT,recipient TEXT,origin INTEGER,destination INTEGER,"+
+    "op TEXT,kind TEXT,body TEXT,reply INTEGER,thread INTEGER,stamp INTEGER,expires INTEGER,state TEXT,priority INTEGER, UNIQUE(team,sender,op))",
+  "CREATE INDEX pendingMail ON events(team,state,seq)",
+  "CREATE TABLE leases (fence INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,team TEXT,area TEXT,epoch INTEGER,resources TEXT,stamp INTEGER,expires INTEGER,state TEXT)",
+  "CREATE INDEX projectClaims ON leases(project,state)",
+  "PRAGMA user_version=3",
+].join(";\n");
 const schema = [
   "CREATE TABLE caps (scope TEXT PRIMARY KEY, tokens INTEGER NOT NULL, calls INTEGER NOT NULL, version INTEGER NOT NULL)",
   "CREATE TABLE nodes (project TEXT NOT NULL,root TEXT NOT NULL,id TEXT NOT NULL,parent TEXT,kind TEXT NOT NULL,"+
@@ -28,7 +37,7 @@ const schema = [
   "CREATE INDEX roots ON nodes(project,root)",
   "CREATE UNIQUE INDEX holder ON nodes(project,owner) WHERE state IN ('reserved','sending','unknown') AND kind='coordinator'",
   "CREATE TABLE audit (seq INTEGER PRIMARY KEY,project TEXT NOT NULL,node TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL)",
-  continuity,
+  continuity,teamSchema,
 ].join(";\n");
 
 // Separate from Memory. The caller closes the transaction before invoking any external adapter.
@@ -49,10 +58,10 @@ export function transaction(home,fn,readOnly=false){
       if(readOnly)return null;
       db.exec(schema);
     }
-    else if(version===1 && !readOnly){
+    else if([1,2].includes(version) && !readOnly){
       need(db.prepare("PRAGMA journal_mode").get().journal_mode==="delete","Offline migration required.");
       const digest=file=>createHash("sha256").update(readFileSync(file)).digest("hex");
-      const sourceHash=digest(path),backup=path+".v1-"+sourceHash+".bak";
+      const sourceHash=digest(path),backup=path+".v"+version+"-"+sourceHash+".bak";
       if(!lstatSync(backup,{throwIfNoEntry:false})){
         copyFileSync(path,backup,constants.COPYFILE_EXCL);
         chmodSync(backup,0o600);
@@ -62,10 +71,11 @@ export function transaction(home,fn,readOnly=false){
       const old=new DatabaseSync(backup,{readOnly:true});
       try{
         need(old.prepare("PRAGMA integrity_check").get().integrity_check==="ok" &&
-          old.prepare("PRAGMA user_version").get().user_version===1,"Unverified backup.");
+          old.prepare("PRAGMA user_version").get().user_version===version,"Unverified backup.");
       }finally{old.close();}
-      db.exec(continuity);
-    }else need(version===2 || (version===1 && readOnly),"Specialist schema requires an explicit migration.");
+      if(version===1)db.exec(continuity);
+      db.exec(teamSchema);
+    }else need(version===3 || ([1,2].includes(version) && readOnly),"Specialist schema requires an explicit migration.");
     const result=fn(db);
     need(!result?.then,"Async work is forbidden inside the coordinator transaction.");
     db.exec("COMMIT");
@@ -156,7 +166,7 @@ function publicNode(row){
 export function ledger(db,project,root){
   const rows=db.prepare("SELECT * FROM nodes WHERE project=? AND root=? ORDER BY rowid").all(project,root);
   if(!rows.length)return null;
-  if(db.prepare("PRAGMA user_version").get().user_version===2){
+  if(db.prepare("PRAGMA user_version").get().user_version>=2){
     for(const node of rows){
       const interval=db.prepare("SELECT sid,ordinal,context,compacted FROM intervals WHERE attempt=?").get(node.attemptId);
       if(interval)Object.assign(node,{sessionId:interval.sid,interval:interval.ordinal,context:interval.context,compacted:!!interval.compacted});

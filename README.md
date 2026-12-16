@@ -127,6 +127,8 @@ The Specialist ledger separates reserved capacity from measured spend. Set proje
 
 With a Claude subscription reservation, pathos specialist read requires --share-proof to send approved evidence text, north star, role, decision and question. Add --resume-from NODE on a second reservation in the same mission to reuse the session without retransmitting the source. No tools are offered to the model. Review the answer.
 
+In a trusted local team, pathos specialist bind associates an area or delegator with a mission. Keep the returned credential private and pipe it via stdin. Use send, inbox and ack for messages and team for arbitration. File reservations with claim are advisory and grant no write access. See pathos specialist --help.
+
 To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
 
 ## Reuse work with N1ND

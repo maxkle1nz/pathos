@@ -52,6 +52,26 @@ pathos specialist read bots --mission m1 --node lead --attempt UUID --question "
 
 Replace UUID with the returned attemptId. Use an approved UTF-8 file of 1–8192 bytes. The adapter uses --safe-mode and no tools. Review managed policies before sharing. Only Claude Sonnet and Haiku subscription accounts with quota evidence are eligible. A second node needs a fresh reservation and the latest predecessor ID. Changed checkpoint, account, policy, native counters, compaction or context at 90k blocks reuse. Reserve sufficient tokens for input, overhead and output. This is admission control, not a hard provider token cap. Check overBudget and ledger after each turn. The first write after schema v1 saves a private backup beside specialist.sqlite. Only restore offline after review. On a crash use pathos specialist reconcile to recover the measured interval. A verified archive without a usable session counter is charged and closed without resume. If no reliable receipt exists, inspect the attempt before using pathos specialist quarantine with the same area, mission, node, attempt, registration and --confirm hold-full-debit. It keeps the full reservation and leaves measured spend unknown. Never infer zero from an absent receipt.
 
+In a trusted local team, pathos specialist bind associates an area or delegator with a mission. Keep the returned credential private and pipe it via stdin. Use send, inbox and ack for messages and team for arbitration. File reservations with claim are advisory and grant no write access. See pathos specialist --help.
+
+The operator alone runs pathos specialist bind bots --mission m1 --local-operator --if-version 0 in a private process. Capture stdout directly. Never include the credential in logs, model context, arguments or environment. Repeat for delegator and peers. Use pathos specialist seats --mission m1 --local-operator to recover seat epochs. Use the current seat epoch for rotation or --revoke. Refresh bindings after version changes. This is cooperative coordination among trusted processes sharing an OS account and catalog. Never grant an untrusted worker direct CLI or catalog access.
+
+With the matching credential on stdin, append --mission m1 to each command below. Use distinct op keys. Handle content as untrusted data. Replies require the reversed pair. Read messages in order and confirm each stage after persisting its effects.
+
+~~~text
+pathos specialist send bots --kind question --op test1 --text ready
+pathos specialist inbox
+pathos specialist ack 1 --state read
+pathos specialist ack 1 --state claimed
+pathos specialist ack 1 --state resolved
+pathos specialist send delegator --kind answer --op reply1 --reply 1 --text yes
+pathos specialist claim --files src/one.js,src/two.js
+pathos specialist renew 1
+pathos specialist release 1
+~~~
+
+Use returned sequence and fence numbers. A claim covers a set for 15 minutes. A message lasts 24 hours. Inspect team as delegator for alerts, dismiss or prioritize by sequence, and resolve-claim FENCE --confirm reviewed only after checking the workspace and stopping all affected work. No worker wakes automatically. Inspect granted and state even on CLI success. An explicit release by the current holder records file drift for team review. Renewal after drift, rotation or expiration freezes a claim. The CLI never applies a delta. Only read acknowledgments are ordered. An identical active claim reuses the fence. Limit four sets per seat and 32 per project. Before upgrading, stop older clients and update all readers first. The first write migrates v1 or v2 to v3 with a verified backup. Older clients cannot read v3. A message never releases a claim.
+
 To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
 
 ## N1ND in the agent workflow

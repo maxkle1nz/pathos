@@ -127,6 +127,8 @@ O registro local do Specialist separa saldo reservado de custo medido. Configure
 
 Com uma reserva Claude de assinatura, pathos specialist read exige --share-proof para enviar uma prova textual autorizada, norte, papel, decisão e pergunta. Use --resume-from NODE em outra reserva da mesma missão para reutilizar a sessão sem reenviar a fonte. A leitura não oferece ferramentas ao modelo. O resultado exige revisão.
 
+Em uma equipe local confiável, pathos specialist bind associa uma área ou delegator à missão. Proteja a credencial retornada como segredo e forneça pela entrada padrão. Use send, inbox e ack para conversar e team para arbitrar impasses. As reservas de arquivos com claim são consultivas. Não autorizam escrita. Consulte pathos specialist --help.
+
 Para fechar a pendência use pathos specialist close bots --mission m1 --parent REV --if-version 2. Confira pending no status JSON. Limite de 600 caracteres nos metadados combinados. A missão identifica trabalho local e não implica registro no pool.
 
 ## Reaproveite trabalho com o N1ND
