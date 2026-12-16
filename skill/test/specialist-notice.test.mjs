@@ -18,6 +18,7 @@ test("Hermes skips discovery after a delivered hint and expires parent PID fallb
   assert.equal(hint("private-session"),"private-result");
   assert.equal(hint("private-session"),"");
   assert.equal(spy.mock.callCount(),1);
+  assert.equal(spy.mock.calls[0].arguments[2].timeout,process.platform==="win32" ? 2000 : 650);
   assert.equal(hint("private-session",{...env,PATHOS_SPECIALIST_MISSION:"another"}),"private-result");
   assert.equal(hint("parent-991"),"private-result");
   assert.equal(hint("parent-991"),"");

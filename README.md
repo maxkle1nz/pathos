@@ -232,6 +232,8 @@ pathos memory resume
 pathos specialist status
 ```
 
+With startup hooks enabled, you may see a suggestion to resume a mission. If the check times out, use `pathos specialist status` to find the work yourself.
+
 If you own a new documentation task, replace `m1` with the mission ID and `package.json` with the evidence you want to track. Choose a nonempty, nonsensitive UTF-8 file of up to 8,192 bytes. **Already have a `docs` area?** Skip `assign` and use its actual mission.
 
 ```sh

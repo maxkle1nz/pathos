@@ -69,7 +69,7 @@ export function specialistNotice(cwd,env=process.env,session){
       if(slot!==null && lstatSync(at(slot-1),{throwIfNoEntry:false})?.mtimeMs>now-parentTTL)return "";
     }
     const msg=execFileSync(process.execPath,["--disable-warning=ExperimentalWarning",script,"--startup"],
-      {cwd,env,timeout:650,windowsHide:true,encoding:"utf8",maxBuffer:2048,stdio:["ignore","pipe","ignore"]});
+      {cwd,env,timeout:process.platform==="win32" ? 2000 : 650,windowsHide:true,encoding:"utf8",maxBuffer:2048,stdio:["ignore","pipe","ignore"]});
     if(!msg || !session)return msg;
     if(!safeHome(home))return "";
     // Exclusive creation suppresses parallel duplicate deliveries. Never persist prompt or raw session.

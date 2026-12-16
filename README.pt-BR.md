@@ -232,6 +232,8 @@ pathos memory resume
 pathos specialist status
 ```
 
+Com os hooks de início de sessão ativos, o PATHOS pode sugerir uma missão para retomar. Se a consulta demorar demais, use `pathos specialist status` para encontrar o trabalho em aberto.
+
 Se você vai abrir uma nova frente de documentação, troque `m1` pela missão e `package.json` pela prova a acompanhar. Escolha um arquivo UTF-8 de até 8.192 bytes, com conteúdo e sem dados sensíveis. **A área `docs` já existe?** Pule o `assign` e use a missão correspondente.
 
 ```sh
