@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from "node:crypto";
 import {specialistCatalog} from "./memory.mjs";
 import {checkText} from "./n1nd-brief.mjs";
-import {snapshotProof,verifyProof} from "./specialist-proof.mjs";
+import {snapshotProof,snapshotReadableProof,verifyProof} from "./specialist-proof.mjs";
 import {planRoute} from "./specialist-route.mjs";
 
 import {missionDataHome} from "./mission.mjs";
@@ -21,6 +21,7 @@ const usage = [
   "pathos specialist quarantine AREA --mission ID --node NAME --attempt UUID --registration UUID --confirm hold-full-debit",
   "pathos specialist reconcile AREA --mission ID --node NAME --attempt UUID [--session UUID --registration UUID]",
   "pathos specialist ledger --mission ID",
+  "pathos specialist assign AREA --mission ID --proof FILE [--role TEXT] [--scope mission|project] [--next TEXT] [--accept TEXT] [--decision ID]",
   "pathos specialist create AREA [--role TEXT] [--scope project|mission --mission ID]",
   "pathos specialist status [AREA] [--project SLUG] [--json]",
   "pathos specialist edit AREA --role TEXT --if-version N",
@@ -34,6 +35,7 @@ function requireThat(ok,reason=usage) { if(!ok) throw new Error(reason); }
 const states = {activate:["inactive","sleeping"],sleep:["active"],disable:["active","sleeping"],retire:["inactive"]};
 const target = {activate:"active",sleep:"sleeping",disable:"inactive",retire:"retired"};
 const opts = {
+  assign:["mission","proof","role","scope","next","accept","decision"],
   dashboard:["mission"],propose:["mission","node","attempt","question","share-proof","fence","expected"],
   read:["mission","node","attempt","question","share-proof","prefer-local","resume-from"],
   budget:["mission","client","account","tokens","calls","if-version"],ledger:["mission"],
@@ -56,7 +58,7 @@ function parse(argv) {
   requireThat(Object.hasOwn(opts,cmd)||Object.hasOwn(states,cmd));
   const catalogWrite=!["dashboard","finish-local","propose","read","plan","status","budget","ledger","reserve","cancel","reconcile","recover","quarantine"].includes(cmd);
   const allow=new Set(["project","json",...(opts[cmd]??[])]);
-  if(catalogWrite && cmd!=="create")allow.add("if-version");
+  if(catalogWrite && cmd!=="create" && cmd!=="assign")allow.add("if-version");
   if(group==="mission")allow.add("area");
   const flags=Object.create(null), pos=[];
   for(let i=0;i<args.length;i++){
@@ -71,8 +73,8 @@ function parse(argv) {
   requireThat(["dashboard","ledger"].includes(cmd)?!pos.length:(cmd==="status" && !pos.length) || (pos.length===1 && slug(area)));
   if(group==="mission")requireThat(cmd==="plan" && pos[0].trim());
   if(cmd==="plan")requireThat(flags["dry-run"]);
-  if(cmd==="dashboard"||cmd==="plan"||cmd==="checkpoint"||cmd==="close")requireThat(missionId(flags.mission));
-  if(catalogWrite && cmd!=="create")requireThat(/^[1-9]\d*$/.test(flags["if-version"]));
+  if(cmd==="assign"||cmd==="dashboard"||cmd==="plan"||cmd==="checkpoint"||cmd==="close")requireThat(missionId(flags.mission));
+  if(catalogWrite && cmd!=="create" && cmd!=="assign")requireThat(/^[1-9]\d*$/.test(flags["if-version"]));
   return {cmd,area,catalogWrite,flags};
 }
 
@@ -185,12 +187,53 @@ function coordination(cmd,area,f,view) {
   });
 }
 
+// A new assignment is one Memory transaction. It never consumes a dispatch permit.
+function assign(cwd,area,f){
+  const scope=scopeFor(area),mission=f.mission,type=f.scope??"mission";
+  requireThat(area!=="delegator" && ["mission","project"].includes(type) && f.proof);
+  const role=clean(f.role??area),next=clean(f.next??"Review the current proof before continuing.");
+  const accept=clean(f.accept??"Verify the result against the current evidence.",80);
+  const decisionId=f.decision;
+  if(decisionId)requireThat(slug(decisionId));
+  const binding=type==="mission"?mission:null;
+  let result;
+  const records=specialistCatalog(cwd,f.project,view=>{
+    const northRev=decision(view,"norte").revision;
+    const decisionRev=decisionId?decision(view,decisionId).revision:undefined;
+    const proof=snapshotReadableProof(view.root,f.proof);
+    const old=identity(view,area);
+    result={project:view.project,area,mission,scope:type,version:1,proof,ready:true,dispatch:false,reused:!!old};
+    if(old){
+      const previous=inspect(view,area,mission).checkpoints[0];
+      requireThat(old.version===1 && old.state==="active" && old.role===role && old.mission===binding &&
+        previous?.valid && decode(single(view.groups,workId(mission),scope)).initialAssignment===true &&
+        previous.proof.path===proof.path && previous.proof.sha256===proof.sha256 &&
+        previous.next===next && previous.accept===accept && previous.decisionId===decisionId,
+        "Assignment differs or is stale. Inspect status and update explicitly.");
+      Object.assign(result,{revision:old.revision,checkpoint:previous.revision});
+      return [];
+    }
+    const id=randomUUID(),task=workId(mission);
+    const detail=JSON.stringify({v:1,initialAssignment:true,ownerId:id,mission,roleHash:hash(role),northRev,proof,accept,decisionId,decisionRev});
+    requireThat(detail.length<=600,"Checkpoint metadata exceeds 600 characters.");
+    return [
+      {scope,id:"sp-"+area,kind:"reference",state:"unverified",origin:"specialist",title:"Specialist "+area,
+        detail:JSON.stringify({v:1,id,role,state:"active",version:1,mission:binding})},
+      {scope,id:task,kind:"next",state:"open",origin:"specialist",title:"Specialist "+area,
+        checkpoint:{version:1,run:task,next},detail}
+    ];
+  });
+  if(records.length)Object.assign(result,{revision:records[0].revision,checkpoint:records[1].revision});
+  return result;
+}
+
 export function runSpecialist(argv,cwd) {
   if(argv.length===1||argv.includes("--help")||argv.includes("-h"))return usage;
   if(argv[0]==="specialist" && teamCommands.has(argv[1])){
     return runTeam(argv.slice(1),{cwd,identity,inspect,slug,missionId,clean,hash,home:missionDataHome()});
   }
   const {cmd,area,flags:f,catalogWrite}=parse(argv);
+  if(cmd==="assign")return assign(cwd,area,f);
   const key="sp-"+area, scope=scopeFor(area);
   if(!catalogWrite) {
     const view=specialistCatalog(cwd,f.project);

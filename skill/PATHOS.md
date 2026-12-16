@@ -21,6 +21,8 @@ From the source root, run `node bin/install.mjs codex` or `node bin/install.mjs 
 
 At an enrolled project root with a north star, keep an area identity and recover the next action in a fresh session. Use a non-sensitive local text file as evidence. Preview checks the current version without calling models.
 
+At an enrolled root, use pathos specialist assign docs --mission m1 --proof package.json to create an active area with its first checkpoint. Use nonblank UTF-8 evidence up to 8192 bytes. Scope defaults to this mission. Choose --scope project for a durable area. This local operation never authorizes model calls or project edits. Repeating an identical initial assignment reuses its revisions while the proof and decisions remain valid. For an existing area use status, then checkpoint with the current version and parent when applicable. Add --next, --accept, --decision and --role to specify intent. Defaults require a separate review and never establish automatic acceptance.
+
 ~~~sh
 pathos specialist create bots
 pathos specialist activate bots --if-version 1

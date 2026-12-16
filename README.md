@@ -112,6 +112,8 @@ In your working repository, run `pathos memory init my-project` once. Record a d
 
 At an enrolled project root with a north star, keep an area identity and recover the next action in a fresh session. Use a non-sensitive local text file as evidence. Preview checks the current version without calling models.
 
+At an enrolled root, use pathos specialist assign docs --mission m1 --proof package.json to create an active area with its first checkpoint. Use nonblank UTF-8 evidence up to 8192 bytes. Scope defaults to this mission. Choose --scope project for a durable area. This local operation never authorizes model calls or project edits.
+
 ~~~sh
 pathos specialist create bots
 pathos specialist activate bots --if-version 1

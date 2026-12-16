@@ -862,7 +862,17 @@ export function specialistCatalog(cwd, expected, update) {
     }
     return atomic(db,()=>{
       const {all,...view} = read();
-      const record = normalize(update(view));
+      const change = update(view);
+      if (Array.isArray(change)) {
+        if (!change.length) return [];
+        if (change.length !== 2) fail("Expected one new identity and checkpoint.");
+        const [owner, task] = change.map(item => normalize(item));
+        if (owner.kind !== "reference" || task.kind !== "next" || !task.checkpoint ||
+            !owner.scope.startsWith("specialist/area/") || task.scope !== owner.scope ||
+            all.some(e => e.scope === owner.scope)) fail("Specialist scope already used or invalid.");
+        return [add(db,slug,owner,all,false,true),add(db,slug,task,all,false,true)];
+      }
+      const record = normalize(change);
       if (!record.scope.startsWith("specialist/area/") || !["reference","next"].includes(record.kind))
         fail("Invalid specialist record.");
       return add(db,slug,record,all,false,true);

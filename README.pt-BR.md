@@ -112,6 +112,8 @@ No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Regi
 
 Na raiz cadastrada com norte, mantenha a identidade de uma área e confira a próxima ação em uma sessão nova. Use um texto local não sensível como prova. A prévia exige leitura da versão atual e não chama modelos.
 
+Na raiz cadastrada, use pathos specialist assign docs --mission m1 --proof package.json para criar uma nova área ativa com a primeira prova. A prova deve ser texto UTF-8 não vazio de até 8192 bytes. A área fica restrita à missão por padrão. Use --scope project para mantê-la em outras missões. A operação é local e não autoriza chamadas ou escrita no projeto.
+
 ~~~sh
 pathos specialist create bots
 pathos specialist activate bots --if-version 1

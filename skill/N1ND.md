@@ -150,4 +150,5 @@ Os hooks de Codex e Claude também aprendem `hash demo.cfg` após dois resultado
 
 ## Specialist
 
+Create an authorized new area with pathos specialist assign AREA --mission ID --proof FILE. Use nonblank UTF-8 evidence up to 8192 bytes. This only registers local continuity.
 Use pathos specialist dashboard --mission ID --json to inspect an existing assignment. On a reserved worker, pathos specialist read AREA --mission ID --node NODE --attempt UUID --prefer-local --question "Count lines in proof.md" uses the matching checkpoint only. Check verification and receipt. No model fallback without --share-proof. See PATHOS.md before dispatch. Keep credentials private.

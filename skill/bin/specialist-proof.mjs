@@ -32,7 +32,7 @@ function same(a, b) {
 }
 
 // Hash the original bytes. Validation never turns the evidence into instructions.
-function capture(root, path, expected) {
+function capture(root, path, expected, readable=false) {
   requireSafe(typeof root === "string" && isAbsolute(root) && !/^[\\/]{2}/.test(root));
   requireSafe(typeof path === "string" && path.length > 0 && path.length <= 240);
   const parts = path.split("/");
@@ -41,6 +41,7 @@ function capture(root, path, expected) {
       && !part.includes("..") && !DEVICE.test(part.normalize("NFKC")) && !SENSITIVE.test(part));
   }
   const { file, stat } = locate(root, parts);
+  if(readable)requireSafe(stat.size>0n && stat.size<=8192n);
   const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     requireSafe(same(stat, fstatSync(fd, { bigint: true })));
@@ -52,6 +53,7 @@ function capture(root, path, expected) {
     }
     requireSafe(same(stat, fstatSync(fd, { bigint: true })) && same(stat, locate(root, parts).stat));
     const text = new TextDecoder("utf-8", { fatal: true }).decode(data);
+    if(readable)requireSafe(text.trim());
     if (text.trim()) checkText(text, "proof", { maxBytes: LIMIT });
     const sha256=createHash("sha256").update(data).digest("hex");
     if(expected){
@@ -67,6 +69,11 @@ function capture(root, path, expected) {
 export function readProofText(root,proof) {
   try{return capture(root,proof.path,proof);}
   catch{throw new Error("Specialist requires current nonempty UTF-8 evidence up to 8192 bytes.");}
+}
+
+export function snapshotReadableProof(root,relative) {
+  try {return capture(root,relative,undefined,true);}
+  catch {throw new Error("Assignment requires safe nonempty UTF-8 evidence up to 8192 bytes.");}
 }
 
 export function snapshotProof(root, relative) {

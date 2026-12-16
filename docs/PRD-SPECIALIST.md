@@ -74,7 +74,7 @@ pathos specialist create netcode --project arena --scope project --policy equipe
 pathos specialist edit netcode --project arena --if-version 1 --policy restrita.json
 pathos specialist activate netcode --project arena
 pathos specialist plan --project arena --mission m18 --dry-run
-pathos specialist assign netcode --project arena --mission m18 --plan p7
+pathos specialist narrow netcode --project arena --mission m18 --plan p7
 pathos specialist send bots --project arena --mission m18 --kind question --ref @q2
 pathos specialist status --project arena --json
 pathos specialist sleep netcode --project arena
@@ -341,6 +341,8 @@ No braço B registrar a cada tentativa o ID nativo explícito e conferi-lo com o
 | Projeto sem adesão | Comportamento anterior e nenhuma inferência extra |
 
 Testes locais em loopback, isolados da área visível, sem áudio, jogo ou dados privados. Medir custo do plano em repouso e sob contenção. Validar os adaptadores em pasta neutra, com backups antes de distribuir. Não confundir CLI local com sessão real de cada aplicativo.
+
+**Cadastro disponível na fase 6.** O comando local pathos specialist assign docs --mission m1 --proof package.json cria a área e o primeiro checkpoint juntos. A prova precisa ser texto UTF-8 válido, com conteúdo e até 8192 bytes. O padrão é escopo de missão. Use --scope project para manter a área. A repetição só reutiliza o cadastro original ainda válido. Um novo checkpoint exige atualização explícita. O cadastro não cria orçamento, despacho nem autorização de escrita. O exemplo narrow da seção de propostas continua conceitual.
 
 **Fase 6 em avaliação.** O painel por missão lê o registro e o catálogo locais. O cliente alvo de um nó identifica o executor previsto, não quem pediu o trabalho. A origem registrada pelo ambiente separa laboratório e prova. Adoção espontânea precisa de evidência independente. A paridade local do CLI e o adaptador nativo de cada provedor são verificações distintas.
 
