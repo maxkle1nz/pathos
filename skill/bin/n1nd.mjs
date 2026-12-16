@@ -195,7 +195,7 @@ const help = [
   "  pathos n1nd preflight [test|build] | recipe find <terms> | recipe verify <answerSha256> | recipe syntax [--files script.py ... | --fresh | --query <queryId> | --batch <dir1> <dir2> ... (2-8 child directories)]",
   "  pathos n1nd brief <mission.brief.json>  (local prompt and receipt; pool --leitura with @brief:mission.brief.json)",
   "  pathos n1nd [--client codex|claude|hermes] read-stream",
-  "  pathos n1nd net [--all] [--intervals]",
+  "  pathos n1nd net [--all] [--intervals] | net --mission <id>",
   "  pathos n1nd read <relative-file> <literal>",
   "  pathos n1nd review-process <queryId> <child|timeout|other>  (observed diagnosis only)",
   "  pathos n1nd correct <review.json>  (trusted semantic feedback for this workspace)",
@@ -1754,7 +1754,7 @@ function prepareAdviceGroup(cwd,env,requests,start,id){
 async function executeN1nd(argv, cwd, env, emit = console.log) {
   const [action, ...args] = argv;
   if ((action==="stats" || action==="net") && args.length===1 && args[0]==="--help") {
-    emit("pathos n1nd "+action+" [--all | --project <slug>]"+(action==="net"?" [--intervals]":"")+"\n--all includes work catalogs. Session attribution requires a known coordinator. Missing proof leaves net savings null.");
+    emit("pathos n1nd "+action+" [--all | --project <slug>]"+(action==="net"?" [--intervals] | --mission <id>":"")+"\n--all includes work catalogs. Session attribution requires a known coordinator. Missing proof leaves net savings null.");
     return 0;
   }
   if(action==="analyze"){
@@ -1970,6 +1970,12 @@ async function executeN1nd(argv, cwd, env, emit = console.log) {
     return 0;
   }
   if (action === "net") {
+    if(!withIntervals && args.length===2 && args[0]==="--mission"){
+      const {missionAttempts}=await import("./n1nd-results.mjs");
+      const report=missionAttempts(missionDataHome(env),projectKey(cwd,env),args[1]);
+      emit(JSON.stringify(report??{status:"unlinked",executorTokens:null,coordinationTokens:null,netTokens:null}));
+      return report?0:1;
+    }
     if(withIntervals){
       const rest=args;
       if(rest.length>1 || (rest.length && rest[0]!=="--all"))throw Error(help);

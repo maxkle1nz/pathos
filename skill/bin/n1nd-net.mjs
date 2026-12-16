@@ -312,6 +312,13 @@ export function netReport(home,only,excluded=new Set(),viewer=null,intervals=nul
         if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
           (project(id).autoBatches??={}).retries=retries;
       }
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mission_attempts'").get()){
+      for(const {project:id,...row} of db.prepare("SELECT r.project,a.reason,count(*) calls,sum(a.ok=0) failed,sum(a.source='missing') missing,sum(a.source='archive') recovered,sum(CASE WHEN a.source!='missing' THEN a.tokens ELSE 0 END) knownTokens FROM mission_attempts a JOIN runs r ON a.run=r.id GROUP BY r.project,a.reason").all()){
+        if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id) &&
+           ["initial","local","silence","report","account"].includes(row.reason))
+          (project(id).attemptReasons??=[]).push(row);
+      }
+    }
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_deltas'").get())
       for(const {project:id,...row} of db.prepare("SELECT r.project,count(*) deliveries,sum(d.changed) changed,sum(d.same) same,sum(d.fresh) fresh FROM review_deltas d JOIN runs r ON r.id=d.run GROUP BY r.project").all()){
         if(inScope(id) && origins.get(id)==="work" && !registryFailed && !nonWork.has(id))
@@ -442,6 +449,13 @@ export function netAggregate(report){
       if(valid(r.modelItems))ro.deliveredModelItems[who]=(ro.deliveredModelItems[who]||0)+r.modelItems;
     }
     ro.unclassified+=Math.max(0,total-classified);
+  }
+  agg.pool.attemptReasons=Object.fromEntries(["initial","local","silence","report","account"].map(k=>
+    [k,{calls:0,failed:0,missing:0,recovered:0,knownTokens:0}]));
+  for(const p of report.projects)for(const r of p.attemptReasons||[]){
+    if(!Object.hasOwn(agg.pool.attemptReasons,r.reason))continue;
+    const bucket=agg.pool.attemptReasons[r.reason];
+    for(const key of Object.keys(bucket))if(valid(r[key]))bucket[key]+=r[key];
   }
   agg.pool.reviewDelta={deliveries:0,changed:0,same:0,fresh:0};
   for(const p of report.projects) for(const k of Object.keys(agg.pool.reviewDelta))

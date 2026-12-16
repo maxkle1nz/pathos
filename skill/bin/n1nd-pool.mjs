@@ -28,6 +28,9 @@ export function attempt(tool,cwd,env,local=false,before){
     async finish(success){
       if(env.PATHOS_N1ND_METRICS==="0"||!["codex","claude"].includes(tool))return;
       if(env.n1ndRun){
+        const run=env.n1ndRun;
+        (run.details??=[]).push({reason:local?"local":run.reason||"initial",tokens,
+          source:local?"local":!records||invalid?"missing":"stream",ok:!!success});
         env.n1ndRun.attempts++;
         env.n1ndRun.tokens+=tokens;
         if(!local&&(!records||invalid)) env.n1ndRun.missing++;

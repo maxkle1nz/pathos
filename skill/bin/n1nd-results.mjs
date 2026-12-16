@@ -3,7 +3,7 @@ import { READ_ARG_REASONS as ARG_KINDS } from "./n1nd-read-args.mjs";
 import {createHash,randomUUID} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {join} from "node:path";
-import {mkdirSync} from "node:fs";
+import {mkdirSync,lstatSync} from "node:fs";
 import {missionDataHome} from "./mission.mjs";
 import {metricClient} from "./n1nd-metrics.mjs";
 const hash=s=>createHash("sha256").update(s).digest("hex");
@@ -14,6 +14,10 @@ function database(home){
     id TEXT PRIMARY KEY,project TEXT,client TEXT,parent TEXT,started INTEGER,ended INTEGER,
     state TEXT,attempts INTEGER,tokens INTEGER,missing INTEGER,receipt TEXT,coord INTEGER,coverage TEXT);
     CREATE INDEX IF NOT EXISTS pending ON runs(parent,coverage);
+    CREATE TABLE IF NOT EXISTS mission_links(run TEXT PRIMARY KEY,mission TEXT,registration TEXT);
+    CREATE INDEX IF NOT EXISTS mission_runs ON mission_links(mission);
+    CREATE TABLE IF NOT EXISTS mission_attempts(run TEXT,idx INTEGER,mission TEXT,reason TEXT,source TEXT,tokens INTEGER,ok INTEGER,PRIMARY KEY(run,idx));
+    CREATE INDEX IF NOT EXISTS mission_lookup ON mission_attempts(mission);
     CREATE TABLE IF NOT EXISTS stops(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT);
     CREATE TABLE IF NOT EXISTS marks(parent TEXT PRIMARY KEY,n INTEGER,project TEXT,model TEXT,mark TEXT,at INTEGER);
     CREATE TABLE IF NOT EXISTS windows(id TEXT PRIMARY KEY,project TEXT,client TEXT,model TEXT,runs INTEGER,
@@ -53,10 +57,69 @@ export function identity(env){
     claude:env.CLAUDE_SESSION_ID||env.CLAUDE_CODE_SESSION_ID,hermes:env.HERMES_SESSION_ID})[client];
   return id?hash(client+":"+id):null;
 }
+const missionKey=id=>typeof id==="string" && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(id)?hash("mission:"+id):null;
+const integer=n=>Number.isSafeInteger(n)&&n>=0;
+export function measuredAttempt(run,entry){
+  const a=run.archive,u=a?.usage;
+  // A retry can share a session. Never split a session total or add it to a partial stream.
+  if(entry.source!=="missing" || run.attempts!==1 || run.details.length!==1 || !entry.ok ||
+     !a?.automaticPool || a.id!==run.mission || a.finalState!=="DONE" || a.usageStatus!=="measured" ||
+     u?.source!=="telemetry" || !run.announced || a.sessionId!==run.announced || u.sessionId!==run.announced ||
+     a.poolRun?.sessionId!==run.announced || !a.account?.home || !integer(u.totalTokens) || u.totalTokens<=0 ||
+     u.totalTokens<entry.tokens)return entry;
+  const parts=[u.inputTokens,u.outputTokens,u.cacheReadTokens,u.cacheCreationTokens];
+  return parts.every(integer)&&parts.reduce((x,y)=>x+y,0)===u.totalTokens ?
+    {...entry,source:"archive",tokens:u.totalTokens}:entry;
+}
+export function missionAttempts(home,project,id){
+  const key=missionKey(id);
+  if(!key)throw Error("Expected a mission ID");
+  const file=join(home,"n1nd-results.sqlite");
+  if(!lstatSync(file,{throwIfNoEntry:false})?.isFile())return null;
+  const db=new DatabaseSync(file,{readOnly:true,timeout:300});
+  try{
+    db.exec("PRAGMA trusted_schema=OFF");
+    if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mission_attempts'").get())return null;
+    if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mission_links'").get())return null;
+    const rows=db.prepare("SELECT l.run,l.registration,a.idx,a.reason,a.source,a.tokens,a.ok,r.client,r.state,r.attempts,r.coverage FROM mission_links l JOIN runs r ON l.run=r.id LEFT JOIN mission_attempts a ON a.run=l.run AND a.mission=l.mission WHERE r.project=? AND l.mission=? ORDER BY r.started,r.id,a.idx").all(project,key);
+    if(!rows.length)return null;
+    const registrations=new Set(rows.map(r=>r.registration));
+    if(registrations.size!==1 || registrations.has(null))return null;
+    const runs=[];
+    let previous;
+    for(const r of rows){
+      if(previous!==r.run){
+        previous=r.run;
+        runs.push({client:r.client,state:r.state,expected:r.attempts,coverage:r.coverage,
+          attempts:[]});
+      }
+      if(r.idx===null)continue;
+      const list=runs.at(-1).attempts;
+      if(r.idx!==list.length || !integer(r.tokens) || !["initial","local","silence","report","account"].includes(r.reason) ||
+        !["stream","archive","local","missing"].includes(r.source))throw Error("Invalid attempt record");
+      list.push({reason:r.reason,source:r.source,success:!!r.ok,tokens:r.source==="missing"?null:r.tokens});
+    }
+    const sources=[...new Set(runs.flatMap(r=>r.attempts.map(a=>a.source)))];
+    const full=sources.filter(s=>s!=="local").length<=1 && runs.every(r=>r.state!=="running" &&
+      r.expected>0 && r.expected===r.attempts.length && r.attempts.every(a=>a.tokens!==null));
+    const total=full?runs.flatMap(r=>r.attempts).reduce((n,a)=>n+a.tokens,0):null;
+    return {runs,sources,executorTokens:integer(total)?total:null,coordinationTokens:null,netTokens:null};
+  }finally{db.close();}
+}
 export async function runResult(tool,cwd,env,execute){
   if(env.PATHOS_N1ND_METRICS==="0"||!["codex","claude"].includes(tool))return execute(env);
   const run={id:randomUUID(),attempts:0,tokens:0,missing:0,receipt:null};
   const home=missionDataHome(env);
+  run.bindMission=(id,registration)=>{
+    const key=missionKey(id);
+    if(!key || !registration || run.mission)return;
+    let link;
+    try{
+      link=database(home);
+      link.prepare("INSERT INTO mission_links SELECT id,?,? FROM runs WHERE id=?").run(key,hash(registration),run.id);
+      run.mission=id;
+    }catch{/* optional telemetry */}finally{link?.close();}
+  };
   let db,code,last=false,recorded=false;
   try{
     const {markScope}=await import("./n1nd.mjs");
@@ -79,6 +142,17 @@ export async function runResult(tool,cwd,env,execute){
       try{
         const updated=end.prepare("UPDATE runs SET ended=?,state=?,attempts=?,tokens=?,missing=?,receipt=? WHERE id=?")
           .run(Date.now(),code===0?(run.receipt?"receipt":"exit-ok"):"failed",run.attempts,run.tokens,run.missing,run.receipt,run.id);
+        if(updated.changes===1 && run.details?.length===run.attempts){
+          end.exec("SAVEPOINT metering");
+          try{
+            const add=end.prepare("INSERT INTO mission_attempts VALUES(?,?,?,?,?,?,?)");
+            for(const [i,raw] of run.details.entries()){
+              const a=measuredAttempt(run,raw);
+              add.run(run.id,i,missionKey(run.mission),a.reason,a.source,a.tokens,+a.ok);
+            }
+            end.exec("RELEASE metering");
+          }catch{end.exec("ROLLBACK TO metering; RELEASE metering");}
+        }
         if(updated.changes===1 && code===0 && run.group){
           const {key,total,index,digest}=run.group;
           end.prepare("INSERT INTO team_slots VALUES(?,?,?,?,?)").run(run.id,key,total,index,digest);

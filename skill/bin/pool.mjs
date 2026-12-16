@@ -1708,6 +1708,7 @@ async function deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,
     const auto=plan.auto?await openLocalAutoMission({tool,plan,cwd,env,nowFn}):null;
     try{
       if(plan.explicit || auto){
+        env.n1ndRun?.bindMission?.(plan.explicit ?? auto.id,plan.registrationId ?? auto?.registrationId);
         await recordLocalDelivery(plan.explicit ?? auto.id,{
           client:tool, workspace:cwd, registrationId:plan.registrationId ?? auto.registrationId,
           reportPath:plan.report, text, request, operation,
@@ -2093,6 +2094,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       stderr.write(`[pool] missão automática não preparada: ${err.message}\n`);
     }
   }
+  if(mission && env.n1ndRun)env.n1ndRun.bindMission?.(mission,autoRecord?.registrationId ?? readPoolMission(mission,env)?.registrationId);
   const stream = autoRecord ? createMissionStream(model, env) : null;
   if (mission && !autoRecord) {
     try {
@@ -2119,6 +2121,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
   let currentArgs = childArgs;
   let currentCwd = cwd;
   let activeSessionId = null;
+  let attemptReason = "initial";
 
   const inboxWrites = [];
   const onWatchSignal = (signal) => {
@@ -2140,7 +2143,10 @@ async function runPoolMeasured(tool, rawChildArgs, {
     if (autoRegistered) {
       delivery.registered = true;
       try {
-        await archiveMission(mission, { env, exitCode: code, stream: stream.out, stderr });
+        const archive=await archiveMission(mission, { env, exitCode: code, stream: stream.out, stderr });
+        if(env.n1ndRun && archive?.archived && archive.mission?.registrationId===autoRecord.registrationId &&
+           autoRecord.registrationId && !env.n1ndRun.sessionConflict && !rawChildArgs.some(a=>/^(?:resume|--resume|--continue|-c|-r|--session-id)(?:=|$)/.test(a)))
+          env.n1ndRun.archive=archive.mission;
       } catch (err) {
         stderr.write(`[pool] missão ${mission} não arquivada: ${err.message}\n`);
       }
@@ -2199,6 +2205,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
         }
         await noteMissionRun(mission, { ...run, pid, sessionId: activeSessionId }, { env, stderr, nowFn });
       } : null;
+      if(env.n1ndRun)env.n1ndRun.reason=attemptReason;
       const attemptStartMs = nowFn();
       if (captureFile) rmSync(captureFile, { force: true });
       const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
@@ -2218,8 +2225,11 @@ async function runPoolMeasured(tool, rawChildArgs, {
             catch { if (!collectWriteReport) lastMessage += line + "\n"; }
           }
         }
+        const announcedId=sniffSessionId(line);
+        if(streamSessionId && announcedId && streamSessionId!==announcedId && env.n1ndRun)
+          env.n1ndRun.sessionConflict=true;
         if (!streamSessionId) {
-          streamSessionId = sniffSessionId(line);
+          streamSessionId = announcedId;
           // A mission may be closed while the child still runs: record the session as soon as it is announced.
           if (streamSessionId && mission && !autoRecord) {
             earlyNotes.push(noteMissionRun(mission, { ...run, sessionId: streamSessionId }, { env, stderr, nowFn }));
@@ -2258,6 +2268,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
         const sessionId = watcher?.sessionId ?? streamSessionId ?? (autoRegistered ? locateSessionForCopy(tool, acc.home, {
           outputText: res.tailText, previousSessionId: activeSessionId, preRunSnapshot, exact: true,
         })?.id : null);
+        if(env.n1ndRun && streamSessionId && sessionId===streamSessionId && !activeSessionId)
+          env.n1ndRun.announced=streamSessionId;
         if (sessionId) await noteMissionRun(mission, { ...run, sessionId }, { env, stderr, nowFn });
       }
 
@@ -2271,6 +2283,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
           stderr.write(`[vigia] parada por silêncio ${silenceResumes + 1} vezes; desisto da retomada\n`);
           return finish(POOL_EXIT_SILENCE);
         }
+        attemptReason="silence";
         silenceResumes += 1;
         if (!resumeSameAccount(acc, res, watcher, attemptStartMs, preRunSnapshot, SILENCE_CONTINUATION_TEXT)) {
           stderr.write("[vigia] sem sessão para retomar após o silêncio\n");
@@ -2327,6 +2340,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
           const after = fileFingerprint(reportPath);
           const missing = !after || (reportBefore && after.sha256 === reportBefore.sha256);
           if (missing) {
+            attemptReason="report";
             reportRetried = true;
             const continuation = `Grave agora o relatório em ${reportPath} com o que foi feito, os números e o que falta.`;
             stderr.write(`[vigia] aviso relatorio: ${reportPath} ${after ? "não mudou" : "não existe"}; retomada curta para gravar\n`);
@@ -2349,6 +2363,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
         return finish(res.exitCode);
       }
 
+      attemptReason="account";
       const nextAcc = order[i + 1];
       stderr.write(`[pool] conta ${acc.name} esgotou; trocando para ${nextAcc.name}\n`);
 

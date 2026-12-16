@@ -381,6 +381,13 @@ console.log(JSON.stringify({ type: "result", subtype: "success", session_id: "se
 `);
   const res = box.runCli(["pool", "run", "claude", "--report", "RELATORIO.md", "--", "-p", "faça"], binEnv);
   assert.equal(res.status, 0, res.stderr);
+  const mid=res.stderr.match(/\[missao\] (pool-claude-[a-z0-9-]+) registrada/)[1];
+  const accounting=box.runCli(["n1nd","net","--mission",mid],binEnv);
+  assert.equal(accounting.status,0,accounting.stderr);
+  const ledger=JSON.parse(accounting.stdout);
+  assert.deepEqual(ledger.runs[0].attempts.map(a=>a.reason),["initial","report"]);
+  assert.equal(ledger.executorTokens,null);
+  assert.equal(ledger.coordinationTokens,null);
   assert.match(res.stderr, /\[vigia\] aviso relatorio: .*RELATORIO\.md não existe; retomada curta para gravar/);
   let seen = box.calls(log);
   assert.equal(seen.length, 2);
