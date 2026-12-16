@@ -28,7 +28,7 @@ function snapshot(db,project,root,workspace,now){
   const team=JSON.stringify([project,root,workspace]);
   const pending="state IN ('received','read','claimed')";
   const count=(table,where,...args)=>db.prepare("SELECT count(*) AS n FROM "+table+" WHERE team=? AND ("+where+")").get(team,...args).n;
-  return {nodes,limits,localReads:nodes.filter(n=>n.state==="done"&&n.finalState==="LOCAL_READ").length,
+  return {nodes,limits,unsettledReads:l?.events.filter(e=>e.action==="exact-unsettled").length??0,localReads:nodes.filter(n=>n.state==="done"&&n.finalState==="LOCAL_READ").length,
     origins:[...origins],lab:origins.has("lab")||origins.has("proof"),
     pendingMessages:count("events",pending+" AND stamp<=? AND expires>?",now,now),
     alerts:count("events","state IN ('cycle','stale','escalated') OR ("+pending+" AND (stamp>? OR expires<=?))",now,now),
@@ -44,7 +44,7 @@ export function overview(home,view,mission,specialists){
   }));
   const state=transaction(home,db=>snapshot(db,view.project,mission,view.root,now),true);
   return {project:view.project,mission,asOf:new Date(now).toISOString(),areas,localReads:0,
-    nodes:[],limits:[],pendingMessages:0,alerts:0,openClaims:0,frozenClaims:0,origins:[],lab:false,
+    nodes:[],limits:[],unsettledReads:0,pendingMessages:0,alerts:0,openClaims:0,frozenClaims:0,origins:[],lab:false,
     ...state,summary:state?.summary??{knownTokens:0,knownUsd:0,reserved:0,missingTokens:0,missingUsd:0,complete:false},
     netSavings:null,spontaneous:null};
 }

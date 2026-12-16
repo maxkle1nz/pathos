@@ -108,7 +108,9 @@ Review the client's trust prompt and confirm the next session receives the expec
 
 In your working repository, run `pathos memory init my-project` once. Record a decision with `pathos memory decide "Use SQLite for the catalog" --id catalog-store`. Start another shell there and run `pathos memory resume`. Give each project its own stable ID.
 
-## PATHOS Specialist (experimental)
+## PATHOS Specialist
+
+Specialist is included by default. Run pathos specialist status at the enrolled root. With --hooks, Codex and Claude session start can suggest a preview for one applicable active area with valid evidence. Check the mission before resuming. Suggestions never send data, call models or authorize edits.
 
 At an enrolled project root with a north star, keep an area identity and recover the next action in a fresh session. Use a non-sensitive local text file as evidence. Preview checks the current version without calling models.
 

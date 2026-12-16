@@ -108,7 +108,9 @@ Confira a solicitação de confiança do cliente e verifique se a próxima sess�
 
 No repositório de trabalho, rode `pathos memory init meu-projeto` uma vez. Registre uma decisão com `pathos memory decide "Usar SQLite no catálogo" --id catalog-store`. Abra outro terminal na mesma pasta e rode `pathos memory resume`. Use um identificador estável por projeto.
 
-## PATHOS Specialist (experimental)
+## PATHOS Specialist
+
+O Specialist faz parte da instalação padrão. Comece com pathos specialist status na raiz cadastrada. Com --hooks, o início da sessão no Codex e Claude sugere a prévia da missão quando há uma única área ativa aplicável com prova válida. Confira a missão antes de retomar. Uma sugestão nunca envia dados, chama um modelo ou autoriza escrita.
 
 Na raiz cadastrada com norte, mantenha a identidade de uma área e confira a próxima ação em uma sessão nova. Use um texto local não sensível como prova. A prévia exige leitura da versão atual e não chama modelos.
 

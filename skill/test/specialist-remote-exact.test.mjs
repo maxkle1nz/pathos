@@ -27,6 +27,8 @@ function setup(mode="ok"){
     const model=args[args.indexOf("--model")+1],mode=process.env.MODE;
     const usage={input_tokens:100,cache_read_input_tokens:20,cache_creation_input_tokens:5,output_tokens:10};
     const row={inputTokens:100,cacheReadInputTokens:20,cacheCreationInputTokens:5,outputTokens:10,costUSD:0.01};
+    if(mode==="garbage")console.log("bad");
+    if(mode==="error")process.exitCode=1;
     if(mode==="over")usage.input_tokens=row.inputTokens=50000;
     console.log(JSON.stringify({type:"assistant",session_id:sid,message:{usage,content:[],model}}));
     console.log(JSON.stringify({type:"result",result:"answer",session_id:sid,total_cost_usd:0.01,usage,modelUsage:{[model]:row}}));
@@ -49,6 +51,7 @@ function setup(mode="ok"){
   const question="What?";
   function command(cmd,answer){
     const f={attempt:base.attemptId,mission:x.root};
+    if(mode==="local")f.route="local";
     if(cmd==="expect")Object.assign(f,{"question-sha256":sha(question),"answer-sha256":sha(answer)});
     return tx(db=>exactCommand({db,home,view:{project:x.project,root:workspace},inspect:refresh,
       actor:{area:"delegator",epoch:1},cmd,name:base.id,f}));
@@ -65,6 +68,8 @@ test("remote exact match rechecks the archived receipt before reuse",async()=>{
   const {expect,verify,invoke,node,home}=setup();
   expect();
   const result=await invoke();
+  assert.equal(result.acceptance.route,"remote");
+  assert.equal(result.acceptance.interval,1);
   assert.equal(result.accepted,false);
   assert.equal(result.acceptance.status,"accepted");
   assert.deepEqual(verify(),result.acceptance);
@@ -101,4 +106,19 @@ test("over-budget remote match keeps the debit and an unsettled audit without ac
   assert.equal(tree().events.filter(e=>e.node==="read" && e.action==="exact-unsettled").length,1);
   assert.throws(verify);
   assert.ok(!tree().events.some(e=>e.action==="exact-match"));
+});
+
+for(const mode of ["error","garbage"])test("unsettled exact read: "+mode,async()=>{
+  const {expect,verify,invoke,tree}=setup(mode);
+  expect();
+  await assert.rejects(invoke(),/unsettled/);
+  assert.throws(verify);
+  assert.equal(tree().events.filter(e=>e.action==="exact-unsettled").length,1);
+});
+test("local-only contract blocks remote call before dispatch",async()=>{
+  const {expect,invoke,node,effect}=setup("local");
+  expect();
+  await assert.rejects(invoke());
+  assert.equal(node().state,"reserved");
+  assert.equal(existsSync(effect),false);
 });

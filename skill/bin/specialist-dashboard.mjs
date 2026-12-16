@@ -57,7 +57,7 @@ export function renderDashboard(data){
   const s=data.summary??{};
   const when=new Date(data.asOf);
   const stamp=Number.isFinite(when.getTime())?when.toLocaleString("pt-BR",{timeZone:"UTC"})+" UTC":"Data indisponível";
-  const measures=[["Leituras locais",data.localReads],["Mensagens pendentes",data.pendingMessages],["Alertas",data.alerts],["Reservas abertas",data.openClaims],["Congeladas",data.frozenClaims]];
+  const measures=[["Leituras locais",data.localReads],["Mensagens pendentes",data.pendingMessages],["Alertas",data.alerts+(data.unsettledReads??0)],["Reservas abertas",data.openClaims],["Congeladas",data.frozenClaims]];
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">

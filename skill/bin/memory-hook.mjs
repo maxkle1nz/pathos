@@ -162,7 +162,12 @@ try {
       // Skip the optional Git summary when it cannot fit in SessionStart.
     }
   }
-  const toolsText = event === "SessionStart" ? n1ndNotice(cwd)
+  let continuity="";
+  if(event==="SessionStart" && ["codex","claude"].includes(client) && !lean?.text && payload.source!=="clear"){
+    try{continuity=await (await import("./specialist-notice.mjs")).specialistNotice(cwd);}
+    catch{ /* Optional in older installations. */ }
+  }
+  const toolsText = event === "SessionStart" ? [n1ndNotice(cwd),continuity].filter(Boolean).join("\n")
     : event === "UserPromptSubmit" && ["codex", "claude"].includes(client) ? policyHint(cwd, { ...process.env, PATHOS_N1ND_CLIENT: client }, payload.prompt) : "";
   if (!lean?.text && toolsText && event === "UserPromptSubmit") {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: toolsText } }));

@@ -2251,6 +2251,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if (tool === "codex" || tool === "claude") childEnv.PATHOS_N1ND_CLIENT = tool;
       if (mission) childEnv.PATHOS_MISSION = mission;
       if (noMission) delete childEnv.PATHOS_MISSION;
+      // Pool IDs are not Specialist mission IDs. Only resume an explicitly selected area.
+      if (!childEnv.PATHOS_SPECIALIST_MISSION) childEnv.PATHOS_SPECIALIST_NOTICE = "0";
       const resolvedBin = resolveCliBinary(tool, childEnv);
       const run = { client: tool, account: acc };
       if (mission && !autoRecord) await noteMissionRun(mission, run, { env, stderr, nowFn });

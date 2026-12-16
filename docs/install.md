@@ -4,6 +4,24 @@ Use Node.js 24 and Git. Run the commands from the extracted source root. No npm 
 
 The offline installer checks the bundled N1ND files and reports the engine version before writing. Add `--hooks` for prompt suggestions in Codex or Claude Code. Set `PATHOS_PYTHON` if Python 3.10+ is outside PATH.
 
+## Start with Specialist
+
+Specialist is part of the standard CLI and the managed agent instructions. Choose the client below. The preview and the applied report identify the installed guide, first command and whether session hooks were requested. A request is not proof of execution. Keep any existing hook trust settings.
+
+For example, on a new Codex profile run the preview first, then apply the same options.
+
+    node bin/install.mjs codex --hooks --json
+    node bin/install.mjs codex --hooks --apply
+
+Use claude in place of codex for Claude Code. After installation, in a project already enrolled in PATHOS with a north star, try the following with a new authorized area, a real mission ID and a small nonsensitive UTF-8 file.
+
+    pathos specialist status
+    pathos specialist assign docs --mission m1 --proof package.json
+    pathos specialist plan docs --mission m1 --dry-run
+    pathos specialist dashboard --mission m1 --json
+
+If docs exists, skip assign and use its actual mission. On the next normal session start at that root, the hook can suggest the preview when the proof is valid. With multiple candidates, check status and choose the relevant area. A stale proof needs review. Without hooks, the installed agent guide and the CLI remain available. This example creates a local checkpoint without making a model call or authorizing dispatch. See the [Specialist guide](../skill/PATHOS.md#pathos-specialist) for budgets, team credentials and exact checks.
+
 ## Choose one profile
 
 | Client | Default skill folder | Profile override | Optional hooks |

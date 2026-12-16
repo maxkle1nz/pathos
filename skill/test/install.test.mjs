@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -13,7 +13,8 @@ function fixture(client = "codex") {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "pathos install ' ")));
   const env = { ...process.env, HOME: home, USERPROFILE: home,
     CODEX_HOME: join(home, "codex"), CLAUDE_CONFIG_DIR: join(home, "claude"),
-    PATHOS_MEMORY_HOME: join(home, "memory") };
+    PATHOS_MEMORY_HOME: join(home, "memory"), PATHOS_HEADLIGHT_SWEEP: "0", PATHOS_N1ND_ORIGIN: "lab",
+    PATHOS_JANITOR_HOME: join(home, "janitor"), PATHOS_N1ND_REPORTS: "0" };
   const root = join(home, client);
   const config = join(root, client === "codex" ? "hooks.json" : "settings.json");
   const exec = (...args) => spawnSync(process.execPath, args, { env, cwd: home, windowsHide: true, encoding: "utf8" });
@@ -23,17 +24,18 @@ function fixture(client = "codex") {
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   };
-  return { root, config, home, exec, install, ok };
+  return { root, config, home, env, exec, install, ok };
 }
 
 for (const client of ["codex", "claude"]) {
   test(client + " previews without writes, installs offline, preserves hooks and repeats without changes", () => {
-    const { root, config, exec, ok, home } = fixture(client);
+    const { root, config, exec, ok, home, env } = fixture(client);
     const preview = ok("--hooks");
     assert.ok(preview.count > 10);
     assert.match(preview.n1nd.version, /^\d+\./);
     assert.equal(preview.n1nd.python, "3.10+");
     assert.equal(preview.n1nd.promptHookRequested, true);
+    assert.equal(preview.specialist.discoveryHookRequested, true);
     assert.ok(preview.addedEvents.includes("UserPromptSubmit"));
     assert.equal(preview.files.filter(x => x.file.endsWith(".py") && x.file.includes(join("bin", "n1nd"))).length,
       preview.n1nd.modules);
@@ -42,6 +44,11 @@ for (const client of ["codex", "claude"]) {
     assert.equal(first.config, null);
     const global = join(root, client === "codex" ? "AGENTS.md" : "CLAUDE.md");
     assert.match(read(global), /pathos n1nd advise/);
+    assert.equal(first.specialist.discoveryHookRequested, false);
+    assert.equal(first.specialist.firstStep, "pathos specialist status");
+    assert.equal(first.specialist.guidance, global);
+    for (const path of [global, first.specialist.guide, join(first.target,"SKILL.md")])
+      assert.match(read(path), /pathos specialist status/);
     assert.equal(read(join(root,"skills","n1nd","SKILL.md")), read(join(first.target,"N1ND.md")));
     assert.ok(existsSync(join(first.target,"bin","n1nd-gold.mjs")));
     assert.equal(first.n1nd.promptHookRequested, false);
@@ -70,6 +77,28 @@ for (const client of ["codex", "claude"]) {
     const advice = exec(first.cli, "n1nd", "advise", "Copy lines from two files");
     assert.equal(advice.status, 0, advice.stderr);
     assert.equal(JSON.parse(advice.stdout).choice, "plan");
+    const run = (...args) => {
+      const result = exec(first.cli, ...args);
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    run("memory", "init", "example");
+    run("memory", "norte", "set", "Verify the map");
+    writeFileSync(join(home, "proof.md"), "Map data");
+    const area = run("specialist", "assign", "maps", "--mission", "m1", "--proof", "proof.md");
+    assert.equal(area.dispatch, false);
+    assert.equal(area.ready, true);
+    const hook = join(first.target, "bin", "memory-hook.mjs");
+    assert.match(after.hooks.SessionStart[0].hooks[0].command, /skills[\\/]pathos[\\/]bin[\\/]memory-hook\.mjs/);
+    const start = spawnSync(process.execPath, [hook, client], { cwd: home, env, windowsHide: true,
+      encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", cwd: home, source: "startup" }) });
+    assert.equal(start.status, 0, start.stderr);
+    assert.match(JSON.parse(start.stdout).hookSpecificOutput.additionalContext,
+      /pathos specialist plan maps --mission m1 --dry-run/);
+    const plan = run("specialist", "plan", "maps", "--mission", "m1", "--dry-run");
+    assert.equal(plan.preview, true);
+    assert.equal(plan.specialist.checkpoints[0].revision, area.checkpoint);
+    assert.equal(ok("--apply", "--hooks").count, 0);
   });
 }
 
@@ -129,6 +158,26 @@ test("missing N1ND modules block installation before any profile change", () => 
   const result = exec(join(home, "bin", "install.mjs"), "codex", "--hooks", "--apply");
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing runtime file bin\/n1nd\/__init__.py/);
+  assert.ok(!existsSync(root));
+});
+
+test("a package missing Specialist discovery cannot change the destination profile", () => {
+  const { home, root, exec, ok } = fixture();
+  const source = ok("--no-shim");
+  const skill = fileURLToPath(new URL("../../skill/", import.meta.url));
+  const packaged = join(home, "package");
+  mkdirSync(join(packaged, "bin"), {recursive:true});
+  const copy = join(packaged, "bin", "install.mjs");
+  writeFileSync(copy, read(script));
+  for (const entry of source.files) {
+    if (!entry.file.startsWith(source.target + sep)) continue;
+    const name = entry.file.slice(source.target.length + 1);
+    if (name === join("bin", "specialist-notice.mjs") || name === "LICENSE") continue;
+    cpSync(join(skill, name), join(packaged, "skill", name));
+  }
+  const result = exec(copy, "codex", "--apply", "--hooks");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing runtime file bin\/specialist-notice\.mjs/);
   assert.ok(!existsSync(root));
 });
 

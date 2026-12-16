@@ -142,6 +142,8 @@ the shared truth surface that keeps them coherent:
 
 For reads with an independent reference answer, the delegator can pin the hashes before execution with pathos specialist expect and revalidate with pathos specialist verify-read. Only the read is checked. Mission approval remains separate.
 
+Specialist is included by default. Run pathos specialist status at the enrolled root. With --hooks, Codex and Claude session start can suggest a preview for one applicable active area with valid evidence. Check the mission before resuming. Suggestions never send data, call models or authorize edits.
+
 Create an authorized new area with pathos specialist assign AREA --mission ID --proof FILE. Use nonblank UTF-8 evidence up to 8192 bytes. This only registers local continuity. At an enrolled root, use pathos specialist status and pathos specialist plan AREA --mission ID --dry-run to inspect continuity. See PATHOS.md for versioned checkpoints. A preview never authorizes dispatch or writing. Inspect pathos specialist dashboard --mission ID --json. Prefer --prefer-local on a reserved worker for exact proof reads. Without --share-proof no model is called. Protect team credentials from transcripts.
 
 **Last JANITOR review.** At the enabled root, use `pathos n1nd advise "Janitor status"` or include the request in L1GHT. The receipt summarizes the last recorded run without rereading documents. Use `pathos janitor check` for a fresh check. Within a review, N1ND reuses local decisions on identical sentence pairs across eligible documents. `stats.janitorUsage` counts answers by client and channel. L1GHT counts each delivered reference once and excludes plan verification. Work totals exclude lab and proof catalogs. A lookup alone does not demonstrate savings.

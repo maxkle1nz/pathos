@@ -952,6 +952,7 @@ function resume(groups, slug, cwd, mission, excludeRevisions, excludePromises) {
   ).map(([event]) => event).reverse().sort((a, b) => b.at.localeCompare(a.at));
   const north = projectNorth(approved);
   const visible = groups.filter((group) => {
+    if (!mission && group[0].scope.startsWith("specialist/area/")) return false;
     if (excludePromises && isPromise(group[0])) return false;
     if (group.length !== 1) return true;
     const [event] = group;

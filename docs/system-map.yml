@@ -63,6 +63,7 @@ unidades:
   skill/bin/specialist-receipt.mjs: { papel: "Vincular consumo à missão automática e ao registro nativo" }
   skill/bin/specialist-delta.mjs: { papel: "Conferir o consumo incremental por intervalo Claude" }
   skill/bin/specialist-exact.mjs: { papel: "Conferir resposta exata contra contrato prévio do delegador e recibo da tentativa" }
+  skill/bin/specialist-notice.mjs: { papel: "Descobrir continuidade aplicável e sugerir a prévia sem expor a prova" }
   skill/bin/specialist-read.mjs: { papel: "Despachar leitura sem ferramentas e retomar uma sessão exclusiva" }
   skill/bin/specialist-team.mjs: { papel: "Mensagens locais por missão e reservas consultivas" }
   skill/bin/specialist-dependencies.mjs: { papel: "Detectar espera circular e ordenar dependências" }

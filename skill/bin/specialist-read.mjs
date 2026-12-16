@@ -116,6 +116,7 @@ export async function readSpecialist({home,base,question,proposal,resume,refresh
     }catch{draft=rejectDraft(db,row,proposal,"authority-changed");return;}
     draft=saveDraft(db,row,proposal,checkpoint,result.result);
   }:undefined;
+  try{
   const observed=reconcile(home,{...base,recordDraft,sessionId:session.sid,point,context,compacted,quarantine:bad || exit!==0 || result?.is_error});
   check(observed.state!=="done","Receipt charged. Interval cannot be verified. Start a new session.");
   check(observed.state==="observed","Unverified usage. Reservation held for reconciliation.");
@@ -125,16 +126,14 @@ export async function readSpecialist({home,base,question,proposal,resume,refresh
   validate();
   check(accountFor(row,env).home===acc.home,"Account revoked.");
   const answer=checkText(result.result,"answer",{maxBytes:16384});
-  let acceptance;
-  if(contract){
-    try{acceptance=transaction(home,db=>settleExact(db,home,row,contract,refresh,answer));}
-    catch{
-      transaction(home,db=>db.prepare("INSERT INTO audit(project,node,action,at) VALUES(?,?,?,?)")
-        .run(row.project,row.id,"exact-unsettled",Date.now()));
-      throw Error("Usage recorded but exact read unsettled. Review the receipt, policy and delegator before retrying.");
-    }
-  }
+  const acceptance=contract?transaction(home,db=>settleExact(db,home,row,contract,refresh,answer)):undefined;
   return {...(acceptance?{acceptance}:{}),draft,project:row.project,mission:row.root,node:row.id,sessionId:session.sid,interval:session.ordinal,
     answer,tokens:observed.tokens,costUsd:observed.costUsd,receipt:observed.receipt,
     overBudget:observed.tokens>row.reserved,context,compacted,accepted:false};
+  }catch(error){
+    if(!contract)throw error;
+    transaction(home,db=>db.prepare("INSERT INTO audit(project,node,action,at) VALUES(?,?,?,?)")
+      .run(row.project,row.id,"exact-unsettled",Date.now()));
+    throw Error("Exact read unsettled. Check the debit, receipt, policy and delegator before retrying.",{cause:error});
+  }
 }

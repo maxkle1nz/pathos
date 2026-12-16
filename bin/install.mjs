@@ -11,7 +11,7 @@ import { shimBodies } from "../skill/bin/pathos-shims.mjs";
 const usage = `Usage: node bin/install.mjs codex|claude [options]
   Default      Preview skills, global guidance, CLI and launchers. Writes nothing.
   --apply      Install into the selected client profile
-  --hooks      Also merge PATHOS session hooks into that client's configuration
+  --hooks      Also merge PATHOS session hooks for automatic Specialist discovery
   --bin-dir    Launcher folder (default ~/.local/bin). PATH is never edited.
   --no-shim    Keep the current launchers, e.g. when adding a second client
   --upgrade    Back up and replace differing PATHOS skill files
@@ -101,7 +101,10 @@ function install() {
     "bin/n1nd.mjs", "bin/mission-plan.mjs", "references/agent-sync.md",
     ...components.map(name => "bin/n1nd-" + name + ".mjs"),
   ];
-  for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs",
+  const specialistModules = ["artifact", "dashboard", "delta", "dependencies", "draft", "exact", "ledger",
+    "local", "notice", "overview", "proof", "proposal", "read", "receipt", "resource", "route", "team", "tree"];
+  for (const required of [...engine, "bin/specialist.mjs", ...specialistModules.map(name => "bin/specialist-" + name + ".mjs"),
+    "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs",
     "bin/map-impact.mjs", "bin/map-imports.mjs",
     "bin/janitor.mjs", "bin/janitor-worktree.mjs", "bin/janitor-engine.mjs", "bin/janitor-watch.mjs",
     "bin/janitor-reader.mjs", "bin/janitor-pairs.mjs", "bin/janitor-review.mjs",
@@ -130,6 +133,14 @@ function install() {
   if (globalText.includes("\u0000") || globalText.includes("\ufffd")) throw new Error("Expected UTF-8 global instructions");
   const rule = read(join(source, "references", "agent-sync.md")).toString().trim();
   const start = "<!-- pathos-guidance -->", end = "<!-- /pathos-guidance -->";
+  const specialist = { firstStep: "pathos specialist status", discoveryHookRequested: !!values.hooks,
+    guide: join(target, "PATHOS.md"), guidance: globalFile };
+  if (!rule.startsWith(start) || !rule.endsWith(end) || rule.lastIndexOf(start) !== 0 ||
+      rule.indexOf(end) !== rule.length - end.length || !rule.includes(specialist.firstStep))
+    throw new Error("Missing or invalid Specialist guidance in references/agent-sync.md");
+  for (const guide of ["PATHOS.md", "SKILL.md"]) {
+    if (!read(join(source, guide)).includes(specialist.firstStep)) throw new Error("Missing Specialist guidance in " + guide);
+  }
   const a = globalText.indexOf(start), z = globalText.indexOf(end);
   if ((a < 0) !== (z < 0) || z < a || a !== globalText.lastIndexOf(start) || z !== globalText.lastIndexOf(end))
     throw new Error("Ambiguous managed PATHOS guidance");
@@ -143,11 +154,13 @@ function install() {
     }
   }
   let events = [];
+  specialist.discoveryHookPresent = null;
   if (values.hooks) {
     const old = read(configFile);
     if (old && !old.toString().trim()) throw new Error("Empty configuration at " + configFile);
     const { added, config } = planHooks(client, join(target, "bin", "memory-hook.mjs"), old?.toString() ?? null);
     events = Object.keys(added);
+    specialist.discoveryHookPresent = !events.includes("SessionStart");
     for (const event of events) {
       const handlers = config.hooks[event].flatMap(group => group?.hooks ?? []);
       if (handlers.filter(item => /memory-hook\.mjs/.test(item?.command ?? "")).length > 1) {
@@ -177,14 +190,17 @@ function install() {
       if (mode & 0o100) chmodSync(file, mode);
     }
   }
+  if (values.apply && values.hooks) specialist.discoveryHookPresent = !planHooks(client, join(target,"bin","memory-hook.mjs"),read(configFile).toString()).added.SessionStart;
   const onPath = bin && (process.env.PATH ?? "").split(delimiter).some(dir => dir && relative(resolve(dir), bin) === "");
   const report = { mode: values.apply ? "applied" : "preview", client, target, cli, bin, onPath,
-    n1nd, config: values.hooks ? configFile : null, addedEvents: events, count: changes.length,
+    n1nd, specialist, config: values.hooks ? configFile : null, addedEvents: events, count: changes.length,
     backups: changes.some(item => item.backup) ? backupRoot : null,
     files: changes.map(({ file, backup }) => ({ file, backup })) };
   if (values.json) return console.log(JSON.stringify(report, null, 2));
   console.log("PATHOS · " + client + " · " + report.mode + " · " + changes.length + " file(s) to change");
   console.log("Skill   " + target);
+  console.log("Specialist · " + specialist.firstStep + " · " + specialist.guide);
+  console.log("Discovery · " + (specialist.discoveryHookRequested ? "SessionStart hook requested" : "add --hooks for session discovery"));
   console.log("N1ND    " + version + " (requires Python " + n1nd.python + ", optional PATHOS_PYTHON override)");
   if (bin) console.log("CLI     " + bin + (onPath ? "" : " (outside PATH)"));
   if (values.hooks) console.log("Hooks   " + configFile + " (" + events.length + " event changes)");

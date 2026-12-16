@@ -346,6 +346,8 @@ Testes locais em loopback, isolados da área visível, sem áudio, jogo ou dados
 
 **Cadastro disponível na fase 6.** O comando local pathos specialist assign docs --mission m1 --proof package.json cria a área e o primeiro checkpoint juntos. A prova precisa ser texto UTF-8 válido, com conteúdo e até 8192 bytes. O padrão é escopo de missão. Use --scope project para manter a área. A repetição só reutiliza o cadastro original ainda válido. Um novo checkpoint exige atualização explícita. O cadastro não cria orçamento, despacho nem autorização de escrita. O exemplo narrow da seção de propostas continua conceitual.
 
+O Specialist faz parte da instalação padrão. Comece com pathos specialist status na raiz cadastrada. Com --hooks, o início da sessão no Codex e Claude sugere a prévia da missão quando há uma única área ativa aplicável com prova válida. Confira a missão antes de retomar. Uma sugestão nunca envia dados, chama um modelo ou autoriza escrita.
+
 **Fase 6 em avaliação.** O painel por missão lê o registro e o catálogo locais. O cliente alvo de um nó identifica o executor previsto, não quem pediu o trabalho. A origem registrada pelo ambiente separa laboratório e prova. Adoção espontânea precisa de evidência independente. A paridade local do CLI e o adaptador nativo de cada provedor são verificações distintas.
 
 ## 11. Sequência de entrega e reversão
