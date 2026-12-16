@@ -9,9 +9,9 @@ import { profiles, planHooks } from "../skill/bin/hook-config.mjs";
 import { shimBodies } from "../skill/bin/pathos-shims.mjs";
 
 const usage = `Usage: node bin/install.mjs codex|claude [options]
-  Default      Preview the skill, N1ND, CLI and launchers. Writes nothing.
+  Default      Preview skills, global guidance, CLI and launchers. Writes nothing.
   --apply      Install into the selected client profile
-  --hooks      Also merge PATHOS session hooks into that client's configuration
+  --hooks      Also merge PATHOS session hooks for automatic Specialist discovery
   --bin-dir    Launcher folder (default ~/.local/bin). PATH is never edited.
   --no-shim    Keep the current launchers, e.g. when adding a second client
   --upgrade    Back up and replace differing PATHOS skill files
@@ -95,8 +95,24 @@ function install() {
     "__init__", "__main__", "agent", "anchors", "automatic", "build", "collective", "discovery", "edit", "safe_copy", "engine",
     "declarations", "semantic", "free_refs", "intent", "learning", "multi", "operations", "parts", "rpc", "select_text", "selective", "storage", "transfer",
   ];
-  const engine = [...modules.map(name => "bin/n1nd/" + name + ".py"), "bin/n1nd.mjs", ...["auto","hermes","loop","net","pool","post","read","results","shared","worker"].map(name => `bin/n1nd-${name}.mjs`), "bin/n1nd-repeat.mjs", "bin/n1nd-reasons.mjs", "bin/n1nd-policy.mjs", "bin/n1nd-metrics.mjs", "bin/n1nd-meter.mjs"];
-  for (const required of [...engine, "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs"]) {
+  const components = ["adoption", "auto", "brief", "context", "economy", "git", "gold", "hermes", "hermes-stats", "janitor", "loop", "manifest", "meter", "metrics", "net", "policy", "pool", "post", "read", "reasons", "regression", "repeat", "results", "routing", "shared", "symbol", "worker"];
+  const engine = [
+    ...modules.map(name => "bin/n1nd/" + name + ".py"),
+    "bin/n1nd.mjs", "bin/mission-plan.mjs", "references/agent-sync.md",
+    ...components.map(name => "bin/n1nd-" + name + ".mjs"),
+  ];
+  const specialistModules = ["artifact", "dashboard", "delta", "dependencies", "draft", "exact", "ledger",
+    "local", "notice", "overview", "proof", "proposal", "read", "receipt", "resource", "route", "team", "tree"];
+  for (const required of [...engine, "bin/specialist.mjs", ...specialistModules.map(name => "bin/specialist-" + name + ".mjs"),
+    "N1ND.md", "SKILL.md", "PATHOS.md", "agy/LICENSE", "bin/pathos.mjs", "bin/memory-hook.mjs",
+    "bin/map-impact.mjs", "bin/map-imports.mjs",
+    "bin/janitor.mjs", "bin/janitor-worktree.mjs", "bin/janitor-engine.mjs", "bin/janitor-watch.mjs",
+    "bin/janitor-reader.mjs", "bin/janitor-pairs.mjs", "bin/janitor-review.mjs",
+    "bin/janitor-map.mjs", "bin/janitor-map-yaml.mjs", "bin/janitor-map-git.mjs",
+    "bin/janitor-diff.mjs", "bin/janitor-diff-cloud.mjs", "bin/janitor-diff-git.mjs",
+    "bin/janitor-diff-lines.mjs",
+    "bin/janitor-model.mjs", "bin/janitor-decision.mjs", "bin/janitor-cerebras.mjs", "bin/janitor-budget.mjs",
+    "bin/janitor-prose.mjs", "bin/janitor-index.mjs", "bin/janitor-catalog.mjs"]) {
     if (!files.includes(join(...required.split("/")))) throw new Error("Missing runtime file " + required);
   }
   const version = read(join(source, "bin", "n1nd", "__init__.py")).toString()
@@ -106,6 +122,31 @@ function install() {
   const license = read(join(source, "..", "LICENSE"));
   if (!license) throw new Error("Missing PATHOS license.");
   for (const name of files) add(join(target, name), read(join(source, name)), "skill/" + name, name.endsWith(".sh") ? 0o700 : 0o600);
+  const manual = read(join(source, "N1ND.md"));
+  const skill = join(profile, "skills", "n1nd", "SKILL.md");
+  const previous = read(skill);
+  if (previous && !/^name:\s*n1nd\s*$/m.test(previous.toString())) throw new Error("Unrecognized skill at " + skill);
+  add(skill, manual, "skill/n1nd/SKILL.md");
+  const globalFile = join(profile, client === "codex" ? "AGENTS.md" : "CLAUDE.md");
+  const prior = read(globalFile);
+  const globalText = prior?.toString() ?? "";
+  if (globalText.includes("\u0000") || globalText.includes("\ufffd")) throw new Error("Expected UTF-8 global instructions");
+  const rule = read(join(source, "references", "agent-sync.md")).toString().trim();
+  const start = "<!-- pathos-guidance -->", end = "<!-- /pathos-guidance -->";
+  const specialist = { firstStep: "pathos specialist status", discoveryHookRequested: !!values.hooks,
+    guide: join(target, "PATHOS.md"), guidance: globalFile };
+  if (!rule.startsWith(start) || !rule.endsWith(end) || rule.lastIndexOf(start) !== 0 ||
+      rule.indexOf(end) !== rule.length - end.length || !rule.includes(specialist.firstStep))
+    throw new Error("Missing or invalid Specialist guidance in references/agent-sync.md");
+  for (const guide of ["PATHOS.md", "SKILL.md"]) {
+    if (!read(join(source, guide)).includes(specialist.firstStep)) throw new Error("Missing Specialist guidance in " + guide);
+  }
+  const a = globalText.indexOf(start), z = globalText.indexOf(end);
+  if ((a < 0) !== (z < 0) || z < a || a !== globalText.lastIndexOf(start) || z !== globalText.lastIndexOf(end))
+    throw new Error("Ambiguous managed PATHOS guidance");
+  const updated = a < 0 ? globalText + (globalText ? "\n\n" : "") + rule + "\n"
+    : globalText.slice(0,a) + rule + globalText.slice(z+end.length);
+  add(globalFile,Buffer.from(updated),"global/"+basename(globalFile),0o600,prior);
   add(join(target, "LICENSE"), license, "skill/LICENSE");
   if (bin) {
     for (const [name, body] of Object.entries(shimBodies(cli))) {
@@ -113,11 +154,20 @@ function install() {
     }
   }
   let events = [];
+  specialist.discoveryHookPresent = null;
+  if (!values.hooks) {
+    try {
+      const config = read(configFile);
+      specialist.discoveryHookPresent = !!config &&
+        !planHooks(client, join(target, "bin", "memory-hook.mjs"), config.toString()).added.SessionStart;
+    } catch { /* An unreadable configuration remains unknown. Do not change it. */ }
+  }
   if (values.hooks) {
     const old = read(configFile);
     if (old && !old.toString().trim()) throw new Error("Empty configuration at " + configFile);
     const { added, config } = planHooks(client, join(target, "bin", "memory-hook.mjs"), old?.toString() ?? null);
     events = Object.keys(added);
+    specialist.discoveryHookPresent = !events.includes("SessionStart");
     for (const event of events) {
       const handlers = config.hooks[event].flatMap(group => group?.hooks ?? []);
       if (handlers.filter(item => /memory-hook\.mjs/.test(item?.command ?? "")).length > 1) {
@@ -147,15 +197,20 @@ function install() {
       if (mode & 0o100) chmodSync(file, mode);
     }
   }
+  if (values.apply && values.hooks) specialist.discoveryHookPresent = !planHooks(client, join(target,"bin","memory-hook.mjs"),read(configFile).toString()).added.SessionStart;
   const onPath = bin && (process.env.PATH ?? "").split(delimiter).some(dir => dir && relative(resolve(dir), bin) === "");
   const report = { mode: values.apply ? "applied" : "preview", client, target, cli, bin, onPath,
-    n1nd, config: values.hooks ? configFile : null, addedEvents: events, count: changes.length,
+    n1nd, specialist, config: values.hooks ? configFile : null, addedEvents: events, count: changes.length,
     backups: changes.some(item => item.backup) ? backupRoot : null,
     files: changes.map(({ file, backup }) => ({ file, backup })) };
   if (values.json) return console.log(JSON.stringify(report, null, 2));
   console.log("PATHOS · " + client + " · " + report.mode + " · " + changes.length + " file(s) to change");
   console.log("Skill   " + target);
-  console.log("N1ND    " + version + " (requires Python " + n1nd.python + ", optional PATHOS_PYTHON override)");
+  console.log("Specialist · " + specialist.firstStep + " · " + specialist.guide);
+  console.log("Discovery · " + (specialist.discoveryHookPresent === true ? "SessionStart hook present" :
+    specialist.discoveryHookRequested ? "SessionStart hook requested" :
+    specialist.discoveryHookPresent === false ? "add --hooks for session discovery" : "SessionStart hook status unknown"));
+  console.log("N1ND    " + version + " (requires Python " + n1nd.python + ", recipe syntax needs a trusted absolute PATHOS_PYTHON outside the project if overriding)");
   if (bin) console.log("CLI     " + bin + (onPath ? "" : " (outside PATH)"));
   if (values.hooks) console.log("Hooks   " + configFile + " (" + events.length + " event changes)");
   if (report.backups) console.log("Backups " + backupRoot);

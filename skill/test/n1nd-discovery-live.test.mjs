@@ -5,6 +5,7 @@ import {mkdtempSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {fileURLToPath} from "node:url";
+import {projectKey} from "../bin/n1nd.mjs";
 import {netReport} from "../bin/n1nd-net.mjs";
 
 function setup(){
@@ -17,7 +18,7 @@ function setup(){
   assert.equal(p.status,0,p.stderr+p.stdout);
   return p.stdout.trim()?JSON.parse(p.stdout):null;
  }
- return {call,cwd,net:()=>netReport(home).projects[0]};
+ return {call,cwd,net:()=>netReport(home,projectKey(cwd,{...process.env,PATHOS_MEMORY_HOME:home})).projects[0]};
 }
 for(const who of ["codex","claude"])test(who+" discovers a source after the prompt",()=>{
  const {call,cwd,net}=setup();

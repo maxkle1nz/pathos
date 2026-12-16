@@ -1,5 +1,7 @@
+import { integrationQuestion } from "./n1nd-integration.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { codexBlockedByPlatform, collectPoolStatus, refusalRecovery, WINDOWS_UAC_FLAG } from "./pool.mjs";
 import { listModels } from "./usage-models.mjs";
@@ -109,14 +111,31 @@ async function fileHint(cwd, env, text) {
 
 export async function buildMissionPlan(input, {
   task = "code", risk = null, cwd, env, history = [], now = Date.now(), runAgyFn,
-  platform = process.platform, allowWindowsUac = false,
+  platform = process.platform, allowWindowsUac = false, light = false,
   catalog = loadRatesCatalog(env.PATHOS_USAGE_RATES),
 }) {
   if (!TASKS.includes(task)) throw new Error("--task aceita code, review ou summary.");
   if (risk !== null && !["low", "med", "high"].includes(risk)) throw new Error("--risk aceita low, med ou high.");
   const { brief, text } = briefFingerprint(input, cwd);
-  const hint = brief.kind === "text" ? (await import("./n1nd.mjs")).policyHint(cwd, env, input, "inline") : await fileHint(cwd, env, text);
-  let routing;
+  let checklist;
+  if (brief.kind === "text" && env.PATHOS_N1ND_AUTO !== "0" && input.length <= 4096) {
+    const { splitReadMission, analysisRequest, janitorRequest, catalogRequest, localCatalog } = await import("./n1nd.mjs");
+    const { symbolRequest } = await import("./n1nd-symbol.mjs");
+    const { compileReadList } = await import("./n1nd-brief.mjs");
+    const { npmCommandRequest } = await import("./n1nd-gold.mjs");
+    const clauses=splitReadMission(input);
+    checklist = compileReadList(clauses?clauses.map(q=>"- "+q).join("\n"):input, {
+      specialized: request => janitorRequest(request) || analysisRequest(request) || symbolRequest(request) || npmCommandRequest(request),
+      catalogRequest, resolveRead: request => localCatalog(cwd, env, request),
+    });
+    if (checklist && (light || !checklist.pending)) return {
+      schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(),
+      createdAt: new Date(now).toISOString(), task, risk, brief, routing: checklist, options: [], excluded: [],
+    };
+  }
+  if (light) throw new Error("Sem routing de leituras para --light. Use o modo normal, sem --light, com o pedido completo.");
+  const hint = checklist ? "" : brief.kind === "text" ? (await import("./n1nd.mjs")).policyHint(cwd, env, input, "inline") : await fileHint(cwd, env, text);
+  let routing=checklist;
   if (brief.kind === "file" && input.endsWith(".jobs.json")) {
     const { routeBatch } = await import("./n1nd.mjs");
     const result = routeBatch("route", [input], cwd, env);
@@ -185,10 +204,219 @@ export async function buildMissionPlan(input, {
   return { schema: MISSION_PLAN_SCHEMA, command: "plan", id: randomUUID(), createdAt: new Date(now).toISOString(), task, risk, brief, ...(hint ? { hint } : {}), ...(routing ? { routing } : {}), options, excluded };
 }
 
+const digest = value => createHash("sha256").update(value).digest("hex");
+
+// complete: answer only when every line resolved locally; otherwise return null before saving or counting anything.
+export async function lightMissionPlan(home, input, { cwd, env, task, risk, verifyPlan, complete = false, onPartial, deferCount }) {
+  const { PROTOCOL: protocol } = await import("./n1nd-brief.mjs");
+  let saved;
+  if (verifyPlan !== undefined) {
+    if (typeof verifyPlan !== "string" || !PLAN_ID.test(verifyPlan)) throw new Error("--verify-plan exige um UUID.");
+    try {
+      saved = JSON.parse(readFileSync(join(home, "missions", "plans", `${verifyPlan}.json`), "utf8"));
+    } catch {
+      throw new Error("Plano --light indisponível para verificação.");
+    }
+    if (saved?.id !== verifyPlan || saved.protocol !== protocol || saved.schema !== MISSION_PLAN_SCHEMA ||
+        saved.command !== "plan") throw new Error("Plano --light inválido.");
+  }
+  const root = realpathSync(cwd);
+  const rootSha256 = digest(root);
+  if (saved && saved.rootSha256 !== rootSha256) throw new Error("Pasta diferente da usada no plano --light.");
+  const plan = await buildMissionPlan(input, { cwd: root, env, task, risk, light: true });
+  const refs = new Map();
+  const { local, pending, results, remaining } = plan.routing;
+  const compact = results.map(result => {
+    const { item, answer, receipt } = result;
+    const key = JSON.stringify(answer);
+    if (digest(key) !== receipt.answerSha256) throw new Error("Resposta local sem prova válida.");
+    const previous = refs.get(key);
+    const ref = previous ?? `@${refs.size + 1}`;
+    refs.set(key, ref);
+    result.ref = ref;
+    return previous ? { item, ref } : { item, ref, answer };
+  });
+  if (complete && (remaining.length || pending || results.length !== local || results.length < 2)) {
+    if (local && pending) onPartial?.(plan);
+    return null;
+  }
+  const full = { ...plan, protocol, rootSha256 };
+  if (saved) {
+    const expected = sanitizedPlan(full);
+    if (!isDeepStrictEqual(saved.brief, expected.brief) ||
+        !isDeepStrictEqual(saved.routing, expected.routing)) throw new Error("Pedido ou provas divergentes do plano --light.");
+    return { verified: true, id: verifyPlan };
+  }
+  saveMissionPlan(home, full);
+  // Count answers actually delivered, once per compact reference. Verification
+  // returns above, and a failed save never reaches the telemetry path.
+  const count = async () => {
+    if (env.PATHOS_N1ND_METRICS !== "0" && results.length) {
+      const { metric } = await import("./n1nd.mjs");
+      const seen = new Set();
+      for (const { ref, receipt } of results) {
+        if (seen.has(ref)) continue;
+        seen.add(ref);
+        metric(root, env, "advice", {
+          query: randomUUID().replaceAll("-", ""), channel: "light", elapsed: null,
+          status: "completed", detected: true, suggested: false,
+          localOperation: receipt.operation,
+        });
+      }
+    }
+  };
+  if (complete && deferCount) deferCount(count);
+  else await count();
+  const routing = { local, pending, results: compact, remaining };
+  return complete
+    ? { protocol, id: plan.id, routing, resultSha256: digest(JSON.stringify(compact)) }
+    : { protocol, id: plan.id, routing };
+}
+
+// Mixed L1GHT list: local reads stay local; only simple independent questions go to the model.
+// eslint-disable-next-line no-control-regex
+const BAD_TEXT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F�]/;
+const MIXED_LIMITS = { answerChars: 4096, outputChars: 65536 };
+
+// Returns null when the request is not an eligible mixed list; never sends refused local reads to the model.
+export async function prepareMixedLight(input, { cwd, env, partialPlan }) {
+  if (typeof input !== "string" || input.length > 4096) return null;
+  const {splitReadMission}=await import("./n1nd.mjs");
+  const lines = splitReadMission(input)?.map(q=>"- "+q) ?? input.trim().split(/\r?\n/);
+  if (lines.length < 2 || lines.length > 12 || !lines.every(line => /^[-*] \S/.test(line))) return null;
+  let root, plan;
+  try {
+    root = realpathSync(cwd);
+    plan = partialPlan ?? await buildMissionPlan(input, { cwd: root, env, light: true });
+  } catch { return null; }
+  const { local, pending, results, remaining } = plan.routing ?? {};
+  if (!Array.isArray(results) || !Array.isArray(remaining) || !results.length || !remaining.length ||
+      local !== results.length || pending !== remaining.length || results.length + remaining.length !== lines.length) return null;
+  const { analysisRequest, janitorRequest, catalogRequest } = await import("./n1nd.mjs");
+  const { symbolRequest } = await import("./n1nd-symbol.mjs");
+  const { pendingRead } = await import("./n1nd-brief.mjs");
+  const simple = request => typeof request === "string" && (pendingRead.test(request)||integrationQuestion(request)) && !BAD_TEXT.test(request) &&
+    !catalogRequest(request) && !janitorRequest(request) && !analysisRequest(request) && !symbolRequest(request);
+  if (!remaining.every(({ request }) => simple(request))) return null;
+  // Identical questions share a model answer within this single verified snapshot.
+  const unique=new Map();
+  for(const {item,request} of remaining)if(!unique.has(request))unique.set(request,item);
+  const questions=Array.from(unique,([question,id])=>({id,question}));
+  const prompt = [
+    "L1GHT/1.0 mixed. Responda cada pergunta de forma independente, sem executar nem alterar nada.",
+    'Saída: somente JSON {"answers":[{"id":<número>,"answer":"<texto>"}]}, um objeto por id, sem texto fora do JSON.',
+    "Perguntas:", JSON.stringify(questions),
+  ].join("\n");
+  return { input, root, prompt, ids: questions.map(({ id }) => id), items: lines.length, local, snapshot: snapshotOf(plan) };
+}
+
+function snapshotOf({ routing }) {
+  return {
+    results: routing.results.map(({ item, receipt }) => ({ item, proofSha256: digest(JSON.stringify(receipt)) })),
+    remaining: routing.remaining.map(({ item, request }) => ({ item, request })),
+  };
+}
+
+function parseModelAnswers(output, ids) {
+  let raw = typeof output === "string" ? output.trim() : "";
+  const fence = /^```(?:json)?\s*\n([\s\S]*)\n```$/.exec(raw);
+  if (fence) raw = fence[1].trim();
+  if (!raw || raw.length > MIXED_LIMITS.outputChars) throw new Error("Saída do modelo vazia ou grande demais.");
+  let data;
+  try { data = JSON.parse(raw); } catch { throw new Error("Saída do modelo não é JSON válido."); }
+  if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).join() !== "answers" ||
+      !Array.isArray(data.answers)) throw new Error("Saída do modelo fora do formato esperado.");
+  const expected = new Set(ids), answers = new Map();
+  for (const entry of data.answers) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).sort().join() !== "answer,id")
+      throw new Error("Resposta do modelo com campos inesperados.");
+    const { id, answer } = entry;
+    if (!Number.isInteger(id) || !expected.has(id)) throw new Error(`ID inesperado na saída do modelo: ${String(id)}.`);
+    if (answers.has(id)) throw new Error(`ID duplicado na saída do modelo: ${id}.`);
+    if (typeof answer !== "string" || !answer.trim() || answer.length > MIXED_LIMITS.answerChars || BAD_TEXT.test(answer))
+      throw new Error(`Resposta inválida para o ID ${id}.`);
+    answers.set(id, answer.trim());
+  }
+  for (const id of ids) if (!answers.has(id)) throw new Error(`ID ausente na saída do modelo: ${id}.`);
+  return answers;
+}
+
+// Revalidates plan and local content, then merges model answers in original item order.
+// Saves the plan; returns the report text and a `count` to run only after delivery.
+export async function finalizeMixedLight(home, prepared, output, { env }) {
+  const { PROTOCOL: protocol } = await import("./n1nd-brief.mjs");
+  const answers = parseModelAnswers(output, prepared.ids);
+  const root = realpathSync(prepared.root);
+  const plan = await buildMissionPlan(prepared.input, { cwd: root, env, light: true });
+  if (!isDeepStrictEqual(snapshotOf(plan), prepared.snapshot)) throw new Error("Conteúdo local ou pedido mudou desde o plano.");
+  const { local, results, remaining } = plan.routing;
+  const refs = new Map(), merged = new Map();
+  for (const result of results) {
+    const { item, answer, receipt } = result;
+    const key = JSON.stringify(answer);
+    if (digest(key) !== receipt.answerSha256) throw new Error("Resposta local sem prova válida.");
+    const previous = refs.get(key);
+    const ref = previous ?? `@${refs.size + 1}`;
+    refs.set(key, ref);
+    result.ref = ref;
+    merged.set(item, previous ? { item, ref } : { item, ref, answer });
+  }
+  const first=new Map();
+  for (const {item,request} of remaining){
+    if(!first.has(request))first.set(request,item);
+    const sourceId=first.get(request);
+    if(!answers.has(sourceId))throw Error("Missing model answer");
+    merged.set(item,{item,source:"model",answer:answers.get(sourceId),...(item===sourceId?{}:{reusedFrom:sourceId})});
+  }
+  const ordered = [];
+  for (let item = 1; item <= prepared.items; item++) {
+    if (!merged.has(item)) throw new Error(`Item ${item} sem resposta.`);
+    ordered.push(merged.get(item));
+  }
+  const rootSha256 = digest(root);
+  saveMissionPlan(home, { ...plan, protocol, rootSha256 });
+  const packet = { protocol, id: plan.id, routing: { local, pending: 0, remote: remaining.length, results: ordered, remaining: [] },
+    resultSha256: digest(JSON.stringify(ordered)) };
+  const count = async () => {
+    if (env.PATHOS_N1ND_METRICS === "0") return;
+    const { metric } = await import("./n1nd.mjs");
+    const seen = new Set();
+    for (const { ref, receipt } of results) {
+      if (seen.has(ref)) continue;
+      seen.add(ref);
+      metric(root, env, "advice", { query: randomUUID().replaceAll("-", ""), channel: "light", elapsed: null,
+        status: "completed", detected: true, suggested: false, localOperation: receipt.operation });
+    }
+  };
+  return { text: JSON.stringify(packet) + "\n", resultSha256: packet.resultSha256, local, remote: remaining.length, count };
+}
+
+function sanitizedPlan(plan) {
+  // Neither instructions, answers nor raw refs belong in mission history.
+  let saved = plan;
+  if (plan.routing?.results) {
+    const { local, pending, results, remaining = [] } = plan.routing;
+    saved = { ...plan, routing: {
+      local, pending, remaining: remaining.map(({ item }) => ({ item })),
+      results: results.map(({ item, ref, receipt }) => {
+        const { operation, route, answerSha256, sourceSha256, promptSha256 } = receipt;
+        if (plan.protocol) {
+          const proofSha256 = digest(JSON.stringify(receipt));
+          return { item, ref, receipt: { operation, route, answerSha256, proofSha256,
+            ...(sourceSha256 && { sourceSha256 }), ...(promptSha256 && { promptSha256 }) } };
+        }
+        return { item, receipt: { operation, route, answerSha256, sourceSha256, promptSha256 } };
+      }),
+    } };
+  }
+  return saved;
+}
+
 export function saveMissionPlan(home, plan) {
   const path = join(home, "missions", "plans", `${plan.id}.json`);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, JSON.stringify(plan, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  const saved = sanitizedPlan(plan);
+  writeFileSync(path, JSON.stringify(saved, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 }
 
 export function missionPrediction(home, id, client, account, model) {
@@ -250,7 +478,10 @@ export function missionPlanHistory(history) {
 }
 
 export function formatMissionPlan(plan) {
-  const label = plan.hint ? plan.hint + "\n" : plan.routing ? "N1ND · " + plan.routing.local + " locais, " + plan.routing.pending + " para o agente. " : "";
+  const label = (plan.hint ? plan.hint + "\n" : "") + (plan.routing ? "N1ND · " + plan.routing.local + " locais, " + plan.routing.pending + " para o agente. " : "") +
+    (plan.routing?.results ? JSON.stringify(plan.routing.results.map(({item,answer})=>({item,answer})))+"\n" : "") +
+    (plan.routing?.remaining?.length ? "Delegar somente " + JSON.stringify(plan.routing.remaining) + "\n" : "");
+  if(plan.routing?.results && !plan.routing.pending)return label+"Leituras locais concluídas. Plano "+plan.id;
   if (plan.routing?.pending === 0) return label + "Confira com pathos agent route. Plano " + plan.id;
   const numbers = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 2 });
   const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

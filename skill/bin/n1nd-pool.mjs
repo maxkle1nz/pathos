@@ -14,13 +14,13 @@ export function attempt(tool,cwd,env,local=false,before){
   const start=performance.now();
   let tokens=0,records=0,invalid=false;
   return {
-    line(line){
+    line(line,extra=0){
       let event;
       try{event=JSON.parse(line);}catch{return;}
       if(event?.type!==(tool==="codex"?"turn.completed":"result")) return;
       const u=event.usage;
       const a=[u?.input_tokens,u?.output_tokens];
-      if(tool==="claude") a.push(u?.cache_read_input_tokens??0,u?.cache_creation_input_tokens??0);
+      if(tool==="claude") a.push(u?.cache_read_input_tokens??0,u?.cache_creation_input_tokens??0,extra);
       if(!a.every(n=>Number.isSafeInteger(n)&&n>=0)){invalid=true;return;}
       tokens+=a.reduce((x,y)=>x+y,0);
       records++;
@@ -28,15 +28,18 @@ export function attempt(tool,cwd,env,local=false,before){
     async finish(success){
       if(env.PATHOS_N1ND_METRICS==="0"||!["codex","claude"].includes(tool))return;
       if(env.n1ndRun){
+        const run=env.n1ndRun;
+        (run.details??=[]).push({reason:local?"local":run.reason||"initial",tokens,
+          source:local?"local":!records||invalid?"missing":"stream",ok:!!success});
         env.n1ndRun.attempts++;
         env.n1ndRun.tokens+=tokens;
         if(!local&&(!records||invalid)) env.n1ndRun.missing++;
       }
       let db;
       try{
-        const {projectKey}=await import("./n1nd.mjs");
+        const {markScope}=await import("./n1nd.mjs");
         const after=before && await coordinator(env);
-        const project=projectKey(cwd,env);
+        const project=markScope(cwd,env); // origin verified and marked before the first write
         const home=missionDataHome(env);
         mkdirSync(home,{recursive:true,mode:0o700});
         db=new DatabaseSync(join(home,"n1nd-pool.sqlite"),{timeout:300});

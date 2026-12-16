@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { openSync, closeSync, readSync, fstatSync, lstatSync, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { runAgy } from "./agy-bridge.mjs";
 import { defaultAccountHome, loadPoolConfig, readAccountQuota } from "./pool.mjs";
@@ -88,6 +88,46 @@ export function missionQuotaDelta(start, end) {
 
 const STREAM_LOG_MAX_BYTES = 64 * 1024 * 1024;
 
+const keys = ["inputTokens","outputTokens","cacheReadInputTokens","cacheCreationInputTokens"];
+const validCount = n => Number.isSafeInteger(n) && n >= 0;
+
+function snapshot(models, usd) {
+  if (!models || typeof models !== "object" || Array.isArray(models) || !Number.isFinite(usd) || usd < 0) return;
+  const rows = Object.values(models);
+  if (!rows.length || rows.some(m => !keys.every(k => validCount(m?.[k])))) return;
+  const counters = keys.map(k => rows.reduce((n,m) => n + m[k], 0));
+  if (!counters.every(validCount)) return;
+  const verified = rows.every(m => Number.isFinite(m.costUSD) && m.costUSD >= 0)
+    && Math.abs(rows.reduce((n,m) => n + m.costUSD, 0) - usd) < 1e-7;
+  return {models, counters, usd, verified};
+}
+
+// Explicit resume only. Read the final record before spawn. Never search by recency.
+export function resumeState(home, cwd, args) {
+  const id = args[args.indexOf("--resume") + 1];
+  if (!home || !cwd || args.indexOf("--resume") < 0 || args.lastIndexOf("--resume") !== args.indexOf("--resume")
+    || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+  let fd;
+  try {
+    const projects = join(home,"projects");
+    const dir = join(projects,resolve(cwd).replace(/[^a-z0-9]/gi,"-"));
+    const file = join(dir,id+".jsonl");
+    if ([home,projects,dir].some(p => !lstatSync(p).isDirectory()) || !lstatSync(file).isFile()) return;
+    fd = openSync(file,"r");
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1) return;
+    const buf = Buffer.alloc(Math.min(st.size,65536));
+    if (readSync(fd,buf,0,buf.length,st.size-buf.length) !== buf.length || buf.at(-1) !== 10) return;
+    const tail = buf.toString().trimEnd();
+    if (st.size > buf.length && !tail.includes("\n")) return;
+    const v = JSON.parse(tail.slice(tail.lastIndexOf("\n")+1));
+    if (v.type !== "cost-state" || v.sessionId !== id || v.hasUnknownModelCost !== false) return;
+    const state = snapshot(v.modelUsage,v.totalCostUSD);
+    if (state?.verified) return {id,state};
+  } catch { /* no reliable baseline */ }
+  finally { if (fd !== undefined) closeSync(fd); }
+}
+
 export function createMissionStream(model, env = process.env) {
   const out = { format: null, sessionId: null, results: 0, models: Object.create(null), usage: null, costUsd: null, pricedResults: 0 };
   let catalog;
@@ -105,6 +145,51 @@ export function createMissionStream(model, env = process.env) {
     out.costUsd = (out.costUsd ?? 0) + usd;
     out.pricedResults += 1;
   };
+  // Claude emits per-attempt usage but can repeat the whole session cost.
+  // Only subtract a prior amount when all four model counters prove accumulation.
+  const previous=new Map();
+  const boundaries = new Map();
+  function seedResume(home,cwd,args) {
+    boundaries.clear();
+    const prior = resumeState(home,cwd,args);
+    if (prior && !previous.has(prior.id)) previous.set(prior.id,prior.state);
+  }
+  function claudeCost(event,sid){
+    const marker = boundaries.get(sid);
+    boundaries.delete(sid);
+    const usd = event.total_cost_usd;
+    const unknown = marker === undefined ? undefined : null;
+    if (!Number.isFinite(usd) || usd < 0) { previous.delete(sid); return unknown; }
+    if (typeof sid !== "string" || !SESSION_ID.test(sid)) return addCost(usd);
+    const delta = ["input_tokens","output_tokens","cache_read_input_tokens","cache_creation_input_tokens"].map(k=>event.usage[k]);
+    const last = previous.get(sid);
+    const now = snapshot(event.modelUsage,usd);
+    if (!now) {
+      previous.delete(sid);
+      if (marker === undefined) addCost(usd);
+      return unknown;
+    }
+    previous.set(sid,now);
+    if (!delta.every(validCount)) return unknown;
+    const {counters} = now;
+    if (last && counters.every((n,i)=>n===last.counters[i]+delta[i])) {
+      if (usd >= last.usd) addCost(usd-last.usd);
+    } else if (counters.every((n,i)=>n===delta[i])) addCost(usd);
+    else if (marker && last?.verified && now.verified && usd > last.usd) {
+      // Claude may omit the summary call from usage but include it in modelUsage.
+      const extra = counters.map((n,i)=>n-last.counters[i]-delta[i]);
+      if (!extra.every(validCount) || !Object.entries(last.models).every(([name,m])=>{
+        const next = now.models[name];
+        return next?.costUSD >= m.costUSD && keys.every(k=>next[k]>=m[k]);
+      })) return null;
+      const tokens = extra.reduce((n,x)=>n+x,0);
+      if (!validCount(tokens)) return null;
+      add({inputTokens:extra[0], outputTokens:extra[1], cacheReadTokens:extra[2], cacheCreationTokens:extra[3]});
+      addCost(usd-last.usd);
+      out.compactionTokens = (out.compactionTokens ?? 0) + tokens;
+      return tokens;
+    } else return unknown;
+  }
   const line = (raw) => {
     raw = raw.trimStart();
     if (!raw.startsWith("{")) return;
@@ -113,6 +198,12 @@ export function createMissionStream(model, env = process.env) {
     if (!event || typeof event !== "object") return;
     const sid = event.session_id ?? (event.type === "thread.started" ? event.thread_id : null);
     if (!out.sessionId && typeof sid === "string" && SESSION_ID.test(sid)) out.sessionId = sid;
+    if (event.type === "system" && event.subtype === "compact_boundary" && typeof sid === "string" && SESSION_ID.test(sid)) {
+      const m = event.compact_metadata;
+      boundaries.set(sid,!boundaries.has(sid) && [m?.pre_tokens,m?.post_tokens].every(n=>validCount(n) && n>0));
+      return;
+    }
+    if (event.type === "result" && !event.usage) { boundaries.delete(sid); previous.delete(sid); }
     if (event.type === "assistant" && typeof event.message?.model === "string") {
       out.format = "claude-stream-json";
       addModel(event.message.model);
@@ -123,8 +214,9 @@ export function createMissionStream(model, env = process.env) {
         inputTokens: event.usage.input_tokens, cacheReadTokens: event.usage.cache_read_input_tokens,
         cacheCreationTokens: event.usage.cache_creation_input_tokens, outputTokens: event.usage.output_tokens,
       });
-      addCost(event.total_cost_usd);
+      const extra = claudeCost(event,sid);
       for (const name of Object.keys(event.modelUsage ?? {})) addModel(name);
+      return extra;
     } else if (event.type === "turn.completed" && event.usage && typeof event.usage === "object") {
       out.format = "codex-json";
       out.results += 1;
@@ -141,7 +233,7 @@ export function createMissionStream(model, env = process.env) {
       out.format ??= "codex-json";
     }
   };
-  return { out, line };
+  return { out, line, seedResume };
 }
 
 // Reads the headless stream a pool run wrote (Claude stream-json or Codex exec --json).
@@ -214,8 +306,44 @@ export function missionUsageRoots(client, home, env = process.env) {
   return homes.map((item) => homeRoots(client, item));
 }
 
+// One receipt per registered paid run. A token receipt is not an invoice.
+function paidReceipt(mission, now) {
+  const log = mission.agent.log;
+  const end = mission.archivedAt ? Date.parse(mission.archivedAt) : now ?? Date.now();
+  if (!mission.account?.paid || mission.automaticPool || mission.log?.baseline?.present !== false ||
+      mission.log.path !== log || basename(log) !== mission.id + ".usage" ||
+      !Number.isFinite(mission.startedAtMs) || !Number.isFinite(end)) return null;
+  try {
+    const st = lstatSync(log);
+    if (!st.isFile() || st.size > 16384 || st.mtimeMs < mission.startedAtMs ||
+        Math.floor(st.mtimeMs) > end) return null;
+    const data = JSON.parse(readFileSync(log, "utf8"));
+    if (!Array.isArray(data) || data.length !== 3) return null;
+    const [model, u, status] = data;
+    if (typeof model !== "string" || !model || model !== mission.model ||
+        !["completed", "incomplete"].includes(status)) return null;
+    const inputTokens = u.input_tokens, outputTokens = u.output_tokens, totalTokens = u.total_tokens;
+    const cacheReadTokens = u.input_tokens_details?.cached_tokens;
+    const cacheCreationTokens = u.input_tokens_details?.cache_write_tokens ?? 0;
+    const reasoningOutputTokens = u.output_tokens_details?.reasoning_tokens;
+    if (![inputTokens, outputTokens, totalTokens, cacheReadTokens, cacheCreationTokens, reasoningOutputTokens]
+        .every(n => Number.isSafeInteger(n) && n >= 0) || !totalTokens ||
+        inputTokens + outputTokens !== totalTokens || cacheReadTokens + cacheCreationTokens > inputTokens ||
+        reasoningOutputTokens > outputTokens) return null;
+    return { source: "api-receipt", receiptStatus: status, sessionId: null, model, models: [model],
+      totalTokens, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, reasoningOutputTokens,
+      costStatus: "unpriced", costUsd: null, coveredUsd: 0 };
+  } catch { return null; }
+}
+
 export function missionUsage(mission, sessionId, { now, env = process.env, stream: liveStream } = {}) {
   const client = missionClient(mission.agent);
+  if (client === "codex" && !liveStream && !sessionId && !mission.sessionId &&
+      !mission.poolRun?.sessionId && mission.agent.log?.endsWith(".usage"))
+  {
+    const receipt = paidReceipt(mission, now);
+    if (receipt) return receipt;
+  }
   // An archived mission cannot own a stream modified after it was closed.
   // A live stream is captured by the running pool and is not a reread.
   if (!liveStream && mission.archivedAt && mission.agent?.log) {

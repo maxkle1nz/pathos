@@ -46,7 +46,7 @@ function send(row,line){
     r.on("error",reject).setTimeout(4000,()=>r.destroy()).end(line);
   });
 }
-export async function shared(root,home,client,input=process.stdin,output=process.stdout){
+export async function shared(root,home,client,input=process.stdin,output=process.stdout,scope){
   const db=registry(home),id=key(root);
   let row;
   try{
@@ -57,7 +57,7 @@ export async function shared(root,home,client,input=process.stdin,output=process
         for(let i=0;i<2;i++){
           row??=db.prepare("SELECT * FROM readers WHERE root=?").get(id);
           if(!row){
-            const child=spawn(process.execPath,[fileURLToPath(new URL("./n1nd-worker.mjs",import.meta.url)),home],{
+            const child=spawn(process.execPath,[fileURLToPath(new URL("./n1nd-worker.mjs",import.meta.url)),home,scope?.home??home,scope?.origin??"work"],{
               cwd:root,windowsHide:true,stdio:"ignore",detached:true,
               env:{SystemRoot:process.env.SystemRoot,PATH:process.env.PATH,HOME:process.env.HOME,USERPROFILE:process.env.USERPROFILE,LOCALAPPDATA:process.env.LOCALAPPDATA}});
             child.on("error",()=>{});child.unref();

@@ -34,7 +34,11 @@ test("one coordinator window links once, ambiguous runs stay unpriced",async()=>
  await Promise.all([run(),run()]);stop(40);
  const rows=netReport(root).projects[0].results;
  assert.equal(rows.find(x=>x.coverage==="turn-window").turnWindowTokens,20);
- assert.equal(rows.find(x=>x.coverage==="ambiguous").runs,3);
+ assert.equal(rows.find(x=>x.coverage==="ambiguous").runs,1);
+ const team=rows.find(x=>x.coverage==="team-window");
+ assert.equal(team.runs,2);
+ assert.equal(team.turnWindowTokens,null);
+ assert.equal(netReport(root).projects[0].teamTurns[0].parentTokens,5);
  assert.equal(rows.find(x=>x.coverage==="no-baseline").turnWindowTokens,null);
  assert.ok(rows.every(x=>x.netTokens===null));
 });

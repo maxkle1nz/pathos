@@ -71,6 +71,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      # The default TEMP can contain an 8.3 alias such as RUNNER~1.
+      # Keep test roots identical to their resolved paths without relaxing guards.
+      - name: Use canonical temporary paths and the selected Python runtime
+        shell: pwsh
+        run: |
+          $tempRoot = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
+          if ($LASTEXITCODE -ne 0 -or !$tempRoot) { throw "Cannot resolve runner temp" }
+          "TEMP=$tempRoot", "TMP=$tempRoot", "PATHOS_PYTHON=$((Get-Command python.exe).Source)" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: npm ci
       - run: npm run lint:docs
       - run: npm run test:cli
@@ -94,6 +103,17 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      # macOS aliases /var to /private/var. Use the physical runner directory
+      # so fixtures and child working directories have the same identity.
+      - name: Use canonical temporary paths and the selected Python runtime
+        run: |
+          python - <<'PY'
+          import os, pathlib, sys
+          temp = pathlib.Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              print(f'TMPDIR={temp}', file=env)
+              print(f'PATHOS_PYTHON={sys.executable}', file=env)
+          PY
       - run: npm ci
       - run: npm run lint:docs
       - run: npm run test:cli

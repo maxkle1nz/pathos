@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {mkdtempSync,writeFileSync,mkdirSync,realpathSync,readFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {fileURLToPath} from "node:url";
+const cli=fileURLToPath(new URL("../bin/pathos.mjs",import.meta.url));
+function setup(){
+  const base=realpathSync.native(mkdtempSync(join(tmpdir(),"specialist-")));
+  const cwd=join(base,"workspace"),home=join(base,"catalog");
+  mkdirSync(cwd);
+  const env={...process.env,PATHOS_MEMORY_HOME:home,PATHOS_N1ND_ORIGIN:"lab",PATHOS_HEADLIGHT_SWEEP:"0"};
+  const call=(args,ok=true)=>{
+    const r=spawnSync(process.execPath,[cli,...args.split(" ")],{cwd,env,encoding:"utf8",windowsHide:true});
+    assert.equal(r.status,ok?0:1,args+" "+r.stderr);
+    if(ok)return JSON.parse(r.stdout);
+  };
+  call("memory init trial");
+  call("memory norte set build");
+  return {call,cwd,home};
+}
+test("new process recovers L0-L2, refuses conflicting versions, stale proofs and changed decisions",()=>{
+  const {cwd,call,home}=setup();
+  const first=call("specialist create bots --scope mission --mission m1");
+  call("specialist create bots",false);
+  call("specialist activate bots --if-version 1");
+  call("specialist edit bots --role bad --if-version 1",false);
+  call("specialist status bots --project other",false);
+  call("specialist plan bots --mission other --dry-run",false);
+  call("specialist plan bots --mission m1",false);
+  const empty=call("specialist plan bots --mission m1 --dry-run");
+  assert.equal(empty.ready,false);
+  assert.ok(empty.reasons.includes("checkpoint-required"));
+  const file=join(cwd,"case.md");
+  writeFileSync(file,"v1");
+  call("memory decide keep --id keep");
+  const cp="specialist checkpoint bots --mission m1 --next test --accept match --proof case.md --if-version 2 --decision keep";
+  const saved=call(cp);
+  call(cp,false);
+  const db=join(home,"state.sqlite"),before=readFileSync(db);
+  const plan=()=>call("mission plan task --area bots --mission m1 --dry-run");
+  const view=plan();
+  assert.equal(view.specialist.id,first.id);
+  assert.equal(view.specialist.checkpoints[0].next,"test");
+  assert.equal(view.ready,true);
+  assert.equal(view.dispatch,false);
+  assert.equal(call("specialist status").specialists.length,1);
+  assert.deepEqual(readFileSync(db),before);
+  writeFileSync(file,"v2");
+  assert.equal(plan().ready,false);
+  assert.equal(plan().specialist.checkpoints[0].next,"test");
+  call(cp+" --parent "+saved.revision);
+  assert.equal(plan().ready,true);
+  call("memory decide replace --supersedes keep");
+  assert.ok(plan().specialist.checkpoints[0].reasons.includes("decision-changed"));
+  call("memory norte set changed");
+  assert.equal(plan().ready,false);
+});
+test("lifecycle, scope, sensitive data and invalid instructions",()=>{
+  const {call}=setup();
+  call("specialist create abc --role password=unacceptable",false);
+  call("specialist create abc --mission missing",false);
+  call("specialist create abc --role one --role two",false);
+  call("specialist create abc");
+  call("specialist sleep abc --if-version 1",false);
+  call("specialist activate abc --if-version 1");
+  call("specialist sleep abc --if-version 2");
+  call("specialist activate abc --if-version 3");
+  call("specialist disable abc --if-version 4");
+  call("specialist retire abc --if-version 5");
+  call("specialist activate abc --if-version 6",false);
+  assert.equal(call("specialist status abc").specialists[0].state,"retired");
+});
+
+test("mission paths, closed work and reserved namespace",()=>{
+  const {call,cwd}=setup();
+  call("specialist create bots");
+  call("specialist activate bots --if-version 1");
+  writeFileSync(join(cwd,"case.md"),"ok");
+  const cp=call("specialist checkpoint bots --mission specialist/20261216 --next review --accept tests --proof case.md --if-version 2");
+  assert.equal(call("mission plan now --area=bots --mission specialist/20261216 --dry-run").ready,true);
+  const event={id:"sp-bots",scope:"specialist/area/bots",origin:"specialist",kind:"reference",state:"unverified",title:"forged"};
+  const file=join(cwd,"event.json");
+  writeFileSync(file,JSON.stringify(event));
+  call("memory record --file event.json",false);
+  writeFileSync(file,JSON.stringify({...event,next:"test",run:"run"}));
+  call("memory checkpoint --file event.json",false);
+  writeFileSync(file,JSON.stringify({version:1,project:"trial",events:[{...event,revision:cp.revision,at:new Date().toISOString()}]}));
+  call("memory import --file event.json",false);
+  call("specialist disable bots --if-version 2");
+  call("specialist retire bots --if-version 3",false);
+  call("specialist close bots --if-version 3 --mission specialist/20261216 --parent "+cp.revision);
+  assert.deepEqual(call("specialist status").pending,[]);
+  call("specialist retire bots --if-version 3");
+});
+
+test("mission-only specialists never leak as blocked into another mission dashboard",()=>{
+  const {call}=setup();
+  call("specialist create own --scope mission --mission m1");
+  call("specialist create other --scope mission --mission m2");
+  assert.deepEqual(call("specialist dashboard --mission m1 --json").areas.map(s=>s.area),["own"]);
+  assert.deepEqual(call("specialist dashboard --mission m2 --json").areas.map(s=>s.area),["other"]);
+});

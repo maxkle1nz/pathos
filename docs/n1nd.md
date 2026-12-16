@@ -1,5 +1,64 @@
 # N1ND in PATHOS
 
+## Brief by reference
+
+If you know the Python functions but not their line numbers, use `files` and omit `refs` in `mission.brief.json`.
+
+```json
+{
+  "goal": "Audit `foo` and `bar`",
+  "accept": "List each return path and cite its line.",
+  "files": ["a.py", "b.py"]
+}
+```
+
+List up to 12 relative `.py` files and quote up to 12 distinct ASCII identifiers in backticks. N1ND uses an isolated Python 3.8+ parser to find module-level functions, including async definitions and decorators, without running the files. A missing or ambiguous name stops the handoff. Narrow the file list or supply explicit ranges. Automatic discovery reads the current files on each run. To pin reviewed content, copy the path, range and hash from each receipt entry into `refs` and remove `files`.
+
+When you know which lines matter, put the goal, acceptance criteria and source locations in `mission.brief.json`. Replace the placeholder with the SHA-256 of the **whole file** in hexadecimal.
+
+```json
+{
+  "goal": "Review the retry limit",
+  "accept": ["Identify the final attempt and cite the line"],
+  "refs": [
+    {"path": "src/retry.js", "start": 5, "end": 18, "sha256": "<64 hex digits>"}
+  ]
+}
+```
+
+1. Run `pathos n1nd brief mission.brief.json` locally. Check the numbered excerpts and receipt. If the file changed, inspect the new ranges before updating the hash.
+2. For an authorized handoff, replace `MODEL` with the chosen model and run `pathos pool run claude --leitura -- -p --model MODEL @brief:mission.brief.json`. The recipient sees the expanded prompt, so include only material approved for sharing.
+
+Use 1–12 relative references with forward slashes and inclusive line numbers starting at 1. Files must be UTF-8, at most 1 MiB each, without links. Overlapping ranges merge. The prompt limit is 64 KiB. Optional M1ND `packet.prompt_markdown` (up to 8 KiB) adds quoted context and L1GHT bindings. It grants no permissions. The receipt records bytes and hashes. Measure savings separately against an equivalent accepted result, including coordination.
+
+### Local Python inventory
+
+```json
+{"goal":"Python inventory: `foo`, `bar`","accept":"python-inventory/v1","files":["a.py","b.py"]}
+```
+
+Use the exact goal template above or ``Inventário Python: `foo`, `bar` ``. Keep `accept` a string and omit `packet` and `refs`. The preview adds `receipt.route` set to `local` and an `answer` object mapping each name to `[definition line, end line, explicit return count, explicit raise count, required positional parameter count]`. Counts exclude nested scopes. The pool returns only the answer object without calling a model. Valid briefs requiring a model use `receipt.route` set to `context`. Their stable prefix can help reuse cached input when the content matches.
+
+### Local file operations
+
+Run `pathos n1nd capabilities` to inspect the JSON catalog. Choose an exact English or Portuguese goal, list relative UTF-8 files and set `accept` to the string `json`. Omit `refs` and `packet`.
+
+```json
+{"goal":"Find `TODO`","accept":"json","files":["src/main.js","README.md"]}
+```
+
+Preview with `pathos n1nd brief mission.brief.json`. Check `receipt.route` for `local` and verify `receipt.operation`. The pool accepts `@brief:mission.brief.json` and prints only `answer` without calling a model. Each result is keyed by file path except for the two-file comparison.
+
+| Operation | English goal | Portuguese goal | Result |
+|---|---|---|---|
+| `sha256/v1` | `Compute SHA-256` | `Calcule SHA-256` | SHA-256 digest |
+| `compare/v1` | `Compare files` | `Compare arquivos` | Exactly two files, `{"equal":true}` if byte-identical or `{"equal":false}` otherwise |
+| `lines/v1` | `Count lines` | `Conte linhas` | Line count |
+| `json-keys/v1` | `List JSON keys` | `Liste chaves JSON` | Sorted top-level keys of a JSON object |
+| `find/v1` | ``Find `literal` `` | ``Localize `literal` `` | Matching line numbers starting at 1, with the search text in backticks |
+
+## Local operations and telemetry
+
 `pathos n1nd stats` shows distinct literal plans suggested and matched by `assemble` or `plan` + `apply` on first receipt observation within 30 minutes in the same directory (`literalPlans`). Only hashes and counters with timestamps are stored for matching. A match does not establish causality, correctness or savings. `clients` counts checks, suggestions and first-seen receipts since instrumentation. `literalLinks` pairs the last suggestion with the first matching application per distinct plan. Client labels are hints from the hook or environment, never authentication. Use `PATHOS_N1ND_CLIENT=codex`, `claude` or `hermes` for an explicit process label. Missing or conflicting signals yield `unknown`.
 
 For local files without a ready script, use `pathos n1nd compare a.bin b.bin` directly after hook advice, skipping duplicate advice. Use 2–32 relative paths without links. Check `equal` (a difference also exits successfully) and ordered `sha256` values. Keep proven scripts. `stats --all` separates `comparisons` from assembly receipts.
@@ -127,6 +186,18 @@ From the PATHOS checkout root, build the [manifest](system-map.yml) with the mat
 pathos map build --manifest docs/system-map.yml --project pathos
 pathos map context --project pathos --files skill/bin/n1nd.mjs,skill/bin/n1nd/agent.py --budget 400
 ```
+
+Before editing the CLI argument parser, use `context` for a direct impact summary and `impact` to trace imports, direct and indirect consumers, and tests linked by those imports.
+
+```sh
+pathos map context --project pathos --files skill/bin/n1nd-read-args.mjs
+pathos map impact --project pathos --files skill/bin/n1nd-read-args.mjs --budget 800
+pathos map impact --project pathos --files skill/bin/n1nd-read-args.mjs --json
+```
+
+The `[URL]` label marks a file reference. For instance, `n1nd-shared.mjs` locates `n1nd-worker.mjs` this way. A reference alone does not prove execution. The JSON fields `urls` and `referencedBy` distinguish these links from imports. Shortest paths stop at tests. Inspect the `via` field to retrace a link. A zero count only describes the indexed files.
+
+For example, `skill/bin/pool.mjs` imports `readPromptIndex`. If you change how it locates the prompt, check that caller and run `skill/test/n1nd-read-args.test.mjs` and `skill/test/n1nd-read-tools.test.mjs`. The map reads literal relative ESM imports and `new URL` references in Git-tracked local `.js` and `.mjs` files without executing modules or tests. Treat the result as an estimate. Subprocess calls and computed paths can be missing. Rebuild with the command above if HEAD differs from the snapshot or local files changed, even if HEAD still matches.
 
 | Boundary | Source under skill/bin | Regression tests under skill/test |
 | --- | --- | --- |
@@ -488,3 +559,115 @@ C saved 23.67% versus A and 0.68% versus B at identical cached input counts. The
 [Requests, labels, file hashes and ranks](n1nd-fresh-gate-20261213.json) at a5453c3. Thirty new edit requests targeted distinct CPython 3.10 functions across ten modules. Fifteen were written in Portuguese and fifteen in English. The selector saw only the request and module source. It stopped before any paid call. Two plans skipped consultation (one covered and one by learned margin). Both exposed the complete target. The remaining 28 would ask Jev, but eight omitted the target from all eight candidates. With only one margin skip, confidence in the learned rule remains limited.
 
 After inspecting the first results we translated each request into the other language and compared the same 30 targets. The full target was visible for 13 Portuguese requests and 19 English requests. The top eight contained 19 and 27 targets respectively. The union of the two views covered 23. This is an exploratory bound with manually supplied bilingual prompts written by agents. No translation service, Jev inference, patch correctness or end-to-end savings were tested.
+
+A bounded alternative uses “Python inventory: `foo`, `bar`” with “JSON by function: [def line, end line, returns, raises, required positional]”. Additional instructions leave this route on context. Check the preview first.
+
+Use `pathos n1nd advise "Count lines in src/a.py"` for direct local checks without a brief. Also supported are `Compute SHA-256 of a.py`, `List JSON keys in package.json` and `Compare bytes of a.py and b.py`. Automatic execution must be enabled. Verify `receipt.route` and `answer`.
+
+## Local evidence
+
+### Mission compiler
+
+**Last JANITOR review.** At the enabled root, use `pathos n1nd advise "Janitor status"` or include the request in L1GHT. The receipt summarizes the last recorded run without rereading documents. Use `pathos janitor check` for a fresh check. Within a review, N1ND reuses local decisions on identical sentence pairs across eligible documents. `stats.janitorUsage` counts answers by client and channel. L1GHT counts each delivered reference once and excludes plan verification. The pool refreshes the managed guidance block for agent-only accounts and preserves local instructions. Work totals exclude lab and proof catalogs. A lookup alone does not demonstrate savings.
+
+Use `advise --brief --batch` for paired reads and declared npm test runners. Tests never run. `stats.batchEvidence` counts direct items and repeats across batches in the same folder using local HMACs. It stores no request text and does not attribute a later read to an individual item.
+
+In `stats --all`, `directReasons` groups diagnostic labels by client and channel, separating batches. New topic labels apply only to future requests and do not establish missed work.
+
+**Read-only missions.** Use `--leitura --report new.json -- -p --model MODEL "Count lines in README.md"` with Claude or `exec -m MODEL` with Codex. N1ND can answer exact reads locally. Verify the receipt. Explicit missions stay open until `mission done`. In `n1nd stats --all`, `netAccounting` separates paired costs including coordination from unmatched pool calls. `null` means insufficient evidence.
+
+A formal read requires a new report in an existing directory. Use a single catalog request with no extra child arguments. Do not replace a running agent. With `--mission ID` the registered workspace, client and destination must agree. A local report carries a digest and stays unverified until independently checked. Closing an explicit mission rechecks its bytes. A successful pool exit alone proves neither acceptance nor savings.
+
+To record a fully local arm through `n1nd observe`, use `method=dispatch`, `localMission` (archived ID), `comparisonModel` (the baseline model), `verified=true`, the same `request` and JSON string `output`, a unique `id` and the same `pair` as the baseline. Supply every native `coordination` interval in `usage` and set `coordinationComplete=true` only after checking all costs. A local executor uses no model tokens. Price, if included, must equal the coordination price in nano-USD. Record model retries and validation before accepting a comparison. No estimate for missing costs. Read `netAccounting.coverage`, including legacy catalogs without origin labels, before generalizing. Historical pool counts may include unmarked experiments. Lab and proof runs belong in isolated homes with `PATHOS_N1ND_ORIGIN` set.
+
+**Pool batches.** With `--leitura` pass one prompt of 2–12 independent lines starting with `- `. Use `exec -m MODEL -s read-only` for Codex or `-p PROMPT --model MODEL --permission-mode plan` for Claude. Local requests also work without a report. To split a mixed list, specify a new report or an open mission. All-local requests return one L1GHT answer per reference. If only simple independent questions remain, such as `Explain guide.md`, only those go to the model. Read the ordered report. The pool checks local sources, format and IDs. Review model answers for accuracy. Other requests stay intact. `netAccounting.pool.routing` separates local, mixed and unclassified runs. `coordinators` distinguishes the current session from others and `byOrigin` flags unmarked history. An attempt can be a retry. Another session alone does not prove spontaneous adoption. When a stop event is missing, `pathos n1nd net --all --intervals` matches pending runs to consecutive native samples without changing history. `streamTokens` measures executors. `observedTokens` covers coordinator activity in that interval and may include unrelated work. Never add these intervals to savings. `netAccounting.pool.delegationWindows` shows observed usage between two distinct manual `usage sample --session` marks in the same project. Never add it to net savings.
+
+**Prose missions.** With `--leitura`, try “Count lines in a.txt; compute SHA256 of b.txt; explain README.md”. N1ND resolves both local reads, sends only the README question to the model and checks sources before combining answers. Without an explicit report or mission, read the combined result on stdout. Use 2–12 recognized independent reads separated by punctuation, simple conjunctions or numbering. Keep dependent requests, writes and unknown instructions intact. The prompt hook prepares local reads before the reply. `advise --brief` lists outstanding requests in `remaining`. Neither dispatches a model on its own.
+
+**Integration reviews.** In a read-only mission such as “Count the lines in api.js; assess integration risks between api.js and app.js”, the pool counts lines locally and sends only the assessment to the model. Identical pending questions in the same mixed batch are sent once. The `reusedFrom` field points to the original item. Review the model’s analysis. Dependent or unsupported requests stay intact.
+
+**Reads before edits.** In the pool with Codex `-s workspace-write` or Claude `--permission-mode acceptEdits`, try “Count the lines in api.js; compute SHA256 of app.js; create data.txt with the results”. N1ND appends up to six verified line counts, byte counts or hashes to the original request before editing. Separate steps with semicolons or newlines. The `write-preflight` route records preparation. It cannot prove the agent used the values. Recheck changed inputs. The agent still handles edits and tests.
+
+**File briefs and reports.** Use “Read and follow .agent/brief.md” on a pool write mission. A local UTF-8 .md or .txt file up to 64 KiB containing a task list and an optional “# Briefing” heading enables the same checks (`brief-preflight`). The agent still reads the original instructions. For a watched new .md or .txt report, the pool can save the three-line final response (Entrega, Evidência, Pendências) directly. Check the evidence. Missing fields retain the recovery attempt.
+
+**Combining deliveries.** Briefs also accept simple prose such as “Count the lines in api.js. Compute SHA256 of app.js, create data.txt with the results.” Reports can use bullets or bold labels. In `--leitura`, request `Combine deliveries: a.md, b.md`. The pool combines 2 to 12 distinct three-line reports (.md or .txt up to 32 KiB each) locally with source names and SHA256 hashes. The `consolidated` route preserves disagreements and pending items for review. Incomplete reports stop local consolidation. Check the evidence before accepting. This instruction can also be the sole task in a read-only brief.
+
+**Mission reports.** In the same directory and catalog, use new reports `--report sprint.1of2.md` and `--report sprint.2of2.md` for two watched write missions. In `--leitura`, ask “Combine mission sprint”. Give each batch of 2 to 12 a unique name. The pool verifies receipts and hashes and rejects ambiguous, incomplete or changed groups. With metrics off, list the files explicitly. In `netAccounting.pool.teamTurns`, a turn between two compatible Stop events includes the coordinator and measured runs, including failed attempts. Other turn activity may be included. Do not add this to other windows or pool totals.
+
+**Automatic completion.** Give two pool writers the same `--report sprint.auto2.md` in the same directory and catalog with the watcher and metrics enabled. The pool assigns numbers in reservation order. The last valid delivery creates `sprint.summary.md` with both reports and hashes without another model call. Choose a fresh name per batch of 2 to 12. Reservations survive agent failures. Review files and explicitly combine valid reports after recovery. See `netAccounting.pool.autoBatches` for reservations and published summaries.
+
+In `advise --brief` or the pool, use `Find "total" in a.py and b.js` for 1-based line numbers per file. The search is literal and case-sensitive. An empty list means no match in a file that was read. For 2–12 relative paths, also try `Compute SHA256 of a.py and b.js` or `Count lines in a.py and b.js`. In `stats --all`, `localByOperation` counts catalog receipts without estimating savings.
+
+In `advise --brief --batch`, consecutive reads sharing explicit files also reuse data. “Count bytes in a.js and b.py” measures each UTF-8 file including the BOM and line endings. “Count lines and bytes in a.js” uses one read. Each query retains its own index and receipt or error. A different kind of request ends the group. Persistent readers and indexes isolate work, lab and proof. sharedReads includes only work since that separation. legacySharedReadsExcluded marks older data preserved outside the total. Use `advise --brief --batch --light` for overlapping requests. Inside answer, sameAs points to the zero-based index of the first identical response in this batch. Reuse its contents with the current queryId. Consecutive checks like “Check tests” and “Check build” share one inventory without running scripts. If the exact script exists in the root package.json, commands lists npm test or npm run build. Review scripts, hooks and isolation before running. If the default script is missing, relatedScripts lists up to four related names. “What is the npm command for test:cli?” checks that exact name. A subset cannot establish a full suite pass. Read-only pool runs and L1GHT plans also answer exact root npm command questions. The npm-command/v1 receipt identifies the manifest. Recheck the plan after changes. Catalog reads in one L1GHT list can share up to 12 files and 4 MiB per pass. File identity is checked on reuse and at completion. If an input appears sensitive, review it locally. The pool stops the recognized list before calling a model.
+
+Claude may keep `--autocompact 150000` and `--max-turns` from 1 to 1000. To restrict tools, put `--tools Read,Glob,Grep --permission-mode plan` before the request. This list requires Read and may include Glob and Grep. The pool counts the first incompatible option category in `routing.childArgs` without storing values. Older rows with no category remain `unclassified`. `routing.noMatch` groups individual requests without a local answer by topic. This metric stores no request text. Topics help prioritize investigation and cannot prove a call was avoidable. Use `netAccounting.pool.results.byOutcome` to compare failures by client and origin. withoutAttempt counts runs with zero recorded attempts. retries counts attempts beyond the first in each run. exit-ok indicates normal exit. Tokens are already included in totals.
+
+**L1GHT for independent reads.** Use `pathos mission plan --light --line "Count lines in package.json" --line "Explain README.md"` with 2–12 requests. Each distinct answer appears once. Resolve `@1` from its first matching `answer` in the same plan. In the same directory, repeat the command with `--verify-plan <id>` to check local evidence. Delegate only authorized `routing.remaining` items and reassemble by `item`. Discard results if verification fails. Use `pathos mission plan --json` for account options and detailed receipts. Keep dependent requests together. Planning does not dispatch an agent.
+
+The compact packet carries the plan UUID, original item numbers, unique answers and pending requests. For instance, two identical reads produce `[{"item":1,"ref":"@1","answer":{"a.cfg":2}},{"item":2,"ref":"@1"}]`. A reference identifies a value within one packet. Each read keeps its own proof digest locally. The verifier repeats the reads and compares the real directory fingerprint, request fingerprint, ordered results, pending positions and proofs. It does not authenticate a forwarded packet or validate pending work. Keep the original local output and use a trusted plan store. Reverification costs an extra local invocation. Use repeated `--line` flags with Windows CMD to preserve argument boundaries.
+
+The compiler accepts bounded catalog reads and independent review requests such as `Explain README.md` or `Discuss the documentation`. A rejected file stays pending. An unrecognized instruction leaves the whole list unsplit. Local results have an 8192-byte budget. The saved plan retains item numbers and receipt fingerprints. Full JSON is a local interface, and its size can exceed the original request. A local result does not prove a saved model call.
+
+`pathos n1nd mine` reports candidates in the current root (package.json and Makefiles up to 256 KiB). Names are hints. Scripts never run. `Identify npm test runner` accepts exact simple test commands such as tap or jest. A pool shortcut needs --leitura, one model flag and one prompt, without --allow-paid, mission or report. Example: `pathos pool run claude --leitura -- -p --model claude-sonnet-5-5 "Count lines in package.json"`. **An unmatched pool request can still call the model.** Use n1nd advise for a local check.
+
+After two other project keys have independently matched the same runner, `Qual o executor de testes npm?` can use that evidence. For identical npm script names and relative paths with the exact body `sha256sum FILE`, first request `Compute SHA-256 of FILE` in two projects. Then `check npm NAME` rechecks the current script and computes a fresh digest. Pre/post lifecycle commands disqualify this shortcut. Only operation identifiers and project digests persist in n1nd-evidence.sqlite under the memory home. PATHOS_N1ND_AUTO=0 disables shortcuts. PATHOS_N1ND_METRICS=0 disables evidence. A match is not proof that tests passed.
+
+`pathos n1nd cost '{"warm":{"input":10,"cached":100,"output":1,"coord":2},"fresh":{"input":25,"cached":0,"output":1,"coord":0},"prices":{"input":1,"cached":0.05,"output":5}}'` compares two estimates. Counts are uncached input, cache reads, output and extra uncached coordination respectively. Prices are illustrative USD per million. Unknown prices yield unknown. This does not switch live sessions, price cache writes or measure billing.
+
+
+### compound/v1
+
+N1ND combines two validated local reads, for example `Count lines in package.json and identify npm test runner`. Reuse both results in `answer.operations`. If either result is unavailable, check each part separately. No scripts run. Supported pairs combine line counts, SHA-256, byte comparison and the declared npm runner. Each result carries its source paths. Shared references must match by digest. Unknown clauses, JSON key lists and incomplete pairs do not qualify.
+
+### Read-only integration inventory
+
+Use pathos n1nd advise "Find regression tests for executor job" to find Python candidates by filename tokens. “Error children_remaining” finds the exact code in assertRaisesRegex and suggests a file and line. For surviving processes or timeouts, try “The compiler left a child running”. Suggestions use test method names. In stats, processShadow counts experimental predictions on short direct queries using 30 fixed synthetic examples. Only the label is stored. Suggestions and savings are unaffected. After independent diagnosis, run pathos n1nd review-process <queryId> <child|timeout|other> in the original folder. Use child for a surviving subprocess, timeout for a missed deadline, other for neither. Skip uncertain cases. stats.processReviews counts agent reports, never execution or savings. Check coverage and isolation. No test runs.
+
+stats.answerEvidence links local receipts to queries. repeats counts identical operation, inputs and answer after the first per catalog. crossClientGroups counts groups seen by multiple known clients. Neither proves savings.
+
+In stats and stats --all, requestEvidence counts standalone manual or brief direct requests in the same directory from this update onward. linked counts queries, repeats counts occurrences after the first and crossClientGroups counts groups spanning distinct known clients. The local catalog stores a key and HMAC fingerprints without request text. Hooks and batches are excluded. Repetition does not authorize reuse. For Python syntax, use --query only with an explicit followup. Counts are summed within catalogs. The per-catalog random HMAC key lives in the same SQLite database, so protect that file against offline guessing. Set PATHOS_N1ND_METRICS=0 to opt out. Counts do not validate the sources, report avoided inference or authorize a saved decision.
+
+In stats and stats --all, sequenceEvidence links standalone requestEvidence queries to the first full read or SHA-256 verified by the hook within 120 seconds. repeats requires the same request, operation, path and content. crossClientGroups counts groups across known clients. conflicts counts requests followed by different operations or sources. Sequence alone proves neither success nor savings.
+
+For paid Codex API missions without a session, register --agent codex:/path/to/ID.usage before the file exists. Write one JSON array [model, usage, status] per mission matching its ID and model. mission done counts completed and incomplete receipts within the run, with no price inferred.
+
+Before validating an integration, run `pathos n1nd preflight test` and `pathos n1nd recipe find build`. With `choice=hybrid`, reuse the inventory and check `remaining`. `pathos n1nd recipe verify <answerSha256>` compares the current inventory. Matching hashes do not establish approval, isolation or passing tests.
+
+Try `pathos n1nd advise "Validate integration"`. The preflight scans npm and Make targets and Python test/build filenames in the root, server, client, tests, scripts and tools. Bounds are 2048 entries, 48 candidates, 256 KiB per file and eight simple sibling imports per Python candidate. This is a partial discovery aid. Check skipped items and dynamic dependencies separately. The receipt covers discovered data only. Verification returns nonzero on drift, empty or skipped inventory. No scripts run. Use `pathos n1nd dispatch --help` for the batch schema.
+
+Use pathos n1nd recipe syntax para compartilhar a verificação de sintaxe dos scripts Python descobertos. --fresh ignora o cache. Não executa testes nem garante isolamento. Requer Python310 em LocalAppData/Programs/Python no Windows ou /usr/bin/python3. O hook só consulta provas locais. A chave inclui projeto, inventário, verificador e metadados do interpretador. PATHOS_N1ND_METRICS=0 desliga a persistência.
+
+Em pathos n1nd stats, completedLocal conta consultas concluídas localmente, catalogReceipts detalha novos recibos do catálogo e apply conta alterações. Compare scope.catalog entre pastas. stats, net e mine aceitam --project apenas na pasta correspondente. Em pathos mission plan use uma leitura por linha com "- ". Após dois sha256sum verificados no mesmo arquivo, tente "hash arquivo.cfg".
+
+Codex e Claude exigem PostToolUse com exit_code zero, stdout SHA-256 conferido, identificador único e caminho relativo. A janela de aprendizado é de 30 dias. PATHOS_N1ND_METRICS=0 desliga esse aprendizado. Os clientes que compartilham catálogo podem consultar o alias. A resposta é recalculada. O planejador processa apenas o prefixo de leituras reconhecidas. Recibos, sugestões e consultas não demonstram economia.
+
+pathos n1nd bind-root <projeto> <work|lab|proof> associa a pasta e subpastas somente à biblioteca de receitas. Confira scope.library e recipeEvidence em stats. Após duas leituras integrais verificadas, tente "linhas arquivo.cfg". O destino é relido. Use PATHOS_N1ND_ORIGIN=lab nos ensaios.
+
+Em stats, directReasons agrupa motivos e learnedAnswers conta respostas por atalho aprendido, sem inferir economia. Use advise --brief "Verificar testes offline" para inventário parcial. Confira módulos irmãos e sys.path com Python -I antes de confiar no resultado.
+
+Para scripts descobertos, pathos n1nd advise "Verificar sintaxe Python" compila sem executar e reaproveita provas válidas. Em inventários parciais use o followup indicado (pathos n1nd recipe syntax --query <queryId>) uma vez na mesma pasta. stats.syntaxLinks distingue consulta, executor e resultado. Sintaxe não prova testes nem economia.
+
+Use pathos mission plan "Analisar contexto dados.json" ou pathos n1nd analyze context dados.json antes de delegar com base conhecida. Também aceita manifest, regression, economy e routing. Somente leitura na pasta atual, sem envio ao Jev. Veja docs/n1nd.md para os formatos. stats.syntaxAdoption conta reutilizações entre clientes identificados. Use pathos n1nd stats --all para ver syntaxAdoption nos catálogos de trabalho, inclusive consultas parciais. Reuso por si só não comprova economia. O preflight sinaliza __init__.py e um nível de submódulos .py locais sem importá-los. Também verifica mais um nível de imports entre arquivos .py irmãos. Na pasta comum, “Verificar sintaxe Python em app1 e app2” agrupa as verificações automaticamente. Hooks e --brief resumem o lote com hashes do inventário. Use advise sem --brief para provas completas. Para lote explícito use pathos n1nd recipe syntax --batch app1 app2 para 2 a 8 subpastas diretas. Confira cada prova. Qualquer falha gera saída diferente de zero. stats.syntaxRecipes conta verificações diretas por pasta, incluindo batchItems. Exclui --query.
+
+### Local analysis
+
+Run `pathos n1nd analyze <kind> data.json` on a trusted, unique-key UTF-8 JSON file in the current directory (512 KiB maximum). No file referenced by the data is opened. Inputs are declarations, not independently verified measurements.
+
+- `manifest` and `context` take {"before":{"a.py":"<64 hex SHA256>"},"after":{}}. Compare hashes or prepare read/forget lists. Use the latter only when the receiver has the exact earlier base. Otherwise send full context.
+- `regression` takes {"before":{"ms":10},"after":{"ms":12},"policy":{"ms":{"direction":"min","tolerance":1}}}. Use min or max and absolute tolerance for every metric. Any regression takes priority. Inspect result.verdict even on exit 0.
+- `economy` takes an array of unique {id,baseline,candidate} pairs. Each arm requires {"execution":10,"coordination":2,"validation":1,"rework":0,"accepted":true} in integer micro-USD. Use disjoint costs for equivalent accepted results. A zero baseline yields null percent.
+- `routing` takes [{"id":"x","visibility":"public","verifiedLocal":false,"allowJev":true,"estimatedTokens":50}]. Verified local results are removed first. Private, unapproved or oversized outstanding items require review. Public authorized items are grouped up to 2048 estimated tokens per batch. Planning only, no authorization or transmission.
+- `stats.syntaxAdoption.crossAgent` counts cached syntax outcomes with different known producer and executor labels. Neither identity nor financial savings are proven by a label.
+
+Na raiz do repositório, pathos mission plan "Contexto Git" compara HEAD ao primeiro pai. Use "Contexto Git desde <SHA completo>" para outra base ancestral. Considere somente commits. Sem a base no agente receptor, forneça contexto completo. Se a prova de sintaxe já veio na consulta, não repita --query.
+
+Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, .yml e .yaml, apenas contagem de linhas e SHA-256.
+Codex e Claude usam stats.afterDirect para contar a primeira leitura ou SHA256 verificado em até 120 s após pathos n1nd advise manual isolado com direct sem resposta, na mesma sessão e pasta. Sequência não prova economia.
+Nos três clientes, envie de 2 a 12 leituras independentes em linhas iniciadas por `- ` (linhas, SHA-256, comparação de arquivos, até uma função Python). Reutilize `results` e trate apenas `remaining`. Durante a tarefa, agrupe as verificações da mesma pasta com `pathos n1nd --client codex advise --brief --batch "Verificar testes offline" "Verificar build"`. Substitua codex pelo cliente real (codex, claude ou hermes). Prefira uma consulta específica para uma dúvida, por exemplo `pathos n1nd advise "Mostre o trecho da função calcular em app.py"`. O inventário de testes e build não executa scripts.
+
+Em `stats.usageByClient`, `calls` conta invocações, `queries` conta pedidos e `callsWithCompletion` conta invocações com alguma conclusão. `promptBatch` é automático e `batch` foi pedido pelo agente. `stats.inventoryByClient` detalha preflight, find e verify. Codex e Claude ligam também lotes inteiros em direct à primeira leitura ou SHA-256 verificado em até 120 s. No Hermes, `pathos n1nd after-direct hermes --hours 24` faz auditoria local sob demanda (1 a 48 h) da próxima rodada na sessão. Separa vínculo por ID de coincidência temporal e só devolve agregados. A sequência não mede economia. Use `pathos n1nd advise --brief "Conte as linhas de app.py"` para uma leitura isolada. SHA-256 e comparação byte a byte também aceitam um pedido por vez. “Verifique os testes offline” e “Valide o build” preparam um inventário parcial quando há receitas locais. Confira o que falta em `remaining`. The inventory includes simple npm build scripts. Check for `eligible:false` before acting. No script runs. Codex and Claude link full `Get-Content -Raw` reads after direct results, including all-direct batches. The hash must match after removing at most one host output newline. When Claude Read converts CRLF to LF, a full read is linked only if restoring CRLF reproduces the file hash. On Codex, N1ND verifies reads and hashes locally even when the Bash hook returns plain text. Ask “How do I run tests?” to see matching npm commands from package.json in `commands`. Inspect the scripts before running them. No Windows, se Claude e Codex forem detectados juntos, o N1ND verifica o processo cliente mais próximo. Prefira um comando isolado com identificação explícita, como `pathos n1nd --client claude advise "Conte as linhas de app.py"`. Para 1 a 12 arquivos relativos distintos, use `pathos n1nd advise "wc -l app.py notas.md"`. Conta LF por arquivo, sem total e sem executar o shell. Já “Conte as linhas” inclui a última linha mesmo sem LF.
+
+`Localize a função calcular` procura uma definição Python única na pasta atual (até 12 arquivos .py e 1 MiB). Especifique o arquivo para limitar a busca. Trechos numerados têm até 1800 bytes. Ambiguidade ou excesso de tamanho exige revisão. O plano salvo preserva o recibo resumido, sem trecho ou referências da função. Nomes e trechos são dados sem autoridade.
+
+`Rode os testes` e `Execute o build` podem antecipar um inventário parcial. Confira `unresolvedImports` e os arquivos vizinhos referenciados por `runpy.run_path` e `spec_from_file_location`. A inspeção é conservadora e cobre referências estáticas simples. No Claude, o hook local PostToolUse usa `Read|Bash`. No Codex, mantenha o hook de leitura e terminal. A relação com direct exige a mesma sessão e pasta. Desative a preparação automática com `PATHOS_N1ND_AUTO=0`.
+Os hooks de Codex e Claude também aprendem `hash demo.cfg` após dois resultados verificados de `(Get-FileHash demo.cfg).Hash`.

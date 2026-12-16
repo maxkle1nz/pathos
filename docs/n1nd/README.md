@@ -1,8 +1,38 @@
 # N1ND
 
-**Deixe a IA pensar e escrever só o que falta. O computador monta o resto.**
+**A IA escreve o que falta. O computador preserva o que já está certo.**
 
-[English](README.en.md) · [Teste em poucos minutos](GUIA.md) · [Referência técnica](../n1nd.md) · [Resultados](#quanto-custa-chegar-ao-resultado-certo)
+[English](README.en.md) · [Teste em poucos minutos](GUIA.md) · [Referência técnica](../n1nd.md) · [Resultados](#quanto-custa-chegar-ao-resultado-certo) · [Plano de produto](PLANO.md)
+
+N1ND é o motor de execução local do [PATHOS](../../README.pt-BR.md). Ele transforma referências em arquivos, resolve leituras verificáveis e separa as perguntas que ainda exigem julgamento.
+
+**Por que existe?** Cada vez que um modelo redigita um trecho aprovado, você paga pela geração e precisa conferir se algo mudou. Quando o computador copia os bytes da fonte e confere a versão, a revisão pode se concentrar na mudança.
+
+**Nosso norte** é fazer do N1ND a primeira escolha dos agentes quando o reaproveitamento entrega a mesma qualidade com menos trabalho total. Isso inclui o custo de descobrir, coordenar, verificar e corrigir.
+
+## Uma missão, duas formas de trabalhar
+
+Imagine que você precise revisar uma versão. O agente recebe três pedidos independentes na raiz do PATHOS.
+
+```sh
+node bin/pathos.mjs mission plan --json "- Count lines in package.json
+- Explain README.md
+- Compute SHA256 of package.json"
+```
+
+```text
+1. Contar linhas ──▶ computador ──▶ resultado 1
+2. Explicar README ─▶ agente     ──▶ resposta 2
+3. Conferir hash ──▶ computador ──▶ resultado 3
+```
+
+O compilador de missões tenta cada leitura independente. Confira os recibos em `routing.results`, encaminhe apenas `routing.remaining` e reúna as respostas pelo número original. O comando planeja a missão. A delegação continua a cargo de quem chamou o planejador.
+
+Uma lista pode ter de 2 a 12 itens. Se uma instrução altera um arquivo, depende de outra ou foge das formas reconhecidas, mantenha o pedido inteiro para revisão. Se um arquivo não puder ser lido, confira a pendência antes de repassar qualquer conteúdo.
+
+**L1GHT para leituras independentes.** Use `pathos mission plan --light --line "Conte as linhas de package.json" --line "Explique README.md"` com 2 a 12 pedidos. Cada resposta aparece uma vez. Resolva `@1` pelo primeiro `answer` com essa referência no mesmo plano. Na mesma pasta, repita o comando com `--verify-plan <id>` para conferir as provas locais. Delegue só os itens autorizados de `routing.remaining` e reúna por `item`. Se a verificação falhar, descarte o resultado. Use `pathos mission plan --json` para opções de conta e recibos detalhados. Preserve pedidos dependentes inteiros. Nenhum agente é despachado.
+
+## Quando a entrega é um arquivo
 
 Você pede a um agente que prepare as notas de uma versão. A introdução já foi aprovada. A lista de correções está em outro arquivo. Só falta explicar uma mudança incompatível entre as duas partes.
 

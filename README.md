@@ -2,29 +2,156 @@
 
 # PATHOS
 
-**Pick up where the evidence leaves off.**
+![One account, two chats. Today the interruption test passed. Tomorrow the agent picks up the pending restart check.](docs/images/hero-en.svg)
 
-Your coding agent says the recovery test passed. Tomorrow a different agent takes over. Did anyone actually restart the desktop app?
+**Decide once. Start the next chat with what’s left to do.**
 
-PATHOS keeps a local project record that Codex, Claude Code and Antigravity can read across sessions. In the [Lighthouse example](docs/examples/lighthouse-checkpoint.json), the next agent gets this handoff.
+Just one Claude account? You can stop searching yesterday’s conversation to remember whether that test passed. PATHOS keeps the decisions, results and next steps you or your agent record for the project on your computer.
 
-> **Passed** · The previous checkpoint survived an interrupted write on build `demo-1`.
->
-> **Still open** · Restart from the desktop shortcut.
->
-> **First action** · Read the [test report](docs/examples/checkpoint-proof.txt), then run the restart check. If the report is missing, repeat the recovery test first.
+**“Where were we?”** In the Lighthouse demo, you decided to keep the last good copy if a save fails. The [simulated interruption report](docs/examples/checkpoint-proof.txt) confirms that the previous copy opened. From the [saved checkpoint](docs/examples/lighthouse-checkpoint.json), the next agent knows to **test restarting the app from the desktop shortcut**.
 
-You can close the chat. The distinction survives.
+[**Try the handoff without an AI account**](#quickstart) · [Install](#install) · [See the pilot](#pilot) · [Guide](docs/guide.md) · [Agent manual](skill/PATHOS.md) · [MIT](LICENSE)
 
-[Try the example](#quickstart) · [Install](#install) · [Operations guide](docs/guide.md) · [Agent manual](skill/PATHOS.md) · [MIT](LICENSE)
+With more agents, that same record saves you from relaying messages between chats. Claude can implement a change and leave evidence for Codex to review. You can see what’s ready and decide whether to ship.
+
+## Start with one Claude account
+
+![One Claude profile, separate worker accounts, and the connections to other clients](docs/images/accounts-en.svg)
+
+| Your setup | How you can run it |
+| --- | --- |
+| **One Claude Code subscription** | Close the chat today. Tomorrow the next agent can pick up the decision you recorded, see which test passed and continue where you left off. Your computer counts lines and checks files without calling a model. |
+| **Two Claude accounts** | Keep your own profile under manual control. Give a background agent a separate login, rules and working directory. Check its report from your chat. |
+| **Three Claude accounts** | Keep one for yourself, one for routine jobs and one in reserve. The **pool** considers available quota and uses reserve accounts after regular subscriptions. |
+| **Add Codex** | Either Codex or Claude Code can lead. For example, let Codex own the release, send a scoped job to Claude and have Codex check the patch. Both clients support isolated profiles in the pool. |
+| **Add Antigravity** | The `agy` bridge lets the lead check quota, start an approved task and follow its conversation and report through `pathos agent`. |
+| **Use Hermes** | Hermes is another agent client. Its separately configured hook can suggest where to resume. Hermes and Antigravity each have their own integration outside pool rotation. |
+
+Before rotating accounts, check that your provider allows multiple accounts under its terms. With OAuth and a supported file-backed profile, the status line can show your quota before the first reply.
+
+**What if a quota runs out?** For background jobs, the pool can try another eligible account of the same client and resume from the session file. With a tracked mission it can fall back to a handoff when the file is missing. For an interactive chat, open a new session with `pathos mission handoff`. Paid API use requires separate approval.
+
+[Set up profiles](docs/install.md) · [Plan work and rotate accounts](docs/guide.md) · [Inspect the agy bridge](skill/agy/VENDORED.md)
+
+## A mission inside PATHOS
+
+**At 52% context usage, should an agent resume its session or compact it?** We asked that question twice while testing the code that makes this recommendation. The input was identical. The correct answer changed.
+
+![From a project decision through local work, assignment, evidence and review](docs/images/mission-en.svg)
+
+We used a test copy named `router.mjs` to change the code without touching the product. The thresholds below belong to the experiment. The diagram shows how the components fit together in the project.
+
+1. **Set the acceptance rule.** Each worker had to return just one value from the PATHOS routing code. The first answer was `resume`. In this example the threshold for considering compaction was 61%.
+2. **Let the computer do the count.** One of the four questions asked for the length of `router.mjs`. In the combined strategy, N1ND counted 42 lines locally. The model handled the routing questions.
+3. **Change the source.** We lowered the threshold to 47%. We recorded a new checkpoint in Specialist and started a fresh session with the revised code. At the same 52%, the answer was now `compact`.
+4. **Check the reviewer too.** All 20 final answers in that strategy matched the reference. The strict batch review cleared only 11. A local replay caught the formatting problem and showed where the reviewer itself was wrong.
+
+For exact answers, PATHOS also offers a local check. When you have an independent reference, a coordinator can now register the question and expected answer by hash **before** the read. Specialist checks the result against that reference and the current evidence. In a separate run it rejected both a deliberately wrong reference and a tampered receipt. The rest of the mission still needs review.
+
+## How the team works
+
+| When you need to… | What the lead and workers can do |
+| --- | --- |
+| **Keep a decision across chats** | Save the goal with `pathos memory norte set`, then record decisions, commitments and a checkpoint for each stage. The next agent opens the evidence or follows the recovery step if it is missing. Conflicting revisions stay visible for review. |
+| **Carry your preferences forward** | **Sintonia** stores how you like to work, both personally and per project. A project card might say “show me the patch before publishing.” With Cerebras configured, **Headlight** can extract commitments and suggest preference updates from conversation excerpts. Review what it captures. |
+| **Find the scope of a change** | **System Map** connects files, their roles, imports and dependents. Check dynamic paths separately. In projects that keep **OVERLOOK** updates, `pathos map overlook` compares the latest round with the delivery number. Read both to check their substance. |
+| **Coordinate without relaying messages** | **Specialist** gives each area an owner, evidence, dependencies and a next action. Workers can message each other and reserve files by agreement. Project leads use `pathos tell` across projects, `pathos inbox` for reviews and `pathos found` to flag issues outside the assignment. Messages wait for the recipient to check in. |
+| **Set a budget** | The lead sets limits on calls and tokens, reserves capacity and compares reservations with measured use. `pathos mission plan` helps choose an account. The lead decides whether to dispatch. |
+| **Accept a build** | Finishing a job leaves it unverified. `pathos mission verify` connects the archived run and final commit to a passing test and a local evidence file. You retain release authority. |
+| **Protect the workspace** | **Guard** warns about risky commands such as deleting through a directory link. It cannot block execution. **Custodian** inventories leftovers with `pathos custodian scan --dry-run`. Review the paths before authorizing a move to local trash. |
+
+## Give the model only the work that needs it
+
+![N1ND resolves exact reads locally. L1GHT shows which requests remain.](docs/images/reuse-en.svg)
+
+**N1ND** runs calculations locally and returns a receipt. **L1GHT** separates the results you can check now from the questions that still need analysis.
+
+This works for writing, too. Assemble approved passages by reference, ask an agent for the missing paragraph and review the result against the sources. When the source changes, revalidate the plan before using it again.
+
+**Try it with code.** In the [assembly example](docs/n1nd/GUIDE.md), the instruction fits on one line even as the reusable passage grows.
+
+~~~text
+src.py   →   lines 1 through 2   →   novo.py
+~~~
+
+The copy matched the source byte for byte and had the same SHA-256. To check behavior in the new file, we ran the copied function and confirmed that `soma(2, 3)` returned `5`.
+
+[Try a mixed plan](#reuse-work-with-n1nd) · [Explore N1ND](docs/n1nd/README.en.md)
+
+## One version change, three guides in sync
+
+![One approved source updates selected passages in both languages](docs/images/janitor-en.svg)
+
+**JANITOR** lets you name the source once and choose exactly which passages should follow it. In this repository, [one manifest](.pathos/janitor.json) connects the package version to both READMEs and the agent manual. The same three files share a [single set of commands](docs/janitor-usage.md).
+
+**We tested this rule in an isolated copy with a manifest limited to those three files.** The full manifest also updates the version in `docs/janitor.md` and the commands in `skill/SKILL.md`. Changing `package.json` from `0.2.0` to `0.2.1` updated exactly three version blocks. Everything else stayed intact. A second check found zero pending changes. We used `0.2.1` only as a test value.
+
+Start with an inventory. Preview the changes, then enable only the rules you reviewed. In an authorized project, hooks and successful deliveries can refresh the selected content. JANITOR keeps backups and flags conflicts. A document outside the rules still needs an editor.
+
+[See the live blocks below](#keep-documentation-current-with-janitor) · [Rules and recovery](docs/janitor.md)
+
+## Pilot
+
+![Token use for the three strategies including batch review](docs/images/pilot-en.svg)
+
+We ran five sets of four questions per strategy on the PATHOS router with Claude Sonnet 5.5. All three reached **20 correct final answers out of 20**. Each set had its own review call.
+
+| Strategy | Execution calls | Tokens incl. review | API equivalent (USD) | Summed time | Automated reviewer rejections among 20 correct answers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A · New session per question | 20 | 148,653 | $0.474502 | 207.14 s | 5 |
+| B · Resume with full source | 21 | 228,897 | $0.351212 | 192.69 s | 3 |
+| C · Specialist, references and local counts | 15 | 119,572 | $0.177480 | 250.17 s | 9 |
+
+Local counts saved five model calls in C. Compared with B, C had about half the API-equivalent cost and took 29.83% longer in summed time. B needed one correction. Across all three strategies, line breaks accounted for 12 of the 17 false rejections and reviewer errors accounted for five.
+
+This was a controlled experiment on one task with shared cache. The totals include batch review and exclude outside supervision. They measure estimated API value under a subscription. Actual bills, quota savings and performance on your project remain open questions. [Read the method and limitations](docs/benchmarks.md). The detailed table counts approvals instead of rejections, with 15, 17 and 11 approvals out of 20 respectively.
+
+## What PATHOS Captures
+
+Open **Panorama** to see what still needs you. In the Lighthouse demo, a recovery test passed, yet the team still owes you a check from the desktop shortcut. The [offline walkthrough](#quickstart) lets you recover that exact handoff.
 
 <p align="center"><img src="docs/images/panorama.png" width="360" alt="PATHOS Panorama · Lighthouse · demo"></p>
 
-*Panorama with synthetic project data. The same local catalog feeds the CLI and the dashboard.*
+*Panorama · Lighthouse demo with synthetic data*
+
+| Question | Start here |
+| --- | --- |
+| What did we decide? | `pathos memory norte` shows the goal. `pathos memory decisions --all` lists decisions. |
+| What still needs attention? | `pathos memory promises` lists commitments. `pathos inbox` holds requests for review. |
+| What else could this change affect? | `pathos map impact` traces dependencies in a mapped project. Check dynamic imports and subprocesses separately. |
+| Can we accept the build? | `pathos mission verify` links a completed build to a passing checkpoint and a local file. Inspect the evidence before approval. |
+
+Run `pathos panorama serve` for the [local dashboard](docs/guide.md#panorama) on loopback.
+
+## Usage and PATHOS PANNEL
+
+How much work did it take to get an accepted result? Include planning, retries, verification and corrections. `pathos n1nd stats --all` separates comparable measurements from runs with missing evidence. A `null` cost means evidence is missing.
+
+![Terminal status with synthetic readings](docs/images/statusline.svg)
+
+`pathos usage sample` reads available client telemetry. Context describes one request. Tokens accumulate across a session. The provider sets the plan quota. Estimated API cost is separate from your bill. Use `pathos statusline` in the terminal or [PATHOS PANNEL for Windows](windows/) to compare sessions.
+
+<details>
+<summary>Find a command by task</summary>
+
+| Task | Commands |
+| --- | --- |
+| Explore the workspace | `pathos projects` · `pathos status` · `pathos map` |
+| Hand over a session | `pathos session` · `pathos handoff` · `pathos next-prompt` |
+| Route work and coordinate agents | `pathos pool` · `pathos role` · `pathos agent` · `pathos tell` · `pathos found` |
+| Inspect safeguards and artifacts | `pathos guard` · `pathos credentials` · `pathos custodian` |
+
+Use `pathos <group> --help` or the [operations guide](docs/guide.md).
+
+</details>
 
 ## Quickstart
 
-You need **Node.js 24** and **Git**. Unpack the source ZIP or clone [the repository](https://github.com/maxkle1nz/pathos). Start in its root in a fresh terminal. The demo uses its own catalog and runs without an account, package installation or model call.
+Try this handoff yourself. An agent interrupted a save and recovered the last checkpoint. Start a new session and find out what you still need to check before shipping.
+
+Use **Node.js 24** and **Git**. Extract the source ZIP or clone [PATHOS](https://github.com/maxkle1nz/pathos). This walkthrough uses the bundled [Lighthouse example](docs/examples/) and a separate catalog. It needs no npm install, account or model.
+
+### 1. Open a fresh terminal at the source root
 
 **Bash / zsh**
 
@@ -40,172 +167,172 @@ $env:PATHOS_MEMORY_HOME = Join-Path $PWD '.pathos/lighthouse-demo'
 Set-Location docs/examples
 ```
 
-In either shell, register the sample project, load its records and ask for the exact stage.
+### 2. Recover the decision and the unfinished test
+
+In either shell, load the sample events and the [checkpoint](docs/examples/lighthouse-checkpoint.json). The last command asks for one stage, `restart-check`, within the mission `main`.
 
 ```sh
 node ../../bin/pathos.mjs memory init lighthouse-demo
+node ../../bin/pathos.mjs memory norte set "Keep the last checkpoint readable after interruption"
 node ../../bin/pathos.mjs memory record --file lighthouse-events.json
 node ../../bin/pathos.mjs memory checkpoint --file lighthouse-checkpoint.json
 node ../../bin/pathos.mjs memory resume --mission main --stage restart-check
 ```
 
-Read `proof.result` beside `next`. A pass belongs to a particular test, build and environment. The desktop check is still open. On the first run, `proofCoverage.status` should say `no-baseline`. Open the report linked above and pin the local evidence you just reviewed.
+Summary of the output and the pending [desktop shortcut restart check](docs/examples/lighthouse-events.json).
+
+> **`proof.result`** · The previous checkpoint opened on build `demo-1` after a simulated interruption.
+>
+> **`next`** · Open the [report](docs/examples/checkpoint-proof.txt) and check the desktop shortcut.
+>
+> **`ifUnavailable`** · If the report is missing, recover it or rerun the interruption check before relying on it.
+
+### 3. Give the next session a place to start
+
+Read the report before pinning it. On the first run, `proofCoverage.status` should move from `no-baseline` to `verified`. That means the file matches the copy you reviewed. The shortcut test stays open.
 
 ```sh
 node ../../bin/pathos.mjs memory drift --pin
 node ../../bin/pathos.mjs memory resume --mission main --stage restart-check
 ```
 
-The second read should say `verified`. Change a word in the demo report and repeat the last command to see `changed`. A matching hash tells you the file is unchanged. Only a test can tell you how the app behaves. Close this terminal to leave the demo catalog behind.
+Now assign the recovery area to this mission. Specialist records the next action and the condition for accepting it. Preview the assignment and look for `proof` in the dashboard.
+
+```sh
+node ../../bin/pathos.mjs specialist assign recovery --mission main --proof checkpoint-proof.txt --next "Test the desktop shortcut" --accept "The saved checkpoint opens"
+node ../../bin/pathos.mjs specialist plan recovery --mission main --dry-run
+node ../../bin/pathos.mjs specialist dashboard --mission main --json
+```
+
+Close this terminal to leave the demo catalog. The records stay on disk. You can revisit them by setting the same variable, entering `docs/examples` and repeating the read commands.
 
 ## Install
 
-Open a new terminal in the source root. The first command previews the destinations. The second copies the skill and CLI to the Codex profile and writes launchers to `~/.local/bin`. Use `claude` instead for Claude Code.
+Open a new terminal at the source root. **Specialist comes with the CLI and the agent guide.** This example also enables optional session hooks. Check [what runs automatically](docs/guide.md#what-runs-on-its-own) and review the first command’s preview before applying. For Claude Code, replace `codex` with `claude` in both commands. For manual use, omit `--hooks` from both.
 
 ```sh
-node bin/install.mjs codex
-node bin/install.mjs codex --apply
+node bin/install.mjs codex --hooks --json
+node bin/install.mjs codex --hooks --apply
 ```
 
-The installer leaves PATH and hooks alone by default. It prints a direct command if the launchers are outside PATH. For a second client, keep the first launcher and opt into automatic session handoffs.
+The installer copies files into the selected profile and puts launchers in `~/.local/bin`. It leaves `PATH` unchanged. If your shell cannot find `pathos`, use the direct command printed by the installer. For a second client, add `--no-shim` to keep the first launcher. See [profiles, upgrades and recovery](docs/install.md).
+
+### Start in your own project
+
+Switch to **your project root**. For a new project only, replace the sample ID and goal with yours. If it is already enrolled, skip these two commands.
 
 ```sh
-node bin/install.mjs claude --no-shim --hooks
-node bin/install.mjs claude --no-shim --hooks --apply
+pathos memory init my-project
+pathos memory norte set "Keep the last checkpoint readable after interruption"
 ```
 
-Review the client's trust prompt and confirm the next session receives the expected project. `--json` lists individual changes. `--upgrade` backs up files it replaces. See [locations, updates and recovery](docs/install.md) for custom profiles, Antigravity and rollback.
+```sh
+pathos memory norte
+pathos memory resume
+pathos specialist status
+```
 
-In your working repository, run `pathos memory init my-project` once. Record a decision with `pathos memory decide "Use SQLite for the catalog" --id catalog-store`. Start another shell there and run `pathos memory resume`. Give each project its own stable ID.
+With startup hooks enabled, you may see a suggestion to resume a mission. If the check times out, use `pathos specialist status` to find the work yourself.
+
+If you own a new documentation task, replace `m1` with the mission ID and `package.json` with the evidence you want to track. Choose a nonempty, nonsensitive UTF-8 file of up to 8,192 bytes. **Already have a `docs` area?** Skip `assign` and use its actual mission.
+
+```sh
+pathos specialist assign docs --mission m1 --proof package.json
+pathos specialist plan docs --mission m1 --dry-run
+pathos specialist dashboard --mission m1 --json
+```
+
+Restart the client, review its trust prompt and open a session in that project. With hooks active and one applicable area backed by valid evidence, Codex or Claude Code can suggest the preview. With several candidates, use `status` to pick the right one. The CLI works even if the hint never appears.
+
+## PATHOS Specialist
+
+An area can outlive the chat that started it. Specialist keeps its role, decisions, proof and next action together. Assignments start within one mission. Choose `--scope project` for work that should carry across missions.
+
+```text
+new session → check evidence ┬─ current → preview the next action
+                             └─ changed → review the checkpoint
+```
+
+A preview runs locally. It grants no permission to edit files, share evidence or start a model. If the report or the project goal has changed, review the new facts before updating the checkpoint with the version and parent revision you read.
+
+<details>
+<summary>Coordinate a team, check an answer and review a proposed edit</summary>
+
+- **Coordinate.** Team members can exchange messages, track dependencies and reserve files. Reservations are advisory. Check the dashboard for blockers and compare reserved capacity with measured usage in `pathos specialist ledger`.
+- **Read.** A reserved worker can try `pathos specialist read` with `--prefer-local`. Without `--share-proof`, an unresolved question stays local. Sharing evidence with an eligible Claude subscription requires a valid reservation and explicit permission.
+- **Verify.** If you already have an independent reference answer, pin its hash and the question’s hash with `expect` before the read. Run `verify-read` and match the returned hash against the actual answer. Acceptance covers that read alone.
+- **Review.** A worker can propose a literal change. The coordinator can inspect, stage and undo a draft privately. The original project file remains intact.
+
+Follow the [Specialist manual](skill/PATHOS.md#pathos-specialist) for credentials, budgets, session reuse and recovery.
+
+</details>
 
 ## Reuse work with N1ND
 
-[How N1ND works](docs/n1nd/README.en.md) · [Quick start](docs/n1nd/GUIDE.md)
+From the PATHOS source root, try a single read and a plan with two independent requests.
 
-Use `advise --brief --batch` for independent consultations in one process. In `net`, `adviceBatches.complete` counts batches with all items recorded. It does not confirm execution.
+```sh
+pathos n1nd advise "Count lines in package.json"
+pathos mission plan --light --line "Compute SHA256 of package.json" --line "Explain README.md"
+```
 
-`pathos n1nd stats` shows distinct literal plans suggested and matched by `assemble` or `plan` + `apply` on first receipt observation within 30 minutes in the same directory (`literalPlans`). Only hashes and counters with timestamps are stored for matching. A match does not establish causality, correctness or savings. `clients` counts checks, suggestions and first-seen receipts since instrumentation. `literalLinks` pairs the last suggestion with the first matching application per distinct plan. Client labels are hints from the hook or environment, never authentication. Use `PATHOS_N1ND_CLIENT=codex`, `claude` or `hermes` for an explicit process label. Missing or conflicting signals yield `unknown`.
-
-For local files without a ready script, use `pathos n1nd compare a.bin b.bin` directly after hook advice, skipping duplicate advice. Use 2–32 relative paths without links. Check `equal` (a difference also exits successfully) and ordered `sha256` values. Keep proven scripts. `stats --all` separates `comparisons` from assembly receipts.
-
-With local n1nd-post.mjs hooks configured for UserPromptSubmit and PostToolUse (Codex and Claude), “After reading the file, copy function sum_values to new.py” can yield a proposal after Read or a simple cat/Get-Content. With an explicit source, “Copy function sum_values from src.py to new.py” can return a preview at prompt time without including the body in context. Confirm source and destination. No automatic apply. Only kind, symbol and destination are kept per session under ~/.pathos/n1nd-post, valid for 15 minutes and cleared on next prompt or proposal. Hermes checks at prompt time.
-
-Before the model, exact requests such as `locate "volume" in base.cfg` and `compare SHA256 a.txt and b.txt` return local line numbers or hashes without source text. The pool can resolve explicit locations without a model call. Inspect operations and results in `net` without double-counting reads. In untagged shells pass `--client codex`, `--client claude` or `--client hermes` after n1nd. Disable with PATHOS_N1ND_AUTO=0.
-
-For compound prompts, hooks and `advise` preflight up to three leading explicit literal searches or SHA-256 checks. They stop at unknown or editing steps. With `partial`, finish the task and recheck after edits. See `mixedPrompt` and `mixedManual` in `net`.
-
-During Codex and Claude execution, `review function sum` triggers literal lookup in up to three distinct files read by the agent. `compare SHA256 of the two files you read` checks the first two eligible distinct files. Read only. Hermes can use `inspect` explicitly. See `consultations` and `recentQueries` in `net`. Keep the proposal key for receipt attribution. Local completion alone cannot establish savings including coordination.
-
-For repeated searches run `pathos n1nd --client codex read-stream` (select codex, claude or hermes for the actual caller). Send one line per query, e.g. `{"file":"module.js","query":"render"}`. Clients sharing a canonical directory and catalog reuse a 127.0.0.1 reader for up to 90 idle seconds. `read` and literal `advise` reuse a warm reader. `PATHOS_N1ND_SHARED=0` isolates the batch. In `net`, results links attempts to exit status and available receipts. turn-window covers a whole identified coordinator turn between Stop events. Never add it to pool intervals or infer savings without verified pairs. Check matches, truncated and hash. Pool accounting in `net` separates local attempts, model stream tokens and dedicated coordinator intervals. Missing or overlapping samples preclude full attribution. Never add session deltas to pool totals.
-
-Use `pathos n1nd net [--all]` for project and client activity, reads and paired observations. For `observe`, send a shared opaque `pair`, distinct attempt IDs, native task and coordination `usage` and `coordinationComplete:true` only with full coverage. With `--meter` and `meter:true` set `PATHOS_N1ND_COORD_SESSION` and `PATHOS_N1ND_COORD_CLIENT` at both boundaries for a dedicated coordinator. Include retries. Match model, request and verified output. Reported costNanoUsd includes coordinationCostNanoUsd. Missing pairs or prices leave the corresponding balance unknown. Three comparable pairs guide advice. Index probes time only lookup vs scan.
-
-Before rereading, use `pathos n1nd read module.js render` or `pathos n1nd advise 'Find "render" in module.js'`. Inspect lines, SHA and truncated. Literal UTF-8 search up to 4 MiB, 40 lines and 16 KiB of text. Agents in the same root reuse offsets after rechecking content. Outside registered roots a known --project is a declared hint with isolated local storage. Conflicting projects remain blocked. `stats --all` shows sharedReads by client. Bytes do not establish monetary savings.
-
-Pool requests `Compare SHA256 a.zip and b.zip` and `Verify SHA256 of a.zip = <64 hex>` run locally even in `read-only` or `plan` mode without `-C`. Mismatch returns `equal:false` and exit 1. `n1nd stats --all` reports `autoHashes` by agent. `advise` also returns `localHash` for these exact requests with simple relative paths. Inspect `equal` before continuing.
-
-The pool can fulfill `Copy function soma from src.py to result.py` before model startup. Requires a single request, explicit model, Codex `exec -s workspace-write` or Claude `-p --permission-mode acceptEdits`, no mission or report. Creates only a new root Python file, verifies content and returns a receipt. Failed validation stops the copy. `PATHOS_N1ND_AUTO=0` keeps normal routing. Hooks and Hermes only propose.
-
-During execution, once the source is known, before reading the body or writing, use `pathos n1nd inspect src.py "Copy function sum to new.py"` unless a preview is already available. `Read src.py and copy function sum to new.py` triggers the same lookup at prompt submission. Review `plan` and `validation`, then pipe only `proposal` to `pathos n1nd --root . --write apply` if authorized. Fall back to reading on a miss. This scopes lookup to one file and does not monitor other tools.
-
-Without line numbers, try `pathos n1nd advise "Copy function digest to new.py"` or `"Extract section Usage to guide.md"`. `Create bundle.py with sum and double. Then write tests.` prepares only the assembly and flags pending tests. Searches local source folders (6 levels, 32 files, 4 MiB, excluding hidden folders, vendor, node_modules, build, dist, venv and __pycache__) for Python and simple JS functions, Python classes and Markdown headings. Functions also accept `that` plus a literal phrase of three or more words in the summary. Require a unique match and check the destination before applying. Hashes verify the copy only, not dependencies or behavior.
-
-Give a new destination and exact ranges, e.g. `Build out.md from src.md:1-3 unchanged.` Run in the task folder and omit `--project` for unregistered folders. Advice and prompt hooks can prepare a preview in the local `.n1nd` journal without writing the destination. Review ranges, destination, bytes and SHA-256. Only if authorized, pipe just `proposal` to `pathos n1nd --root . --write apply` and validate output. Without a preview, check sources and scope. `ready` counts offers, `uniqueReady` distinct plans and `readyMatched` matching applications within 30 minutes.
-
-`pathos n1nd stats --all` aggregates local catalogs, including tests. `dailyUTC` starts at upgrade and separates clients and channels. Subtasks count once per suggestion-bearing check. Unique receipts per catalog indicate applications. Check undos and validate outputs. `savingsUsd: null` means unknown. Record comparable controls and total costs including coordination via `observe` in dedicated sessions.
-
-Use `pathos n1nd advise --brief "full request"` for interactive checks. Brief mode also accepts separate words. With `direct; subtasks only`, check just the suggested parts (`opportunities` in JSON). For example, review the HUD manually and verify the build routine before reuse. Advice runs nothing. Plain `direct` means no assembly suggested. Verify existing routines before reuse. Omit `--brief` for JSON or metering.
-
-`pathos n1nd advise "full request"` takes one quoted request. Optional `--project <slug>` checks the current workspace registration without switching catalogs. See `pathos n1nd advise --help`.
-
-`Build reports/out.js from src.js:1-2 unchanged.` targets a new file in an existing subdirectory. Use `/` and avoid hidden directories or links.
-
-Since the update, `stats.genericActivity.calls` counts generic plan suggestions. `repeatsWithin30m` counts repeats of the same request in the same directory within 30 minutes of the previous suggestion, including after a skip. Neither counter measures abandonment.
-
-`pathos n1nd skip <format|scope|safety> "<literal request>"` labels an unmatched suggestion within 30 minutes. A fresh suggestion resets the reason. `stats.unmatched` distinguishes declared reasons, verified script use, possible repetition flagged by `observe` and unknown outcomes. None establishes wasted spend. For whole directory copies, `advise` recommends native tools and path and hash verification. `stats.observedCosts` groups the latest 512 `observe` records by family and method. Include failures in totals. Optional `coordinationTokens` and `coordinationCostNanoUsd` are subsets of `tokens` and `costNanoUsd`. Missing totals or zero verified results yield null rates. This measures reported usage, not savings. Instead of token totals, `observe` accepts `usage` entries with `role` (`task` or `coordination`) and complete `before` and `after` JSON results from `pathos usage sample`. Use a dedicated session per entry. Overlapping intervals in the same project are rejected. Concurrent work inside one session cannot be separated. For native capture, open with `advise "<request>" --meter <id>` (append `claude <session-uuid>` for Claude). Close with `observe` using the same request and id, `meter: true`, method, output and verified status, without usage or token totals. For Hermes append `hermes <session-id>` instead. Hermes reads the model and four token counters from the local `state.db` in read-only mode. Claude and Hermes require client and session in the closing JSON. Only the dedicated task session is counted. Hermes can run `skill/bin/n1nd-hermes.mjs` via Node as an individually approved `pre_llm_call` shell hook. It evaluates only the current request in the process directory, ignores history and returns optional local advice. Payloads over 8 MiB are skipped. `skip` also accepts a generic `plan` suggestion within 30 minutes in the same directory with the same request. `stats.genericSkips` counts the latest reason per distinct generic suggestion separately from exact plans.
-
-N1ND is in testing. See [the agent manual](skill/N1ND.md) for reuse, verification and `pathos n1nd report` to the `pathos-next-prompt` inbox. Installed copies with `bin/n1nd-feedback.enabled` report selected CLI failures automatically. Set `PATHOS_N1ND_REPORTS=0` to disable automatic reports.
-
-The offline installer checks the bundled N1ND files and reports the engine version before writing. Add `--hooks` for prompt suggestions in Codex or Claude Code. Set `PATHOS_PYTHON` if Python 3.10+ is outside PATH.
-
-`pathos n1nd stats` reports checks, detected patterns and generated suggestions by channel (prompt, brief, inline, manual). These best-effort local counts are independent of execution. They do not link events or prove adoption. Disable with `PATHOS_N1ND_METRICS=0`.
-
-Mission planning checks `.md` and `.txt` briefs up to 16 KiB for generic N1ND hints without embedding their text in the plan. Copying manifest fields does not verify hashes.
-
-Run `pathos n1nd advise "Copy lines from two files"` for a local recommendation. Prompt hooks and inline mission plans can suggest a route. After validation, feed measured outcomes to `pathos n1nd observe` to learn when a script or direct work costs less.
-
-For an exact request such as `Build helper.js from source.js:15-74 unchanged.`, the prompt hook can suggest a ready-to-preview plan before code generation. It skips existing destinations. Review the preview before applying. An explicit script request or unfavorable project history can suppress the suggestion.
-
-For trusted, independent file requests, `pathos n1nd assemble --write work.jobs.json` creates new files from exact line ranges and verifies their bytes locally. `pathos pool run codex -- exec -m MODEL @assemble:work.jobs.json` authorizes the same writes and sends only unresolved requests for read-only proposals. A fully verified batch skips the model. Ordinary prompts still only suggest plans. Requests such as `Please copy function normalize into clean.py` can omit source paths and lines. N1ND finds unique top-level Python definitions by name in the workspace root (English or Portuguese, up to 32 Python files and 4 MiB total). It copies decorators and definitions, without resolving imports. Ambiguous names and unsupported wording go to review.
-
-`pathos n1nd correct review.json` records explicit project feedback. Supply `request` with the original instruction and `target` with the approved symbol or `null` to abstain. Local approvals require matching descriptions and unchanged source.
-
-`pathos n1nd edit` prepares a numbered Python view or previews line edits against a snapshot supplied on stdin. A trusted coordinator can opt into Jev for candidate selection. Use `acceptedSnapshot` after verifying a preview or `verifiedTarget` for a known target. Reuse `lessons` offline on the same source revision. An optional `economics` check skips Jev expansion when paired costs show no net benefit. Use `session.resolve(job, verify)` to replay an accepted edit after a fresh local check, including refactors and cross-file copies when the Python source blocks move intact. Supply `economics.cohorts` to calculate those costs from paired receipts. The `editSession` coordinator keeps verified lessons in memory by default. If three functions exceed the original view budget, a matching lesson can fit alongside the first local choice. Trusted coordinators can share them through a dedicated SQLite database and project ID. Expansion skips fully covered plans and can learn when to skip a call from prior results. Use `repairs` to batch failed edits with numbered excerpts. Review and test the result before saving it. See [the editing protocol](docs/n1nd.md#preview-python-edits).
-
-`pathos n1nd group trusted.json` groups pending function requests across trusted project snapshots. Verified history gates local proposals. Set `contextBytes` to bound each batch and `complete: true` only for exhaustive inventories eligible for absence detection. An optional `adaptive` manifest learns GPT preview length and selects Jev or GPT from verified outcomes. See `docs/n1nd.md` for the input format and optional Jev adapter.
-
-For opt-in cross-project reuse, point `PATHOS_N1ND_TRANSFER` at the same private absolute directory outside both workspaces and enable the local encoder. Add `"share":true` only to trusted Python approvals. A paraphrase can select a single matching local function after renaming or formatting. Review the result. See `docs/n1nd.md` for limits.
-
-For behavior search, set `PATHOS_N1ND_ENCODER` to a trusted absolute local E5 directory and use `Copy the function that removes common leading whitespace into snippet.py`. The incremental index covers Python and simple JavaScript functions at the root. Selection is probabilistic. Review the match before integration. See `docs/n1nd.md`.
-
-`pathos n1nd stats` shows automatic local CLI counts per project for routing, learning, writes and undo. Repeat calls share a receipt count. Metrics store counts and hashes only. Set `PATHOS_N1ND_METRICS=0` to stop collection. MCP calls are excluded. Proposals and receipts alone cannot establish savings.
-
-[Choose a route](docs/n1nd.md#system-map) before delegating repeated work. The [system map](docs/system-map.yml) lists N1ND as a PATHOS product. Build it from the checkout root and use `pathos map context --project pathos --files skill/bin/n1nd/agent.py` to see a module's role.
-
-PATHOS includes [N1ND](docs/n1nd.md) for agents that assemble text or repeat structured edits. Run `pathos agent route work.jobs.json` to separate local proposals from tasks that need a model. After checking a result, teach it with `pathos n1nd accept work.jobs.json verified.json`. Agents attached to the same PATHOS project can reuse the operation. A fully covered `@jobs:` dispatch skips the provider. Jobs can also contain only an ID and request; eligible independently verified results can be learned and reused by reference. Ordinary prompts keep their usual behavior.
-
-For trusted agents in the same project, `pathos n1nd dispatch manifest.json` interleaves their prepared independent batches and groups only pending jobs for manual dispatch. Validate proposals and accept verified answers by original batch. For independent prepared batches, `pathos n1nd queue a.jobs.json b.jobs.json` groups pending jobs for manual dispatch. Validate local proposals separately and accept independently verified answers per original batch. Two approved examples can confirm a limited JavaScript syntax pattern when one example cannot establish its fixed keywords. See the guide for limits and mappings.
-
-The bundled engine needs Python 3.10+ when invoked. Its CLI and stdio MCP server can compose files from references and literal text, preview changes and undo a write by receipt. The router never applies a proposed edit.
-
-## What PATHOS Captures
-
-| When you ask… | Where to look |
+| Request | Where to look |
 | --- | --- |
-| What did we agree on? | `pathos memory norte` holds the project goal. Decisions keep their revisions and optional checks. |
-| What still needs me? | Session notices put the current project first and highlight requests for a human decision. `pathos memory promises` shows the list. |
-| Can I trust this handoff? | `pathos memory drift` shows changed files, conflicts, missing baselines and evidence it skipped. A stage points to the exact test revision. |
-| Did the agent finish the job? | `pathos mission done` archives the run. `pathos mission verify` links a completed build to a passing checkpoint and a local file. Human approval stays separate. |
-| What did it cost to get there? | `pathos mission plan` with `--task` and `--risk` compares measured costs through verification, including linked rework. Missing evidence or incomplete costs leave the figure unknown. |
+| Count lines | Inspect `answer` and its receipt, even on a `direct` route. A route by itself gives you no result. |
+| Calculate SHA-256 | Check the local result in `routing.results`. Repeat the same plan with `--verify-plan ID` in the same folder before reusing it. |
+| Explain the README | Look in `routing.remaining`. Planning leaves the decision to call a model with you. |
 
-![PATHOS connects local project decisions, commitments and evidence across clients](docs/images/pathos-map.svg)
+L1GHT plans handle 2–12 independent reads. Keep dependent requests together.
 
-## Usage and PATHOS PANNEL
+For `pathos n1nd recipe syntax --files script.py`, set `PATHOS_PYTHON` to the absolute path of a trusted Python 3.10+ interpreter outside the project if needed. On Windows use `python.exe` with a matching versioned Python DLL. This checks syntax without running the program or tests.
 
-`pathos usage sample` reads native telemetry. A context window measures one request, a session accumulates tokens, and a provider sets the quota. Estimated API cost is a separate measure. `pathos statusline` puts available readings in the terminal.
+[How N1ND works](docs/n1nd/README.en.md) · [Advanced examples](docs/n1nd-examples.md) · [Technical reference](docs/n1nd.md) · [Product plan in Portuguese](docs/n1nd/PLANO.md)
 
-![Example terminal status with synthetic quota readings](docs/images/statusline.svg)
+## Keep documentation current with JANITOR
 
-[PATHOS PANNEL for Windows](windows/) compares local sessions and rounds. `pathos panorama serve` serves the project view on loopback. `pathos pool` tracks account availability and keeps a refused account out of automatic selection until a successful check.
+Both READMEs display the package version below. [JANITOR](docs/janitor.md) reads it from `package.json` and copies the same command examples from a [shared file](docs/janitor-usage.md). The surrounding text stays editable in each language.
+
+<!-- janitor:version -->
+0.2.0
+<!-- /janitor:version -->
+
+<!-- janitor:usage -->
+```sh
+pathos janitor status --json
+pathos janitor check --json
+pathos n1nd advise "Status do JANITOR"
+```
+<!-- /janitor:usage -->
+
+The N1ND query above recalls the last recorded review. Run `pathos janitor check` for a current preview. Inspect the sources and targets in `.pathos/janitor.json` before enabling a project. With permission, `pathos janitor enable` applies changes immediately and authorizes future updates.
 
 <details>
-<summary>Find a command by the work you need to do</summary>
+<summary>When updates run and what can leave the machine</summary>
 
-| Task | Commands |
-| --- | --- |
-| Understand a workspace | `pathos projects` · `pathos status` · `pathos map` |
-| Close a session or brief the next agent | `pathos session` · `pathos handoff` · `pathos next-prompt` |
-| Coordinate work | `pathos role` · `pathos agent` · `pathos inbox` · `pathos tell` · `pathos found` |
-| Inspect safeguards and local artifacts | `pathos guard` · `pathos credentials` · `pathos custodian` |
-
-Use `pathos <group> --help` or the [full guide](docs/guide.md) for examples.
+- Client hooks use local rules and cached choices. Successful deliveries can trigger deeper review. Inspect `hooks` and `systemMap` in `pathos janitor status` to see what ran. An enabled `systemMap` can refresh tracked units while preserving manual descriptions.
+- A linked Git worktree can inherit authorization from an enabled checkout with a byte-identical manifest. Check `inheritedFrom`. Each worktree keeps its own backups. Document indexing alone grants no editing rights.
+- Whole-document review stays local. Paid processing of filtered inputs for `semantic` and `diffReview` requires separate opt-ins, `--allow-cerebras` and `--allow-diffs` respectively. Both share a limit of two requests per project per fixed UTC hour. See [rules and recovery](docs/janitor.md).
 
 </details>
 
 ## Known Limits
 
-The CLI works with hooks disabled. Client support varies by version and OS. Live hook coverage on macOS and the full Antigravity usage round trip are still pending. A launcher's Windows console settings cannot control every external program. See [integration coverage](docs/guide.md#known-limits).
+- On Windows, the pool declines `pathos pool run codex` by default. The `--allow-windows-uac` option can open a permission dialog. This background execution restriction does not prevent CLI installation.
+- A matching hash confirms that the recorded bytes still match. Recheck the build, environment and test coverage before relying on an old result.
+- Client integration varies by version and OS. Live hook coverage on macOS and the full Antigravity usage cycle still need verification. Hermes requires separate hook setup. Once it delivers a hint, it skips repeated discovery for that folder, session and mission. Without a session ID the fallback lasts 15 minutes. See [integration coverage](docs/guide.md#known-limits).
 
 ## Security
 
-The catalog lives in local SQLite. Keep secrets and raw transcripts out of records. Review exports and executable decision checks. With a Cerebras key configured, optional helpers and session hooks can send excerpts to Cerebras. Agent dispatch and live account checks contact providers. Read the [security policy](SECURITY.md) and [privacy details](docs/guide.md#privacy-and-what-stays-local) before enabling integrations.
+Keep secrets and raw transcripts out of the local SQLite catalog. Review exports, executable decision checks and hook settings. Pass Specialist team credentials through standard input only. Keep them out of prompts, arguments and logs.
+
+Agent dispatch and live account checks can contact providers. With a configured Cerebras key, optional helpers and session hooks can send excerpts to Cerebras. Read the [security policy](SECURITY.md) and [privacy guide](docs/guide.md#privacy-and-what-stays-local) before turning on integrations.
 
 ## Support PATHOS
 
-Did PATHOS save you from explaining your project all over again? [Support development on GitHub Sponsors](https://github.com/sponsors/maxkle1nz). A one-time $10 contribution helps maintain cross-agent handoff tests. PATHOS stays free under MIT.
+If PATHOS saved you a handoff, [support development on GitHub Sponsors](https://github.com/sponsors/maxkle1nz). A one-time $10 contribution helps maintain tests across clients.
 
 ## Repository and contributing
 
-Start in [the CLI](skill/bin/), [tests](skill/test/) or [system map](docs/system-map.yml). The [site](src/) uses examples. For a change, update both READMEs and the manual, run the [checks](docs/install.md#contributing), and include passing, failing and skipped counts.
+Start with the [system map](docs/system-map.yml), [CLI](skill/bin/) and [tests](skill/test/). The [site](src/) uses demo data. Follow the [contribution guide](CONTRIBUTING.md), keep both READMEs and the agent manual in sync, run the [checks](docs/install.md#contributing) and report passing, failing and skipped counts.
 
-PATHOS is released under the [MIT License](LICENSE). The bundled [agy bridge](skill/agy/VENDORED.md) carries its [own MIT notice](skill/agy/LICENSE). Keep both notices when distributing the bundle.
+PATHOS uses the [MIT License](LICENSE). The bundled [agy bridge](skill/agy/VENDORED.md) has its [own MIT notice](skill/agy/LICENSE). Include both notices when distributing the bundle.

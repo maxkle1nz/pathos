@@ -496,7 +496,8 @@ function portable(event) {
   };
 }
 
-function add(db, slug, event, existing, imported = false) {
+function add(db, slug, event, existing, imported = false, specialist = false) {
+  if (!specialist && event.scope.startsWith("specialist/area/")) fail("Reserved Specialist namespace. Use pathos specialist.");
   const sameId = existing.find((old) => old.revision === event.revision);
   if (sameId) {
     if (JSON.stringify(portable(sameId)) !== JSON.stringify(portable(event))) fail("Revision UUID already has different data.");
@@ -840,6 +841,45 @@ function heads(all) {
   return [...groups.values()];
 }
 
+// Specialist uses ordinary project events. Conditional writes share the catalog transaction.
+export function specialistCatalog(cwd, expected, update) {
+  const db = open(false);
+  if (!db) fail("Run pathos memory init first.");
+  try {
+    const slug = project(db,cwd);
+    const { root } = location(cwd);
+    if (!slug || (expected !== undefined && slug !== expected) || canonicalLocator(root) !== canonicalLocator(cwd))
+      fail("Specialist requires the enrolled project root.");
+    function read() {
+      const all = events(db,slug);
+      const groups = heads(all).filter(([e]) => e.scope.startsWith("specialist/area/") ||
+        (e.kind === "decision" && e.scope === "project"));
+      return { project:slug, root:resolve(root), groups, all };
+    }
+    if (!update) {
+      const {all,...view} = read();
+      return view;
+    }
+    return atomic(db,()=>{
+      const {all,...view} = read();
+      const change = update(view);
+      if (Array.isArray(change)) {
+        if (!change.length) return [];
+        if (change.length !== 2) fail("Expected one new identity and checkpoint.");
+        const [owner, task] = change.map(item => normalize(item));
+        if (owner.kind !== "reference" || task.kind !== "next" || !task.checkpoint ||
+            !owner.scope.startsWith("specialist/area/") || task.scope !== owner.scope ||
+            all.some(e => e.scope === owner.scope)) fail("Specialist scope already used or invalid.");
+        return [add(db,slug,owner,all,false,true),add(db,slug,task,all,false,true)];
+      }
+      const record = normalize(change);
+      if (!record.scope.startsWith("specialist/area/") || !["reference","next"].includes(record.kind))
+        fail("Invalid specialist record.");
+      return add(db,slug,record,all,false,true);
+    });
+  } finally { db.close(); }
+}
+
 function resolveEvidencePath(path, cwd) {
   if (!path) return "";
   if (isAbsolute(path)) return path;
@@ -912,6 +952,7 @@ function resume(groups, slug, cwd, mission, excludeRevisions, excludePromises) {
   ).map(([event]) => event).reverse().sort((a, b) => b.at.localeCompare(a.at));
   const north = projectNorth(approved);
   const visible = groups.filter((group) => {
+    if (!mission && group[0].scope.startsWith("specialist/area/")) return false;
     if (excludePromises && isPromise(group[0])) return false;
     if (group.length !== 1) return true;
     const [event] = group;

@@ -44,13 +44,14 @@ test("direct subtask suggestions count once per brief, JSON or prompt without an
   const brief = w.run(cli, ["n1nd", "advise", "--brief", request]);
   assert.equal(brief.status, 0, brief.stderr);
   assert.match(brief.stdout, /subtasks only/);
-  assert.deepEqual(stats().advice.manual, one);
+  assert.deepEqual(stats().advice.brief, one);
   const decision = w.ok("n1nd", "advise", request);
   assert.equal(decision.choice, "direct");
   assert.deepEqual(decision.opportunities, ["plan"]);
   assert.match(policyHint(w.cwd, w.env, request), /subtasks only/);
   const report = stats();
-  assert.deepEqual(report.advice.manual, { checks: 2, detected: 2, suggested: 2 });
+  assert.deepEqual(report.advice.manual, one);
+  assert.deepEqual(report.advice.brief, one);
   assert.deepEqual(report.advice.prompt, one);
   assert.deepEqual(report.apply, { calls: 0, uniqueReceipts: 0 });
 });
@@ -313,6 +314,7 @@ test("free advice refuses conditional assembly and ambiguous names in subfolders
 
 test("free advice and prompt discover a private function and link one application", () => {
   const w = fixture()();
+  w.env.PATHOS_N1ND_ORIGIN = 'work'; // Isolated temporary home exercises the work-only aggregate.
   const request = "Copie a função calcular para saida.py";
   const selected = "def calcular():\n    return 'privateValue'\n";
   writeFileSync(join(w.cwd, "src.py"), "# privateHeader\n" + selected + "# privateTail\n");

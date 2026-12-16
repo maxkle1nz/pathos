@@ -22,6 +22,16 @@ try {
   if (!EVENTS.includes(event)) process.exit(0);
   const raw = payload.cwd || (payload.workspacePaths?.length === 1 ? payload.workspacePaths[0] : "");
   const cwd = typeof raw === "string" && isAbsolute(raw) ? raw : "";
+// JANITOR-BEGIN
+  if (cwd && (event === "Stop" || (event === "SubagentStop" && client !== "antigravity") || (client === "codex" && event === "UserPromptSubmit")) &&
+      ["claude", "codex", "antigravity"].includes(client) &&
+      !/^[\\/]{2}/.test(cwd)) {
+    try {
+      const { autoJanitor } = await import("./janitor.mjs");
+      await autoJanitor(cwd, { client, event });
+    } catch { /* Never interfere with Stop, usage or handoff. */ }
+  }
+// JANITOR-END
   const session = payload.session_id ?? payload.conversationId;
   const transcript = payload.transcript_path ?? payload.transcriptPath;
   // Rotation is advisory; it never blocks the client. It follows the session, not the folder.
@@ -152,7 +162,12 @@ try {
       // Skip the optional Git summary when it cannot fit in SessionStart.
     }
   }
-  const toolsText = event === "SessionStart" ? n1ndNotice(cwd)
+  let continuity="";
+  if(event==="SessionStart" && ["codex","claude"].includes(client) && !lean?.text && payload.source!=="clear"){
+    try{continuity=await (await import("./specialist-notice.mjs")).specialistNotice(cwd);}
+    catch{ /* Optional in older installations. */ }
+  }
+  const toolsText = event === "SessionStart" ? [n1ndNotice(cwd),continuity].filter(Boolean).join("\n")
     : event === "UserPromptSubmit" && ["codex", "claude"].includes(client) ? policyHint(cwd, { ...process.env, PATHOS_N1ND_CLIENT: client }, payload.prompt) : "";
   if (!lean?.text && toolsText && event === "UserPromptSubmit") {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: toolsText } }));

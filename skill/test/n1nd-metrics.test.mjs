@@ -141,3 +141,83 @@ test("advice is separate from execution and accepts only fixed channel counts", 
   assert.equal(report.route.calls + report.apply.calls, 0);
   for (const file of readdirSync(dir)) assert.equal(readFileSync(join(dir, file)).includes("PRIVATE-SENTINEL"), false);
 });
+
+test("global adoption counts partial syntax proofs once and skips lab and legacy catalogs", () => {
+  const root = mkdtempSync(join(tmpdir(), "syntax-global-"));
+  for (const name of ["a","b","c","d"]) {
+    const env = { PATHOS_N1ND_CLIENT:"hermes", PATHOS_N1ND_ORIGIN:name==="c"?"lab":"work" };
+    const event = {channel:"manual", detected:true, suggested:false, elapsed:1, query:name.repeat(32), status:"partial",
+      syntaxLink:name.repeat(64), syntaxProof:{producer:name==="b"?"hermes":"codex", reused:true}};
+    for (let i=0;i<2;i++) assert.ok(recordMetric(join(root,name.repeat(64)), "advice", event, env));
+  }
+  const r = allMetrics(root,new Set(["d".repeat(64)]));
+  assert.equal(r.syntaxAdoption.queries,2);
+  assert.equal(r.syntaxAdoption.cached,2);
+  assert.equal(r.syntaxAdoption.crossAgent,1);
+  assert.equal(r.completedLocal,0);
+  assert.equal(r.savingsUsd,null);
+});
+
+test('direct syntax items exclude lab, keep failed items separate and never inflate linked adoption',()=>{
+  const root=mkdtempSync(join(tmpdir(),'recipes-'));
+  for(const origin of ['work','lab']){
+    const dir=join(root,(origin==='work'?'a':'b').repeat(64));
+    const env={PATHOS_N1ND_CLIENT:'codex',PATHOS_N1ND_ORIGIN:origin};
+    for(const proof of [undefined,{syntaxOk:false},{syntaxOk:true,reused:true,producer:'hermes'}])
+      assert.ok(recordMetric(dir,'syntaxRecipe',{mode:'batch',proof},env));
+    assert.ok(recordMetric(dir,'syntaxRecipe',{mode:'single',proof:{syntaxOk:true}},env));
+    assert.equal(readMetrics(dir).syntaxRecipes.items,4);
+  }
+  const r=allMetrics(root);
+  assert.equal(r.syntaxAdoption.queries,0);
+  assert.deepEqual(r.syntaxRecipes,{items:4,batchItems:3,compiled:1,cached:1,crossAgent:1,
+    pending:0,running:0,failed:1,unavailable:1});
+});
+
+test('shadow labels stay separate from actual suggestions and reject arbitrary text',async()=>{
+  const {processShadow}=await import('../bin/n1nd-reasons.mjs');
+  assert.equal(processShadow('Execution exceeded the deadline before the job could finish.'),'timeout');
+  assert.equal(processShadow('O job não excedeu o limite'),'other');
+  const root=mkdtempSync(join(tmpdir(),'shadow-')),dir=join(root,'a'.repeat(64));
+  for(const [i,shadow] of ['timeout','child','other','private-value'].entries())
+    assert.ok(recordMetric(dir,'advice',{channel:'manual',detected:false,suggested:false,status:'direct',query:String(i).repeat(32),elapsed:1,shadow},{PATHOS_N1ND_CLIENT:'hermes'}));
+  const r=allMetrics(root);
+  assert.deepEqual(r.processShadow,{child:1,timeout:1,other:1});
+  assert.equal(r.suggestions,0);
+  assert.equal(JSON.stringify(readMetrics(dir)).includes('private-value'),false);
+});
+
+test('process reviews bind once to local predictions and exclude lab records',async()=>{
+  const {reviewProcess}=await import('../bin/n1nd-metrics.mjs');
+  const root=mkdtempSync(join(tmpdir(),'reviews-'));
+  for(const origin of ['work','lab']){
+    const dir=join(root,(origin==='work'?'a':'b').repeat(64));
+    const env={PATHOS_N1ND_ORIGIN:origin,PATHOS_N1ND_CLIENT:'codex'};
+    for(const [i,[shadow,actual]] of [['child','child'],['timeout','other'],['other','child'],['other','other']].entries()){
+      const query=String(i).repeat(32);
+      assert.ok(recordMetric(dir,'advice',{channel:'manual',detected:false,suggested:false,status:'direct',query,elapsed:1,shadow},env));
+      assert.equal(reviewProcess(dir,query,actual,env).duplicate,false);
+      assert.equal(reviewProcess(dir,query,actual,env).duplicate,true);
+      assert.throws(()=>reviewProcess(dir,query,'timeout',env),/Conflicting/);
+    }
+    assert.throws(()=>reviewProcess(dir,'f'.repeat(32),'child',env),/No local/);
+    assert.throws(()=>reviewProcess(dir,'0'.repeat(32),'text',env),/Invalid/);
+  }
+  assert.deepEqual(allMetrics(root).processReviews,{hit:1,wrong:1,missed:1,declined:1});
+});
+
+test('same verified result counts once per query and groups only identified clients per catalog',()=>{
+  const root=mkdtempSync(join(tmpdir(),'answers-'));
+  for(const c of ['a','b','c']){
+    const dir=join(root,c.repeat(64));
+    for(const [i,client] of ['codex','unknown','hermes','codex'].entries()){
+      const env={PATHOS_N1ND_CLIENT:client,PATHOS_N1ND_ORIGIN:c==='c'?'lab':'work'};
+      const answerKey=(i===3?'e':c==='b'&&i===2?'a':'f').repeat(64);
+      const result={channel:'manual',detected:true,suggested:false,status:'completed',elapsed:1,
+        localOperation:'lines/v1',query:String(i).repeat(32),answerKey};
+      assert.ok(recordMetric(dir,'advice',result,env));
+      assert.ok(recordMetric(dir,'advice',result,env));
+    }
+  }
+  assert.deepEqual(allMetrics(root).answerEvidence,{linked:8,repeats:3,crossClientGroups:1});
+});

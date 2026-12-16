@@ -1,4 +1,6 @@
-﻿import { readFileSync } from "node:fs";
+﻿import { relativeImports, relativeUrls } from "./map-imports.mjs";
+import { eligibleModule } from "./map-impact.mjs";
+import { lstatSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 // Lexical masking preserves offsets and newlines; no preprocessor or C compiler is required.
@@ -48,15 +50,34 @@ export function extractMarkdown(text) {
   return { headings, links };
 }
 export function inspectTracked(root, files) {
+  let remaining = 32 * 1024 * 1024;
   return files.map(path => {
     const extension = extname(path).toLowerCase() || "(sem extensão)";
     const extractor = [".c", ".h"].includes(extension) ? "c" : extension === ".md" ? "markdown" : null;
     const row = { path, extension, extractor, bytes: null, lines: null, extracted: false };
     try {
+      const js = extension === ".mjs" || extension === ".js";
+      if (js) {
+        let cursor = root;
+        if (!eligibleModule(path)) return row;
+        for (const part of path.split("/").slice(0, -1)) {
+          cursor = join(cursor, part);
+          if (!lstatSync(cursor).isDirectory()) return row;
+        }
+        const st = lstatSync(join(root, path));
+        if (!st.isFile() || st.nlink !== 1 || st.size > Math.min(remaining, 1024 * 1024)) return row;
+        remaining -= st.size;
+      }
       const data = readFileSync(join(root, path)); row.bytes = data.length;
-      if (!data.includes(0)) {
-        const text = data.toString("utf8");
+      // A literal U+FFFD is valid JavaScript. Reject malformed UTF-8 through
+      // the decoder. A quoted NUL delimiter is used by the local memory cache.
+      const text = js ? new TextDecoder("utf-8", { fatal: true }).decode(data) : data.toString("utf8");
+      if (!data.includes(0) || (js && !text.replace(/(["'])\0\1/g, "").includes("\0"))) {
         row.lines = text.length ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
+        if (js) {
+          row.imports = relativeImports(text);
+          row.urls = relativeUrls(text);
+        }
         if (extractor) { row.symbols = extractor === "c" ? extractC(text) : extractMarkdown(text); row.extracted = true; }
       }
     } catch (error) { row.error = error.code ?? "parse"; }

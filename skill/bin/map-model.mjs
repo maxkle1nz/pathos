@@ -1,4 +1,5 @@
 import { basename, resolve, win32, posix } from "node:path";
+import { importIndex } from "./map-impact.mjs";
 import { inspectTracked, coverage } from "./map-extract.mjs";
 import { createHash } from "node:crypto";
 import { discoverGit, divergence, pathKey, realPath, unitInputs } from "./map-git.mjs";
@@ -202,6 +203,7 @@ function setupProject(project, scan, options, manifest) {
     Object.assign(project, metrics);
     if (stats.tracked) {
       const files = inspectTracked(selected.path, stats.tracked);
+      project.importIndex = importIndex(files);
       project.coverage = coverage(files);
       project.extractedFiles = files.filter((file) => file.extractor);
       for (const unit of project.units) unit.coverage = coverage(files.filter(({ path }) =>

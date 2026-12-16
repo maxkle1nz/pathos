@@ -14,13 +14,19 @@ export function registered(home,slug) {
   } catch {return false;} finally {db.close();}
 }
 
+export function readerHome(home,origin) {
+  if(!["work","lab","proof"].includes(origin))throw Error("Unknown read origin");
+  return join(home,"n1nd-read-v2",origin);
+}
 export function readStats(home) {
-  const file=join(home,"n1nd-reads.sqlite");
-  if (!existsSync(file)) return {};
+  const file=join(readerHome(home,"work"),"n1nd-reads.sqlite");
+  // The previous aggregate did not carry an origin. Never infer one from the current caller.
+  const legacy=existsSync(join(home,"n1nd-reads.sqlite"))?{legacySharedReadsExcluded:true}:{};
+  if (!existsSync(file)) return {...legacy,sharedReads:[]};
   const db=new DatabaseSync(file,{readOnly:true,timeout:500});
   try {
     const rows=db.prepare("SELECT client,calls,hits,crossClient,sourceBytes,responseBytes FROM totals").all();
-    return {sharedReads:rows};
+    return {...legacy,sharedReads:rows};
   } finally {db.close();}
 }
 

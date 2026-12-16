@@ -2,7 +2,25 @@
 
 Use Node.js 24 and Git. Run the commands from the extracted source root. No npm packages or administrator privileges are required for the CLI. The installer copies local files. It never starts a client, changes PATH, enrolls a project or imports credentials.
 
-The offline installer checks the bundled N1ND files and reports the engine version before writing. Add `--hooks` for prompt suggestions in Codex or Claude Code. Set `PATHOS_PYTHON` if Python 3.10+ is outside PATH.
+The offline installer checks the bundled N1ND files and reports the engine version before writing. Add `--hooks` for prompt suggestions in Codex or Claude Code. For syntax checks, set PATHOS_PYTHON to a trusted absolute Python 3.10+ executable outside the project if automatic detection fails. Windows needs a base installation with one versioned DLL next to python.exe. The installer reports hook configuration, not a live session.
+
+## Start with Specialist
+
+Specialist is part of the standard CLI and the managed agent instructions. Choose the client below. The preview and the applied report identify the installed guide, first command and whether session hooks were requested. A request is not proof of execution. Keep any existing hook trust settings.
+
+For example, on a new Codex profile run the preview first, then apply the same options.
+
+    node bin/install.mjs codex --hooks --json
+    node bin/install.mjs codex --hooks --apply
+
+Use claude in place of codex for Claude Code. After installation, in a project already enrolled in PATHOS with a north star, try the following with a new authorized area, a real mission ID and a small nonsensitive UTF-8 file.
+
+    pathos specialist status
+    pathos specialist assign docs --mission m1 --proof package.json
+    pathos specialist plan docs --mission m1 --dry-run
+    pathos specialist dashboard --mission m1 --json
+
+If docs exists, skip assign and use its actual mission. On the next normal session start at that root, the hook can suggest the preview when the proof is valid. With multiple candidates, check status and choose the relevant area. A stale proof needs review. Without hooks, the installed agent guide and the CLI remain available. This example creates a local checkpoint without making a model call or authorizing dispatch. See the [Specialist guide](../skill/PATHOS.md#pathos-specialist) for budgets, team credentials and exact checks.
 
 ## Choose one profile
 
@@ -41,3 +59,6 @@ node scripts/check-pr.mjs --base origin/main
 ```
 
 Include OS, build, test totals and any skips in the pull request. Keep English and Brazilian Portuguese commands in sync. Use only the demonstration catalog for images. Preserve [PATHOS](../LICENSE) and [agy](../skill/agy/LICENSE) notices in redistributed copies.
+
+
+The installer also manages skills/n1nd/SKILL.md and a marked PATHOS section in AGENTS.md or CLAUDE.md. Review the preview before applying. Other instructions are preserved. Existing files are backed up. Repeat for each independent profile. Hermes is managed separately.

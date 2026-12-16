@@ -4,6 +4,7 @@ import {
   closeSync,
   existsSync,
   fstatSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -176,6 +177,13 @@ const SUBCOMMAND_HELP = {
   plan: `Usage:
   pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--allow-windows-uac] [--json]
   pathos mission plan --history [--json]
+  pathos mission plan <read-list> --light [--verify-plan <id>] [--json]
+  pathos mission plan --light --line "Count lines in a.cfg" --line "Explain b.md" [--verify-plan <id>] [--json]
+
+Repeat --line 2 to 12 times in place of the positional brief. Each value must be
+one nonempty request without a bullet or embedded CR/LF. The CLI adds "- " to each.
+--light prints compact L1GHT/1.0 JSON for supported reads. Repeat the same request
+in the same folder with --light --verify-plan <id> to recheck every local receipt.
 
 Saves a plan ID for mission start or agent new --plan <id>. Paid accounts require owner approval.
 On Windows, Codex accounts stay out of the plan (UAC prompt or sandbox error); --allow-windows-uac includes them.
@@ -1128,6 +1136,7 @@ export async function recordMissionRun(id, {
   return withStateLock(path, () => {
     const record = readJsonFile(path);
     if (!record) return false;
+    if(record.localDelivery)throw Object.assign(new Error("Missão já entregue pelo N1ND."),{code:"N1ND_DELIVERED"});
     const previous = record.poolRun ?? {};
     const accounts = [...new Set([...(previous.accounts ?? []), account.name])];
     const next = {
@@ -1147,6 +1156,66 @@ export async function recordMissionRun(id, {
     writeJsonAtomic(path, next);
     return true;
   });
+}
+
+// A local N1ND delivery may only touch an open mission that no model run owns: same client and workspace,
+// no pool run, session or log, and no other live agent process.
+export function assertLocalDeliveryEligible(record, { client, workspace, registrationId, pidAliveFn = isPidAlive }) {
+  if (!record) throw new Error("Missão não encontrada para a entrega local.");
+  if (registrationId !== undefined && record.registrationId !== registrationId) throw new Error("A missão mudou durante a entrega local.");
+  const key = (p) => process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
+  if (!record.workspace || key(record.workspace) !== key(workspace)) throw new Error("O workspace da missão difere da pasta atual.");
+  const recorded = record.agent?.client ?? String(record.agent?.raw ?? "").split(":")[0];
+  if (recorded !== client) throw new Error(`A missão pertence ao cliente ${recorded || "desconhecido"}, não a ${client}.`);
+  if (record.poolRun || record.sessionId || record.agent?.log || record.log?.path) {
+    throw new Error("A missão já tem execução, sessão ou log de modelo; a entrega local não a assume.");
+  }
+  if (record.localDelivery) throw new Error("A missão já tem entrega local registrada.");
+  const pid = record.agent?.pid;
+  if (Number.isInteger(pid) && pid !== process.pid && pidAliveFn(pid)) {
+    throw new Error(`O processo ${pid} da missão segue vivo; a entrega local não corre em paralelo.`);
+  }
+}
+
+// Persists the receipt (registration + report hash) that mission done checks. Nothing is deleted.
+export async function recordLocalDelivery(id, {
+  client, workspace, registrationId, reportPath, text, request, operation, origin, write,
+}, { env = process.env, now = Date.now(), pidAliveFn = isPidAlive } = {}) {
+  const path = activeMissionPath(assertSlug(id, "mission"), env);
+  const { withStateLock } = await import("./pool.mjs");
+  return withStateLock(path, () => {
+    const record = existsSync(path) ? readJsonFile(path) : null;
+    assertLocalDeliveryEligible(record, { client, workspace, registrationId, pidAliveFn });
+    if (!registrationId || record.report?.path !== reportPath) throw new Error("Destino da missão mudou.");
+    const localDelivery = {
+      requestSha256:createHash("sha256").update(request).digest("hex"), operation, origin,
+      registrationId, client, workspace: resolve(workspace), reportPath,
+      reportSha256: createHash("sha256").update(text).digest("hex"), bytes: Buffer.byteLength(text),
+      deliveredAt: new Date(now).toISOString(),
+    };
+    write(reportPath,text);
+    try { writeJsonAtomic(path, { ...record, localDelivery }); }
+    catch (err) { throw new Error("Relatório preservado, falha ao registrar recibo: "+err.message); }
+    return localDelivery;
+  });
+}
+
+function checkLocalReceipt(mission) {
+  const receipt = mission.localDelivery;
+  const base = { ...receipt, checkedAt: new Date().toISOString() };
+  if (receipt.registrationId !== mission.registrationId) return { ...base, verified: false, reason: "registration-mismatch" };
+  let current = null;
+  try {
+    const st = lstatSync(receipt.reportPath, { throwIfNoEntry: false });
+    if (!st) return { ...base, verified: false, reason: "report-missing", currentSha256: null };
+    if (!st.isFile()) return { ...base, verified: false, reason: "report-not-regular", currentSha256: null };
+    current = createHash("sha256").update(readFileSync(receipt.reportPath)).digest("hex");
+  } catch {
+    return { ...base, verified: false, reason: "report-unreadable", currentSha256: null };
+  }
+  return current === receipt.reportSha256
+    ? { ...base, verified: true, reason: null, currentSha256: current }
+    : { ...base, verified: false, reason: "report-changed", currentSha256: current };
 }
 
 function loadActiveMissions(env = process.env) {
@@ -1721,8 +1790,11 @@ export async function archiveMission(id, {
   exitCode,
   stream,
   force = false,
+  local = false,
   stderr = process.stderr,
 } = {}) {
+  // A local N1ND delivery has no model session: only the pool, with an exit code, may declare it.
+  if (local && exitCode === undefined) throw new Error("local usage requires a pool exit code.");
   const slug = assertSlug(id, "id");
   const activePath = activeMissionPath(slug, env);
   if (!existsSync(activePath)) {
@@ -1741,9 +1813,18 @@ export async function archiveMission(id, {
   if (failures !== undefined && !/^\d+$/.test(String(failures))) throw new Error("--failures precisa de um inteiro não negativo.");
   if (failures !== undefined && !Number.isSafeInteger(Number(failures))) throw new Error("--failures fora do intervalo.");
   const client = missionClient(mission.agent);
-  const account = missionRunAccount(client, mission, env) ?? missionAccount(client, undefined, env);
   const explicitSession = missionSession(mission.agent, session ?? mission.sessionId ?? undefined);
   if (mission.sessionId && mission.sessionId !== explicitSession) throw new Error("--session differs from the registered session ID.");
+  // A mission with a local receipt and no later model run stays local: no default account, no telemetry.
+  const localReceipt = Boolean(mission.localDelivery) && !mission.poolRun && !mission.sessionId && session === undefined;
+  const localMode = local || localReceipt;
+  const account = localMode
+    ? null
+    : missionRunAccount(client, mission, env) ?? missionAccount(client, undefined, env);
+  const receiptCheck = mission.localDelivery ? checkLocalReceipt(mission) : null;
+  if (receiptCheck && !receiptCheck.verified) {
+    stderr?.write?.(`PATHOS warning: relatório local da missão ${slug} não confere com o recibo (${receiptCheck.reason}).\n`);
+  }
   const scopedAgy = (command, args, options) => runAgyFn(command, args, { ...options, env });
   // Same classification as `mission status`. Evaluate first: a refusal must not touch quota or state.
   const evaluated = await evaluateMission(mission, { now, isPidAliveFn, runAgyFn: scopedAgy }).catch(() => null);
@@ -1763,20 +1844,32 @@ export async function archiveMission(id, {
   if (gated && evaluated?.state === "STALE") {
     stderr?.write?.(`PATHOS warning: mission ${slug} estava parada há ${Math.round(evaluated.inactiveMinutes)} min (STALE); arquivada mesmo assim.\n`);
   }
-  const quotaEnd = await captureMissionQuota(client, account, { env, cwd: mission.workspace, now, runAgyFn });
+  const quotaEnd = localMode
+    ? { client, account: account?.name ?? null, capturedAt: new Date(now).toISOString(), windows: {} }
+    : await captureMissionQuota(client, account, { env, cwd: mission.workspace, now, runAgyFn });
   let usage = null;
-  let sessionId = explicitSession ?? mission.poolRun?.sessionId ?? null;
+  let sessionId = localMode ? null : explicitSession ?? mission.poolRun?.sessionId ?? null;
   let usageStatus = sessionId ? "unavailable" : "missing-session";
-  try {
-    usage = missionUsage({ ...mission, account }, explicitSession, { now, env, stream });
-    sessionId ??= usage?.sessionId ?? null;
-    if (usage) usageStatus = "measured";
-    else if (sessionId) usageStatus = "no-telemetry";
-  } catch {
-    // A missing or unreadable telemetry backend still allows archival.
+  if (localMode) {
+    // Answered by the N1ND catalog: no model, no session, no tokens. Say so instead of leaving a gap.
+    usage = {
+      source: "n1nd-local", local: true, sessionId: null, model: null, models: [], totalTokens: 0,
+      inputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, outputTokens: 0, reasoningOutputTokens: 0,
+      costUsd: 0, coveredUsd: 0, costStatus: "local",
+    };
+    usageStatus = "local";
+  } else {
+    try {
+      usage = missionUsage({ ...mission, account }, explicitSession, { now, env, stream });
+      sessionId ??= usage?.sessionId ?? null;
+      if (usage) usageStatus = "measured";
+      else if (sessionId) usageStatus = "no-telemetry";
+    } catch {
+      // A missing or unreadable telemetry backend still allows archival.
+    }
   }
   const quotaDelta = missionQuotaDelta(mission.quotaStart, quotaEnd);
-  const incomplete = incompleteMeasurement({ usage, quotaDelta, account });
+  const incomplete = localMode ? [] : incompleteMeasurement({ usage, quotaDelta, account });
 
   const archivedAt = new Date(now).toISOString();
   const archivedRecord = {
@@ -1789,6 +1882,7 @@ export async function archiveMission(id, {
     ...(forcedWhileAlive ? { forcedWhileAlive: true, forcedState: evaluated.state, forcedReason: evaluated.reason } : {}),
     newCommitsCount: evaluated?.git?.newCommitsCount ?? 0,
     account, sessionId, quotaStart: mission.quotaStart ?? null, quotaEnd, quotaDelta, usage, usageStatus,
+    ...(receiptCheck ? { localDelivery: receiptCheck } : {}),
     failures: failures === undefined ? evaluated?.agentState?.failures ?? null : Number(failures),
     calibration: missionCalibration(mission.prediction, usage, quotaDelta),
     task: mission.task ?? mission.prediction?.task ?? null,
@@ -1804,6 +1898,10 @@ export async function archiveMission(id, {
     if (!current || current.registrationId !== mission.registrationId || current.startedAtMs !== mission.startedAtMs) {
       throw new Error(`Mission '${slug}' changed while it was being archived.`);
     }
+    if (Boolean(current.localDelivery)!==Boolean(mission.localDelivery)) throw new Error("Delivery changed during archive.");
+    if (localReceipt && (current.poolRun || current.sessionId || current.localDelivery?.reportSha256 !== mission.localDelivery.reportSha256)) {
+      throw new Error(`Mission '${slug}' changed while it was being archived.`);
+    }
     Object.assign(archivedRecord, completedMissionGit(current));
     const dir = archiveDir(env);
     let path = join(dir, `${slug}.json`);
@@ -1816,6 +1914,26 @@ export async function archiveMission(id, {
     return path;
   });
 
+// JANITOR-BEGIN
+  // A delivery belongs to its recorded workspace, not the coordinator's cwd.
+  // The archive is already durable and its verification status must not change.
+  if (archivedRecord.finalState === "DONE" && receiptCheck?.verified !== false && !archivedRecord.forcedWhileAlive &&
+      typeof mission.workspace === "string" && isAbsolute(mission.workspace) &&
+      !/^[\\/]{2}/.test(mission.workspace)) {
+    try {
+      const { realpathSync } = await import("node:fs");
+      const { relative, parse } = await import("node:path");
+      const ws = mission.workspace;
+      if (ws !== parse(ws).root && statSync(ws, { throwIfNoEntry: false })?.isDirectory() &&
+          relative(ws, realpathSync.native(ws)) === "") {
+        const { poolDelivery } = await import("./janitor.mjs");
+        await poolDelivery(ws, "MissionDone", stderr, mission.id);
+      }
+    } catch {
+      stderr?.write?.("PATHOS warning: JANITOR delivery review incomplete.\n");
+    }
+  }
+// JANITOR-END
   if (incomplete.length) {
     // An empty measurement must be seen: a silent null hides a reader that looked in the wrong place.
     const fields = incomplete.join(", ");
@@ -1923,9 +2041,26 @@ export async function runMissionCli(args, subcommand, cwd = process.cwd(), out =
   }
 
   if (subcommand === "plan") {
-    assertKnownFlags(args, ["task", "risk", "history", "json", "allowWindowsUac"], SUBCOMMAND_HELP.plan);
-    const { buildMissionPlan, formatMissionPlan, formatMissionPlanHistory, missionPlanHistory, saveMissionPlan } =
+    assertKnownFlags(args, ["task", "risk", "history", "json", "allowWindowsUac", "light", "verifyPlan", "line"], SUBCOMMAND_HELP.plan);
+    const { buildMissionPlan, formatMissionPlan, formatMissionPlanHistory, missionPlanHistory, saveMissionPlan, lightMissionPlan } =
       await import("./mission-plan.mjs");
+    if (args.light !== undefined || args.verifyPlan !== undefined || args.line !== undefined) {
+      if (args.light !== true || args.history) throw new Error(SUBCOMMAND_HELP.plan);
+      let input = args._[2];
+      if (args.line !== undefined) {
+        const lines = args.line;
+        if (args._.length !== 2 || !Array.isArray(lines) || lines.length < 2 || lines.length > 12 ||
+            lines.some(line => typeof line !== "string" || !line.trim() || /[\r\n]/.test(line))) {
+          throw new Error("Use --light com 2 a 12 opções --line, cada uma com um pedido sem CR/LF, sem argumento posicional.");
+        }
+        input = lines.map(line => "- " + line).join("\n");
+      } else if (args._.length !== 3) throw new Error(SUBCOMMAND_HELP.plan);
+      const result = await lightMissionPlan(missionDataHome(), input, {
+        cwd, env: process.env, task: args.task, risk: args.risk, verifyPlan: args.verifyPlan,
+      });
+      out(JSON.stringify(result));
+      return 0;
+    }
     const { runMemory, projectForCwd } = await import("./memory.mjs");
     const history = loadArchivedMissions().map((mission) => {
       if (!args.risk || args.history) return mission;

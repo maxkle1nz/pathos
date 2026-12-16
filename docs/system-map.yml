@@ -9,14 +9,39 @@ linhas:
   .: { papel: tronco do checkout analisado }
 unidades:
   .github: { papel: CI e publicacao das paginas }
+  .pathos: { papel: configuração do projeto e estado local privado }
+  .pathos/janitor.json: { papel: fontes e destinos da documentação e configuração opcional de systemMap }
+  docs/janitor-usage.md: { papel: exemplo canônico do JANITOR nos dois idiomas e nos guias dos agentes }
+  docs/janitor.md: { papel: configuração do JANITOR e referência de comandos e scripts }
+  docs/janitor-facts.md: { papel: limites operacionais de referência do guia do JANITOR }
+  skill/bin/janitor.mjs: { papel: autorização local do JANITOR por raiz e manifesto, execução e recuperação e leitura de OVERLOOK e recibo junto ao mapa }
+  skill/bin/janitor-engine.mjs: { papel: validação e atualização dos blocos de documentação a partir das fontes locais }
+  skill/bin/janitor-prose.mjs: { papel: "atualização de versões, frases e contagens de arquivos (inline-count) em Markdown por prefixo literal único" }
+  skill/bin/janitor-decision.mjs: { papel: "decisão da regra semantic, cache e controle de uso" }
+  skill/bin/janitor-budget.mjs: { papel: reservas do Cerebras por hora e dia UTC compartilhadas por projeto }
+  skill/bin/janitor-model.mjs: { papel: escolha de frase e comparação local de paráfrases com Qwen3 1.7B Q8 }
+  skill/bin/janitor-reader.mjs: { papel: extração de frases em português e inglês com proteção de código e histórico }
+  skill/bin/janitor-pairs.mjs: { papel: comparação de frases com fontes e identificação de conflitos e correções numéricas }
+  skill/bin/janitor-review.mjs: { papel: revisão local de documentos inteiros configurados em documents }
+  skill/bin/janitor-map.mjs: { papel: atualização do mapa YAML e recompilação local do mapa no catálogo }
+  skill/bin/janitor-map-git.mjs: { papel: inventário de pastas e arquivos presentes no checkout e rastreados pelo Git }
+  skill/bin/janitor-map-yaml.mjs: { papel: atualização das unidades automáticas com preservação das descrições manuais }
+  skill/bin/janitor-cerebras.mjs: { papel: segunda opinião autorizada do Cerebras após abstenção local }
+  skill/bin/janitor-diff.mjs: { papel: autorização e revisão de mudanças de constantes em commits com diffReview }
+  skill/bin/janitor-diff-git.mjs: { papel: comparação local dos valores de uma constante entre commits do Git }
+  skill/bin/janitor-diff-cloud.mjs: { papel: seleção de frase pelo Cerebras com dados públicos filtrados }
+  skill/bin/janitor-diff-lines.mjs: { papel: seleção local de frases candidatas para uma mudança numérica }
+  skill/bin/janitor-index.mjs: { papel: índice Markdown privado de metadados dos documentos da raiz e de docs/ }
+  skill/bin/janitor-catalog.mjs: { papel: autorização de raízes cadastradas e atualização dos índices privados }
+  skill/bin/janitor-watch.mjs: { papel: verificação contínua do JANITOR em primeiro plano }
   bin: { papel: entrada do CLI e instalação local }
-  bin/install.mjs: { papel: conferência dos módulos N1ND e instalação da skill e dos lançadores com backup e hooks opcionais }
+  bin/install.mjs: { papel: conferência dos módulos N1ND e instalação das skills PATHOS e N1ND, seção global gerenciada e lançadores com backup e hooks opcionais }
   docs/n1nd/GUIA.md: { papel: N1ND → montagem passo a passo }
   docs/n1nd/GUIDE.md: { papel: N1ND → quick start }
   docs/n1nd/README.md: { papel: N1ND → guia ilustrado }
   docs/n1nd/README.en.md: { papel: N1ND → illustrated guide }
   skill/bin/n1nd-repeat.mjs: { papel: N1ND → inferência de fonte }
-  skill/bin/n1nd-reasons.mjs: { papel: N1ND → motivos da rota direta }
+  skill/bin/n1nd-reasons.mjs: { papel: N1ND → motivos da rota direta por cliente e canal }
   skill/test/n1nd-repeat.test.mjs: { papel: N1ND → teste de inferência }
   skill/test/n1nd-reasons.test.mjs: { papel: N1ND → teste de motivos }
   skill/test/n1nd-team.test.mjs: { papel: N1ND → teste entre clientes }
@@ -28,25 +53,51 @@ unidades:
   scripts: { papel: verificacoes de CI e benchmarks }
   skill: { papel: skill, CLI, hooks e testes do PATHOS }
   skill/bin: { papel: codigo do CLI e dos hooks }
-  skill/bin/n1nd-metrics.mjs: { papel: Contar detecções e sugestões por canal, chamadas e recibos locais por projeto sem guardar textos }
+  skill/bin/n1nd-metrics.mjs: { papel: Contar detecções e sugestões por canal, chamadas, arquivos recompilados e reutilizados e recibos locais por projeto sem guardar textos }
   skill/test/n1nd-metrics.test.mjs: { papel: Verificar privacidade e contagem de recibos do N1ND }
-  skill/bin/n1nd-policy.mjs: { papel: Sugerir intervalos em manifestos e briefs de texto antes de gerar código, comparar custos e detectar cópia verificada }
+  skill/bin/n1nd-policy.mjs: { papel: Sugerir intervalos em manifestos e briefs de texto antes de gerar código, comparar custos e detectar cópia verificada e distinguir restauração de backup }
   skill/test/n1nd-policy.test.mjs: { papel: Conferir sinais e limites da recomendação }
   skill/bin/n1nd-meter.mjs: { papel: "Confere os recibos pareados do N1ND e calcula custo e tempo de coordenação com e sem Jev." }
+  skill/bin/specialist-ledger.mjs: { papel: "Registrar limites, reservas e tentativas em transação local" }
+  skill/bin/specialist-tree.mjs: { papel: "Somar custos da árvore sem duplicar sessões" }
+  skill/bin/specialist-receipt.mjs: { papel: "Vincular consumo à missão automática e ao registro nativo" }
+  skill/bin/specialist-delta.mjs: { papel: "Conferir o consumo incremental por intervalo Claude" }
+  skill/bin/specialist-exact.mjs: { papel: "Conferir resposta exata contra contrato prévio do delegador e recibo da tentativa" }
+  skill/bin/specialist-notice.mjs: { papel: "Deduplicar avisos no Hermes e descobrir continuidade aplicável e sugerir a prévia sem expor a prova" }
+  skill/bin/specialist-read.mjs: { papel: "Despachar leitura sem ferramentas e retomar uma sessão exclusiva" }
+  skill/bin/specialist-team.mjs: { papel: "Mensagens locais por missão e reservas consultivas" }
+  skill/bin/specialist-dependencies.mjs: { papel: "Detectar espera circular e ordenar dependências" }
+  skill/bin/specialist-resource.mjs: { papel: "Comparar bases e caminhos de recursos locais" }
+  skill/bin/specialist-draft.mjs: { papel: "Aceite e reversão de propostas em cópias virtuais" }
+  skill/bin/specialist-proposal.mjs: { papel: "Substituição literal estrita sem escrita" }
+  skill/bin/specialist-local.mjs: { papel: "Leituras exatas N1ND da prova atual com recibo e contabilidade" }
+  skill/bin/specialist-artifact.mjs: { papel: "Materialização local da candidata e reversão por referência fora do projeto" }
+  skill/bin/specialist-dashboard.mjs: { papel: "Painel HTML privado por missão Specialist" }
+  skill/bin/specialist-overview.mjs: { papel: "Resumo de consumo, limites e fila Specialist sem conteúdo das mensagens" }
+  skill/bin/specialist.mjs: { papel: "Identidade de área e retomada por checkpoint sem despacho" }
+  skill/bin/specialist-route.mjs: { papel: "Comparar rotas na prévia de uma missão" }
+  skill/bin/specialist-proof.mjs: { papel: "Validar referência local por escopo e integridade" }
+  skill/bin/mission-measurement.mjs: { papel: "mission done mede recibos .usage da API Codex paga sem sessão e separa consumo de preço. Reconcilia custo acumulado de retomadas Claude e tokens de compactação com prova nativa." }
+  skill/bin/n1nd-gold.mjs: { papel: "PATHOS_PYTHON externo e identidade do compilador, busca de testes Python por nome, answerEvidence por recibo, processShadow e review-process por consulta em stats.processReviews, sintomas de processos ou código de erro e analyze manifest/context/regression/economy/routing e preflight de pacotes, submódulos e imports indiretos Python e agrupamento automático de sintaxe com resumo e recipe syntax --batch e stats.syntaxRecipes e stats.syntaxAdoption local e global (--all). git-context/v1 compara commits locais. syntaxLinks vincula recipe syntax --query ao inventário. directReasons e learnedAnswers em stats. preflight avisa sobre imports Python. bind-root isola receitas por origem. stats separa respostas e apply. PostToolUse aprende hash validado. mission plan resolve listas explícitas. recipe syntax --files verifica scripts avulsos. syntax/v1 reaproveita provas de sintaxe Python por arquivo e dependências detectadas. preflight/v1 e recipe verificam inventário local. hybrid/v1 deixa interpretação ao agente. compound/v1 combina duas leituras validadas. pathos n1nd mine inventaria verificadores. pathos n1nd cost estima custos. Evidência local por projeto, sem shell." }
+  skill/test/n1nd-gold.test.mjs: { papel: "Transferência, recusa e preço de cache." }
+  skill/bin/n1nd-brief.mjs: { papel: "Monta o briefing L1GHT por referência, verifica hashes e reúne trechos sobrepostos. O catálogo pathos n1nd capabilities lista inventário Python, SHA-256, comparação e contagem de bytes, contagem de linhas, chaves JSON e busca literal. O pool conclui operações locais sem modelo." }
   skill/bin/n1nd-hermes.mjs: { papel: Consulta local opcional pre_llm_call do Hermes com autorização individual e apenas o pedido atual }
-  skill/bin/n1nd-results.mjs: { papel: N1ND → vínculo entre resultado do pool e turno do coordenador }
+  skill/bin/n1nd-results.mjs: { papel: N1ND → vínculo entre resultado do pool e turno do coordenador e net --mission por tentativa com aceite de artefato }
   skill/test/n1nd-first.test.mjs: { papel: N1ND → localização e SHA antes do agente e isolamento de métricas }
   # For compound prompts, hooks and `advise` preflight up to three leading explicit literal searches or SHA-256 checks. They stop at unknown or editing steps. With `partial`, finish the task and recheck after edits. See `mixedPrompt` and `mixedManual` in `net`.
   # During Codex and Claude execution, `review function sum` triggers literal lookup in up to three distinct files read by the agent. `compare SHA256 of the two files you read` checks the first two eligible distinct files. Read only. Hermes can use `inspect` explicitly. See `consultations` and `recentQueries` in `net`. Keep the proposal key for receipt attribution. Local completion alone cannot establish savings including coordination.
-  skill/bin/n1nd-shared.mjs: { papel: N1ND → compartilhamento por pasta e catálogo }
-  skill/bin/n1nd-worker.mjs: { papel: N1ND → leitor local com expiração }
+  skill/bin/n1nd-shared.mjs: { papel: N1ND → compartilhamento por pasta, catálogo e origem }
+  skill/bin/n1nd-worker.mjs: { papel: N1ND → leitor local com expiração e origem explícita }
   skill/bin/n1nd-loop.mjs: { papel: N1ND → leitor persistente autenticado em loopback }
-  skill/bin/n1nd-pool.mjs: { papel: N1ND → custos observados por tentativa do pool }
-  skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados por cliente e projeto com coordenação e registro de lotes de consultas }
-  skill/bin/n1nd-read.mjs: { papel: N1ND → índice local compartilhado por conteúdo e verificação de projeto externo }
+  skill/bin/n1nd-pool.mjs: { papel: N1ND → custos observados por tentativa do pool e motivo de retomada }
+  skill/bin/n1nd-net.mjs: { papel: N1ND → saldo de pares verificados com coordenação, exclusão de sobreposições, janelas do delegador, intervalos nativos, rotas, temas sem correspondência, origem, resultados, tentativas, aceites de artefatos e cobertura do pool }
+  skill/bin/n1nd-read.mjs: { papel: N1ND → índice local compartilhado por origem e conteúdo e verificação de projeto externo }
+  skill/bin/n1nd-symbol.mjs: { papel: N1ND → localiza função Python única e entrega trecho numerado com recibo }
+  skill/bin/n1nd-hermes-stats.mjs: { papel: N1ND → audita próxima rodada Hermes sob demanda em agregados locais }
   skill/bin/n1nd-auto.mjs: { papel: N1ND → compara SHA256 em advise e pool ou copia função com escrita explícita no pool }
   skill/bin/n1nd/safe_copy.py: { papel: N1ND → valida cópia de função e cria arquivo novo com recibo }
   skill/bin/n1nd-post.mjs: { papel: N1ND → propõe cópia validada na entrada com fonte explícita ou após leitura simples em perfis configurados de Codex e Claude }
+  skill/bin/n1nd-janitor.mjs: { papel: N1ND → recibo local da última revisão JANITOR }
   skill/bin/n1nd.mjs: { papel: N1ND → inspect restringe a prévia à fonte selecionada antes da escrita. compare verifica SHA-256 local e stats conta comparações separadas de aplicações. advise descobre funções e seções em subpastas sem linhas e marca montagem parcial antes de testes. advise e hook preparam prévia local de intervalos exatos e stats --all agrega consultas sugestões subtarefas e recibos por dia UTC e cliente. advise destaca subtarefas sem executar e aceita palavras separadas em modo breve. advise --brief reduz respostas diretas e sinaliza rotinas reutilizáveis. N1ND → advise valida --project pela pasta e mostra ajuda específica. N1ND → destino literal em subpasta existente sem sobrescrita. N1ND → stats.genericActivity conta sugestões genéricas e repetições em 30 minutos / advise --meter e observe capturam consumo nativo de sessão dedicada Codex Claude ou Hermes / observe mede intervalos de usage sample sem sobreposição por projeto / stats.observedCosts calcula consumo por entrega validada incluindo falhas / advise distingue cópia de pasta de montagem de arquivo / skip classifica descartes de sugestões recentes e separa planos genéricos em stats.genericSkips / stats atribui consultas e recibos por cliente e correlaciona planos literais de assemble e apply por primeiro recibo por pasta em 30 minutos / report envia falhas à caixa pathos-next-prompt / resolve reaplica edições e cópias entre arquivos com blocos Python deslocados após nova validação local / expansionEconomics avalia custo pareado incluindo coordenação / editSession mantém lições verificadas em memória ou SQLite por projeto e revisão / edit planeja contexto Python e monta prévias por referência com seleção opcional do Jev / assemble verifica e cria arquivos novos antes do modelo / route para um lote / queue para lotes independentes / dispatch para intercalar agentes confiáveis / group para agrupar exceções por contextBytes com histórico e Jev opcional para detectar ausências em inventários completos / adaptive seleciona contexto e modelo com histórico verificado. Só gerar pendências e validar por destino }
   skill/bin/n1nd: { papel: composição por referência e aprendizado de operações aceitas, incluindo jobs automáticos, candidatos de dois exemplos e referências de catálogo }
   skill/bin/n1nd/__init__.py: { papel: Versão do motor local }
@@ -73,7 +124,11 @@ unidades:
   skill/bin/n1nd/intent.py: { papel: Resolver enumeração explícita de nomes de declarações Python }
   skill/bin/n1nd/rpc.py: { papel: Servidor MCP por stdio para ações do motor }
   skill/bin/memory-hook.mjs: { papel: Aviso de início de sessão quando o catálogo do projeto já existe }
-  skill/bin/mission-plan.mjs: { papel: Planejar lote .jobs.json e dispensar provedor se houver cobertura integral }
+  skill/test/n1nd-sequence.test.mjs: { papel: Vincular leituras a consultas e distinguir fontes e operações }
+  skill/test/n1nd-request-shadow.test.mjs: { papel: Repetição exata de consultas diretas sem registrar o pedido }
+  skill/test/mission-light.test.mjs: { papel: L1GHT/1.0 para metadados YAML e MJS com referências locais e revalidação de recibos por plano }
+  skill/test/mission-compiler.test.mjs: { papel: Ordem, privacidade e recusa de instruções dependentes }
+  skill/bin/mission-plan.mjs: { papel: Compilar leituras independentes, devolver pendências por índice e planejar lote .jobs.json }
   skill/test/n1nd: { papel: Provas de montagem e aprendizado do motor }
   skill/test/n1nd.test.mjs: { papel: Provas de integração do agente }
   skill/test/n1nd-edit.test.mjs: { papel: Provar prévia por referência e seleção opcional do Jev com recusa segura }
@@ -82,7 +137,7 @@ unidades:
   skill/bin/hook-config.mjs: { papel: configuração compartilhada de hooks por cliente }
   skill/bin/mission-acceptance.mjs: { papel: validação das provas e custo até o aceite com retrabalho }
   skill/bin/promise-priority.mjs: { papel: identificação de pedidos de decisão humana no Panorama e no início da sessão }
-  skill/bin/pool.mjs: { papel: seleção de contas e registro local de recusas do provedor }
+  skill/bin/pool.mjs: { papel: seleção de contas, guarda e retomada com --effort, vínculo de missão, report-at-start para relatórios novos, entrega formal do N1ND, argumentos de leitura e ferramentas restritas do Claude (n1nd-read-args.mjs), busca em vários arquivos, reuso por lote L1GHT (n1nd-light-batch.mjs) e inventário compartilhado com comandos npm e scripts específicos em advise e no pool de leitura (n1nd-npm-target.mjs) e recusa de fontes protegidas e registro de recusas do provedor }
   skill/bin/memory-drift-evidence.mjs: { papel: limites de leitura e hashes da prova na retomada e no drift }
   skill/bin/memory-drift-cli.mjs: { papel: organiza divergencias e revisoes de um projeto ou de todos os projetos cadastrados }
   skill/bin/memory-drift.mjs: { papel: verifica conflitos e a validade da revisão de prova dos checkpoints e compara decisoes e evidencias com a referencia privada do projeto }
@@ -93,7 +148,104 @@ unidades:
   skill/references: { papel: regras de agente e modelos de handoff }
   src: { papel: site e painel web }
   windows: { papel: instalador e painel para Windows }
+  skill/bin/n1nd-split.mjs: { papel: Separa leituras independentes em prosa para hooks, advise, planos L1GHT e pool. Preserva o pedido inteiro em caso de dúvida. }
+  skill/bin/n1nd-integration.mjs: { papel: Reconhece pedidos de revisão de integração entre dois arquivos em português e inglês. }
+  skill/bin/n1nd-write-split.mjs: { papel: Identifica leituras prévias explícitas em missões de escrita do pool. }
+  skill/bin/n1nd-brief-file.mjs: { papel: Interpreta listas e prosa de escrita, compara fontes entre revisões, prepara critérios antes da delegação para builds, manifestos, testes e regressões, recalcula entregas determinísticas, verifica sintaxe JSON e reúne relatórios locais por fonte e hash. }
+  skill/bin/janitor-worktree.mjs: { papel: "Verifica o registro Git recíproco antes de permitir herança entre worktrees locais." }
+  skill/bin/map-extract.mjs: { papel: "Extrai símbolos C, títulos Markdown e importações JavaScript dos arquivos rastreados." }
+  skill/bin/map-git.mjs: { papel: "Identifica repositórios, worktrees, revisões e arquivos rastreados pelo Git." }
+  skill/bin/map-impact.mjs: { papel: "Indexa referências locais e percorre os consumidores até os testes, sem repetir ciclos." }
+  skill/bin/map-imports.mjs: { papel: "Reconhece importações ESM relativas literais sem executar os arquivos analisados." }
+  skill/bin/map-manifest.mjs: { papel: "Interpreta e valida o manifesto YAML do mapa e os caminhos das unidades." }
+  skill/bin/map-model.mjs: { papel: "Liga cada projeto às linhas de trabalho, unidades, decisões, achados e ao índice de importações." }
+  skill/bin/map-since-notice.mjs: { papel: "Compara o mapa salvo com o repositório para avisar o agente sobre mudanças desde a referência." }
+  skill/bin/map-since.mjs: { papel: "Compara revisões ou datas e resume mudanças, decisões e entregas no intervalo." }
+  skill/bin/map-view.mjs: { papel: "Exibe o mapa, o contexto por arquivo e as rotas de impacto com limites de texto e privacidade." }
+  skill/bin/map.mjs: { papel: "Constrói e salva o System Map e atende consultas de contexto, impacto e histórico. map overlook compara rodadas locais." }
+  skill/bin/mission.mjs: { papel: "Registra e encerra missões, confere evidências e aciona o JANITOR em entregas válidas." }
+  skill/bin/n1nd-adoption.mjs: { papel: "Conta consultas de sintaxe por resultado e identifica quando um agente reutiliza o cache de outro." }
+  skill/bin/n1nd-context.mjs: { papel: "Indica quais arquivos ler ou descartar a partir das mudanças e conta os arquivos que podem ser reutilizados." }
+  skill/bin/n1nd-economy.mjs: { papel: "Calcula a economia entre entregas aceitas em pares, incluindo execução, coordenação, retrabalho e validação." }
+  skill/bin/n1nd-find-many.mjs: { papel: "Reconhece pedidos de busca literal, SHA-256 e contagem de linhas ou bytes em até 12 arquivos." }
+  skill/bin/n1nd-git.mjs: { papel: "Compara um commit ancestral com o HEAD local e lista arquivos a ler ou descartar, sem incluir mudanças pendentes." }
+  skill/bin/n1nd-intervals.mjs: { papel: "Agrupa por projeto e cliente os tokens observados entre medições nativas e os tokens das execuções completas no intervalo. externalIntervals separa coordenação externa sem atribuir economia." }
+  skill/bin/n1nd-light-batch.mjs: { papel: "Substitui respostas repetidas no lote por referências sameAs e as expande preservando o queryId de cada consulta." }
+  skill/bin/n1nd-manifest.mjs: { papel: "Valida caminhos e hashes SHA-256 de dois manifestos e identifica arquivos novos, removidos, alterados ou inalterados." }
+  skill/bin/n1nd-npm-target.mjs: { papel: "Extrai o nome exato do script npm de uma pergunta sobre como executá-lo e preserva maiúsculas e minúsculas." }
+  skill/bin/n1nd-read-args.mjs: { papel: "Valida argumentos de leitura e escrita do Codex e Claude, localiza o pedido e classifica recusas de leitura." }
+  skill/bin/n1nd-regression.mjs: { papel: "Compara métricas antes e depois de uma mudança e classifica regressões, melhorias e estabilidade conforme a tolerância de cada métrica." }
+  skill/bin/n1nd-routing.mjs: { papel: "Separa os itens já verificados localmente dos que exigem revisão e agrupa os públicos autorizados para o Jev em lotes de até 2.048 tokens." }
+  skill/bin/pathos.mjs: { papel: "Interpreta os comandos do PATHOS e encaminha cada operação para o módulo responsável." }
+  skill/test/map-impact.test.mjs: { papel: "Verifica ciclos, consumidores, testes, privacidade e limites das consultas de impacto." }
+  skill/test/map-imports.test.mjs: { papel: "Confere importações literais e rejeita exemplos em comentários, strings e padrões." }
+  skill/bin/n1nd-group.mjs: { papel: Reconhece equipes por briefing, valida modelos de lote e retomadas por posição, escolhe posições livres e reconhece pedidos de consolidação de uma missão. }
+  # janitor:units
+  skill/bin/agy-bridge.mjs: { papel: Módulo }
+  skill/bin/cli-diagnostics.mjs: { papel: Módulo }
+  skill/bin/cli-stdio.mjs: { papel: Módulo }
+  skill/bin/detach-win.js: { papel: Módulo }
+  skill/bin/detach.mjs: { papel: Módulo }
+  skill/bin/found.mjs: { papel: Módulo }
+  skill/bin/guard-report.mjs: { papel: Módulo }
+  skill/bin/guard-scripts.mjs: { papel: Módulo }
+  skill/bin/guard.mjs: { papel: Módulo }
+  skill/bin/inbox.mjs: { papel: Módulo }
+  skill/bin/memory-assist.mjs: { papel: Módulo }
+  skill/bin/memory-checks-notice.mjs: { papel: Módulo }
+  skill/bin/memory-checks.mjs: { papel: Módulo }
+  skill/bin/memory-extract.mjs: { papel: Módulo }
+  skill/bin/memory-headlight.mjs: { papel: Módulo }
+  skill/bin/memory-install.mjs: { papel: Módulo }
+  skill/bin/memory-north.mjs: { papel: Módulo }
+  skill/bin/memory.mjs: { papel: Módulo }
+  skill/bin/next-prompt-cli.mjs: { papel: Módulo }
+  skill/bin/next-prompt-session.mjs: { papel: Módulo }
+  skill/bin/next-prompt.mjs: { papel: Módulo }
+  skill/bin/panorama-agy.mjs: { papel: Módulo }
+  skill/bin/panorama-claude.mjs: { papel: Módulo }
+  skill/bin/panorama-codex.mjs: { papel: Módulo }
+  skill/bin/panorama-config.mjs: { papel: Módulo }
+  skill/bin/panorama-gastos.mjs: { papel: Módulo }
+  skill/bin/panorama-i18n.mjs: { papel: Módulo }
+  skill/bin/panorama-i18n/en.json: { papel: Módulo }
+  skill/bin/panorama-i18n/pt-BR.json: { papel: Módulo }
+  skill/bin/panorama-mandala.mjs: { papel: Módulo }
+  skill/bin/panorama-model.mjs: { papel: Módulo }
+  skill/bin/panorama-page.mjs: { papel: Módulo }
+  skill/bin/panorama-settings.mjs: { papel: Módulo }
+  skill/bin/panorama-tail.mjs: { papel: Módulo }
+  skill/bin/panorama.mjs: { papel: Módulo }
+  skill/bin/pathos-shims.mjs: { papel: Módulo }
+  skill/bin/pool-doctor.mjs: { papel: Módulo }
+  skill/bin/pool-watch.mjs: { papel: Módulo }
+  skill/bin/projects.mjs: { papel: Módulo }
+  skill/bin/promise-evidence.mjs: { papel: Módulo }
+  skill/bin/promise-verify.mjs: { papel: Módulo }
+  skill/bin/session-close.mjs: { papel: Módulo }
+  skill/bin/session-defaults.mjs: { papel: Módulo }
+  skill/bin/usage-codex.mjs: { papel: Módulo }
+  skill/bin/usage-dashboard.mjs: { papel: Módulo }
+  skill/bin/usage-models.mjs: { papel: Módulo }
+  skill/bin/usage-native.mjs: { papel: Módulo }
+  skill/bin/usage-pace-cli.mjs: { papel: Módulo }
+  skill/bin/usage-pace.mjs: { papel: Módulo }
+  skill/bin/usage-pending.mjs: { papel: Módulo }
+  skill/bin/usage-prices.mjs: { papel: Módulo }
+  skill/bin/usage-quota.mjs: { papel: Módulo }
+  skill/bin/usage-rates.mjs: { papel: Módulo }
+  skill/bin/usage-readers.mjs: { papel: Módulo }
+  skill/bin/usage-report.mjs: { papel: Módulo }
+  # /janitor:units
 produtos:
   - { nome: cli, de: [bin, skill/bin, skill/test] }
+  - { nome: janitor, de: [.pathos/janitor.json, skill/bin/janitor.mjs, skill/bin/janitor-engine.mjs, skill/bin/janitor-prose.mjs, skill/bin/janitor-reader.mjs, skill/bin/janitor-pairs.mjs, skill/bin/janitor-review.mjs, skill/bin/janitor-map.mjs, skill/bin/janitor-map-git.mjs, skill/bin/janitor-map-yaml.mjs, skill/bin/janitor-decision.mjs, skill/bin/janitor-budget.mjs, skill/bin/janitor-model.mjs, skill/bin/janitor-cerebras.mjs, skill/bin/janitor-diff.mjs, skill/bin/janitor-diff-git.mjs, skill/bin/janitor-diff-cloud.mjs, skill/bin/janitor-diff-lines.mjs, skill/bin/janitor-index.mjs, skill/bin/janitor-catalog.mjs, skill/bin/janitor-watch.mjs, docs/janitor.md, docs/janitor-options.txt] }
   - { nome: site, de: [src, public] }
-  - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
+  - { nome: n1nd, de: [skill/bin/n1nd.mjs, skill/bin/n1nd-metrics.mjs, skill/bin/n1nd-gold.mjs, skill/bin/n1nd-janitor.mjs, skill/bin/n1nd-symbol.mjs, skill/bin/n1nd-hermes-stats.mjs, skill/bin/n1nd, skill/bin/mission-plan.mjs, skill/bin/memory-hook.mjs, skill/test/n1nd, skill/test/n1nd.test.mjs, skill/test/n1nd-group.test.mjs, skill/test/n1nd-edit.test.mjs, skill/test/n1nd-queue.test.mjs, skill/test/n1nd-dispatch.test.mjs, docs/n1nd.md] }
+
+# Use `pathos n1nd advise "Conte as linhas e calcule o SHA256 de package.json"` para receber ambas as leituras em `answer.operations`. O par usa uma única leitura. Para .ini, .yml e .yaml, apenas contagem de linhas e SHA-256.
+# Codex e Claude usam stats.afterDirect para contar a primeira leitura ou SHA256 verificado em até 120 s após pathos n1nd advise manual isolado com direct sem resposta, na mesma sessão e pasta. Sequência não prova economia.
+# Nos três clientes, envie de 2 a 12 leituras independentes em linhas iniciadas por `- ` (linhas, SHA-256, comparação de arquivos, até uma função Python). Reutilize `results` e trate apenas `remaining`. Durante a tarefa, agrupe as verificações da mesma pasta com `pathos n1nd --client codex advise --brief --batch "Verificar testes offline" "Verificar build"`. Substitua codex pelo cliente real (codex, claude ou hermes). Prefira uma consulta específica para uma dúvida, por exemplo `pathos n1nd advise "Mostre o trecho da função calcular em app.py"`. O inventário de testes e build não executa scripts.
+#
+# Em `stats.usageByClient`, `calls` conta invocações, `queries` conta pedidos e `callsWithCompletion` conta invocações com alguma conclusão. `promptBatch` é automático e `batch` foi pedido pelo agente. `stats.inventoryByClient` detalha preflight, find e verify. Codex e Claude ligam também lotes inteiros em direct à primeira leitura ou SHA-256 verificado em até 120 s. No Hermes, `pathos n1nd after-direct hermes --hours 24` faz auditoria local sob demanda (1 a 48 h) da próxima rodada na sessão. Separa vínculo por ID de coincidência temporal e só devolve agregados. A sequência não mede economia. Use `pathos n1nd advise --brief "Conte as linhas de app.py"` para uma leitura isolada. SHA-256 e comparação byte a byte também aceitam um pedido por vez. “Verifique os testes offline” e “Valide o build” preparam um inventário parcial quando há receitas locais. Confira o que falta em `remaining`. O inventário inclui scripts npm build simples. Confira `eligible:false` antes de agir. Nenhum script é executado. Codex e Claude vinculam leituras integrais com `Get-Content -Raw` após direct, inclusive em lotes inteiramente direct. O hash precisa conferir, descontando no máximo uma quebra de linha de saída do sistema. Quando o Claude Read converte CRLF em LF, só vinculamos a leitura integral se restaurar CRLF reproduzir o hash do arquivo. No Codex, o N1ND confere localmente leituras e hashes mesmo quando o hook Bash entrega apenas texto. Pergunte “Qual comando roda os testes?” ou “Qual o comando de build?” e confira em `commands` os comandos npm encontrados no package.json. Revise os scripts antes de executar. No Windows, se Claude e Codex forem detectados juntos, o N1ND verifica o processo cliente mais próximo. Prefira um comando isolado com identificação explícita, como `pathos n1nd --client claude advise "Conte as linhas de app.py"`. Para 1 a 12 arquivos relativos distintos, use `pathos n1nd advise "wc -l app.py notas.md"`. Conta LF por arquivo, sem total e sem executar o shell. Já “Conte as linhas” inclui a última linha mesmo sem LF.
+# Os hooks de Codex e Claude também aprendem `hash demo.cfg` após dois resultados verificados de `(Get-FileHash demo.cfg).Hash`.

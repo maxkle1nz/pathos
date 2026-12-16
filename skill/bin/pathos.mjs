@@ -51,6 +51,7 @@ function run(command, args, options = {}) {
 }
 
 const BOOLEAN_FLAGS = new Set([
+  "light",
   "active", "all", "allowWindowsUac", "apply", "attach", "blocks", "breakdown", "byAgent", "clipboard", "compact", "daily", "dryRun", "help", "history", "html", "json", "monthly", "noCost", "once", "offline", "raw", "recent", "reviewed", "serve", "sinceCard", "stdin", "trilho", "urgent", "user", "weekly", "yes",
 ]);
 const REPEATABLE_FLAGS = new Set(["closes", "fichaLine", "line", "next", "nonClaim"]);
@@ -570,7 +571,7 @@ Usage:
   pathos status [--json]
   pathos handoff --write docs/PATHOS.md [--json]
   pathos session close [--project <slug>] [--next <action>] [--dry-run]
-  pathos map <build|show|context> [--help]
+  pathos map <build|show|context|impact|since> [--help]
   pathos tell <project> "<text>" | tell list | tell read <id> | tell done <id>   (recado de um delegador para outro)
   pathos memory <init|decide|decisions|checks|idea|ideas|promise|promises|record|checkpoint|resume|show|status|resolve|export|import|propose|assist|headlight|sintonia|ficha|rotate>
   pathos panorama [serve [--port 4317]] [--json | --html --out <file>]
@@ -585,6 +586,7 @@ Usage:
   pathos next-prompt prepare --client claude|codex [--transcript <path>] [--mission <scope>] [--limit <n>]
   pathos n1nd <assemble|stats|advise|observe|route|queue|dispatch|accept|retire> | --root <dir> <action> [json]
   pathos agent <status|quota|models|new|send|show|tail|ledger|gc|doctor|route>
+  pathos specialist <assign|create|edit|activate|sleep|disable|retire|checkpoint|close|plan|status|dashboard|budget|reserve|cancel|ledger|reconcile|recover|read|expect|verify-read|quarantine|finish-local|propose|draft|accept-draft|stage-draft|show-draft|undo-draft|seats|bind|send|inbox|ack|team|dismiss|prioritize|claim|renew|release|resolve-claim> [--help]
   pathos mission <start|status|wait|done|verify|handoff>
   pathos mission plan <brief-or-file> [--task code|review|summary] [--risk low|med|high] [--json]
   pathos pool <status|add|import|setup|login|env|run|doctor>
@@ -595,6 +597,7 @@ Usage:
   pathos found "<text>" --severity baixa|media|alta [--project <slug>] [--file <path[:line]>] [--mission <id>] [--from <agent>]
   pathos found list [--project <slug>] [--mission <id>] [--open] | found triage <id> missao|issue|descartar|resolvido [--ref <commit|PR>]
   pathos statusline                (Claude Code statusLine: reads the session JSON on stdin)
+  pathos janitor <check|enable [--allow-cerebras [--project SLUG]]|status|apply|auto|watch|restore|disable|index|catalog [enable|status|refresh|watch|disable]> [--json]
   pathos custodian scan --dry-run [--json]
   pathos custodian backup [--out .pathos/backups/name] [--json]
   pathos custodian clean --dry-run [--json]
@@ -904,6 +907,33 @@ async function handleAgentNew(rawArgs, { cwd = process.cwd(), env = process.env 
 }
 
 async function main() {
+// JANITOR-BEGIN
+  if (process.argv[2] === "janitor") {
+    try {
+      const args = process.argv.slice(3);
+      if (args[0] === "watch" && !args.includes("--help")) {
+        const { watchJanitor } = await import("./janitor-watch.mjs");
+        await watchJanitor(ROOT, args.slice(1));
+      } else {
+        const { handleJanitor } = await import("./janitor.mjs");
+        process.exitCode = await handleJanitor(args);
+      }
+    } catch (error) {
+      console.error(JSON.stringify({ error: error.message }));
+      process.exitCode = 2;
+    }
+    return;
+  }
+  const operation = process.argv.slice(2, 4).join(" ");
+  if (["session close", "memory checkpoint", "map build"].includes(operation) &&
+      !process.argv.slice(4).some(arg => ["--dry-run", "--help", "-h", "--project", "--root"].includes(arg) ||
+        arg.startsWith("--project=") || arg.startsWith("--root="))) {
+    try {
+      const { autoJanitor } = await import("./janitor.mjs");
+      await autoJanitor(ROOT);
+    } catch { /* Optional automation cannot break an existing command. */ }
+  }
+// JANITOR-END
   const args = parseArgs(process.argv.slice(2));
   const [command, subcommand] = args._;
   try {
@@ -982,6 +1012,12 @@ async function main() {
       if (specific) console.log(specific);
       else if (command === "usage") help("usage");
       else console.log(runMemory({ _: [command] }, ROOT));
+      return;
+    }
+    if (command === "specialist" || (command === "mission" && subcommand === "plan" && args.area !== undefined)) {
+      const { runSpecialist } = await import("./specialist.mjs");
+      const result = await runSpecialist(process.argv.slice(2),process.cwd());
+      console.log(typeof result === "string" ? result : JSON.stringify(result,null,2));
       return;
     }
     if (command === "mission") {
@@ -1180,6 +1216,17 @@ ${GUARD_REPORT_HELP}`);
         console.error(color(`PATHOS warning: No milestone supplied; using ${result.mark}.`, "gold"));
       }
       if (result?.warning) console.error(color(`PATHOS warning: ${result.warning}`, "gold"));
+      // Explicit manual sample with --session: optional extra boundary for delegation windows. Output unchanged.
+      if (command === "usage" && subcommand === "sample" && !args.automatic && typeof args.session === "string" &&
+          args.session && result?.metric && !result.queued && process.env.PATHOS_N1ND_METRICS !== "0") {
+        try {
+          const { markScope } = await import("./n1nd.mjs");
+          const { linkMark } = await import("./n1nd-results.mjs");
+          const { missionDataHome } = await import("./mission.mjs");
+          const m = result.metric, client = String(m.source ?? "").replace(/^native-/, "");
+          linkMark(missionDataHome(process.env), markScope(ROOT, process.env), { ...m, client }, args.session, result.mark);
+        } catch { /* best effort; unverified origin stores nothing */ }
+      }
       let found = "";
       if (command === "memory" && subcommand === "resume" && args.stage === undefined && typeof result === "string") {
         // Open findings of the project ride along with the resume, highest first, at most 5 lines.

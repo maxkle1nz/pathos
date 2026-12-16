@@ -381,6 +381,13 @@ console.log(JSON.stringify({ type: "result", subtype: "success", session_id: "se
 `);
   const res = box.runCli(["pool", "run", "claude", "--report", "RELATORIO.md", "--", "-p", "faça"], binEnv);
   assert.equal(res.status, 0, res.stderr);
+  const mid=res.stderr.match(/\[missao\] (pool-claude-[a-z0-9-]+) registrada/)[1];
+  const accounting=box.runCli(["n1nd","net","--mission",mid],binEnv);
+  assert.equal(accounting.status,0,accounting.stderr);
+  const ledger=JSON.parse(accounting.stdout);
+  assert.deepEqual(ledger.runs[0].attempts.map(a=>a.reason),["initial","report"]);
+  assert.equal(ledger.executorTokens,null);
+  assert.equal(ledger.coordinationTokens,null);
   assert.match(res.stderr, /\[vigia\] aviso relatorio: .*RELATORIO\.md não existe; retomada curta para gravar/);
   let seen = box.calls(log);
   assert.equal(seen.length, 2);
@@ -472,4 +479,52 @@ test("pool run: read-only missions skip the no-write warning; a write mission st
     ["codex", "--no-mission", "--", "exec", "-s", "workspace-write", "--json", "x"],
     ["claude", "--no-mission", "--", "-p", "x", "--output-format", "stream-json"],
   ]) assert.match(run(args), noWrite, args.join(" "));
+});
+
+test("new JSON report in explicit Claude writing avoids the second turn, preserves flags",async t=>{
+  const {earlyReportIndex,reportHint}=await import("../bin/pool.mjs");
+  const box=createSandbox(t);
+  box.addAccount("claude","a");
+  const params=["-p","Leia e execute brief.md","--model","test","--tools","Read,Write","--permission-mode","acceptEdits","--output-format","stream-json","--verbose"];
+  assert.equal(earlyReportIndex("claude",params),1);
+  for(const extra of [["--resume","private"],["--tools","Write"],["--permission-mode","plan"],["--output-format","json"],["--add-dir","other"]])
+    assert.equal(earlyReportIndex("claude",[...params,...extra]),-1);
+  assert.equal(earlyReportIndex("claude",["-p","hello","--model","test"]),-1);
+  assert.equal(earlyReportIndex("codex",["exec","-m","test","-s","workspace-write","build"]),5);
+  for(const name of ["../outside.json",".env","a\nb.json","a$1.json","bad.exe","missing/a.json"])
+    assert.equal(reportHint(box.workDir,join(box.workDir,name)),"");
+  const bin=box.fakeCli("claude",`
+import {writeFileSync} from "node:fs";
+const name=process.env.FAKE_NAME,argv=process.argv.slice(2);
+if(argv.includes("--resume")||!argv.includes("Read,Write")||!argv.some(x=>x.includes("grave também "+name)))process.exit(9);
+writeFileSync(name,name==="bad.json"?"{":'{"status":"done"}',{flag:"wx"});
+console.log(JSON.stringify({type:"result",session_id:"fake-session",usage:{input_tokens:2,output_tokens:1}}));
+`);
+  for(const [name,valid] of [["first.json",true],["bad.json",false]]){
+    const r=box.runCli(["pool","run","claude","--report",name,"--",...params],{...bin,FAKE_NAME:name});
+    assert.match(r.stderr,/report-at-start/);
+    assert.equal(r.status===0,valid,r.stderr);
+    assert.doesNotMatch(r.stderr,/retomada curta/);
+    assert.equal(readFileSync(join(box.workDir,name),"utf8"),valid?'{"status":"done"}':'{');
+    assert.equal(reportHint(box.workDir,join(box.workDir,name)),"");
+  }
+});
+
+test("pool records exact artifact acceptance without a second model",t=>{
+  const box=createSandbox(t);
+  box.addAccount("claude","a");
+  writeFileSync(join(box.workDir,"brief.md"),"Crie resumo.txt com o resultado pedido.\nLeia dados.json e some os valores de tentativas. Grave apenas o inteiro decimal.");
+  writeFileSync(join(box.workDir,"dados.json"),'{"tentativas":[7,4]}');
+  const bin=box.fakeCli("claude",`
+import {writeFileSync} from "node:fs";
+writeFileSync("resumo.txt","11",{flag:"wx"});
+writeFileSync("result.json",'{"valor":11,"arquivo":"resumo.txt","pendencias":"nenhuma"}',{flag:"wx"});
+console.log(JSON.stringify({type:"result",session_id:"fake-session",usage:{input_tokens:2,output_tokens:1}}));
+`);
+  const r=box.runCli(["pool","run","claude","--report","result.json","--","-p","Leia e execute brief.md","--model","test","--permission-mode","acceptEdits","--tools","Read,Write"],bin);
+  assert.match(r.stderr,/acceptance-plan soma ready[\s\S]*artifact-accepted/);
+  const id=r.stderr.match(/\[missao\] (pool-claude-[a-z0-9-]+) registrada/)[1];
+  const row=JSON.parse(box.runCli(["n1nd","net","--mission",id],bin).stdout).runs[0];
+  assert.equal(row.artifactAcceptance.status,"accepted");
+  assert.equal(row.attempts.length,1);
 });

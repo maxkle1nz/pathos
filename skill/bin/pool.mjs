@@ -1,3 +1,6 @@
+import { directReason } from "./n1nd-reasons.mjs";
+import { isReadRefusal } from "./n1nd-brief.mjs";
+import { writePromptIndex, readPromptIndex, readArgReason } from "./n1nd-read-args.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -28,7 +31,7 @@ import { codexEntries } from "./usage-native.mjs";
 import { readTailLines } from "./panorama-tail.mjs";
 import { claudeQuotaFromRateLimitEvent, readClaudeAccountQuota, resetSeconds, saveClaudeAccountQuota } from "./usage-quota.mjs";
 import {
-  archiveMission, assertSlug, createMissionHandoff, isPidAlive, missionDataHome, prepareMeasuredMission,
+  archiveMission, assertLocalDeliveryEligible, recordLocalDelivery, startMission, assertSlug, createMissionHandoff, isMissionActive, isPidAlive, missionDataHome, prepareMeasuredMission,
   recordMissionProfile, recordMissionRun, registerMeasuredMission,
 } from "./mission.mjs";
 import { createMissionStream } from "./mission-measurement.mjs";
@@ -102,9 +105,11 @@ const CODEX_EXEC_ONLY_BOOLEAN_FLAGS = new Set([
 ]);
 
 const CLAUDE_VALUE_FLAGS = new Set([
+  "--setting-sources",
+  "--effort",
   "--model", "--output-format", "--input-format", "--system-prompt",
   "--append-system-prompt", "--permission-mode", "--permission-prompt-tool",
-  "--max-turns", "--max-budget-usd", "--json-schema", "--fallback-model",
+  "--autocompact", "--max-turns", "--max-budget-usd", "--json-schema", "--fallback-model",
   "--agents", "--mcp-config", "--plugin-dir", "--plugin-url",
   "--session-id", "--add-dir", "--allowedTools", "--allowed-tools",
   "--disallowedTools", "--disallowed-tools", "--tools",
@@ -179,7 +184,7 @@ Mostra a variável de ambiente da conta escolhida.`,
 
 @assemble:<arquivo.jobs.json> autoriza criar novos arquivos locais e envia apenas exceções ao modelo.
 Com um único pedido @jobs:<arquivo.jobs.json>, PATHOS busca operações aceitas antes de chamar o modelo.
-Use exec -m <modelo> ou -p --model <modelo> sem --mission e --report. Consulte pathos n1nd --help.
+Para @jobs, @brief e @assemble use exec -m <modelo> ou -p --model <modelo> sem --mission e --report. Em --leitura use -s read-only no Codex ou --permission-mode plan no Claude. Lotes locais aceitam saída direta. Para lotes mistos use --report novo ou --mission aberta. Consulte pathos n1nd --help.
 Executa o CLI na conta com mais folga e troca automaticamente se a cota esgotar, retomando a mesma sessão quando possível.
 Por padrão, registra uma missão e arquiva o uso na saída. --mission <id> vincula uma missão existente para fechamento manual. --no-mission dispensa o registro.
 
@@ -876,6 +881,20 @@ function mirrorFileNames(tool, mainHome) {
   return [...names];
 }
 
+// Only the managed block comes from the runtime. Never replace a custom
+// agent policy or copy the owner's global rules into an agent-only profile.
+function currentAgentRules(text) {
+  const open = "<!-- pathos-guidance -->", close = "<!-- /pathos-guidance -->";
+  const start = text.indexOf(open), end = text.indexOf(close);
+  if (start < 0 && end < 0) return text;
+  if (start < 0 || end < start || start !== text.lastIndexOf(open) || end !== text.lastIndexOf(close))
+    throw Error("Ambiguous managed PATHOS guidance in agent rules");
+  const block = readFileSync(new URL("../references/agent-sync.md", import.meta.url), "utf8").trim();
+  if (!block.startsWith(open) || !block.endsWith(close)) throw Error("Invalid PATHOS guidance");
+  const eol = text.slice(start, end).includes("\r\n") ? "\r\n" : "\n";
+  return text.slice(0, start) + block.replace(/\r?\n/g, eol) + text.slice(end + close.length);
+}
+
 export function syncToolConfigs(tool, config, { env = process.env, stderr = process.stderr } = {}) {
   const list = config[tool] ?? [];
   const mainHome = findMainHome(tool, config);
@@ -893,7 +912,7 @@ export function syncToolConfigs(tool, config, { env = process.env, stderr = proc
     let accFiles = files;
     if (acc.agentOnly) {
       if (rulesText === null) {
-        rulesText = existsSync(agentRulesPath(env)) ? readFileSync(agentRulesPath(env), "utf8") : false;
+        rulesText = existsSync(agentRulesPath(env)) ? currentAgentRules(readFileSync(agentRulesPath(env), "utf8")) : false;
       }
       if (rulesText === false) {
         if (!warned) {
@@ -1309,7 +1328,7 @@ export function buildResumeArgs(tool, originalArgs, sessionId, continuation) {
       i += 1;
       continue;
     }
-    if (!afterDash && arg.startsWith("-")) {
+    if (!afterDash && arg.startsWith("-") && !arg.startsWith("- ")) {
       flags.push(arg);
     }
   }
@@ -1334,10 +1353,45 @@ function findPromptIndex(tool, out) {
       i += 1;
       continue;
     }
-    if (!afterDash && arg.startsWith("-")) continue;
+    if (!afterDash && arg.startsWith("-") && !arg.startsWith("- ")) continue;
     promptIdx = i;
   }
   return promptIdx;
+}
+
+// Only disclose the already requested, new workspace report to its writer.
+// Do not change tool permissions, routing, read-only output or the retry policy.
+export function earlyReportIndex(tool,args){
+  if(tool!=="claude")return writePromptIndex(tool,args);
+  const kept=[],indices=[],seen=new Set();
+  for(let i=0;i<args.length;i++){
+    const a=args[i];
+    if(["--verbose","--output-format","--tools"].includes(a)){
+      if(seen.has(a))return -1;
+      seen.add(a);
+      if(a==="--output-format" && args[++i]!=="stream-json")return -1;
+      if(a==="--tools"){
+        const names=args[++i]?.split(",")??[];
+        if(!names.includes("Write") || new Set(names).size!==names.length ||
+           names.some(n=>!["Read","Write","Edit","Glob","Grep","Bash"].includes(n)) ||
+           (args[i+1]!==undefined && !args[i+1].startsWith("-")))return -1;
+      }
+      continue;
+    }
+    kept.push(a);indices.push(i);
+  }
+  if(seen.has("--verbose")!==seen.has("--output-format"))return -1;
+  const idx=indices[writePromptIndex(tool,kept)];
+  return idx!==undefined && idx===findPromptIndex(tool,args)?idx:-1;
+}
+export function reportHint(root,target){
+  if(!target)return "";
+  const rel=relative(root,target).replaceAll("\\","/");
+  if(rel.length>200 || !/^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.(json|md|txt)$/i.test(rel) ||
+     rel.includes("..") || rel.split("/").some(p=>/[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(p)))return "";
+  try{checkNewReport(target);}catch{return "";}
+  const format=/\.json$/i.test(rel)?" em JSON válido":"";
+  return "\n\nPATHOS --report: grave também "+rel+format+" antes de encerrar, com entrega, números e pendências. Preserve o formato e os limites do briefing. Se houver conflito ou o arquivo já existir, não sobrescreva e avise.";
 }
 
 // Phase 1 of the destructive guard: every mission prompt carries the delete/kill rules. Stdin prompts ("-") are left alone.
@@ -1611,6 +1665,7 @@ async function noteMissionRun(mission, fields, { env, stderr, nowFn }) {
   try {
     await recordMissionRun(mission, fields, { env, now: nowFn() });
   } catch (err) {
+    if(err.code==="N1ND_DELIVERED")throw err;
     stderr.write(`[pool] conta não gravada na missão ${mission}: ${err.message}
 `);
   }
@@ -1628,14 +1683,114 @@ function poolWorkspace(tool, args, cwd) {
   return resolve(cwd, workspace);
 }
 
-export async function runPool(tool,rawChildArgs,options={}){
-  const {runResult}=await import("./n1nd-results.mjs");
-  return runResult(tool,poolWorkspace(tool,rawChildArgs,options.cwd??process.cwd()),options.env??process.env,
-    env=>runPoolMeasured(tool,rawChildArgs,{...options,env,guardInbox:options.guardInbox===undefined?
-      ((options.env??process.env)===process.env && process.env.PATHOS_GUARD_INBOX!=="0"?defaultGuardInbox:null):options.guardInbox}));
+// Obligations of a local N1ND delivery. Throws before anything is written: a promise that cannot be kept fails closed.
+function planLocalDelivery({ tool, mission, noMission, report, cwd, env }) {
+  if (noMission && mission !== null) throw new Error("Use --mission ou --no-mission.");
+  let reportPath = report ? resolve(cwd, report) : null;
+  let explicit = null;
+  let registrationId = null;
+  if (mission !== null) {
+    assertSlug(mission, "mission");
+    if (!isMissionActive(mission, env)) throw new Error(`Missão ${mission} não está ativa; a entrega local exige missão aberta.`);
+    const active=readPoolMission(mission,env);
+    if(!active?.workspace || resolve(active.workspace)!==resolve(cwd)) throw new Error("O workspace da missão difere da pasta atual.");
+    assertLocalDeliveryEligible(active,{client:tool,workspace:cwd});
+    registrationId=active.registrationId;
+    const registered = missionReportPath(mission, env);
+    if (!registered) throw new Error(`Missão ${mission} sem relatório registrado; a entrega local não tem onde gravar.`);
+    const key = (p) => process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
+    if (reportPath && key(reportPath) !== key(registered)) throw new Error(`--report difere do relatório da missão ${mission}.`);
+    reportPath = registered;
+    explicit = mission;
+  }
+  if (reportPath) checkNewReport(reportPath);
+  return { explicit, registrationId, report: reportPath, auto: mission === null && !noMission && reportPath !== null };
 }
 
+function checkNewReport(reportPath) {
+    if (lstatSync(reportPath, { throwIfNoEntry: false })) throw new Error(`Relatório já existe e não será sobrescrito: ${reportPath}`);
+    for(let dirName=dirname(reportPath);;dirName=dirname(dirName)){
+      const dir = lstatSync(dirName, { throwIfNoEntry: false });
+      if (!dir || dir.isSymbolicLink() || !dir.isDirectory()) throw new Error(`Pasta do relatório ausente ou é um link: ${dirname(reportPath)}`);
+      if(dirname(dirName)===dirName)break;
+    }
+}
+
+// "wx" creates exclusively and never follows a link at the final component.
+function writeLocalReport(path, text) {
+  checkNewReport(path);
+  writeFileSync(path, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  if (!lstatSync(path).isFile()) throw new Error(`Relatório não é um arquivo regular: ${path}`);
+}
+
+// Registers the automatic mission the model flow would have: file, workspace and pid, but no account, model or session.
+async function openLocalAutoMission({ tool, plan, cwd, env, nowFn }) {
+  const hash = createHash("sha256").update(JSON.stringify([tool, plan.report])).update(randomUUID()).digest("hex").slice(0, 12);
+  const id = `pool-${tool}-${nowFn().toString(36)}-${hash}`;
+  const record=startMission({
+    id, workspace: cwd, agent: `${tool}:${process.pid}`, automaticPool: true, report: plan.report,
+  }, { cwd, env });
+  return record;
+}
+
+// Shared by single reads and formal lists: obligations first, then report/mission receipt, then stdout.
+async function deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request,text,operation,receiptHash,label}){
+  const {recipeScope}=await import("./n1nd.mjs");
+  const pm=await import("./n1nd-pool.mjs");
+  const meter=pm.attempt(tool,cwd,env,true,await pm.coordinator(env));
+  let delivered=false;
+  try{
+    const plan=planLocalDelivery({tool,mission,noMission,report,cwd,env});
+    if(env.n1ndRun)env.n1ndRun.receipt=receiptHash;
+    const auto=plan.auto?await openLocalAutoMission({tool,plan,cwd,env,nowFn}):null;
+    try{
+      if(plan.explicit || auto){
+        env.n1ndRun?.bindMission?.(plan.explicit ?? auto.id,plan.registrationId ?? auto?.registrationId);
+        await recordLocalDelivery(plan.explicit ?? auto.id,{
+          client:tool, workspace:cwd, registrationId:plan.registrationId ?? auto.registrationId,
+          reportPath:plan.report, text, request, operation,
+          origin:recipeScope(cwd,env).origin, write:writeLocalReport
+        },{env,now:nowFn()});
+      }else if(plan.report)writeLocalReport(plan.report,text);
+      stderr.write("[n1nd local] "+label+"\n");
+      stdout.write(text);
+      delivered=true;
+    }finally{
+      if(auto){
+        delivery.registered = true;
+        try{await archiveMission(auto.id,{env,exitCode:delivered?0:1,local:true,stderr});}
+        catch(err){delivered=false;throw err;}
+      }
+    }
+    if(plan.report)stderr.write(`[pool] relatório local gravado em ${plan.report} (sha256:${createHash("sha256").update(text).digest("hex")}).\n`);
+    if(plan.explicit)stderr.write(`[pool] missão ${plan.explicit} segue aberta: feche com pathos mission done ${plan.explicit} após conferir o relatório.\n`);
+  }finally{await meter.finish(delivered);}
+}
+
+// JANITOR-POOL-BEGIN
+export async function runPool(tool, rawChildArgs, options = {}) {
+  const { runResult } = await import("./n1nd-results.mjs");
+  const workspace = poolWorkspace(tool, rawChildArgs, options.cwd ?? process.cwd());
+  const delivery = { registered: Boolean(options.mission) };
+  const code = await runResult(tool, workspace, options.env ?? process.env,
+    env => runPoolMeasured(tool, rawChildArgs, { ...options, env, delivery,
+      guardInbox: options.guardInbox === undefined ?
+        ((options.env ?? process.env) === process.env && process.env.PATHOS_GUARD_INBOX !== "0" ?
+          defaultGuardInbox : null) : options.guardInbox }));
+  if (code === 0 && !delivery.registered) {
+    const stderr = options.stderr ?? process.stderr;
+    try {
+      const { poolDelivery } = await import("./janitor.mjs");
+      await poolDelivery(workspace, "PoolDone", stderr);
+    } catch { stderr.write("PATHOS warning: JANITOR delivery review incomplete.\n"); }
+  }
+  return code;
+}
+// JANITOR-POOL-END
+
 async function runPoolMeasured(tool, rawChildArgs, {
+  specialistPermit = null,
+  delivery,
   account = null,
   allowPaid = false,
   allowWindowsUac = false,
@@ -1656,12 +1811,183 @@ async function runPoolMeasured(tool, rawChildArgs, {
   guardInbox = env === process.env && env.PATHOS_GUARD_INBOX !== "0" ? defaultGuardInbox : null,
 } = {}) {
   assertTool(tool);
+  // A mission or report obligation joins the local path only with plain options; anything else keeps the model flow.
+  const plainOptions = (readOnly && !allowPaid && watchSilenceSec === null && (profile === null || normalizeProfile(profile)) &&
+    (account === null || loadPoolConfig(env)[tool]?.some(a=>a.name===account && !a.paid)));
+  const promptIndex = readOnly && !allowPaid && plainOptions && env.PATHOS_N1ND_AUTO !== "0"
+    ? readPromptIndex(tool,rawChildArgs) : -1;
+  const canonicalRead = promptIndex >= 0;
+  const readRequest = canonicalRead ? rawChildArgs[promptIndex] : "";
+  // Record one routing decision per run, even if an account fails and the pool retries.
+  const route=(reason,local=0,remote=0)=>{
+    if(env.n1ndRun)env.n1ndRun.route=reason==="child-args"
+      ? {reason,kind:readArgReason(tool,rawChildArgs)}
+      : reason==="no-match" ? {reason,kind:directReason(readRequest,{choice:"direct"})}
+      : {reason,local,remote};
+  };
+  const prose=canonicalRead && readRequest.length<=4096 &&
+    (await import("./n1nd.mjs")).splitReadMission(readRequest);
+  const list=canonicalRead && (Boolean(prose) || /^[-*] \S/.test(readRequest));
+  route(env.PATHOS_N1ND_AUTO==="0"?"disabled":!readOnly?"write-or-unspecified":
+    allowPaid||!plainOptions?"options":!canonicalRead?"child-args":
+    list?(mission||report?"list-unresolved":"list-no-report"):"no-match");
+  let collectWriteReport = false, teamSlot;
+  const { groupSlot,groupRequest,reportBatch,nextSlot,discoverTeam } = await import("./n1nd-group.mjs");
+  const { teamKey,teamMembers,reserveBatch,identity,noteCandidate } = await import("./n1nd-results.mjs");
+  const candidate=!report && !mission && !noMission && !readOnly && !allowPaid && watch &&
+    env.n1ndRun && env.PATHOS_N1ND_AUTO!=="0" && identity(env) ? writePromptIndex(tool,rawChildArgs) : -1;
+  const team=candidate>=0 ? discoverTeam(rawChildArgs[candidate]) : null;
+  if(candidate>=0 && !team && noteCandidate(missionDataHome(env),env.n1ndRun))
+    stderr.write("[N1ND] Escritas simultâneas. Se forem da mesma equipe, use Equipe: nome 1/2 na primeira linha da próxima delegação.\n");
+  const batch=team ? {...reportBatch(team.group+"-team.auto"+team.total+".md"),position:team.index} : reportBatch(report);
+  if(batch){
+    if(mission || readOnly || allowPaid || !watch || !env.n1ndRun || env.PATHOS_N1ND_AUTO==="0" ||
+       writePromptIndex(tool,rawChildArgs)<0)
+      throw Error("Lote automático requer escrita explícita, vigia e métricas do N1ND em uma nova missão.");
+    const home=missionDataHome(env), key=teamKey(cwd,batch.group,env.PATHOS_N1ND_ORIGIN);
+    const {compareLocal}=await import("./n1nd.mjs");
+    const {briefFileRequest}=await import("./n1nd-brief-file.mjs");
+    const prompt=rawChildArgs[writePromptIndex(tool,rawChildArgs)];
+    const brief=briefFileRequest(prompt);
+    let source=null;
+    if(brief) try { source=compareLocal(cwd,[brief],1,[],65536n,true).sha256[0]; } catch {}
+    if(team && brief && !source) throw Error("Briefing de equipe indisponível. Confira o arquivo antes de delegar.");
+    const fingerprint=brief && !source ? null :
+      createHash("sha256").update(JSON.stringify([prompt,source])).digest("hex");
+    report=reserveBatch(home,key,batch,env.n1ndRun,nextSlot,
+      file=>checkNewReport(resolve(cwd,file)),fingerprint,(file,digest)=>{
+        if(compareLocal(cwd,[file],1,[],32768n).sha256[0]!==digest)
+          throw Error("Relatório já entregue diverge do recibo. Revise antes de retomar.");
+      });
+    stderr.write("[N1ND] report-slot "+report+"\n");
+    env.n1ndRun.batch=async()=>{
+      const {combineReports}=await import("./n1nd-brief-file.mjs");
+      const expected=teamMembers(home,key);
+      const text=await combineReports(cwd,"Consolide entregas: "+batch.files.join(", "),expected);
+      writeLocalReport(resolve(cwd,batch.summary),text);
+      stderr.write("[N1ND] auto-summary "+batch.summary+"\n");
+      return createHash("sha256").update(text).digest("hex");
+    };
+  }
+  // Preserve the entire write instruction and its permissions. No script or edit runs here.
+  if (!readOnly && !allowPaid && env.PATHOS_N1ND_AUTO !== "0") {
+    const index = writePromptIndex(tool, rawChildArgs);
+    if (index >= 0) {
+      route("write");
+      const { writeReads } = await import("./n1nd-write-split.mjs");
+      const { readBrief, reportInstruction } = await import("./n1nd-brief-file.mjs");
+      const body = await readBrief(cwd, rawChildArgs[index]);
+      const reads = writeReads(body ?? rawChildArgs[index]);
+      const target = report ? resolve(cwd, report) : mission ? missionReportPath(mission, env) : null;
+      if (batch && lstatSync(target,{throwIfNoEntry:false})) throw Error("Relatório reservado já existe.");
+      if (watch && target && !lstatSync(target, {throwIfNoEntry:false}) && /\.(md|txt)$/i.test(target)) {
+        checkNewReport(target);
+        collectWriteReport = true;
+        teamSlot = groupSlot(report);
+      }
+      if (reads.length) {
+        const { localCatalog } = await import("./n1nd.mjs");
+        const values = [];
+        const versions = new Map();
+        for (const request of reads) {
+          let result;
+          try { result = localCatalog(cwd, env, request); }
+          catch (error) { if (isReadRefusal(error)) throw error; break; }
+          const { answer, receipt } = result ?? {};
+          const ref = receipt?.refs?.[0];
+          if (receipt?.route !== "local" || receipt.refs?.length !== 1 || !ref ||
+              !["sha256/v1","lines/v1","bytes/v1"].includes(receipt.operation) ||
+              !answer || receipt.answerSha256 !== createHash("sha256").update(JSON.stringify(answer)).digest("hex") ||
+              (versions.has(ref.path) && versions.get(ref.path) !== ref.sha256)) break;
+          versions.set(ref.path, ref.sha256);
+          values.push([receipt.operation.split("/")[0], answer]);
+        }
+        if (values.length === reads.length) {
+          const note = "\n\nN1ND pre-edit verified. Use these values directly for unchanged inputs. Check the output against these values instead of rerunning source commands. Recompute if inputs changed or independent checks were requested. Not post-edit validation. " + JSON.stringify(values);
+          rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + note : arg);
+          route(body ? "brief-preflight" : "write-preflight", values.length, 1);
+        }
+      }
+      if (collectWriteReport) rawChildArgs = rawChildArgs.map((arg,i) => i === index ? arg + reportInstruction : arg);
+    }
+  }
+  if(canonicalRead && /^(?:Confira o formato dos relatórios|Check report formats):/iu.test(readRequest.trim())){
+    const {reviewIndex}=await import("./n1nd-brief-file.mjs");
+    const text=await reviewIndex(cwd,readRequest);
+    if(!text)throw Error("Pedido de formato inválido.");
+    route("local",JSON.parse(text).reports.length);
+    await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+      text,operation:"report-format/v1",receiptHash:createHash("sha256").update(text).digest("hex"),label:"report-format/v1"});
+    return 0;
+  }
+  const group = canonicalRead && groupRequest(readRequest);
+  let expected;
+  if (group) {
+    if (!env.n1ndRun) throw Error("Sem recibos de grupo. Indique os arquivos com Consolide as entregas.");
+    expected=teamMembers(missionDataHome(env),teamKey(cwd,group,env.PATHOS_N1ND_ORIGIN));
+  }
+  const teamRequest = group ? "Consolide entregas: " + groupSlot(group+".1of"+expected.length+".md").files.join(", ") : canonicalRead && (/^(?:consolide (?:as )?entregas|combine deliveries):/iu.test(readRequest.trim())
+    ? readRequest : await (await import("./n1nd-brief-file.mjs")).readBrief(cwd, readRequest, true));
+  if (teamRequest) {
+    const { combineReports } = await import("./n1nd-brief-file.mjs");
+    const text = await combineReports(cwd, teamRequest,expected);
+    if (!text) throw Error("Pedido de consolidação incompleto.");
+    route("consolidated",1);
+    await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+      text,operation:"deliveries/v1",receiptHash:createHash("sha256").update(text).digest("hex"),label:"deliveries/v1"});
+    return 0;
+  }
+  if (canonicalRead && !list && readRequest.length <= 600 && !/[\r\n]/.test(readRequest)) {
+    // Use the same anchored operations as advise, without an extra prefix filter.
+    const { localCatalog } = await import("./n1nd.mjs");
+    const result = localCatalog(cwd,env,readRequest);
+    if(result){
+      const text=JSON.stringify(result.answer);
+      const {receipt}=result;
+      if(receipt?.route!=="local" || !text || receipt.answerSha256!==createHash("sha256").update(text).digest("hex"))
+        throw new Error("Resposta local sem prova válida.");
+      route("local",1);
+      await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+        text:text+"\n",operation:receipt.operation,
+        receiptHash:receipt.promptSha256??receipt.answerSha256,label:receipt.operation+(receipt.transferred?" transferred":"")});
+      return 0;
+    }
+  }
+  const optionsMission=mission;
+  let partialPlan, mixed;
+  // Formal list: 2-12 "- "/"* " lines, delivered locally only when every line resolves locally.
+  if (list && readRequest.length<=4096) {
+    let packet=null, countDelivery;
+    try{
+      const {lightMissionPlan}=await import("./mission-plan.mjs");
+      packet=await lightMissionPlan(missionDataHome(env),readRequest,{cwd,env,complete:true,onPartial:plan=>{partialPlan=plan;},deferCount:fn=>{countDelivery=fn;}});
+    }catch(error){if(isReadRefusal(error))throw error;packet=null;}
+    if(packet){
+      route("local",packet.routing.local);
+      await deliverLocalText({delivery,tool,mission,noMission,report,cwd,env,stdout,stderr,nowFn,request:readRequest,
+        text:JSON.stringify(packet)+"\n",operation:"light/v1",receiptHash:packet.resultSha256,
+        label:`light ${packet.routing.local} results ${packet.resultSha256}`});
+      try { await countDelivery?.(); } catch { /* A metrics failure cannot revoke delivery. */ }
+      return 0;
+    }
+  }
+  // Mixed list: local reads stay local, only simple independent questions reach the model. Any ineligible request keeps the model flow untouched.
+  if (partialPlan && (mission || report || prose)) {
+    const { prepareMixedLight } = await import("./mission-plan.mjs");
+    mixed = await prepareMixedLight(readRequest, { cwd, env, partialPlan });
+    if (mixed) {
+      route("mixed",mixed.local,mixed.items-mixed.local);
+      planLocalDelivery({ tool, mission, noMission, report, cwd, env });
+      rawChildArgs = rawChildArgs.map((arg,index)=>index===promptIndex?mixed.prompt:arg);
+    }
+  }
   if (!mission && !report && env.PATHOS_N1ND_AUTO !== "0" &&
       /^(copy function |copie a fun|(?:find|locate|busque|localize|procure|encontre) |(?:compare|comparar|verify|verifique|confira) sha-?256 )/i.test(rawChildArgs.at(-1) || "")) {
     const { copyRequest, executeCopy } = await import("./n1nd-auto.mjs");
     const job = copyRequest(tool, rawChildArgs, cwd);
     if (job && (!readOnly || job.files || job.literal)) {
       const poolMeter=await import("./n1nd-pool.mjs");
+      route("other-local");
       const meter=poolMeter.attempt(tool,job.root,env,true,await poolMeter.coordinator(env));
       let result;
       try {
@@ -1677,28 +2003,44 @@ async function runPoolMeasured(tool, rawChildArgs, {
   }
   // Only a dedicated, complete job prompt may short-circuit model dispatch.
   // Fail closed on extra prompts, stdin, resume and output/mission obligations.
-  if (rawChildArgs.some(arg => /^@(jobs|assemble):/.test(arg))) {
-    const { jobsFile, dispatchJobs, dispatchAssembly } = await import("./n1nd.mjs");
+  if (rawChildArgs.some(arg => /^@(jobs|assemble|brief):/.test(arg))) {
+    const { jobsFile, dispatchJobs, dispatchAssembly, prepareBrief } = await import("./n1nd.mjs");
     const last = rawChildArgs.at(-1);
+    const brief = last.startsWith("@brief:");
+    if (brief && (!readOnly || allowPaid)) throw new Error("@brief requires --leitura without --allow-paid.");
     const assemble = last.startsWith("@assemble:");
     if (assemble && readOnly) throw new Error("@assemble authorizes local writes and requires a writable workspace.");
-    const file = jobsFile(last.replace(/^@assemble:/, "@jobs:"));
+    const file = brief ? last.slice(7) : jobsFile(last.replace(/^@assemble:/, "@jobs:"));
     const flags = rawChildArgs.slice(1, -1);
     const allowed = tool === "codex" ? ["-m", "--model", "-C", "--cd"] : ["--model"];
     const names = flags.filter((_, i) => i % 2 === 0);
     const models = names.filter(arg => arg === "-m" || arg === "--model");
     if (!file || report !== null || mission !== null || models.length !== 1 || names.length > 2 || rawChildArgs[0] !== (tool === "codex" ? "exec" : "-p")
-        || flags.length % 2 || flags.some((arg, i) => i % 2 ? (!arg.trim() || /^(?:-|@jobs:|@assemble:)/.test(arg)) : !allowed.includes(arg)))
-      throw new Error("Use exec -m <model> or -p --model <model> with one @jobs:<file.jobs.json>, without mission/report.");
+        || flags.length % 2 || flags.some((arg, i) => i % 2 ? (!arg.trim() || /^(?:-|@jobs:|@assemble:|@brief:)/.test(arg)) : !allowed.includes(arg)))
+      throw new Error("Use exec -m <model> or -p --model <model> with one @jobs:<file.jobs.json> or @brief:<file.brief.json>, without mission/report.");
     const root=poolWorkspace(tool,rawChildArgs,cwd);
     const pm=await import("./n1nd-pool.mjs");
     const local=pm.attempt(tool,root,env,true,await pm.coordinator(env));
     let prompt,completed=false;
     try{
-      prompt=(assemble ? dispatchAssembly : dispatchJobs)(file,root,{...env,PATHOS_N1ND_CLIENT:tool},stdout,stderr);
+      if (brief) {
+        const result = await prepareBrief(file, root);
+        if (result.receipt.route === "local") {
+          if (!result.answer || typeof result.answer !== "object" || !result.receipt.operation) throw new Error("Missing local result");
+          route("other-local");
+          stderr.write(`[n1nd brief] local ${result.receipt.operation} ${result.receipt.promptSha256}\n`);
+          stdout.write(JSON.stringify(result.answer) + "\n");
+          completed = true;
+          return 0;
+        }
+        prompt = result.prompt;
+        stderr.write(`[n1nd brief] ${result.receipt.promptSha256} ${result.receipt.promptBytes} bytes\n`);
+      } else {
+        prompt=(assemble ? dispatchAssembly : dispatchJobs)(file,root,{...env,PATHOS_N1ND_CLIENT:tool},stdout,stderr);
+      }
       completed=true;
     }finally{await local.finish(completed);}
-    if (!prompt) return 0;
+    if (!prompt) { route("other-local"); return 0; }
     const limits = tool === "codex" ? ["-s", "read-only"] : ["--tools", "", "--permission-mode", "plan"];
     rawChildArgs = [...rawChildArgs.slice(0, -1), ...limits, prompt];
     readOnly = true;
@@ -1733,6 +2075,49 @@ async function runPoolMeasured(tool, rawChildArgs, {
     throw new Error(`pool: nenhuma conta ${tool} disponivel para este pedido (login, modelo ${model || "padrao"}, teto ou conta manual). ${formatRunAvailability(collectPoolStatus({ env, nowMs: nowFn() }), allowPaid)}`);
   }
 
+  let reviewMemory;
+  // Preserve tool/output restrictions. The hint only supplies the base for an explicit review brief.
+  if(readOnly && !allowPaid && env.PATHOS_N1ND_AUTO!=="0" && !order[0].paid &&
+     typeof report==="string" && /-review\.json$/i.test(report) &&
+     !selectedArgs.some(s=>/^(?:resume|--resume|-r|--continue|--add-dir|--cd|-C)(?:=|$)/.test(s))){
+    const i=findPromptIndex(tool,selectedArgs);
+    if(i>=0)try{
+      const {reviewHint}=await import("./n1nd-brief-file.mjs");
+      const hint=await reviewHint(cwd,selectedArgs[i]);
+      if(hint){
+        selectedArgs[i]+=hint.note;
+        stderr.write("[N1ND] review-base "+hint.count+"\n");
+        if(env.n1ndRun){
+          env.n1ndRun.reviewRefs=hint.count;
+          const {prepareReview}=await import("./n1nd-results.mjs");
+          reviewMemory=await prepareReview(missionDataHome(env),cwd,env.PATHOS_N1ND_ORIGIN,env.n1ndRun,hint);
+          selectedArgs[i]+=reviewMemory.note;
+        }
+      }
+    }catch{ /* Optional metadata cannot block the original review. */ }
+  }
+  let earlyJson=false,checkArtifact;
+  if(!readOnly && !allowPaid && !order[0].paid && watch && !collectWriteReport && !batch &&
+     env.PATHOS_N1ND_AUTO!=="0" && (report || mission)){
+    const i=earlyReportIndex(tool,selectedArgs);
+    if(i>=0){
+      const target=report?resolve(cwd,report):missionReportPath(mission,env);
+      const hint=reportHint(cwd,target);
+      if(hint){
+        if(env.n1ndRun && /\.json$/i.test(target)){
+          const {prepareAcceptance}=await import("./n1nd-brief-file.mjs");
+          checkArtifact=await prepareAcceptance(cwd,selectedArgs[i],relative(cwd,target));
+          if(checkArtifact){
+            stderr.write("[N1ND] acceptance-plan "+checkArtifact.operation+" "+(checkArtifact.ready?"ready":"review")+"\n");
+            if(checkArtifact.ready)selectedArgs[i]+="\n\nPATHOS: verificação local de "+checkArtifact.operation+" preparada. Preserve as fontes e o formato pedido. Sinalize divergências.";
+          }
+        }
+        selectedArgs[i]+=hint;
+        earlyJson=/\.json$/i.test(target);
+        stderr.write("[N1ND] report-at-start\n");
+      }
+    }
+  }
   const guarded = injectGuardBlock(tool, applyProfileArgs(tool, selectedArgs, activeProfile));
   const childArgs = guarded.args;
   if (!guarded.injected) stderr.write("[pool] guarda: prompt via stdin ou ausente; bloco de apagar/matar não injetado.\n");
@@ -1769,7 +2154,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
       stderr.write(`[pool] missão automática não preparada: ${err.message}\n`);
     }
   }
-  const stream = autoRecord ? createMissionStream(model, env) : null;
+  if(mission && env.n1ndRun)env.n1ndRun.bindMission?.(mission,autoRecord?.registrationId ?? readPoolMission(mission,env)?.registrationId);
+  const stream = autoRecord || tool === "claude" ? createMissionStream(model, env) : null;
   if (mission && !autoRecord) {
     try {
       await recordMissionProfile(mission, activeProfile, { env });
@@ -1780,8 +2166,9 @@ async function runPoolMeasured(tool, rawChildArgs, {
 
   const reportPath = report ? resolve(cwd, report) : (mission ? missionReportPath(mission, env) : null);
   // Capture only when the report was asked for: an explicit --report, or a watched mission.
-  const captureReport = Boolean(reportPath && !expectWrites && (watch || report));
-  const captureDir = captureReport && tool === "codex" ? mkdtempSync(join(tmpdir(), "pathos-report-")) : null;
+  const inlineMixed=Boolean(mixed && prose && !report && !optionsMission);
+  const captureReport = inlineMixed || Boolean(reportPath && !expectWrites && (watch || report || mixed));
+  const captureDir = (captureReport || collectWriteReport) && tool === "codex" ? mkdtempSync(join(tmpdir(), "pathos-report-")) : null;
   const captureFile = captureDir ? join(captureDir, "last-message.txt") : null;
   if (captureFile) {
     const pos = childArgs.indexOf("exec");
@@ -1794,6 +2181,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
   let currentArgs = childArgs;
   let currentCwd = cwd;
   let activeSessionId = null;
+  let attemptReason = "initial";
 
   const inboxWrites = [];
   const onWatchSignal = (signal) => {
@@ -1802,9 +2190,27 @@ async function runPoolMeasured(tool, rawChildArgs, {
   };
   const finish = async (code) => {
     await Promise.allSettled(inboxWrites);
-    if (autoRegistered) {
+    if (code===0 && teamSlot && env.n1ndRun) {
       try {
-        await archiveMission(mission, { env, exitCode: code, stream: stream.out, stderr });
+        const { compareLocal }=await import("./n1nd.mjs");
+        const { finalReport }=await import("./n1nd-brief-file.mjs");
+        const chunks=[];
+        const digest=compareLocal(cwd,[report],1,chunks,32768n).sha256[0];
+        if (!finalReport(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)))) throw Error();
+        env.n1ndRun.group={key:teamKey(cwd,teamSlot.group,env.PATHOS_N1ND_ORIGIN),index:teamSlot.index,total:teamSlot.total,digest};
+      } catch { if(batch) code=1; stderr.write("[N1ND] Entrega fora do grupo. Confira formato e origem.\n"); }
+    }
+    if(code===0 && checkArtifact && env.n1ndRun?.mission){
+      env.n1ndRun.artifact=checkArtifact();
+      stderr.write("[N1ND] artifact-"+env.n1ndRun.artifact.status+"\n");
+    }
+    if (autoRegistered) {
+      delivery.registered = true;
+      try {
+        const archive=await archiveMission(mission, { env, exitCode: code, stream: stream.out, stderr });
+        if(env.n1ndRun && archive?.archived && archive.mission?.registrationId===autoRecord.registrationId &&
+           autoRecord.registrationId && !env.n1ndRun.sessionConflict && !rawChildArgs.some(a=>/^(?:resume|--resume|--continue|-c|-r|--session-id)(?:=|$)/.test(a)))
+          env.n1ndRun.archive=archive.mission;
       } catch (err) {
         stderr.write(`[pool] missão ${mission} não arquivada: ${err.message}\n`);
       }
@@ -1845,6 +2251,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
       if (tool === "codex" || tool === "claude") childEnv.PATHOS_N1ND_CLIENT = tool;
       if (mission) childEnv.PATHOS_MISSION = mission;
       if (noMission) delete childEnv.PATHOS_MISSION;
+      // Pool IDs are not Specialist mission IDs. Only resume an explicitly selected area.
+      if (!childEnv.PATHOS_SPECIALIST_MISSION) childEnv.PATHOS_SPECIALIST_NOTICE = "0";
       const resolvedBin = resolveCliBinary(tool, childEnv);
       const run = { client: tool, account: acc };
       if (mission && !autoRecord) await noteMissionRun(mission, run, { env, stderr, nowFn });
@@ -1863,9 +2271,11 @@ async function runPoolMeasured(tool, rawChildArgs, {
         }
         await noteMissionRun(mission, { ...run, pid, sessionId: activeSessionId }, { env, stderr, nowFn });
       } : null;
+      if(env.n1ndRun)env.n1ndRun.reason=attemptReason;
       const attemptStartMs = nowFn();
       if (captureFile) rmSync(captureFile, { force: true });
       const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
+      if (tool === "claude") stream.seedResume(acc.home,currentCwd,currentArgs);
       let streamSessionId = null;
       const poolMeter=await import("./n1nd-pool.mjs");
       const n1ndMeter=poolMeter.attempt(tool,workspace??currentCwd,env,false,await poolMeter.coordinator(env));
@@ -1873,23 +2283,25 @@ async function runPoolMeasured(tool, rawChildArgs, {
       let lastMessage = "";
       const agentCommands = new Set();
       const onStdoutLine = (line) => {
-        n1ndMeter.line(line);
+        n1ndMeter.line(line,stream?.line(line));
         if (guardInbox) for (const cmd of extractAgentCommands(line)) if (agentCommands.size < 2000) agentCommands.add(cmd);
         if (tool === "claude") {
           captureClaudeQuotaLine(line, acc, env, nowFn);
-          if (captureReport) {
-            try { const event = JSON.parse(line); if (event.type === "result" && typeof event.result === "string") lastMessage = event.result; }
-            catch { lastMessage += line + "\n"; }
+          if (captureReport || collectWriteReport) {
+            try { const event = JSON.parse(line); if (event.type === "result" && typeof event.result === "string") lastMessage = event.result; else if (mixed && event.answers) lastMessage = line; }
+            catch { if (!collectWriteReport) lastMessage += line + "\n"; }
           }
         }
+        const announcedId=sniffSessionId(line);
+        if(streamSessionId && announcedId && streamSessionId!==announcedId && env.n1ndRun)
+          env.n1ndRun.sessionConflict=true;
         if (!streamSessionId) {
-          streamSessionId = sniffSessionId(line);
+          streamSessionId = announcedId;
           // A mission may be closed while the child still runs: record the session as soon as it is announced.
           if (streamSessionId && mission && !autoRecord) {
             earlyNotes.push(noteMissionRun(mission, { ...run, sessionId: streamSessionId }, { env, stderr, nowFn }));
           }
         }
-        stream?.line(line);
       };
       const watcher = watch ? createWatch({
         silenceSec,
@@ -1898,10 +2310,27 @@ async function runPoolMeasured(tool, rawChildArgs, {
         blindLines: expectsJsonStream(tool, currentArgs) ? WATCH_BLIND_LINES : 0,
         expectWrites,
       }) : null;
-      let res;
-      try {res = await spawnAttempt(resolvedBin, currentArgs, {
-        cwd: currentCwd, env: childEnv, stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
-      });} finally {await n1ndMeter.finish(res?.exitCode===0&&!res.watchStop);}
+      let res, mixedDone = null, mixedError = null;
+      try {
+        if(specialistPermit){
+          if(!autoRecord || !readOnly || allowPaid || acc.paid || autoRecord.account.name!==acc.name || autoRegistered)
+            throw new Error("Specialist requires an exclusive automatic subscription run.");
+          if(specialistPermit(autoRecord)!==autoRecord.id)throw new Error("Specialist dispatch denied.");
+        }
+        res = await spawnAttempt(resolvedBin, currentArgs, {
+          cwd: currentCwd, env: childEnv, stdout: inlineMixed ? {write(){return true;}} : stdout, stderr, onStdoutLine, onSpawn, watch: watcher, onWatchSignal, nowFn,
+        });
+        // The model attempt only counts as delivered if its answers validate against the plan.
+        if (mixed && res.exitCode === 0 && !res.watchStop) {
+          try {
+            const message = captureFile && existsSync(captureFile) ? readFileSync(captureFile, "utf8") : lastMessage;
+            const {finalizeMixedLight}=await import("./mission-plan.mjs");
+            mixedDone = await finalizeMixedLight(missionDataHome(env), mixed, message, { env });
+            if (!captureReport) throw new Error("Relatório não capturável.");
+            if(!inlineMixed)writeLocalReport(reportPath, mixedDone.text);
+          } catch (err) { mixedError = err; }
+        }
+      } finally {await n1ndMeter.finish(res?.exitCode===0&&!res.watchStop&&!mixedError);}
       await Promise.allSettled(earlyNotes);
       if (guardInbox && agentCommands.size) await noticeGuardWarnings([...agentCommands], guardInbox, {
         cwd: workspace ?? currentCwd, agent: `${tool}/${acc.name}${mission ? ` (${mission})` : ""}`, env, stderr,
@@ -1910,6 +2339,8 @@ async function runPoolMeasured(tool, rawChildArgs, {
         const sessionId = watcher?.sessionId ?? streamSessionId ?? (autoRegistered ? locateSessionForCopy(tool, acc.home, {
           outputText: res.tailText, previousSessionId: activeSessionId, preRunSnapshot, exact: true,
         })?.id : null);
+        if(env.n1ndRun && streamSessionId && sessionId===streamSessionId && !activeSessionId)
+          env.n1ndRun.announced=streamSessionId;
         if (sessionId) await noteMissionRun(mission, { ...run, sessionId }, { env, stderr, nowFn });
       }
 
@@ -1923,6 +2354,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
           stderr.write(`[vigia] parada por silêncio ${silenceResumes + 1} vezes; desisto da retomada\n`);
           return finish(POOL_EXIT_SILENCE);
         }
+        attemptReason="silence";
         silenceResumes += 1;
         if (!resumeSameAccount(acc, res, watcher, attemptStartMs, preRunSnapshot, SILENCE_CONTINUATION_TEXT)) {
           stderr.write("[vigia] sem sessão para retomar após o silêncio\n");
@@ -1943,17 +2375,55 @@ async function runPoolMeasured(tool, rawChildArgs, {
       const isExhausted = !refusal && res.exitCode !== 0 && EXHAUSTED_RE.test(res.tailText);
 
       if (!isExhausted) {
+        if (mixed && res.exitCode === 0 && !res.watchStop) {
+          if (!mixedDone || mixedError) {
+            stderr.write(`[pool] relatório misto não gravado: ${mixedError ? mixedError.message : "relatório não capturável"}\n`);
+            return finish(1);
+          }
+          if(inlineMixed)stdout.write(mixedDone.text);
+          else stderr.write(`[pool] relatório misto gravado em ${reportPath} (${mixedDone.local} locais, ${mixedDone.remote} do modelo, sha256:${mixedDone.resultSha256}).\n`);
+          try { await mixedDone.count(); } catch { /* A metrics failure cannot revoke delivery. */ }
+          return finish(0);
+        }
         if (res.exitCode === 0 && captureReport) {
           const message = captureFile && existsSync(captureFile) ? readFileSync(captureFile, "utf8") : lastMessage;
           if (!message.trim()) { stderr.write("[pool] relatório não gravado: última mensagem vazia ou ausente.\n"); return finish(1); }
           try { mkdirSync(dirname(reportPath), { recursive: true }); writeFileSync(reportPath, message, "utf8"); }
           catch (err) { stderr.write(`[pool] não foi possível gravar relatório ${reportPath}: ${err.message}\n`); return finish(1); }
+          if(reviewMemory && !res.watchStop)try{await reviewMemory.finish(message);}catch{ /* Unstable inputs never seed history. */ }
           stderr.write(`[pool] relatório de leitura gravado em ${reportPath}.\n`);
+        }
+        if (collectWriteReport && res.exitCode === 0 && !res.watchStop && !reportRetried &&
+            !lstatSync(reportPath, {throwIfNoEntry:false})) {
+          const { finalReport } = await import("./n1nd-brief-file.mjs");
+          const message = captureFile && existsSync(captureFile) ? readFileSync(captureFile,"utf8") : lastMessage;
+          const text = finalReport(message);
+          if (text) {
+            writeLocalReport(reportPath, text);
+            stderr.write("[N1ND] report-from-final\n");
+          }
+        }
+        if (batch && res.exitCode===0 && (res.watchStop || !lstatSync(reportPath,{throwIfNoEntry:false}))) {
+          stderr.write("[N1ND] Relatório do lote incompleto. Revise a entrega antes de repetir.\n");
+          return finish(1);
+        }
+        if(earlyJson && res.exitCode===0 && !res.watchStop && lstatSync(reportPath,{throwIfNoEntry:false})){
+          try{
+            const {compareLocal}=await import("./n1nd.mjs");
+            const chunks=[];
+            compareLocal(cwd,[relative(cwd,reportPath)],1,chunks,1048576n);
+            const doc=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)));
+            if(!doc || typeof doc!=="object" || !Object.keys(doc).length)throw Error();
+          }catch{
+            stderr.write("[N1ND] Relatório JSON vazio, inválido ou não verificável. Preservado para revisão.\n");
+            return finish(1);
+          }
         }
         if (watch && res.exitCode === 0 && reportPath && !captureReport && !reportRetried) {
           const after = fileFingerprint(reportPath);
           const missing = !after || (reportBefore && after.sha256 === reportBefore.sha256);
           if (missing) {
+            attemptReason="report";
             reportRetried = true;
             const continuation = `Grave agora o relatório em ${reportPath} com o que foi feito, os números e o que falta.`;
             stderr.write(`[vigia] aviso relatorio: ${reportPath} ${after ? "não mudou" : "não existe"}; retomada curta para gravar\n`);
@@ -1976,6 +2446,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
         return finish(res.exitCode);
       }
 
+      attemptReason="account";
       const nextAcc = order[i + 1];
       stderr.write(`[pool] conta ${acc.name} esgotou; trocando para ${nextAcc.name}\n`);
 
