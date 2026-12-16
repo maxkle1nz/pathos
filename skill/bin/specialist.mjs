@@ -5,14 +5,16 @@ import {snapshotProof,verifyProof} from "./specialist-proof.mjs";
 import {planRoute} from "./specialist-route.mjs";
 
 import {missionDataHome} from "./mission.mjs";
-import {transaction,configure,reserve,cancel,ledger,reconcile,outstanding,recoverAbsent,quarantine} from "./specialist-ledger.mjs";
+import {transaction,configure,reserve,cancel,finishLocal,ledger,reconcile,outstanding,recoverAbsent,quarantine} from "./specialist-ledger.mjs";
 
 import {teamUsage,teamCommands,runTeam,teamSummary} from "./specialist-team.mjs";
 const usage = [
   teamUsage,
+  "pathos specialist propose AREA --mission ID --node NAME --attempt UUID --question TEXT --share-proof --fence N --expected SHA256",
   "pathos specialist read AREA --mission ID --node NAME --attempt UUID --question TEXT --share-proof [--resume-from NODE]",
   "pathos specialist budget project|root|account --tokens N --calls N --if-version N [--mission ID | --client CLIENT --account NAME]",
   "pathos specialist reserve AREA --mission ID --node NAME --kind coordinator|worker|review|compact|retry|index [--parent NAME] --tokens N --client CLIENT --account NAME --model MODEL --if-version N",
+  "pathos specialist finish-local AREA --mission ID --node NAME --attempt UUID",
   "pathos specialist cancel AREA --mission ID --node NAME --attempt UUID",
   "pathos specialist recover AREA --mission ID --node NAME --attempt UUID --registration UUID --confirm verified-no-effect",
   "pathos specialist quarantine AREA --mission ID --node NAME --attempt UUID --registration UUID --confirm hold-full-debit",
@@ -31,10 +33,11 @@ function requireThat(ok,reason=usage) { if(!ok) throw new Error(reason); }
 const states = {activate:["inactive","sleeping"],sleep:["active"],disable:["active","sleeping"],retire:["inactive"]};
 const target = {activate:"active",sleep:"sleeping",disable:"inactive",retire:"retired"};
 const opts = {
+  propose:["mission","node","attempt","question","share-proof","fence","expected"],
   read:["mission","node","attempt","question","share-proof","resume-from"],
   budget:["mission","client","account","tokens","calls","if-version"],ledger:["mission"],
   reserve:["mission","node","kind","parent","tokens","client","account","model","if-version"],
-  quarantine:["mission","node","attempt","registration","confirm"],recover:["mission","node","attempt","registration","confirm"],cancel:["mission","node","attempt"],reconcile:["mission","node","attempt","session","registration"],
+  "finish-local":["mission","node","attempt"],quarantine:["mission","node","attempt","registration","confirm"],recover:["mission","node","attempt","registration","confirm"],cancel:["mission","node","attempt"],reconcile:["mission","node","attempt","session","registration"],
   close:["mission","parent"],create:["role","mission","scope"],edit:["role"],status:[],plan:["mission","dry-run"],
   checkpoint:["mission","next","accept","proof","decision","parent"],
 };
@@ -50,7 +53,7 @@ function parse(argv) {
   const [group,cmd,...rest]=argv;
   const args=rest.flatMap(a=>/^--[^=]+=/.test(a)?[a.slice(0,a.indexOf("=")),a.slice(a.indexOf("=")+1)]:[a]);
   requireThat(Object.hasOwn(opts,cmd)||Object.hasOwn(states,cmd));
-  const catalogWrite=!["read","plan","status","budget","ledger","reserve","cancel","reconcile","recover","quarantine"].includes(cmd);
+  const catalogWrite=!["finish-local","propose","read","plan","status","budget","ledger","reserve","cancel","reconcile","recover","quarantine"].includes(cmd);
   const allow=new Set(["project","json",...(opts[cmd]??[])]);
   if(catalogWrite && cmd!=="create")allow.add("if-version");
   if(group==="mission")allow.add("area");
@@ -144,12 +147,15 @@ function coordination(cmd,area,f,view) {
   requireThat(f.node);
   if(cmd==="quarantine")return transaction(home,db=>quarantine(db,{...base,confirm:f.confirm,registrationId:f.registration}));
   if(cmd==="recover")return transaction(home,db=>recoverAbsent(db,home,{...base,confirm:f.confirm,registrationId:f.registration}));
-  if(cmd==="read"){
+  if(cmd==="read"||cmd==="propose"){
     requireThat(f["share-proof"]===true && f.attempt && (!f["resume-from"]||slug(f["resume-from"])));
     const question=clean(f.question,600);
-    return import("./specialist-read.mjs").then(({readSpecialist})=>readSpecialist({home,base,question,resume:f["resume-from"],
+    const proposal=cmd==="propose"?{fence:positive(f.fence),expected:f.expected}:undefined;
+    if(proposal)requireThat(/^[a-f0-9]{64}$/.test(proposal.expected));
+    return import("./specialist-read.mjs").then(({readSpecialist})=>readSpecialist({home,base,question,proposal,resume:f["resume-from"],
       refresh:()=>inspect(specialistCatalog(view.root,project),area,root)}));
   }
+  if(cmd==="finish-local")return transaction(home,db=>finishLocal(db,base));
   if(cmd==="cancel")return transaction(home,db=>cancel(db,base));
   if(cmd==="reconcile")return reconcile(home,{...base,registrationId:f.registration,sessionId:f.session});
   const owner=inspect(view,area,root);
@@ -168,7 +174,7 @@ function coordination(cmd,area,f,view) {
 export function runSpecialist(argv,cwd) {
   if(argv.length===1||argv.includes("--help")||argv.includes("-h"))return usage;
   if(argv[0]==="specialist" && teamCommands.has(argv[1])){
-    return runTeam(argv.slice(1),{cwd,identity,slug,missionId,clean,hash,home:missionDataHome()});
+    return runTeam(argv.slice(1),{cwd,identity,inspect,slug,missionId,clean,hash,home:missionDataHome()});
   }
   const {cmd,area,flags:f,catalogWrite}=parse(argv);
   const key="sp-"+area, scope=scopeFor(area);

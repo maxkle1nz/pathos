@@ -26,6 +26,12 @@ const teamSchema = [
   "CREATE INDEX projectClaims ON leases(project,state)",
   "PRAGMA user_version=3",
 ].join(";\n");
+const draftSchema = [
+  "CREATE TABLE proposed (fence INTEGER PRIMARY KEY REFERENCES leases(fence),attempt TEXT UNIQUE NOT NULL REFERENCES nodes(attemptId),expected TEXT NOT NULL)",
+  "CREATE TABLE drafts (attempt TEXT PRIMARY KEY REFERENCES nodes(attemptId),team TEXT NOT NULL,fence INTEGER NOT NULL UNIQUE REFERENCES leases(fence),"+
+    "base TEXT NOT NULL,digest TEXT NOT NULL,delta TEXT NOT NULL,expected TEXT NOT NULL,state TEXT NOT NULL,stamp INTEGER NOT NULL)",
+  "PRAGMA user_version=4",
+].join(";\n");
 const schema = [
   "CREATE TABLE caps (scope TEXT PRIMARY KEY, tokens INTEGER NOT NULL, calls INTEGER NOT NULL, version INTEGER NOT NULL)",
   "CREATE TABLE nodes (project TEXT NOT NULL,root TEXT NOT NULL,id TEXT NOT NULL,parent TEXT,kind TEXT NOT NULL,"+
@@ -37,7 +43,7 @@ const schema = [
   "CREATE INDEX roots ON nodes(project,root)",
   "CREATE UNIQUE INDEX holder ON nodes(project,owner) WHERE state IN ('reserved','sending','unknown') AND kind='coordinator'",
   "CREATE TABLE audit (seq INTEGER PRIMARY KEY,project TEXT NOT NULL,node TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL)",
-  continuity,teamSchema,
+  continuity,teamSchema,draftSchema,
 ].join(";\n");
 
 // Separate from Memory. The caller closes the transaction before invoking any external adapter.
@@ -58,7 +64,7 @@ export function transaction(home,fn,readOnly=false){
       if(readOnly)return null;
       db.exec(schema);
     }
-    else if([1,2].includes(version) && !readOnly){
+    else if([1,2,3].includes(version) && !readOnly){
       need(db.prepare("PRAGMA journal_mode").get().journal_mode==="delete","Offline migration required.");
       const digest=file=>createHash("sha256").update(readFileSync(file)).digest("hex");
       const sourceHash=digest(path),backup=path+".v"+version+"-"+sourceHash+".bak";
@@ -74,8 +80,9 @@ export function transaction(home,fn,readOnly=false){
           old.prepare("PRAGMA user_version").get().user_version===version,"Unverified backup.");
       }finally{old.close();}
       if(version===1)db.exec(continuity);
-      db.exec(teamSchema);
-    }else need(version===3 || ([1,2].includes(version) && readOnly),"Specialist schema requires an explicit migration.");
+      if(version<3)db.exec(teamSchema);
+      db.exec(draftSchema);
+    }else need(version===4 || ([1,2,3].includes(version) && readOnly),"Specialist schema requires an explicit migration.");
     const result=fn(db);
     need(!result?.then,"Async work is forbidden inside the coordinator transaction.");
     db.exec("COMMIT");
@@ -122,6 +129,7 @@ function checkAncestors(db,x){
   const seen=new Set([x.id]);
   while(node.parent!==null){
     node=get(db,x.project,node.parent);
+    need(node?.kind==="coordinator","Invalid ancestor: only the coordinator can delegate.");
     need(node && node.root===x.root && !seen.has(node.id) && ["reserved","observed"].includes(node.state),"Missing, blocked or closed ancestor.");
     seen.add(node.id);
   }
@@ -167,7 +175,10 @@ export function ledger(db,project,root){
   const rows=db.prepare("SELECT * FROM nodes WHERE project=? AND root=? ORDER BY rowid").all(project,root);
   if(!rows.length)return null;
   if(db.prepare("PRAGMA user_version").get().user_version>=2){
+    const v4=db.prepare("PRAGMA user_version").get().user_version>=4;
     for(const node of rows){
+      const draft=v4 && db.prepare("SELECT fence,digest,state FROM drafts WHERE attempt=?").get(node.attemptId);
+      if(draft)node.draft=draft;
       const interval=db.prepare("SELECT sid,ordinal,context,compacted FROM intervals WHERE attempt=?").get(node.attemptId);
       if(interval)Object.assign(node,{sessionId:interval.sid,interval:interval.ordinal,context:interval.context,compacted:!!interval.compacted});
     }
@@ -202,6 +213,9 @@ export function cancel(db,x){
   return publicNode(get(db,x.project,x.id));
 }
 // Only the adapter receives the one-shot permit. Repeated calls never return another permit.
+export function verifyPolicy(db,row){
+  need(row.policy===stable(capacity(db,row,0)),"Policy changed.");
+}
 export function beginSend(db,x,prepared){
   const row=get(db,x.project,x.id);
   match(x,row);
@@ -263,12 +277,33 @@ export function reconcile(home,x){
           .run(JSON.stringify(exact?point:null),resumable?x.context??null:null,x.compacted?1:0,row.attemptId).changes===1,"Lost interval.");
       }
       log(db,x.project,x.id,exact?"observed":"closed-unverified-interval");
+      const permit=db.prepare("SELECT * FROM proposed WHERE attempt=?").get(row.attemptId);
+      if(permit){
+        if(exact && x.recordDraft)x.recordDraft(db);
+        else rejectDraft(db,row,permit,"response-unavailable");
+      }
       if(receipt.tokens>row.reserved)log(db,x.project,x.id,"over-budget");
     }
     return publicNode(get(db,x.project,x.id));
   });
 }
 
+export function rejectDraft(db,row,permit,reason){
+  const team=JSON.stringify([row.project,row.root,row.workspace]);
+  db.prepare("INSERT INTO drafts VALUES(?,?,?,?,?,?,?,?,?)").run(row.attemptId,team,permit.fence,"","","",permit.expected,"rejected",Date.now());
+  log(db,row.project,row.id,"draft-"+reason);
+  return {state:"rejected",fence:permit.fence,reason,virtual:true};
+}
+export function finishLocal(db,x){
+  const row=get(db,x.project,x.id);
+  need(row?.kind==="coordinator" && row.state==="reserved" && row.root===x.root && row.area===x.area &&
+    row.workspace===x.workspace && row.attemptId===x.attemptId && !row.registrationId,"Unused coordinator required.");
+  const children=db.prepare("SELECT * FROM nodes WHERE project=? AND root=? AND parent IS NOT NULL AND state!='cancelled'").all(x.project,x.root);
+  need(children.length && children.every(c=>["observed","done"].includes(c.state)),"Pending children.");
+  db.prepare("UPDATE nodes SET state='done',tokens=0,costUsd=0,finalState='LOCAL_ONLY' WHERE attemptId=?").run(row.attemptId);
+  log(db,row.project,row.id,"no-coordinator-model");
+  return publicNode(get(db,row.project,row.id));
+}
 export function outstanding(db,project,owner){
   return !!db.prepare("SELECT 1 FROM nodes WHERE project=? AND owner=? AND state IN ('reserved','sending','unknown') LIMIT 1").get(project,owner);
 }
@@ -288,6 +323,7 @@ export function recoverAbsent(db,home,x){
   need(!db.prepare("SELECT 1 FROM nodes WHERE project=? AND parent=? AND state!='cancelled'").get(row.project,row.id),"Resolve children first.");
   db.prepare("UPDATE nodes SET state='cancelled' WHERE attemptId=?").run(row.attemptId);
   db.prepare("DELETE FROM intervals WHERE attempt=? AND point IS NULL").run(row.attemptId);
+  db.prepare("DELETE FROM proposed WHERE attempt=?").run(row.attemptId);
   log(db,x.project,x.id,"operator-verified-no-effect");
   return publicNode(get(db,x.project,x.id));
 }

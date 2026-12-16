@@ -218,6 +218,8 @@ Envelope ilustrativo. Proibir broadcast implícito. Nunca encaminhar evento de e
 
 ### Protocolo de escrita
 
+**Fase 4 experimental.** Somente proposta virtual de troca literal em uma prova textual, com SHA256 do resultado conhecido antes da chamada. O worker Claude não recebe ferramentas. A aceitação serial e sua reversão alteram apenas o registro local. Sem prova de sandbox geral a escrita no projeto permanece bloqueada.
+
 **Porta de segurança.** O pool atual não impõe isolamento por worktree. Sem prova real por cliente, o único modo é leitura ou proposta, e toda reserva aparece como **consultiva**. Uma pasta diferente sozinha não impede escrita por caminho absoluto. Exigir worktree separado, sandbox verificado inclusive nos filhos, e integrador exclusivo com acesso à raiz compartilhada. Provar em cópia descartável que tentativas externas à área não escrevem nada. Nunca usar withStateLock do pool como autoridade de escrita. Testar com titular pausado por mais de 10 segundos, retomada após suspensão do Windows e relógio alterado. Na dúvida congelar a reserva. Uma nova geração só é emitida após reconciliar o estado. Validade por relógio sozinha não decide titularidade.
 
 Reservar no repositório e destino de integração comuns, inclusive entre worktrees. Normalizar caminhos, caixa conforme volume, aliases e identidade de arquivo. Rejeitar escapes, links, junções e ambiguidades. Reservar também destinos novos, renomeações, diretórios afetados e saídas geradas. A permissão de leitura continua separada.

@@ -66,6 +66,8 @@ unidades:
   skill/bin/specialist-team.mjs: { papel: "Mensagens locais por missão e reservas consultivas" }
   skill/bin/specialist-dependencies.mjs: { papel: "Detectar espera circular e ordenar dependências" }
   skill/bin/specialist-resource.mjs: { papel: "Comparar bases e caminhos de recursos locais" }
+  skill/bin/specialist-draft.mjs: { papel: "Aceite e reversão de propostas em cópias virtuais" }
+  skill/bin/specialist-proposal.mjs: { papel: "Substituição literal estrita sem escrita" }
   skill/bin/specialist.mjs: { papel: "Identidade de área e retomada por checkpoint sem despacho" }
   skill/bin/specialist-route.mjs: { papel: "Comparar rotas na prévia de uma missão" }
   skill/bin/specialist-proof.mjs: { papel: "Validar referência local por escopo e integridade" }

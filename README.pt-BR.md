@@ -129,6 +129,8 @@ Com uma reserva Claude de assinatura, pathos specialist read exige --share-proof
 
 Em uma equipe local confiável, pathos specialist bind associa uma área ou delegator à missão. Proteja a credencial retornada como segredo e forneça pela entrada padrão. Use send, inbox e ack para conversar e team para arbitrar impasses. As reservas de arquivos com claim são consultivas. Não autorizam escrita. Consulte pathos specialist --help.
 
+O comando pathos specialist propose usa um worker Claude sem ferramentas para sugerir uma troca literal. O delegador confere o resultado virtual pelo SHA256 esperado, com draft, accept-draft e undo-draft. O arquivo original permanece intacto. Use finish-local para encerrar um coordenador sem chamada ao modelo depois dos filhos.
+
 Para fechar a pendência use pathos specialist close bots --mission m1 --parent REV --if-version 2. Confira pending no status JSON. Limite de 600 caracteres nos metadados combinados. A missão identifica trabalho local e não implica registro no pool.
 
 ## Reaproveite trabalho com o N1ND

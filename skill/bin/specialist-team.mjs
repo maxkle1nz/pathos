@@ -1,3 +1,4 @@
+import {reviewDraft} from "./specialist-draft.mjs";
 import {randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {specialistCatalog} from "./memory.mjs";
@@ -11,6 +12,7 @@ export const teamUsage = [
   "All other team commands require a private credential via stdin and --mission ID.",
   "pathos specialist send TARGET --kind question|answer|info|blocked|delivery|dependency|invalidation|file.released --op KEY --text TEXT [--reply SEQ]",
   "pathos specialist inbox|team",
+  "pathos specialist draft|accept-draft|undo-draft FENCE --digest SHA256",
   "pathos specialist ack SEQ --state read|claimed|resolved",
   "pathos specialist dismiss|prioritize SEQ",
   "pathos specialist claim --files path1,path2",
@@ -18,7 +20,7 @@ export const teamUsage = [
   "pathos specialist resolve-claim FENCE --confirm reviewed",
 ].join("\n");
 const options={
-  seats:["local-operator"],bind:["if-version","local-operator","revoke"],send:["kind","op","text","reply"],inbox:[],team:[],
+  draft:["digest"],"accept-draft":["digest"],"undo-draft":["digest"],seats:["local-operator"],bind:["if-version","local-operator","revoke"],send:["kind","op","text","reply"],inbox:[],team:[],
   ack:["state"],dismiss:[],prioritize:[],claim:["files"],renew:[],release:[],"resolve-claim":["confirm"],
 };
 export const teamCommands=new Set(Object.keys(options));
@@ -221,6 +223,10 @@ export function runTeam(argv,ctx){
     }
     const actor=[...seats.values()].find(s=>s.credential===credential);
     need(actor && valid(actor.area,actor.epoch,false),"Invalid or stale team credential.");
+    if(cmd.endsWith("draft")){
+      need(actor.area===lead && /^[a-f0-9]{64}$/.test(f.digest));
+      return reviewDraft({cmd,db,view,team,fence:integer(name),mission:f.mission,digest:f.digest,inspect:ctx.inspect});
+    }
     const claims=["team","claim","renew","release","resolve-claim"].includes(cmd)?inspectLeases(db,project,team,valid,now):[];
     const context={...ctx,roster,cmd,name,f,db,actor,team,project,root,valid,seats,claims,now};
     return ["claim","renew","release","resolve-claim"].includes(cmd)?leases(context):mail(context);

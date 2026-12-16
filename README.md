@@ -129,6 +129,8 @@ With a Claude subscription reservation, pathos specialist read requires --share-
 
 In a trusted local team, pathos specialist bind associates an area or delegator with a mission. Keep the returned credential private and pipe it via stdin. Use send, inbox and ack for messages and team for arbitration. File reservations with claim are advisory and grant no write access. See pathos specialist --help.
 
+Use pathos specialist propose for a tool-free Claude worker suggesting a single literal change. The delegator checks a virtual result against the expected SHA256 with draft, accept-draft and undo-draft. The original file remains intact. Use finish-local to close a coordinator without a model call after its children finish.
+
 To close the commitment use pathos specialist close bots --mission m1 --parent REV --if-version 2. Inspect pending in JSON status. Combined metadata limit is 600 characters. The mission names local work and does not imply pool registration.
 
 ## Reuse work with N1ND
