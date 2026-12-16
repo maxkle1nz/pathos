@@ -2153,7 +2153,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
     }
   }
   if(mission && env.n1ndRun)env.n1ndRun.bindMission?.(mission,autoRecord?.registrationId ?? readPoolMission(mission,env)?.registrationId);
-  const stream = autoRecord ? createMissionStream(model, env) : null;
+  const stream = autoRecord || tool === "claude" ? createMissionStream(model, env) : null;
   if (mission && !autoRecord) {
     try {
       await recordMissionProfile(mission, activeProfile, { env });
@@ -2271,6 +2271,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       const attemptStartMs = nowFn();
       if (captureFile) rmSync(captureFile, { force: true });
       const preRunSnapshot = snapshotSessionFiles(tool, acc.home);
+      if (tool === "claude") stream.seedResume(acc.home,currentCwd,currentArgs);
       let streamSessionId = null;
       const poolMeter=await import("./n1nd-pool.mjs");
       const n1ndMeter=poolMeter.attempt(tool,workspace??currentCwd,env,false,await poolMeter.coordinator(env));
@@ -2278,7 +2279,7 @@ async function runPoolMeasured(tool, rawChildArgs, {
       let lastMessage = "";
       const agentCommands = new Set();
       const onStdoutLine = (line) => {
-        n1ndMeter.line(line);
+        n1ndMeter.line(line,stream?.line(line));
         if (guardInbox) for (const cmd of extractAgentCommands(line)) if (agentCommands.size < 2000) agentCommands.add(cmd);
         if (tool === "claude") {
           captureClaudeQuotaLine(line, acc, env, nowFn);
@@ -2297,7 +2298,6 @@ async function runPoolMeasured(tool, rawChildArgs, {
             earlyNotes.push(noteMissionRun(mission, { ...run, sessionId: streamSessionId }, { env, stderr, nowFn }));
           }
         }
-        stream?.line(line);
       };
       const watcher = watch ? createWatch({
         silenceSec,

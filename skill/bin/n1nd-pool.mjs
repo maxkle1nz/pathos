@@ -14,13 +14,13 @@ export function attempt(tool,cwd,env,local=false,before){
   const start=performance.now();
   let tokens=0,records=0,invalid=false;
   return {
-    line(line){
+    line(line,extra=0){
       let event;
       try{event=JSON.parse(line);}catch{return;}
       if(event?.type!==(tool==="codex"?"turn.completed":"result")) return;
       const u=event.usage;
       const a=[u?.input_tokens,u?.output_tokens];
-      if(tool==="claude") a.push(u?.cache_read_input_tokens??0,u?.cache_creation_input_tokens??0);
+      if(tool==="claude") a.push(u?.cache_read_input_tokens??0,u?.cache_creation_input_tokens??0,extra);
       if(!a.every(n=>Number.isSafeInteger(n)&&n>=0)){invalid=true;return;}
       tokens+=a.reduce((x,y)=>x+y,0);
       records++;

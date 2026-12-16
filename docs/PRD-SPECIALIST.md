@@ -1,6 +1,6 @@
 # PATHOS Specialist
 
-**PRD 0.4 • decisão após os pilotos • 16 de dezembro de 2026 • base 71164c2**
+**PRD 0.5 • decisão após os pilotos • 16 de dezembro de 2026 • base 71164c2**
 
 > Voltar ao trabalho com alguém que conhece a área, sabe o que mudou e consegue provar o que fez.
 
@@ -31,7 +31,9 @@ A fase zero usou Sonnet 5.5 em 60 entregas de leitura com 64 tentativas válidas
 
 **Política para o próximo estudo.** Validar sessão, conta, área, permissões e revisão a cada retomada. Revalidar no disco toda referência alterada. Medir custo de escrita e leitura de cache, custo restante até o aceite, tempo e espaço de contexto separadamente. Não tratar cache barato como contexto livre. Considerar a perda de cache ao trocar de modelo. Após interrupção, reconciliar os efeitos antes de repetir. Após compactação, confirmar restrições e evidências antes da escrita. Sem prova nativa ou havendo divergência, parar a escrita e reconstruir a partir de checkpoint verificado. Testar em sequências mais longas, com alterações concorrentes, pressão de contexto simétrica e projetos distintos antes de propor automatização.
 
-Registros de recuperação no PATHOS, missão specialist/20261216, etapas piloto60 e continuidade61. Problema de valor de esforço no pool rastreado em fnd-172. Cobertura parcial na compactação rastreada em inb-356.
+Registros de recuperação no PATHOS, missão specialist/20261216, etapas piloto60, continuidade61 e policy62. Problema de valor de esforço no pool rastreado em fnd-172. A correção de inb-356 recuperou 125.978 tokens em duas compactações históricas e 508.665 em cinco novas ao reprocessar os recibos.
+
+**Pressão simétrica, etapa policy62.** Em 12 rodadas paralelas com releitura obrigatória de código alterado e lote sintético, três braços chegaram a 12/12. Abrir sessão venceu em tempo e formato na primeira tentativa. Retomar a mesma sessão poupou 6,10% equivalentes com 37,80% mais tempo. A política de antecipar compactação e reiniciar na mudança de área custou 5,95% mais que sessões novas. É um braço diferente do checkpoint C-lite. Manter o roteamento experimental desligado. Atribuição completa da supervisão permanece aberta.
 
 ## 0. Proposta original após o confronto
 
