@@ -8,7 +8,7 @@
 
 Você só usa uma conta do Claude? Já pode deixar de procurar a conversa de ontem para lembrar se aquele teste passou. O PATHOS guarda no seu computador as decisões, os resultados e a próxima ação que você ou seu agente registraram para o projeto.
 
-**“Onde paramos?”** No exemplo Lighthouse, a equipe decidiu preservar a última cópia se uma gravação falhar. O [relatório da interrupção simulada](docs/examples/checkpoint-proof.txt) confirma que a cópia abriu. Ao [retomar a tarefa](docs/examples/lighthouse-checkpoint.json), o próximo agente sabe que **ainda falta testar o reinício pelo atalho**.
+**“Onde paramos?”** No exemplo Lighthouse, você decidiu preservar a última cópia se uma gravação falhar. O [relatório da interrupção simulada](docs/examples/checkpoint-proof.txt) confirma que a cópia anterior abriu. Pelo [registro salvo](docs/examples/lighthouse-checkpoint.json), o próximo agente sabe que **ainda falta testar o reinício pelo atalho**.
 
 [**Reproduzir a retomada sem conta de IA**](#primeiros-passos) · [Instalar](#instalação) · [Ver o piloto](#piloto) · [Guia](docs/guide.pt-BR.md) · [Manual dos agentes](skill/PATHOS.md) · [MIT](LICENSE)
 
@@ -104,7 +104,7 @@ Com o Claude Sonnet 5.5, rodamos cinco sequências de quatro perguntas sobre o r
 
 As contagens locais pouparam cinco chamadas ao modelo em C. Em comparação com B, C teve cerca de metade do custo equivalente de API e levou 29,83% mais tempo somado. B precisou de uma correção. Das 17 recusas indevidas nas três estratégias, 12 se deveram a quebras de linha e cinco a erros do revisor.
 
-Foi um ensaio controlado em uma tarefa com cache compartilhado. Os totais incluem a revisão dos lotes e excluem a supervisão externa. Os valores em dólar estimam o equivalente de API de um trabalho feito por assinatura. O ensaio não mede a fatura, a economia de cota ou o desempenho no seu projeto. [Veja o método e os limites](docs/benchmarks.md).
+Foi um ensaio controlado em uma tarefa com cache compartilhado. Os totais incluem a revisão dos lotes e excluem a supervisão externa. Os valores em dólar estimam o equivalente de API de um trabalho feito por assinatura. O ensaio não mede a fatura, a economia de cota ou o desempenho no seu projeto. A [tabela detalhada](docs/benchmarks.md#português-do-brasil) mostra o outro lado da mesma revisão, com 15, 17 e 11 aprovações em 20, respectivamente.
 
 ## O que o PATHOS registra
 

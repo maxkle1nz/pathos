@@ -8,7 +8,7 @@
 
 Just one Claude account? You can stop searching yesterday’s conversation to remember whether that test passed. PATHOS keeps the decisions, results and next steps you or your agent record for the project on your computer.
 
-**“Where were we?”** In the Lighthouse demo, the team decided to keep the last good copy if a save fails. The [simulated interruption report](docs/examples/checkpoint-proof.txt) confirms that the previous copy opened. From the [saved checkpoint](docs/examples/lighthouse-checkpoint.json), the next agent knows to **test restarting the app from the desktop shortcut**.
+**“Where were we?”** In the Lighthouse demo, you decided to keep the last good copy if a save fails. The [simulated interruption report](docs/examples/checkpoint-proof.txt) confirms that the previous copy opened. From the [saved checkpoint](docs/examples/lighthouse-checkpoint.json), the next agent knows to **test restarting the app from the desktop shortcut**.
 
 [**Try the handoff without an AI account**](#quickstart) · [Install](#install) · [See the pilot](#pilot) · [Guide](docs/guide.md) · [Agent manual](skill/PATHOS.md) · [MIT](LICENSE)
 
@@ -104,7 +104,7 @@ We ran five sets of four questions per strategy on the PATHOS router with Claude
 
 Local counts saved five model calls in C. Compared with B, C had about half the API-equivalent cost and took 29.83% longer in summed time. B needed one correction. Across all three strategies, line breaks accounted for 12 of the 17 false rejections and reviewer errors accounted for five.
 
-This was a controlled experiment on one task with shared cache. The totals include batch review and exclude outside supervision. They measure estimated API value under a subscription. Actual bills, quota savings and performance on your project remain open questions. [Read the method and limitations](docs/benchmarks.md).
+This was a controlled experiment on one task with shared cache. The totals include batch review and exclude outside supervision. They measure estimated API value under a subscription. Actual bills, quota savings and performance on your project remain open questions. [Read the method and limitations](docs/benchmarks.md). The detailed table counts approvals instead of rejections, with 15, 17 and 11 approvals out of 20 respectively.
 
 ## What PATHOS Captures
 
