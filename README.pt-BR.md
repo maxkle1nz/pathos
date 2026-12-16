@@ -225,7 +225,7 @@ Use `pathos <grupo> --help` ou o [guia de operações](docs/guide.md).
 ## Limites conhecidos
 
 - Um hash igual confirma que os bytes conferem com a referência. Confira versão, ambiente e cobertura do teste antes de usar um resultado antigo.
-- A integração varia por versão e sistema operacional. Ainda falta validar os hooks ao vivo no macOS e o ciclo completo de telemetria no Antigravity. Os hooks do Hermes exigem configuração própria. Veja a [cobertura das integrações](docs/guide.md#known-limits).
+- A integração varia por versão e sistema operacional. Ainda falta validar os hooks ao vivo no macOS e o ciclo completo de telemetria no Antigravity. Os hooks do Hermes exigem configuração própria. Após o primeiro aviso, o Hermes dispensa a consulta repetida na mesma pasta, sessão e missão. Sem identificador de sessão, esse intervalo dura 15 minutos. Veja a [cobertura das integrações](docs/guide.md#known-limits).
 
 ## Segurança
 

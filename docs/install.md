@@ -2,7 +2,7 @@
 
 Use Node.js 24 and Git. Run the commands from the extracted source root. No npm packages or administrator privileges are required for the CLI. The installer copies local files. It never starts a client, changes PATH, enrolls a project or imports credentials.
 
-The offline installer checks the bundled N1ND files and reports the engine version before writing. Add `--hooks` for prompt suggestions in Codex or Claude Code. Set `PATHOS_PYTHON` if Python 3.10+ is outside PATH.
+The offline installer checks the bundled N1ND files and reports the engine version before writing. Add `--hooks` for prompt suggestions in Codex or Claude Code. For syntax checks, set PATHOS_PYTHON to a trusted absolute Python 3.10+ executable outside the project if automatic detection fails. Windows needs a base installation with one versioned DLL next to python.exe. The installer reports hook configuration, not a live session.
 
 ## Start with Specialist
 

@@ -1,10 +1,39 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {spawnSync} from "node:child_process";
-import {mkdtempSync,realpathSync,writeFileSync,mkdirSync} from "node:fs";
+import childProcess,{spawnSync} from "node:child_process";
+import {syncBuiltinESMExports} from "node:module";
+import {mkdtempSync,realpathSync,writeFileSync,mkdirSync,readdirSync,statSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {fileURLToPath} from "node:url";
+import {specialistNotice} from "../bin/specialist-notice.mjs";
+
+test("Hermes skips discovery after a delivered hint and expires parent PID fallback",t=>{
+  const home=realpathSync.native(mkdtempSync(join(tmpdir(),"specialist-dedup-")));
+  const env={PATHOS_MEMORY_HOME:home,PATHOS_SPECIALIST_MISSION:"private-mission"};
+  const spy=t.mock.method(childProcess,"execFileSync",()=>"private-result");
+  syncBuiltinESMExports();
+  t.after(()=>{spy.mock.restore();syncBuiltinESMExports();});
+  const hint=(session,opts=env)=>specialistNotice(home,opts,session);
+  assert.equal(hint("private-session"),"private-result");
+  assert.equal(hint("private-session"),"");
+  assert.equal(spy.mock.callCount(),1);
+  assert.equal(hint("private-session",{...env,PATHOS_SPECIALIST_MISSION:"another"}),"private-result");
+  assert.equal(hint("parent-991"),"private-result");
+  assert.equal(hint("parent-991"),"");
+  assert.equal(spy.mock.callCount(),3);
+  const later=Date.now()+16*60*1000;
+  t.mock.method(Date,"now",()=>later);
+  assert.equal(hint("private-session"),"");
+  assert.equal(hint("parent-991"),"private-result");
+  assert.equal(spy.mock.callCount(),4);
+  const markers=readdirSync(home);
+  assert.equal(markers.length,4);
+  for(const file of markers){
+    assert.match(file,/^hint-[a-f0-9]{64}\.seen$/);
+    assert.equal(statSync(join(home,file)).size,0);
+  }
+});
 
 test("startup hints respect mission, stale proof, disabled notice, reset and Hermes privacy",()=>{
   const home=realpathSync.native(mkdtempSync(join(tmpdir(),"specialist-notice-")));

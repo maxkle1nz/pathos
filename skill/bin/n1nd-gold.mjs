@@ -648,6 +648,7 @@ export function hybrid(root,request,env,client,batch) {
 import {spawnSync} from 'node:child_process';
 
 const checker=`import json,base64,sys
+if sys.version_info < (3,10): sys.exit(78)
 ok=[]
 for s in json.load(sys.stdin):
     try:
@@ -656,15 +657,26 @@ for s in json.load(sys.stdin):
         ok.append(False)
     else:
         ok.append(True)
-print(json.dumps(ok))`;
+print(json.dumps([sys.version.split()[0],ok]))`;
 const sha=data=>createHash('sha256').update(data).digest('hex');
 
 // Only an operator-selected interpreter or a known installation directory.
 // Looking up a receipt must never spawn a probe or search the project's PATH.
 function syntaxCompiler(root,env){
+  try{
+    const {exe,stamp}=resolveCompiler(root,env);
+    return {exe,stamp:()=>{
+      try{return stamp();}catch{throw compilerUnavailable();}
+    }};
+  }catch{throw compilerUnavailable();}
+}
+function compilerUnavailable(){
+  return Object.assign(Error('Python compiler unavailable. Set absolute PATHOS_PYTHON to Python 3.10+ outside the project.'),{code:'PATHOS_NO_COMPILER'});
+}
+function resolveCompiler(root,env){
   const win=process.platform==='win32';
   const project=fs.realpathSync.native(root);
-  const unavailable=()=>{throw Error('Python compiler unavailable. Set absolute PATHOS_PYTHON outside the project.');};
+  const unavailable=()=>{throw compilerUnavailable();};
   const absolute=p=>typeof p==='string' && path.isAbsolute(p) && (!win || /^[a-z]:[\\/]/i.test(p));
   function external(file){
     if(!absolute(file))unavailable();
@@ -676,7 +688,7 @@ function syntaxCompiler(root,env){
     if(!outside(path.resolve(file)) || !outside(real) || !fs.statSync(real).isFile())unavailable();
     return real;
   }
-  const explicit=env.PATHOS_PYTHON??process.env.PATHOS_PYTHON;
+  const explicit=(env.PATHOS_PYTHON??process.env.PATHOS_PYTHON)||undefined;
   let target=explicit;
   if(explicit===undefined){
     if(!win)target='/usr/bin/python3';
@@ -761,8 +773,9 @@ export function syntaxProof(root,env,client,mode='normal',inventory=preflight(ro
     const run=spawnSync(exe,['-I','-S','-B','-c',checker],{
       input:JSON.stringify(inputs),timeout:5000,windowsHide:true,shell:false,cwd:path.dirname(exe)
     });
-    if(run.error || run.status!==0)throw Error('Python compiler unavailable');
-    const ok=JSON.parse(run.stdout.toString('utf8'));
+    if(run.status===78 || run.error?.code==='ENOENT')throw compilerUnavailable();
+    if(run.error || run.status!==0)throw Error('Python compilation incomplete. Check compiler and source limits.');
+    const [pythonVersion,ok]=JSON.parse(run.stdout.toString('utf8'));
     if(!Array.isArray(ok)||ok.length!==pending.length||ok.some(v=>typeof v!=='boolean'))
       throw Error('Invalid syntax receipt');
     verify();
@@ -772,6 +785,6 @@ export function syntaxProof(root,env,client,mode='normal',inventory=preflight(ro
       pending.forEach((index,i)=>{if(ok[i])put.run(ids[index],result.client);});
       db.exec('COMMIT');
     }catch{try{db.exec('ROLLBACK');}catch{}}
-    return {...result,...counts,syntaxOk:ok.every(Boolean),reused:false,compilerRuns:1};
+    return {...result,...counts,pythonVersion,syntaxOk:ok.every(Boolean),reused:false,compilerRuns:1};
   }finally{db?.close();}
 }

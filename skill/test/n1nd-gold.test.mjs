@@ -169,7 +169,7 @@ test('syntax proof shared only on unchanged inputs',t=>{
   writeFileSync(file,'raise RuntimeError()');
   let first;
   try{first=syntaxProof(root,env,'codex');}catch(e){
-    if(e.code==='ENOENT')return t.skip('Python unavailable');
+    if(e.code==='PATHOS_NO_COMPILER')return t.skip('Python unavailable');
     throw e;
   }
   assert.equal(first.syntaxOk,true);
@@ -296,7 +296,7 @@ test('syntax followup is scoped, one-use, cross-client and invalidated on edit',
  assert.ok(a.followup.includes(a.queryId));
  env.PATHOS_N1ND_CLIENT='claude';
  try{assert.equal((await use(a.queryId)).linked,true);}catch(e){
-   if(e.code==='ENOENT')return t.skip('Python unavailable');
+   if(e.code==='PATHOS_NO_COMPILER')return t.skip('Python unavailable');
    throw e;
  }
  await assert.rejects(use(a.queryId),/pending validation/);
@@ -351,7 +351,7 @@ test('syntax batch isolates changed children and never caches a failed check',as
     writeFileSync(join(root,name,'test_sample.py'),'x=1\r\n');
   }
   try{syntaxProof(join(root,'one'),env,'codex','fresh');}
-  catch(e){if(e.code==='ENOENT')return t.skip('Python unavailable');throw e;}
+  catch(e){if(e.code==='PATHOS_NO_COMPILER')return t.skip('Python unavailable');throw e;}
   async function check(runs,ok=true){
     const log=console.log;
     let result,status;
@@ -404,13 +404,15 @@ test('preflight follows a flat sibling import once and terminates cycles',()=>{
  assert.notEqual(a.receipt.answerSha256,preflight(root).receipt.answerSha256);
 });
 
-test('prompt groups explicit sibling syntax checks and returns only unresolved names',()=>{
+test('prompt groups explicit sibling syntax checks and returns only unresolved names',t=>{
  const root=mkdtempSync(join(tmpdir(),'auto-syntax-'));
  const env={PATHOS_MEMORY_HOME:join(root,'state'),PATHOS_N1ND_ORIGIN:'lab'};
  for(const dir of ['app1','app2']){
   mkdirSync(join(root,dir));
   writeFileSync(join(root,dir,'test_x.py'),'x=1');
  }
+ try{syntaxProof(join(root,'app1'),env,'codex','lookup');}
+ catch(e){if(e.code==='PATHOS_NO_COMPILER')return t.skip('Python unavailable');throw e;}
  const q='Verifique a sintaxe Python em app1 e app2';
  const parse=q=>JSON.parse(beforeAgent(root,env,q).split('folders. ')[1]);
  const summary=parse(q);

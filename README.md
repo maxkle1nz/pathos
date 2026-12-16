@@ -225,7 +225,7 @@ Use `pathos <group> --help` or the [operations guide](docs/guide.md).
 ## Known Limits
 
 - A matching hash confirms that the recorded bytes still match. Recheck the build, environment and test coverage before relying on an old result.
-- Client integration varies by version and OS. Live hook coverage on macOS and the full Antigravity usage cycle still need verification. Hermes requires separate hook setup. See [integration coverage](docs/guide.md#known-limits).
+- Client integration varies by version and OS. Live hook coverage on macOS and the full Antigravity usage cycle still need verification. Hermes requires separate hook setup. Once it delivers a hint, it skips repeated discovery for that folder, session and mission. Without a session ID the fallback lasts 15 minutes. See [integration coverage](docs/guide.md#known-limits).
 
 ## Security
 

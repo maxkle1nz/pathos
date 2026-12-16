@@ -46,18 +46,34 @@ if(process.argv[1]===script && process.argv[2]==="--startup"){
   process.stdout.write(await discover(process.cwd(),process.env));
 }
 
+const parentTTL=15*60*1000;
+function safeHome(home){
+  return realpathSync.native(home)===home && lstatSync(home).isDirectory();
+}
+
 // Keep slow catalog locks and verification off the critical path after the deadline.
 export function specialistNotice(cwd,env=process.env,session){
   try{
     if(!cwd || !isAbsolute(cwd) || /^[\\/]{2}/.test(cwd) || env.PATHOS_SPECIALIST_NOTICE==="0")return "";
+    if(!env.PATHOS_SPECIALIST_MISSION && env.PATHOS_MISSION)return "";
+    let home,marker;
+    if(session){
+      home=missionDataHome(env);
+      if(!safeHome(home))return "";
+      const key=[cwd,session,env.PATHOS_SPECIALIST_MISSION || ""];
+      const at=slot=>join(home,"hint-"+createHash("sha256").update(JSON.stringify([...key,slot])).digest("hex")+".seen");
+      // A reused parent PID must not suppress hints indefinitely. Check both sides of a slot boundary.
+      const now=Date.now(),slot=/^parent-\d+$/.test(session) ? Math.floor(now/parentTTL) : null;
+      marker=at(slot);
+      if(lstatSync(marker,{throwIfNoEntry:false}))return "";
+      if(slot!==null && lstatSync(at(slot-1),{throwIfNoEntry:false})?.mtimeMs>now-parentTTL)return "";
+    }
     const msg=execFileSync(process.execPath,["--disable-warning=ExperimentalWarning",script,"--startup"],
       {cwd,env,timeout:650,windowsHide:true,encoding:"utf8",maxBuffer:2048,stdio:["ignore","pipe","ignore"]});
     if(!msg || !session)return msg;
-    const home=missionDataHome(env);
-    if(realpathSync.native(home)!==home || !lstatSync(home).isDirectory())return "";
-    const id=createHash("sha256").update(JSON.stringify([cwd,session,msg])).digest("hex");
+    if(!safeHome(home))return "";
     // Exclusive creation suppresses parallel duplicate deliveries. Never persist prompt or raw session.
-    writeFileSync(join(home,"hint-"+id+".seen"),"",{flag:"wx",mode:0o600});
+    writeFileSync(marker,"",{flag:"wx",mode:0o600});
     return msg;
   }catch{return "";}
 }

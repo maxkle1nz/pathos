@@ -33,3 +33,21 @@ test('Windows lookup recognizes a Python 3.11 layout without executing it',{skip
   writeFileSync(join(home,'python312.dll'),'dummy');
   assert.throws(lookup,/Python compiler unavailable/);
 });
+
+test('missing compiler does not expose local paths',()=>{
+  const root=realpathSync.native(mkdtempSync(join(tmpdir(),'missing-python-')));
+  writeFileSync(join(root,'test_demo.py'),'x = 1');
+  const env={PATHOS_PYTHON:join(tmpdir(),'missing-private-compiler','python.exe')};
+  assert.throws(()=>syntaxProof(root,env,'codex','lookup'),e=>
+    e.code==='PATHOS_NO_COMPILER' && e.message.includes('PATHOS_PYTHON') && !e.message.includes('missing-private'));
+});
+
+test('a fresh syntax receipt identifies the Python runtime when available',t=>{
+  const root=realpathSync.native(mkdtempSync(join(tmpdir(),'syntax-runtime-')));
+  writeFileSync(join(root,'test_demo.py'),'match 1:\n    case 1: pass\n');
+  let receipt;
+  try{receipt=syntaxProof(root,{PATHOS_N1ND_METRICS:'0'},'codex','fresh');}
+  catch(e){if(e.code==='PATHOS_NO_COMPILER')return t.skip('Python unavailable');throw e;}
+  assert.equal(receipt.syntaxOk,true);
+  assert.match(receipt.pythonVersion,/^3\.[1-9]\d\./);
+});

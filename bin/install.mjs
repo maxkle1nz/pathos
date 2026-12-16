@@ -155,6 +155,13 @@ function install() {
   }
   let events = [];
   specialist.discoveryHookPresent = null;
+  if (!values.hooks) {
+    try {
+      const config = read(configFile);
+      specialist.discoveryHookPresent = !!config &&
+        !planHooks(client, join(target, "bin", "memory-hook.mjs"), config.toString()).added.SessionStart;
+    } catch { /* An unreadable configuration remains unknown. Do not change it. */ }
+  }
   if (values.hooks) {
     const old = read(configFile);
     if (old && !old.toString().trim()) throw new Error("Empty configuration at " + configFile);
@@ -200,8 +207,10 @@ function install() {
   console.log("PATHOS · " + client + " · " + report.mode + " · " + changes.length + " file(s) to change");
   console.log("Skill   " + target);
   console.log("Specialist · " + specialist.firstStep + " · " + specialist.guide);
-  console.log("Discovery · " + (specialist.discoveryHookRequested ? "SessionStart hook requested" : "add --hooks for session discovery"));
-  console.log("N1ND    " + version + " (requires Python " + n1nd.python + ", optional PATHOS_PYTHON override)");
+  console.log("Discovery · " + (specialist.discoveryHookPresent === true ? "SessionStart hook present" :
+    specialist.discoveryHookRequested ? "SessionStart hook requested" :
+    specialist.discoveryHookPresent === false ? "add --hooks for session discovery" : "SessionStart hook status unknown"));
+  console.log("N1ND    " + version + " (requires Python " + n1nd.python + ", recipe syntax needs a trusted absolute PATHOS_PYTHON outside the project if overriding)");
   if (bin) console.log("CLI     " + bin + (onPath ? "" : " (outside PATH)"));
   if (values.hooks) console.log("Hooks   " + configFile + " (" + events.length + " event changes)");
   if (report.backups) console.log("Backups " + backupRoot);

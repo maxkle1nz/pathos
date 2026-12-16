@@ -65,6 +65,7 @@ for (const client of ["codex", "claude"]) {
     const before = JSON.stringify({ existing: true, hooks: { Stop: [{ hooks: [{ command: "other" }] }] } });
     writeFileSync(config, before);
     const applied = ok("--apply", "--hooks");
+    assert.equal(ok().specialist.discoveryHookPresent,true);
     assert.equal(applied.count, 1);
     assert.equal(read(applied.files[0].backup), before);
     const after = JSON.parse(read(config));

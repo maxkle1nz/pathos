@@ -95,7 +95,7 @@ test('incremental syntax: --fresh ignores the cache',t=>{
 test('incremental syntax: lookup never compiles',t=>{
   const {root,a,env}=setup('synlook-');
   // no cache at all
-  assert.equal(syntaxProof(root,env,'codex','lookup'),undefined);
+  if(!python(t,()=>{assert.equal(syntaxProof(root,env,'codex','lookup'),undefined);return true;}))return;
   if(!python(t,()=>syntaxProof(root,env,'codex')))return;
   const hit=syntaxProof(root,env,'hermes','lookup');
   invariant(hit);
